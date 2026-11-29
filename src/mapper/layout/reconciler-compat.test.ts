@@ -37,24 +37,20 @@ function connectionOrder(merge: ChainMerge): (readonly [number, number])[] {
   );
 }
 
-test('holds an initial complete snapshot in creation order', () => {
-  const merge = mergeUnplaced(EMPTY_CHAIN_STATE, chainSnapshot([C, A, B]));
-  expect(systemOrder(merge)).toEqual([C, A, B]);
-  expect(appearedOrder(merge.intents)).toEqual([C, A, B]);
-});
+test('holds creation order, appends arrivals while pages drain, and appends a re-arrival after survivors', () => {
+  const initial = mergeUnplaced(EMPTY_CHAIN_STATE, chainSnapshot([C, A, B]));
+  expect(systemOrder(initial)).toEqual([C, A, B]);
+  expect(appearedOrder(initial.intents)).toEqual([C, A, B]);
 
-test('keeps retained order and appends arrivals while pages drain', () => {
-  const first = mergeUnplaced(
+  const draining = mergeUnplaced(
     EMPTY_CHAIN_STATE,
     chainSnapshot([A, B], [], { systems: false }),
   );
-  const second = mergeUnplaced(first.state, chainSnapshot([A, B, C, D]));
-  expect(systemOrder(first)).toEqual([A, B]);
-  expect(systemOrder(second)).toEqual([A, B, C, D]);
-  expect(appearedOrder(second.intents)).toEqual([C, D]);
-});
+  const drained = mergeUnplaced(draining.state, chainSnapshot([A, B, C, D]));
+  expect(systemOrder(draining)).toEqual([A, B]);
+  expect(systemOrder(drained)).toEqual([A, B, C, D]);
+  expect(appearedOrder(drained.intents)).toEqual([C, D]);
 
-test('preserves survivor order across a departure and appends a re-arrival at the end', () => {
   const first = mergeUnplaced(EMPTY_CHAIN_STATE, chainSnapshot([A, B, C]));
   const departed = mergeUnplaced(first.state, chainSnapshot([A, C]));
   expect(systemOrder(departed)).toEqual([A, C]);
@@ -123,14 +119,14 @@ const PROPORTIONAL = {
   siblingSpread: 3,
 };
 
-test('emits exact system-appeared intents at kernel positions on first appearance', async () => {
+test('emits exact system-appeared intents at kernel positions, then system-moved intents when a new kernel result repositions a node', async () => {
   const positions = await compassKernel(layoutFacts([A, B], [[A, B]]));
-  const merge = reconcileChain(
+  const appeared = reconcileChain(
     EMPTY_CHAIN_STATE,
     chainSnapshot([A, B], [{ connectionId: 'e1', fromSystemId: A, toSystemId: B }]),
     positions,
   );
-  expect(merge.intents).toEqual([
+  expect(appeared.intents).toEqual([
     { kind: 'system-appeared', systemId: A, position: at(positions, A) },
     { kind: 'system-appeared', systemId: B, position: at(positions, B) },
     {
@@ -140,10 +136,8 @@ test('emits exact system-appeared intents at kernel positions on first appearanc
       toSystemId: B,
     },
   ]);
-  expect(merge.state.systems.get(B)?.position).toEqual(at(positions, B));
-});
+  expect(appeared.state.systems.get(B)?.position).toEqual(at(positions, B));
 
-test('emits exact system-moved intents when a new kernel result repositions a node', async () => {
   const before = await compassKernel(layoutFacts([A, B, C], [[A, B], [B, C]]), PROPORTIONAL);
   const after = await compassKernel(
     layoutFacts([A, B, C, D], [[A, B], [B, C], [B, D]]),

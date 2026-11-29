@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 
 const { chain } = await vi.hoisted(async () => {
@@ -21,39 +21,28 @@ vi.mock('./eve-sso', () => ({
 
 import { revokeStoredCharacterToken } from './eve-token-service';
 
-beforeEach(() => {
-  decryptTokenMock.mockReset();
-  revokeEveRefreshTokenMock.mockReset();
+test('revokes the decrypted refresh token at EVE, skips without plaintext, and never throws when the revoke fails', async () => {
   revokeEveRefreshTokenMock.mockResolvedValue({ ok: true });
-});
+  decryptTokenMock.mockReturnValue('plain-refresh');
+  await revokeStoredCharacterToken('cipher');
+  expect(decryptTokenMock).toHaveBeenCalledWith('cipher');
+  expect(revokeEveRefreshTokenMock).toHaveBeenCalledExactlyOnceWith({ refreshToken: 'plain-refresh' });
 
-describe('revokeStoredCharacterToken', () => {
-  it('revokes the decrypted refresh token at EVE', async () => {
-    decryptTokenMock.mockReturnValue('plain-refresh');
+  // No stored token, or one that decrypts to nothing, sends no revoke.
+  revokeEveRefreshTokenMock.mockClear();
+  decryptTokenMock.mockReset();
+  await revokeStoredCharacterToken(null);
+  decryptTokenMock.mockReturnValue(null);
+  await revokeStoredCharacterToken('cipher');
+  expect(decryptTokenMock).toHaveBeenCalledExactlyOnceWith('cipher');
+  expect(revokeEveRefreshTokenMock).not.toHaveBeenCalled();
 
-    await revokeStoredCharacterToken('cipher');
-
-    expect(decryptTokenMock).toHaveBeenCalledWith('cipher');
-    expect(revokeEveRefreshTokenMock).toHaveBeenCalledWith({ refreshToken: 'plain-refresh' });
-  });
-
-  it('skips the revoke when there is no plaintext refresh token', async () => {
-    await revokeStoredCharacterToken(null);
-    expect(revokeEveRefreshTokenMock).not.toHaveBeenCalled();
-
-    decryptTokenMock.mockReturnValue(null);
-    await revokeStoredCharacterToken('cipher');
-    expect(decryptTokenMock).toHaveBeenCalledWith('cipher');
-    expect(revokeEveRefreshTokenMock).not.toHaveBeenCalled();
-  });
-
-  it('never throws when the revoke itself fails (best-effort — the purge must complete)', async () => {
-    const errors = silenceConsolePrefixes('error', ['[eve-token] revoke failed']);
-    const down = new Error('CCP down');
-    decryptTokenMock.mockReturnValue('plain-refresh');
-    revokeEveRefreshTokenMock.mockRejectedValue(down);
-    await expect(revokeStoredCharacterToken('cipher')).resolves.toBeUndefined();
-    expect(errors).toHaveBeenCalledExactlyOnceWith('[eve-token] revoke failed', down);
-    errors.mockRestore();
-  });
+  // Best effort: the purge must complete even when CCP is down.
+  const errors = silenceConsolePrefixes('error', ['[eve-token] revoke failed']);
+  const down = new Error('CCP down');
+  decryptTokenMock.mockReturnValue('plain-refresh');
+  revokeEveRefreshTokenMock.mockRejectedValue(down);
+  await expect(revokeStoredCharacterToken('cipher')).resolves.toBeUndefined();
+  expect(errors).toHaveBeenCalledExactlyOnceWith('[eve-token] revoke failed', down);
+  errors.mockRestore();
 });
