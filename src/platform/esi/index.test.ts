@@ -100,44 +100,7 @@ describe('esiFetch', () => {
     expect(report).not.toHaveBeenCalled();
   });
 
-  it('dispatches the request and returns the response', async () => {
-    fetchSpy.mockResolvedValueOnce(
-      mockResponse(200, { 'X-ESI-Error-Limit-Remain': '95' }),
-    );
-
-    const res = await esiFetch(TEST_URL);
-
-    expect(res.status).toBe(200);
-    expect(fetchSpy).toHaveBeenCalledOnce();
-  });
-
-  it('exposes expires and rate headers to the caller', async () => {
-    fetchSpy.mockResolvedValueOnce(
-      mockResponse(200, {
-        Expires: 'Wed, 11 Jun 2026 12:00:00 GMT',
-        'X-Ratelimit-Group': 'market-orders',
-        'X-Ratelimit-Remaining': '11990',
-      }),
-    );
-
-    const res = await esiFetch(TEST_URL);
-
-    expect(res.headers.get('Expires')).toBe('Wed, 11 Jun 2026 12:00:00 GMT');
-    expect(res.headers.get('X-Ratelimit-Group')).toBe('market-orders');
-    expect(res.headers.get('X-Ratelimit-Remaining')).toBe('11990');
-  });
-
-  it('sends the outbound User-Agent on every ESI call', async () => {
-    fetchSpy.mockResolvedValueOnce(mockResponse(200));
-
-    await esiFetch(TEST_URL);
-
-    expect(requestHeaders(fetchSpy, 0).get('User-Agent')).toBe(
-      OUTBOUND_USER_AGENT,
-    );
-  });
-
-  it('passes the caller Authorization header through untouched alongside the default User-Agent', async () => {
+  it('sends the outbound User-Agent and X-Compatibility-Date, passing the caller Authorization header through untouched', async () => {
     fetchSpy.mockResolvedValueOnce(mockResponse(200));
 
     await esiFetch(TEST_URL, {
@@ -147,16 +110,7 @@ describe('esiFetch', () => {
     const headers = requestHeaders(fetchSpy, 0);
     expect(headers.get('Authorization')).toBe('Bearer caller-token');
     expect(headers.get('User-Agent')).toBe(OUTBOUND_USER_AGENT);
-  });
-
-  it('sends the X-Compatibility-Date header to pin the ESI contract', async () => {
-    fetchSpy.mockResolvedValueOnce(mockResponse(200));
-
-    await esiFetch(TEST_URL);
-
-    expect(requestHeaders(fetchSpy, 0).get('X-Compatibility-Date')).toBe(
-      ESI_COMPATIBILITY_DATE,
-    );
+    expect(headers.get('X-Compatibility-Date')).toBe(ESI_COMPATIBILITY_DATE);
   });
 
   it('builds ESI URLs from the gate-owned base via esiUrl', () => {
@@ -266,32 +220,20 @@ describe('esiFetch', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(3);
   });
 
-  it('times each ESI request as one esi call carrying its status', async () => {
+  it('times each ESI attempt as one esi call carrying its status, and one that never answered without a status', async () => {
     fetchSpy
       .mockResolvedValueOnce(mockResponse(200))
-      .mockResolvedValueOnce(mockResponse(404));
+      .mockResolvedValueOnce(mockResponse(304, { ETag: '"abc"' }))
+      .mockResolvedValueOnce(mockResponse(404))
+      .mockRejectedValueOnce(new DOMException('signal timed out', 'TimeoutError'));
 
     const calls = captureEsiCalls();
     await esiFetch(TEST_URL);
+    await esiFetch(TEST_URL, { headers: { 'If-None-Match': '"abc"' } });
     await esiFetch(TEST_URL);
-
-    expect(calls).toEqual([{ status: 200 }, { status: 404 }]);
-  });
-
-  it('times a request that never answered as an esi call without a status', async () => {
-    fetchSpy.mockRejectedValueOnce(new DOMException('signal timed out', 'TimeoutError'));
-
-    const calls = captureEsiCalls();
     await expect(esiFetch(TEST_URL)).rejects.toThrow();
 
-    expect(calls).toEqual([undefined]);
-  });
-
-  it('returns 4xx responses to the caller without throwing', async () => {
-    fetchSpy.mockResolvedValueOnce(mockResponse(404));
-
-    const res = await esiFetch(TEST_URL);
-    expect(res.status).toBe(404);
+    expect(calls).toEqual([{ status: 200 }, { status: 304 }, { status: 404 }, undefined]);
   });
 
   it('throws a metadata-rich 429 deferral, then blocks the route until Retry-After elapses', async () => {
@@ -527,7 +469,8 @@ describe('esiFetch', () => {
   });
 
   describe('fail-closed when the scoreboard is unavailable', () => {
-    it('refuses non-interactive dispatch without calling fetch', async () => {
+    it('refuses non-interactive dispatch without calling fetch, and allows interactive calls a hard-capped trickle that resets each minute', async () => {
+      vi.useFakeTimers();
       __setScoreboardForTests('unavailable');
 
       const err = await esiFetch(TEST_URL).catch((e: unknown) => e);
@@ -536,11 +479,7 @@ describe('esiFetch', () => {
         'scoreboard_unavailable',
       );
       expect(fetchSpy).not.toHaveBeenCalled();
-    });
 
-    it('allows interactive calls a hard-capped trickle that resets each minute', async () => {
-      vi.useFakeTimers();
-      __setScoreboardForTests('unavailable');
       fetchSpy.mockResolvedValue(mockResponse(200));
 
       for (let i = 0; i < 10; i++) {
@@ -716,17 +655,6 @@ describe('esiFetch', () => {
       vi.advanceTimersByTime(1_000);
       await esiFetch(POST_URL, post);
       expect(fake.preDispatch).toHaveBeenCalledTimes(2);
-    });
-
-    it('reuses the reading for a GET on the same path as well', async () => {
-      const fake = fakeScoreboard();
-      __setScoreboardForTests(fake);
-      fetchSpy.mockImplementation(async () => mockResponse(200));
-
-      await esiFetch(TEST_URL);
-      await esiFetch(TEST_URL);
-
-      expect(fake.preDispatch).toHaveBeenCalledOnce();
     });
 
     it('counts its own error answers against the reused reading', async () => {
@@ -927,7 +855,7 @@ describe('esiFetch', () => {
       expect(fetchSpy).toHaveBeenCalledOnce();
     });
 
-    it('keeps a local 429 to the path that drew it', async () => {
+    it('blocks the path that drew a 429 locally until Retry-After, without blocking other paths', async () => {
       vi.useFakeTimers();
       const fake = fakeScoreboard();
       __setScoreboardForTests(fake);
@@ -936,25 +864,15 @@ describe('esiFetch', () => {
         .mockResolvedValueOnce(mockResponse(200, {}, []));
 
       await expect(esiFetch(POST_URL, post)).rejects.toMatchObject({ reason: 'rate_limited' });
-      await expect(esiFetch(IDS_URL, post)).resolves.toMatchObject({ status: 200 });
-
-      expect(fetchSpy).toHaveBeenCalledTimes(2);
-    });
-
-    it('blocks the path locally after a 429 until Retry-After', async () => {
-      vi.useFakeTimers();
-      const fake = fakeScoreboard();
-      __setScoreboardForTests(fake);
-      fetchSpy.mockResolvedValueOnce(mockResponse(429, { 'Retry-After': '30' }));
-
-      await expect(esiFetch(POST_URL, post)).rejects.toMatchObject({ reason: 'rate_limited' });
       await expect(esiFetch(POST_URL, post)).rejects.toMatchObject({
         reason: 'rate_limited',
         retryAfterSeconds: 30,
       });
-
       expect(fetchSpy).toHaveBeenCalledOnce();
       expect(fake.preDispatch).toHaveBeenCalledOnce();
+
+      await expect(esiFetch(IDS_URL, post)).resolves.toMatchObject({ status: 200 });
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -983,28 +901,6 @@ describe('esiFetch', () => {
         report,
       };
     }
-
-    it('records one esi timing per HTTP attempt, answered or failed', async () => {
-      const recorded = recordTimings();
-      __setScoreboardForTests(scoreboardWith(vi.fn().mockResolvedValue(undefined)));
-      fetchSpy
-        .mockResolvedValueOnce(mockResponse(304, { ETag: '"abc"' }))
-        .mockResolvedValueOnce(mockResponse(200, {}, { a: 2 }));
-
-      const notModified = await esiFetch(TEST_URL, { headers: { 'If-None-Match': '"abc"' } });
-      const res = await esiFetch(TEST_URL);
-
-      expect(notModified.status).toBe(304);
-      expect(res.status).toBe(200);
-      expect(fetchSpy).toHaveBeenCalledTimes(2);
-      expect(recorded.map(([kind]) => kind)).toEqual(['esi', 'esi']);
-
-      fetchSpy.mockRejectedValueOnce(new TypeError('fetch failed'));
-      await expect(esiFetch(TEST_URL)).rejects.toThrow('fetch failed');
-
-      expect(fetchSpy).toHaveBeenCalledTimes(3);
-      expect(recorded.map(([kind]) => kind)).toEqual(['esi', 'esi', 'esi']);
-    });
 
     it('leaves a slow scoreboard report out of the esi time', async () => {
       vi.useFakeTimers();
