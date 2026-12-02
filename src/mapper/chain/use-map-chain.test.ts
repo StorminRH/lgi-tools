@@ -197,48 +197,10 @@ test('places only scanned rows with live anchors and excludes a resolved-feed ov
   ).toEqual([]);
 });
 
-test('allocates scanned layout ids over kept stubs so a skipped row cannot collide with a static', () => {
+test('fingerprints and places static ghosts beside selected scanned rows, allocating ids so a skipped row cannot collide with a static', () => {
   const scannedRows = stubLayoutRows(
     unresolvedHolesFromRows([
       unresolvedConnection({ _id: 'unscanned' }),
-      unresolvedConnection({
-        _id: 'kept',
-        from: { ...blankDoor(), signatureId: 'ABC-123' },
-      }),
-    ]),
-    [{ systemId: JITA }],
-    [],
-  );
-  expect(scannedRows).toEqual([
-    expect.objectContaining({ connectionId: 'kept', layoutSystemId: -1 }),
-  ]);
-  const layoutRows = accountedStubLayoutRows(
-    [
-      {
-        connectionId: 'kept',
-        fromSystemId: JITA,
-        signatureId: 'ABC-123',
-        wormholeTypeCode: null,
-        whClassId: null,
-      },
-      {
-        staticId: `${JITA}:C247:1`,
-        fromSystemId: JITA,
-        code: 'C247',
-        className: 'C3',
-        whClassId: 3,
-      },
-    ],
-    scannedRows,
-  );
-  expect(stubLayoutSignature(layoutRows)).toBe(
-    `kept:${JITA}>-1,static:${JITA}:C247:1:${JITA}>-2`,
-  );
-});
-
-test('fingerprints and places static ghosts beside selected scanned rows', () => {
-  const scannedRows = stubLayoutRows(
-    unresolvedHolesFromRows([
       unresolvedConnection({
         _id: 'scan-1',
         from: { ...blankDoor(), signatureId: 'ABC-123' },
@@ -247,6 +209,9 @@ test('fingerprints and places static ghosts beside selected scanned rows', () =>
     [{ systemId: JITA }],
     [],
   );
+  expect(scannedRows).toEqual([
+    expect.objectContaining({ connectionId: 'scan-1', layoutSystemId: -1 }),
+  ]);
   const layoutRows = accountedStubLayoutRows([
     {
       connectionId: 'scan-1',
@@ -332,7 +297,7 @@ test('re-posts layout when the dials, halo membership, stubs or slot holders cha
   );
 });
 
-test('drops tombstoned rows and changes the signature', () => {
+test('drops tombstoned rows and changes the signature, keeping undefined deletedAt live', () => {
   const subscribed = {
     rows: [
       { systemId: JITA, deletedAt: null as number | null },
@@ -348,9 +313,8 @@ test('drops tombstoned rows and changes the signature', () => {
       connections([]),
     ),
   );
-});
 
-test('treats undefined deletedAt as live (optional-field normalization)', () => {
+  // An undefined deletedAt is live, and an all-live page passes through as is.
   const pages = {
     rows: [{ systemId: JITA }, { systemId: AMARR, deletedAt: undefined }],
     complete: true,
@@ -369,7 +333,7 @@ test('keeps unanswered access distinct from a live denial', () => {
   });
 });
 
-test('normalizes optional connection detail fields without dropping tombstones', () => {
+test('normalizes optional connection detail fields without dropping tombstones and projects merged identity fields', () => {
   const row = connectionDoc({
     _id: 'c1',
     _creationTime: 10,
@@ -396,11 +360,10 @@ test('normalizes optional connection detail fields without dropping tombstones',
     }),
   );
   expect(details.has(unresolved._id)).toBe(false);
-});
 
-test('projects merged identity fields for the card and prompt consumers', () => {
-  const row = connectionDoc({
-    _id: 'c1',
+  // Merged identity fields reach the card and prompt consumers.
+  const typed = connectionDoc({
+    _id: 'c2',
     _creationTime: 10,
     fromSystemId: JITA,
     toSystemId: AMARR,
@@ -415,9 +378,9 @@ test('projects merged identity fields for the card and prompt consumers', () => 
     observedMassKg: 300_000_000,
     observedMassAtStateKg: 100_000_000,
   });
-  expect(connectionDetailsFromRows([row]).get(row._id)).toEqual(
+  expect(connectionDetailsFromRows([typed]).get(typed._id)).toEqual(
     connectionEditorFixture({
-      connectionId: row._id,
+      connectionId: typed._id,
       _creationTime: 10,
       fromSystemId: JITA,
       toSystemId: AMARR,

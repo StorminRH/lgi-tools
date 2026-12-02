@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { afterEach, expect, expectTypeOf, test, vi } from 'vitest';
 import { z } from 'zod';
 import { problemBodySchema } from '@/lib/problem';
 import { apiFetch, type EndpointCallArgs, type EndpointCallInit } from './api-client';
@@ -76,171 +76,150 @@ const problemResponseBody = (code = 'invalid_body', status = 400) =>
     correlationId: 'correlation-id',
   });
 
-describe('apiFetch', () => {
-  it('sends the same request bytes as the raw call sites it replaced', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({ value: 'ok' }));
-    vi.stubGlobal('fetch', fetchMock);
+test('apiFetch builds the request from the endpoint contract: JSON body, call options, path params and query', async () => {
+  const fetchMock = vi.fn().mockImplementation(async () => Response.json({ value: 'ok' }));
+  vi.stubGlobal('fetch', fetchMock);
+  const controller = new AbortController();
 
-    await apiFetch(typedEndpoint, { body: { value: 'hi' } });
-
-    expect(fetchMock).toHaveBeenCalledWith('/api/test/typed', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ value: 'hi' }),
-    });
+  await apiFetch(typedEndpoint, { body: { value: 'hi' } });
+  await apiFetch(requestlessEndpoint);
+  await apiFetch(typedEndpoint, {
+    body: { value: 'hi' },
+    cache: 'no-store',
+    keepalive: true,
+    signal: controller.signal,
   });
+  await apiFetch(detailEndpoint, { params: { id: '42' } });
+  await apiFetch(filteredEndpoint, { query: { kind: 'b' } });
 
-  it('sends no body or Content-Type for a request-less endpoint', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({ value: 'ok' }));
-    vi.stubGlobal('fetch', fetchMock);
-
-    await apiFetch(requestlessEndpoint);
-
-    expect(fetchMock).toHaveBeenCalledWith('/api/test/requestless', { method: 'GET' });
-  });
-
-  it('passes signal/cache/keepalive through to fetch', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({ value: 'ok' }));
-    vi.stubGlobal('fetch', fetchMock);
-    const controller = new AbortController();
-
-    await apiFetch(typedEndpoint, {
-      body: { value: 'hi' },
-      cache: 'no-store',
-      keepalive: true,
-      signal: controller.signal,
-    });
-
-    expect(fetchMock).toHaveBeenCalledWith(
+  expect(fetchMock.mock.calls).toEqual([
+    [
       '/api/test/typed',
-      expect.objectContaining({ cache: 'no-store', keepalive: true, signal: controller.signal }),
-    );
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value: 'hi' }),
+      },
+    ],
+    ['/api/test/requestless', { method: 'GET' }],
+    [
+      '/api/test/typed',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value: 'hi' }),
+        cache: 'no-store',
+        keepalive: true,
+        signal: controller.signal,
+      },
+    ],
+    ['/api/test/things/42', { method: 'GET' }],
+    ['/api/test/things?kind=b', { method: 'GET' }],
+  ]);
+});
+
+test('apiFetch returns raw JSON and declared problems through their exact narrowed arms', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ value: 'ok', extra: 1 }))
+      .mockResolvedValueOnce(Response.json(problemResponseBody(), { status: 400 })),
+  );
+
+  const success = await apiFetch(typedEndpoint, { body: { value: 'request' } });
+  expect(success).toEqual({
+    ok: true,
+    status: 200,
+    data: { value: 'ok', extra: 1 },
   });
+  if (success.ok && success.status === 200) {
+    expectTypeOf(success.data).toEqualTypeOf<{ value: string }>();
+  }
 
-  it('resolves path parameters and query values into the URL, not the request init', async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => Response.json({ value: 'ok' }));
-    vi.stubGlobal('fetch', fetchMock);
-
-    await apiFetch(detailEndpoint, { params: { id: '42' } });
-    await apiFetch(filteredEndpoint, { query: { kind: 'b' } });
-
-    expect(fetchMock.mock.calls).toEqual([
-      ['/api/test/things/42', { method: 'GET' }],
-      ['/api/test/things?kind=b', { method: 'GET' }],
-    ]);
+  const refused = await apiFetch(typedEndpoint, { body: { value: 'request' } });
+  expect(refused).toMatchObject({
+    ok: false,
+    kind: 'api',
+    status: 400,
+    error: { code: 'invalid_body' },
   });
+  if (!refused.ok && refused.kind === 'api' && refused.status === 400) {
+    expectTypeOf(refused.error.code).toEqualTypeOf<'invalid_body'>();
+  }
+});
 
-  it('returns raw JSON through the exact declared success arm', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(Response.json({ value: 'ok', extra: 1 })),
-    );
+test('apiFetch rejects undeclared problem extension members as protocol drift', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      Response.json({ ...problemResponseBody(), stack: 'private stack' }, { status: 400 }),
+    ),
+  );
 
-    const result = await apiFetch(typedEndpoint, { body: { value: 'request' } });
-
-    expect(result).toEqual({
-      ok: true,
-      status: 200,
-      data: { value: 'ok', extra: 1 },
-    });
-    if (result.ok && result.status === 200) {
-      expectTypeOf(result.data).toEqualTypeOf<{ value: string }>();
-    }
+  await expect(
+    apiFetch(typedEndpoint, { body: { value: 'request' } }),
+  ).resolves.toMatchObject({
+    ok: false,
+    kind: 'protocol',
+    status: 400,
   });
+});
 
-  it('returns a declared problem through its narrowed API arm', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(Response.json(problemResponseBody(), { status: 400 })),
-    );
-
-    const result = await apiFetch(typedEndpoint, { body: { value: 'request' } });
-
-    expect(result).toMatchObject({
-      ok: false,
-      kind: 'api',
-      status: 400,
-      error: { code: 'invalid_body' },
-    });
-    if (!result.ok && result.kind === 'api' && result.status === 400) {
-      expectTypeOf(result.error.code).toEqualTypeOf<'invalid_body'>();
-    }
-  });
-
-  it('rejects undeclared problem extension members as protocol drift', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        Response.json({ ...problemResponseBody(), stack: 'private stack' }, { status: 400 }),
-      ),
-    );
-
-    await expect(
-      apiFetch(typedEndpoint, { body: { value: 'request' } }),
-    ).resolves.toMatchObject({
-      ok: false,
-      kind: 'protocol',
-      status: 400,
-    });
-  });
-
-  it('returns explicit network and abort arms instead of throwing', async () => {
-    const fetchMock = vi
+test('apiFetch returns explicit network and abort arms instead of throwing, including a failed body stream', async () => {
+  const brokenBody = new Response('body', { status: 200 });
+  vi.spyOn(brokenBody, 'text').mockRejectedValue(new TypeError('stream failed'));
+  vi.stubGlobal(
+    'fetch',
+    vi
       .fn()
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockRejectedValueOnce(new DOMException('aborted', 'AbortError'));
-    vi.stubGlobal('fetch', fetchMock);
+      .mockRejectedValueOnce(new DOMException('aborted', 'AbortError'))
+      .mockResolvedValueOnce(brokenBody),
+  );
 
-    await expect(apiFetch(requestlessEndpoint)).resolves.toMatchObject({
-      ok: false,
-      kind: 'network',
-      aborted: false,
-    });
-    await expect(apiFetch(requestlessEndpoint)).resolves.toMatchObject({
-      ok: false,
-      kind: 'network',
-      aborted: true,
-    });
+  await expect(apiFetch(requestlessEndpoint)).resolves.toMatchObject({
+    ok: false,
+    kind: 'network',
+    aborted: false,
   });
-
-  it('returns a network arm when the response body stream fails', async () => {
-    const response = new Response('body', { status: 200 });
-    vi.spyOn(response, 'text').mockRejectedValue(new TypeError('stream failed'));
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
-
-    await expect(apiFetch(emptyWireEndpoint)).resolves.toMatchObject({
-      ok: false,
-      kind: 'network',
-      aborted: false,
-    });
+  await expect(apiFetch(requestlessEndpoint)).resolves.toMatchObject({
+    ok: false,
+    kind: 'network',
+    aborted: true,
   });
-
-  it('requires and rejects call arguments from the endpoint contract', () => {
-    expectTypeOf<[]>().not.toExtend<EndpointCallArgs<typeof typedEndpoint>>();
-    expectTypeOf<{ body: { value: 'no' } }>().not.toExtend<
-      EndpointCallInit<typeof requestlessEndpoint>
-    >();
-    expectTypeOf<{ body: { value: 42 } }>().not.toExtend<
-      EndpointCallInit<typeof typedEndpoint>
-    >();
-    expectTypeOf<[]>().not.toExtend<EndpointCallArgs<typeof detailEndpoint>>();
-    expectTypeOf<{ params: { slug: '1' } }>().not.toExtend<
-      EndpointCallInit<typeof detailEndpoint>
-    >();
-    expectTypeOf<
-      NonNullable<QueryInputOf<typeof filteredEndpoint>['query']>
-    >().not.toHaveProperty('other');
-    expectTypeOf<{
-      ok: false;
-      kind: 'protocol';
-      status: number;
-      detail: string;
-    }>().toExtend<OutcomeOf<typeof typedEndpoint>>();
-    expectTypeOf<{
-      ok: false;
-      kind: 'network';
-      aborted: boolean;
-      cause: unknown;
-    }>().toExtend<OutcomeOf<typeof typedEndpoint>>();
+  await expect(apiFetch(emptyWireEndpoint)).resolves.toMatchObject({
+    ok: false,
+    kind: 'network',
+    aborted: false,
   });
+});
+
+test('apiFetch requires and rejects call arguments from the endpoint contract', () => {
+  expectTypeOf<[]>().not.toExtend<EndpointCallArgs<typeof typedEndpoint>>();
+  expectTypeOf<{ body: { value: 'no' } }>().not.toExtend<
+    EndpointCallInit<typeof requestlessEndpoint>
+  >();
+  expectTypeOf<{ body: { value: 42 } }>().not.toExtend<
+    EndpointCallInit<typeof typedEndpoint>
+  >();
+  expectTypeOf<[]>().not.toExtend<EndpointCallArgs<typeof detailEndpoint>>();
+  expectTypeOf<{ params: { slug: '1' } }>().not.toExtend<
+    EndpointCallInit<typeof detailEndpoint>
+  >();
+  expectTypeOf<
+    NonNullable<QueryInputOf<typeof filteredEndpoint>['query']>
+  >().not.toHaveProperty('other');
+  expectTypeOf<{
+    ok: false;
+    kind: 'protocol';
+    status: number;
+    detail: string;
+  }>().toExtend<OutcomeOf<typeof typedEndpoint>>();
+  expectTypeOf<{
+    ok: false;
+    kind: 'network';
+    aborted: boolean;
+    cause: unknown;
+  }>().toExtend<OutcomeOf<typeof typedEndpoint>>();
 });
