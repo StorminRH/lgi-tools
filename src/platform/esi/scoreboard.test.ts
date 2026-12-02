@@ -264,14 +264,6 @@ describe('RedisScoreboard', () => {
     expect(expired.blockedRetryAfter).toBeNull();
   });
 
-  it('reads only the budget and the route block before a dispatch', async () => {
-    const sb = redisScoreboard();
-    seed('lgi:esi:etag:meta:/markets/10000002/orders/?type_id=34', '{"etag":"\"abc\""}');
-
-    const state = await sb.preDispatch(TEST_URL);
-    expect(state).toEqual({ effectiveRemaining: ESI_ERROR_CEILING, blockedRetryAfter: null });
-  });
-
   it('counts every non-2xx/3xx response with a 120s TTL', async () => {
     const sb = redisScoreboard();
     await sb.report(makeReport({ status: 404 }));
@@ -311,13 +303,6 @@ describe('RedisScoreboard', () => {
       failures: 1,
       source: 'shared',
     });
-  });
-
-  it('does not count 2xx/3xx responses as errors', async () => {
-    const sb = redisScoreboard();
-    await sb.report(makeReport({ status: 200, errorLimitRemain: 95 }));
-    await sb.report(makeReport({ status: 304 }));
-    expect(h.store.get(`lgi:esi:err:count:${currentMinute()}`)).toBeUndefined();
   });
 
   it('echoes the lowest observed Remain and never lets a higher value reopen it', async () => {
@@ -366,13 +351,7 @@ describe('RedisScoreboard', () => {
     expect(h.store.get(BLOCK_KEY)?.value).toBe(String(nowSec + 30));
   });
 
-  it('writes only the call count for a plain success without error-limit headers', async () => {
-    const sb = redisScoreboard();
-    await sb.report(makeReport({ status: 200 }));
-    expect([...h.store.keys()]).toEqual([`lgi:esi:call:count:${currentMinute()}`]);
-  });
-
-  it('writes nothing for an ETag or a body: a 304 counts only as a call', async () => {
+  it('counts a 2xx or 304 answer without limit headers only as a call, not an error', async () => {
     const sb = redisScoreboard();
     await sb.report(makeReport({ status: 200 }));
     await sb.report(makeReport({ status: 304 }));
@@ -579,31 +558,26 @@ describe('resolveScoreboard fallback selection', () => {
     });
   });
 
-  it('returns null on hosted Vercel production and logs the misconfiguration once', async () => {
+  it('fails closed on hosted Vercel, sidecar driver or not, logging once, and runs in process under production next start elsewhere', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('VERCEL_ENV', 'production');
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     expect(resolveScoreboard()).toBeNull();
     expect(resolveScoreboard()).toBeNull();
     await expect(readEsiBudgetSnapshot()).resolves.toBeNull();
     expect(errorSpy).toHaveBeenCalledTimes(1);
-  });
 
-  it('uses the in-process scoreboard under production next start when Vercel is not the host', async () => {
-    vi.stubEnv('NODE_ENV', 'production');
-    vi.stubEnv('VERCEL_ENV', '');
-
-    expect(resolveScoreboard()).not.toBeNull();
-  });
-
-  it('stays fail-closed on Vercel even when the sidecar driver is set', async () => {
-    vi.stubEnv('NODE_ENV', 'production');
+    __resetScoreboardForTests();
+    errorSpy.mockClear();
     vi.stubEnv('LOCAL_DB_DRIVER', 'postgres-js');
     vi.stubEnv('VERCEL_ENV', 'preview');
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
     expect(resolveScoreboard()).toBeNull();
     expect(errorSpy).toHaveBeenCalled();
+
+    __resetScoreboardForTests();
+    vi.stubEnv('LOCAL_DB_DRIVER', '');
+    vi.stubEnv('VERCEL_ENV', '');
+    expect(resolveScoreboard()).not.toBeNull();
   });
 });

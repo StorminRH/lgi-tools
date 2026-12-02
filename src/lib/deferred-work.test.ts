@@ -1,53 +1,46 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { deferWork, setWorkDeferrer } from './deferred-work';
 
-afterEach(() => {
-  setWorkDeferrer(null);
+test('deferWork runs a task now without a deferrer or when it declines, and hands it over when it accepts', async () => {
+  onTestFinished(() => {
+    setWorkDeferrer(null);
+  });
+
+  const unhosted = vi.fn(async () => {});
+  await deferWork(unhosted);
+  expect(unhosted).toHaveBeenCalledOnce();
+
+  const accepted = vi.fn(async () => {});
+  const deferred: (() => Promise<void>)[] = [];
+  setWorkDeferrer((next) => {
+    deferred.push(next);
+    return true;
+  });
+  await deferWork(accepted);
+  expect(accepted).not.toHaveBeenCalled();
+  expect(deferred).toEqual([accepted]);
+
+  const declined = vi.fn(async () => {});
+  setWorkDeferrer(() => false);
+  await deferWork(declined);
+  expect(declined).toHaveBeenCalledOnce();
 });
 
-describe('deferWork', () => {
-  it('runs the task now when no deferrer is installed', async () => {
-    const task = vi.fn(async () => {});
-    await deferWork(task);
-    expect(task).toHaveBeenCalledOnce();
+test('deferWork reaches a separately loaded copy of the module, as Next loads one per layer', async () => {
+  onTestFinished(() => {
+    setWorkDeferrer(null);
   });
-
-  it('hands the task to a deferrer that accepts it without running it', async () => {
-    const task = vi.fn(async () => {});
-    const deferred: (() => Promise<void>)[] = [];
-    setWorkDeferrer((next) => {
-      deferred.push(next);
-      return true;
-    });
-
-    await deferWork(task);
-
-    expect(task).not.toHaveBeenCalled();
-    expect(deferred).toEqual([task]);
+  const deferred: (() => Promise<void>)[] = [];
+  setWorkDeferrer((next) => {
+    deferred.push(next);
+    return true;
   });
+  vi.resetModules();
+  const routeCopy = await import('./deferred-work');
+  const task = vi.fn(async () => {});
 
-  it('runs the task now when the deferrer declines it', async () => {
-    const task = vi.fn(async () => {});
-    setWorkDeferrer(() => false);
+  await routeCopy.deferWork(task);
 
-    await deferWork(task);
-
-    expect(task).toHaveBeenCalledOnce();
-  });
-
-  it('reaches a separately loaded copy of the module, as Next loads one per layer', async () => {
-    const deferred: (() => Promise<void>)[] = [];
-    setWorkDeferrer((next) => {
-      deferred.push(next);
-      return true;
-    });
-    vi.resetModules();
-    const routeCopy = await import('./deferred-work');
-    const task = vi.fn(async () => {});
-
-    await routeCopy.deferWork(task);
-
-    expect(task).not.toHaveBeenCalled();
-    expect(deferred).toEqual([task]);
-  });
+  expect(task).not.toHaveBeenCalled();
+  expect(deferred).toEqual([task]);
 });
