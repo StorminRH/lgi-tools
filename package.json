@@ -62,10 +62,10 @@
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
-    "@neondatabase/serverless": "^1.2.1",
-    "@upstash/ratelimit": "^2.2.1",
-    "@upstash/redis": "^1.41.0",
-    "@vercel/speed-insights": "^2.1.0",
+    "@neondatabase/serverless": "^1.2.2",
+    "@upstash/ratelimit": "^2.2.3",
+    "@upstash/redis": "^1.41.1",
+    "@vercel/speed-insights": "^2.1.1",
     "@visx/event": "^4.0.0",
     "@visx/scale": "^4.0.0",
     "@visx/shape": "^4.0.0",
@@ -86,20 +86,20 @@
     "react-dom": "19.3.1",
     "server-only": "^0.0.1",
     "sonner": "^2.0.8",
-    "tailwind-merge": "^3.7.0",
+    "tailwind-merge": "^3.7.1",
     "yauzl": "^3.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",
-    "@neondatabase/config": "1.14.6",
+    "@neondatabase/config": "1.14.8",
     "@playwright/test": "1.65.1",
     "@tailwindcss/postcss": "^4.3.5",
-    "@types/node": "26.6.6",
-    "@types/react": "^19.3.0",
+    "@types/node": "26.6.11",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/yauzl": "^3.4.0",
-    "@vitest/coverage-istanbul": "5.1.1",
+    "@vitest/coverage-istanbul": "5.1.2",
     "concurrently": "^10.0.7",
     "convex-test": "0.0.62",
     "dotenv": "^18.0.10",
@@ -112,7 +112,7 @@
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -131,7 +131,9 @@
       "shell-quote": "1.11.0",
       "sharp": "0.35.5",
       "source-map-js": ">=1.2.2",
-      "vite": "8.1.6"
+      "vite": "8.1.6",
+      "cross-spawn": "7.1.2",
+      "ws@8": "8.23.1"
     }
   }
 }
