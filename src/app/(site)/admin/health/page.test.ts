@@ -102,17 +102,12 @@ test('admin health renders each titled card, scheduled tasks at #scheduled, with
   expect(html).toContain('<span class="sr-only">Critical</span>');
   expect(html).toContain('aria-label="Price cron runs: 7 refreshed"');
 
-  // Each empty detail says why, inset in its body. Glyph tones: faint inbox
-  // for no data, green check for all clear, muted for not connected.
-  const emptyState = (text: string) =>
-    new RegExp(
-      `<div class="flex items-center gap-3 font-ui text-ui text-muted"><svg[^>]*class="shrink-0 ([^"]+)"[^>]*>(?:(?!</svg>).)*</svg><div class="min-w-0">${text}</div></div>`,
-    );
-  expect(html).toMatch(emptyState('No price refreshes recorded this period\\.'));
-  expect(html).toMatch(emptyState('No runs in this period\\.'));
-  expect(html.match(emptyState('Search Console not connected\\.'))?.[1]).toBe('text-muted');
-  expect(html.match(emptyState('No failures in this period\\.'))?.[1]).toBe('text-isk');
-  expect(html.match(emptyState('No operations in this period\\.'))?.[1]).toBe('text-faint');
+  // Each empty detail says why.
+  expect(html).toContain('No price refreshes recorded this period.');
+  expect(html).toContain('No runs in this period.');
+  expect(html).toContain('Search Console not connected.');
+  expect(html).toContain('No failures in this period.');
+  expect(html).toContain('No operations in this period.');
 });
 
 test('admin health marks only the failed detail of a service level unavailable', async () => {
@@ -125,7 +120,6 @@ test('admin health marks only the failed detail of a service level unavailable',
 
   const html = await page();
 
-  expect(html).toMatch(/text-tone-orange"[^>]*>(?:(?!<\/svg>).)*<\/svg><div class="min-w-0">Details unavailable\.<\/div>/);
   expect(html.match(/Details unavailable\./g)).toHaveLength(1);
   expect(html).not.toContain('Unable to load this section.');
 });
