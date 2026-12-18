@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import {
   SDE_CACHE_TAG,
@@ -19,44 +19,28 @@ const harness = await createDbTestHarness({
   resetBetweenTests: 'truncate',
 });
 
-describe.skipIf(!harness.reachable)('SDE version read', () => {
-  it('reads nothing before the first ingest or cron check, under the tag the cron refreshes', async () => {
-    await expect(getCachedSdeVersion()).resolves.toEqual({
-      version: null,
-      ingestedAt: null,
-      latestPublished: null,
-    });
-    expect(cache.cacheTag).toHaveBeenCalledWith(SDE_CACHE_TAG, SDE_VERSION_CACHE_TAG);
+test.skipIf(!harness.reachable)('reads the loaded and the published SDE builds as the cron and the ingest record them', async () => {
+  // Nothing before the first ingest or cron check, under the tag the cron refreshes.
+  await expect(getCachedSdeVersion()).resolves.toEqual({
+    version: null,
+    ingestedAt: null,
+    latestPublished: null,
+  });
+  expect(cache.cacheTag).toHaveBeenCalledWith(SDE_CACHE_TAG, SDE_VERSION_CACHE_TAG);
+
+  // The cron can see a published build before any load finishes.
+  await setSdeMetaValue(harness.db, SDE_META_KEY_LATEST_PUBLISHED, '3001300');
+  await expect(getCachedSdeVersion()).resolves.toEqual({
+    version: null,
+    ingestedAt: null,
+    latestPublished: '3001300',
   });
 
-  it('reads the loaded build and when it landed while CCP has published nothing newer', async () => {
-    await setSdeMetaValue(harness.db, SDE_META_KEY_VERSION, '3001234');
-
-    const read = await getCachedSdeVersion();
-
-    expect(read).toMatchObject({ version: '3001234', latestPublished: null });
-    expect(read.ingestedAt).toBeInstanceOf(Date);
-  });
-
-  it('reads a published build the cron saw before any load finished', async () => {
-    await setSdeMetaValue(harness.db, SDE_META_KEY_LATEST_PUBLISHED, '3001300');
-
-    await expect(getCachedSdeVersion()).resolves.toEqual({
-      version: null,
-      ingestedAt: null,
-      latestPublished: '3001300',
-    });
-  });
-
-  it('reads both builds in one go, and a later write replaces the published one', async () => {
-    await setSdeMetaValue(harness.db, SDE_META_KEY_VERSION, '3001234');
-    await setSdeMetaValue(harness.db, SDE_META_KEY_LATEST_PUBLISHED, '3001300');
-    await setSdeMetaValue(harness.db, SDE_META_KEY_LATEST_PUBLISHED, '3001400');
-
-    await expect(getCachedSdeVersion()).resolves.toMatchObject({
-      version: '3001234',
-      latestPublished: '3001400',
-    });
-    expect(await getSdeMetaValue(harness.db, SDE_META_KEY_LATEST_PUBLISHED)).toBe('3001400');
-  });
+  // A load records its build and when it landed; a later cron write replaces the published one.
+  await setSdeMetaValue(harness.db, SDE_META_KEY_VERSION, '3001234');
+  await setSdeMetaValue(harness.db, SDE_META_KEY_LATEST_PUBLISHED, '3001400');
+  const read = await getCachedSdeVersion();
+  expect(read).toMatchObject({ version: '3001234', latestPublished: '3001400' });
+  expect(read.ingestedAt).toBeInstanceOf(Date);
+  expect(await getSdeMetaValue(harness.db, SDE_META_KEY_LATEST_PUBLISHED)).toBe('3001400');
 });
