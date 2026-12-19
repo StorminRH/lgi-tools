@@ -54,7 +54,6 @@ export function ownedDatasetPortFake<TRow, TSession extends ReadSession = ReadSe
         responseHeaders: [],
       }),
     ),
-    readSyncState: vi.fn(async () => null),
     save: vi.fn(async () => 'saved' as const),
     stampFresh: vi.fn(async () => {}),
     recordRefusal: vi.fn(async () => {}),

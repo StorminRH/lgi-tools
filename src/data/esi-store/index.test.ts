@@ -12,6 +12,7 @@ const readEsiPagedAuthedMock = vi.fn();
 const expireNowMock = vi.fn();
 
 vi.mock('./rows', () => ({
+  readExpiryRows: (...args: unknown[]) => readStoredRowsMock(...args),
   readStoredRows: (...args: unknown[]) => readStoredRowsMock(...args),
   recordResponses: (...args: unknown[]) => recordResponsesMock(...args),
   recordUnchangedMany: (...args: unknown[]) => recordUnchangedManyMock(...args),

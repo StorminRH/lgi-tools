@@ -5,7 +5,6 @@ import { characterJobsKey, jobsDueKeys } from '@/features/industry-jobs/keys';
 import {
   getJobsForCharacters,
   listCharacterJobSyncStates,
-  readCharacterJobSyncState,
   saveCharacterJobs,
   stampCharacterJobsFresh,
 } from '@/features/industry-jobs/queries';
@@ -23,7 +22,6 @@ function makeJobsPort(): JobsPort {
     isDue: (characterId) => isDue([characterJobsKey(characterId)]),
     openSession: openReadSession,
     readJobs: (session, characterId, accessToken) => session.readAuthed(characterJobsKey(characterId), accessToken),
-    readSyncState: (characterId) => readCharacterJobSyncState(characterId),
     saveJobs: (characterId, jobs, etag) => saveCharacterJobs(characterId, jobs, etag),
     stampFresh: (characterId) => stampCharacterJobsFresh(characterId),
     recordRefusal: (characterId, expiresAt) => recordRefusal([characterJobsKey(characterId)], expiresAt),

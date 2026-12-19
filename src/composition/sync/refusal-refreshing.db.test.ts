@@ -52,13 +52,11 @@ vi.mock('@/features/character-sheet/queries', () => ({
 vi.mock('@/features/industry-jobs/queries', () => ({
   getCorpJobsForUser: vi.fn(async () => new Map()),
   listCorpJobSyncStates: vi.fn(async () => [{ corporationId: 5000, lastRefreshedAt: null, syncError: null }]),
-  readCorpJobSyncState: vi.fn(async () => null),
   saveCorpJobs: vi.fn(),
   saveCorpNeedsRole: mocks.saveCorpNeedsRole,
   stampCorpJobsFresh: vi.fn(),
   getJobsForCharacters: vi.fn(async () => new Map()),
   listCharacterJobSyncStates: vi.fn(async () => new Map()),
-  readCharacterJobSyncState: vi.fn(async () => null),
   saveCharacterJobs: vi.fn(),
   stampCharacterJobsFresh: vi.fn(),
 }));

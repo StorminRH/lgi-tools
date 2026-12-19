@@ -9,7 +9,6 @@ import {
   listCharacterJobSyncStates,
   listCorpJobSyncStates,
   readCharacterJobs,
-  readCorpJobSyncState,
   saveCharacterJobs,
   saveCorpJobs,
   saveCorpNeedsRole,
@@ -44,11 +43,6 @@ test.skipIf(!harness.reachable)(
       { corporationId: 98_000_002, lastRefreshedAt: stamp, syncError: null },
       { corporationId: 98_000_003, lastRefreshedAt: stamp, syncError: null },
     ]);
-    expect(await readCorpJobSyncState('user-a', 98_000_002)).toEqual({
-      lastRefreshedAt: stamp,
-      syncError: null,
-    });
-    expect(await readCorpJobSyncState('user-a', 98_000_000)).toBeNull();
     expect(await listCorpJobSyncStates('user-c')).toEqual([]);
   },
 );
@@ -90,13 +84,13 @@ test.skipIf(!harness.reachable)(
     const key = corpJobsKey('user-d', 98_000_010);
     await recordMetas([{ key, expiresAt: Date.now() + 300_000, etags: ['"corp"'], lastModified: null, checkedAt: Date.now() }]);
     expect(await corpJobs()).toEqual([{ jobs: [industryJob({ job_id: 8 })] }]);
-    expect(await readCorpJobSyncState('user-d', 98_000_010)).toMatchObject({ syncError: null });
+    expect((await listCorpJobSyncStates('user-d'))[0]).toMatchObject({ syncError: null });
 
     // The stored answer goes with the rows its ETag vouched for, so the read after the role returns is a 200, not a 304 over nothing.
     await saveCorpNeedsRole('user-d', 98_000_010);
     expect(await corpJobs()).toEqual([]);
     expect(await storedRow(key)).toBeNull();
-    expect(await readCorpJobSyncState('user-d', 98_000_010)).toMatchObject({ syncError: 'needs_role' });
+    expect((await listCorpJobSyncStates('user-d'))[0]).toMatchObject({ syncError: 'needs_role' });
     expect(revalidateTag).not.toHaveBeenCalled();
   },
 );

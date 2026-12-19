@@ -6,7 +6,6 @@ import { skillQueueKey, skillsDueKeys, skillsKey, skillsKeys } from '@/features/
 import {
   getCharacterSkillLevels,
   getSkillLevelsForCharacters,
-  readCharacterSyncState,
   saveCharacterSkills,
   stampCharacterFresh,
 } from '@/features/skill-queue/queries';
@@ -25,7 +24,6 @@ function makeSkillsPort(): SkillsPort {
     openSession: openReadSession,
     readSkillQueue: (session, characterId, accessToken) => session.readAuthed(skillQueueKey(characterId), accessToken),
     readSkills: (session, characterId, accessToken) => session.readAuthed(skillsKey(characterId), accessToken),
-    readSyncState: (characterId) => readCharacterSyncState(characterId),
     saveSkills: (characterId, halves) => saveCharacterSkills(characterId, halves),
     stampFresh: (characterId) => stampCharacterFresh(characterId),
     recordRefusal: (characterId, expiresAt) => recordRefusal(skillsKeys(characterId), expiresAt),
@@ -47,7 +45,7 @@ export interface ViewerSkillLevels {
 /**
  * The slots readout's batched on-view levels read (3.7.24): every linked
  * character's trained levels in one pass.
- * Fires exactly ONE write-behind per view; refreshSkillsForUser asks the
+ * Schedules one write-behind only when due; refreshSkillsForUser asks the
  * response store whether each character's answers have expired BEFORE any
  * token vend or ESI call, so a re-view inside CCP's expiry is a pure Neon
  * read — there is no unconditional N-character refresh storm.
@@ -61,7 +59,7 @@ export async function getSkillLevelsForUserOnView(
     getSkillLevelsForCharacters(characterIds),
     refreshDue(userId, skillsDueKeys),
   ]);
-  after(() => refreshSkillsOnView(userId));
+  if (refreshing) after(() => refreshSkillsOnView(userId));
   return {
     characters: characterIds.map((characterId) => ({
       characterId,

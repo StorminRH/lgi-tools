@@ -107,15 +107,6 @@ const syncStateColumns = {
   lastRefreshedAt: ownedAssetSyncs.lastRefreshedAt,
 };
 
-export async function readOwnerSyncState(owner: OwnerKey): Promise<PagedOwnerSyncState | null> {
-  const rows = await db
-    .select(syncStateColumns)
-    .from(ownedAssetSyncs)
-    .where(ownerKeyWhere(ownedAssetSyncs, owner))
-    .limit(1);
-  return rows[0] ?? null;
-}
-
 /**
  * Uncached, in one query: each listed character's asset sync state; a character with no row is absent.
  * The owner-type filter keeps a corporation that shares a numeric id out of the result.

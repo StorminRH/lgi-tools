@@ -26,7 +26,6 @@ vi.mock('@/data/esi-snapshots/queries', () => ({
 vi.mock('@/features/owned-assets/queries', () => ({
   getOwnedAssetMap: vi.fn(),
   saveCorpOwnedAssets: (...args: unknown[]) => mocks.saveCorpOwnedAssetsMock(...args),
-  readOwnerSyncState: vi.fn(),
   saveOwnedAssets: (owner: unknown, rows: unknown, etags: unknown, database: unknown) =>
     mocks.saveOwnedAssetsMock(owner, rows, etags, database),
   stampOwnerFresh: vi.fn(),
