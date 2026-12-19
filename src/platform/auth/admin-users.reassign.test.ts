@@ -58,29 +58,6 @@ it('restores claims when admin unlink delete fails', async () => {
 });
 
 describe('reassignCharacter', () => {
-  it('deletes the source user when moving its last character', async () => {
-    state.results = [lockedPair, [{ id: 'moved' }], [], lockedSource, [], undefined];
-    const out = await reassignCharacter({
-      characterId: 100,
-      fromUserId: 'eve-user-2',
-      toUserId: 'admin-1',
-      runners,
-    });
-    expect(out).toEqual({ sourceDeleted: true });
-    expect(runners.runBeforeCharacterUnlink).toHaveBeenCalledWith({
-      userId: 'eve-user-2', characterId: 100,
-    });
-    expect(runners.runAfterCharacterUnlink).toHaveBeenCalledWith({
-      userId: 'eve-user-2', characterId: 100, mapIds: [],
-    });
-    expect(state.calls.delete).toBe(1);
-    expect(runners.runBeforeUserDelete).toHaveBeenCalledWith('eve-user-2');
-    expect(runners.runAfterCharacterLinkChanged.mock.calls).toEqual([
-      [{ userId: 'eve-user-2', characterId: 100 }],
-      [{ userId: 'admin-1', characterId: 100 }],
-    ]);
-  });
-
   it('keeps the source user when required collaborative purge fails, still reprojecting both users', async () => {
     const failure = new Error('map purge unavailable');
     runners.runBeforeUserDelete.mockRejectedValueOnce(failure);

@@ -23,6 +23,11 @@ describe('isNeonColdStartError', () => {
   it.each([
     ['connection message', neonError(COLD_START)],
     ['proxy 5xx message', neonError('Server error (HTTP status 530): <html>')],
+    ['pooled Neon shutdown', drizzleWrapped(neonError('server shutting down', { code: '08P01' }))],
+    ['postgres.js disconnect', drizzleWrapped(Object.assign(new Error('write failed'), { code: 'CONNECTION_CLOSED' }))],
+    ['socket reset', drizzleWrapped(Object.assign(new Error('read failed'), { code: 'ECONNRESET' }))],
+    ['broken pipe', drizzleWrapped(Object.assign(new Error('write failed'), { code: 'EPIPE' }))],
+    ['postgres.js shutdown', drizzleWrapped(Object.assign(new Error('shutdown'), { name: 'PostgresError', code: '57P01' }))],
     ['SQLSTATE 08006', neonError('Connection terminated', { code: '08006' })],
     ['SQLSTATE 57P03', neonError('the database system is starting up', { code: '57P03' })],
     ['drizzle-wrapped via cause', drizzleWrapped(neonError(COLD_START))],
@@ -36,6 +41,8 @@ describe('isNeonColdStartError', () => {
     ['SQL error code', neonError('relation "x" does not exist', { code: '42P01' })],
     ['unique violation', neonError('duplicate key', { code: '23505' })],
     ['bare fetch TypeError', new TypeError('fetch failed')],
+    ['non-Neon protocol violation', Object.assign(new Error('protocol violation'), { code: '08P01' })],
+    ['postgres.js syntax error', drizzleWrapped(Object.assign(new Error('bad SQL'), { name: 'PostgresError', code: '42601' }))],
     ['plain error', new Error(COLD_START)],
     ['non-error', 'fetch failed'],
   ])('rejects %s', (_label, err) => {

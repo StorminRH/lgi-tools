@@ -90,9 +90,12 @@ describe('cron schedule registry', () => {
     expect(sdeMinute).toBeLessThan(batchMinute);
   });
 
-  it('fires the daily batch off the hour and the half hour, where CCP asks clients not to spike', () => {
+  it('spaces the jobs within one Neon wake and keeps bulk ESI traffic off the half hour', () => {
+    const sdeMinute = dailyMinuteOf(scheduleOf('/api/cron/refresh-sde'));
+    const gscMinute = dailyMinuteOf(scheduleOf('/api/cron/refresh-gsc'));
     const batchMinute = dailyMinuteOf(scheduleOf('/api/cron/daily-batch'));
-    expect(batchMinute).toBe(12 * 60 + 7);
+    expect(gscMinute - sdeMinute).toBe(2);
+    expect(batchMinute - gscMinute).toBe(4);
     expect(batchMinute % 30).not.toBe(0);
   });
 

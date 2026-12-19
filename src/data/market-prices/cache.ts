@@ -15,11 +15,12 @@ export type CachedRefreshResult =
 async function getPricesFreshness(
   db: AnyPgDb,
 ): Promise<{ lastUpdatedAt: Date | null }> {
-  const [row] = await db
-    .select({ updatedAt: marketPrices.updatedAt })
-    .from(marketPrices)
-    .orderBy(desc(marketPrices.updatedAt))
-    .limit(1);
+  const [row] = await withColdStartRetry(() =>
+    db.select({ updatedAt: marketPrices.updatedAt })
+      .from(marketPrices)
+      .orderBy(desc(marketPrices.updatedAt))
+      .limit(1),
+  );
   return { lastUpdatedAt: row?.updatedAt ?? null };
 }
 
@@ -35,11 +36,11 @@ export async function getCachedPricesFreshness(): Promise<{ lastUpdatedAt: Date 
   'use cache: remote';
   cacheLife('max');
   cacheTag(MARKET_PRICES_TAG);
-  return withColdStartRetry(() => getPricesFreshness(db));
+  return getPricesFreshness(db);
 }
 
 export async function refreshStalePrices(database: PostgresJsDb): Promise<CachedRefreshResult> {
-  const typeIds = await listStaleTypeIds(database);
+  const typeIds = await withColdStartRetry(() => listStaleTypeIds(database));
   if (typeIds.length === 0) {
     const { lastUpdatedAt } = await getPricesFreshness(database);
     return { status: 'cached', reason: 'empty-set', lastUpdatedAt };

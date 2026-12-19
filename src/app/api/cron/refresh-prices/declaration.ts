@@ -1,3 +1,4 @@
+import { BULK_THRESHOLD } from '@/data/market-prices/constants';
 import { emitDomainEvent } from '@/data/domain-events/queries';
 import type { CronRefreshPricesResponse } from '@/data/market-prices/api-contract';
 import { refreshStalePrices } from '@/data/market-prices/cache';
@@ -36,10 +37,16 @@ export const refreshPricesDeclaration: CronRouteDeclaration<CronRefreshPricesRes
       };
     }
 
+    const { summary } = result;
+    // A halted region dump has no usable pages. Per-type conditional
+    // reads can legitimately return no prices when all books are current.
+    if (summary.requested >= BULK_THRESHOLD && summary.fetched === 0) {
+      throw new Error('Market region dump unavailable');
+    }
+
     // Outside a request, so the sweep clears the dataset's tag itself once its rows and metas are written.
     expireNow(MARKET_PRICES_TAG);
 
-    const { summary } = result;
     const { counts, degraded } = readPriceSourceHealth(summary);
     emitDomainEvent({
       eventType: 'price_refresh_finished',
