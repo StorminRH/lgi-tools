@@ -12,6 +12,12 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
 vi.mock('../load-activity', () => ({ loadActivityView: async () => ({ hasData: false }) }));
+vi.mock('@/data/telemetry/engagement', () => ({
+  getEngagement: async () => [{
+    action: 'site_expanded', label: 'Site cards expanded', total: 5, browsers: 3, repeat: 2,
+    returned7: 1, eligible7: 2, returned30: 0, eligible30: 0,
+  }],
+}));
 vi.mock('./TrafficCards', () => ({
   loadTrafficRankings: async () => ({
     lists: { topPages: [], topEntryPages: [], topReferrers: [] },
@@ -37,6 +43,9 @@ test('links the referrers card to search at the range on show, and visitors to u
 
   expect(html).toContain('>Traffic</h2>');
   expect(html).toContain('Reporting range');
+  expect(html).toContain('Site cards expanded');
+  expect(html).toContain('1 / 2');
+  expect(html).toContain('>—</td>');
   expect(html).toContain('No external referrers in this range.');
   expect(html).toContain('href="/admin/search?range=7d">Search console');
   expect(html).toContain('href="/admin/users">Users &amp; roles');
