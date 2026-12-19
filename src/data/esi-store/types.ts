@@ -66,8 +66,8 @@ export type StoredFetch<T> =
   | { readonly kind: 'error'; readonly status: number };
 
 export interface StoredFetchInit<T> {
-  /** False never sends If-None-Match for this call, whatever the route declares (the cron region dump). */
-  readonly conditional?: boolean;
+  /** No stored row exists for this key. The caller stores the answer under other keys. */
+  readonly transient?: true;
   /** A user is waiting on the answer: the gate holds it to the lower interactive floor. */
   readonly interactive?: boolean;
   /**

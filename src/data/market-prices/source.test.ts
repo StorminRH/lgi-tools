@@ -24,9 +24,9 @@ vi.mock('@/platform/esi', async () => {
  */
 vi.mock('@/data/esi-store', async () => {
   const { resolvePath } = await vi.importActual<typeof import('@/data/esi-store/key')>('@/data/esi-store/key');
-  type Init = { conditional?: boolean; parse: (body: unknown, headers: Headers) => unknown };
+  type Init = { transient?: true; parse: (body: unknown, headers: Headers) => unknown };
   const fetchStored = async (key: { route: string }, init: Init) => {
-    const passed = init.conditional === undefined ? undefined : { conditional: init.conditional };
+    const passed = init.transient ? { transient: true } : undefined;
     const res: Response = await h.esiFetch(`https://esi.evetech.net${resolvePath(key as never)}`, passed);
     if (res.status === 304) return { kind: 'unchanged', expiresAt: null };
     if (res.status !== 200) return { kind: 'error', status: res.status };
@@ -502,6 +502,22 @@ describe('fetchPricesFromSource — bulk path (≥ BULK_THRESHOLD types)', () =>
     expect(budgetExhausted).toBe(true);
   });
 
+  it('retries only the timed-out page with one extra request allowed across the dump', async () => {
+    const timeout = new DOMException('timed out', 'TimeoutError');
+    const fetch = vi.mocked(esiFetch);
+    fetch.mockResolvedValueOnce(ordersResponse([], '2'))
+      .mockRejectedValueOnce(timeout)
+      .mockResolvedValueOnce(ordersResponse([], '2'));
+    await fetchPricesFromSource(bulkTypeIds());
+    expect(fetch.mock.calls.map(([url]) => new URL(url).searchParams.get('page'))).toEqual(['1', '2', '2']);
+
+    fetch.mockClear().mockRejectedValueOnce(timeout)
+      .mockResolvedValueOnce(ordersResponse([], '2'))
+      .mockRejectedValueOnce(timeout);
+    await expect(fetchPricesFromSource(bulkTypeIds())).rejects.toBe(timeout);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
   it('stops dispatching new region-dump pages after one worker fails', async () => {
     let calls = 0;
     vi.mocked(esiFetch).mockImplementation(async (url) => {
@@ -861,7 +877,7 @@ describe('fetchPricesFromSource — dispatch', () => {
       lastModified: null,
       checkedAt: CHECKED_AT,
     });
-    expect(vi.mocked(esiFetch).mock.calls[0]?.[1]).toEqual({ conditional: false });
+    expect(vi.mocked(esiFetch).mock.calls[0]?.[1]).toEqual({ transient: true });
 
     vi.mocked(esiFetch).mockResolvedValue(new Response(null, { status: 304 }));
     const halted = await fetchPricesFromSource(ids);
