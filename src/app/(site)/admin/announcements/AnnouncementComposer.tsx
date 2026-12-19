@@ -11,14 +11,12 @@ import { ReadoutLine } from '@/components/ui/readout';
 import { SectionHeader } from '@/components/ui/section-header';
 import { Select } from '@/components/ui/select';
 import { toast } from '@/components/ui/toast';
-import { useConfirmGate } from '@/components/ui/use-confirm-gate';
 import {
-  audienceSchema, editAnnouncementEndpoint, kindSchema, MAX_HOURS, MESSAGE_LIMIT,
+  audienceSchema, kindSchema, MAX_HOURS, MESSAGE_LIMIT,
   publishSchema, TITLE_LIMIT, type Announcement, type AnnouncementEdit, type AnnouncementSlot,
 } from '@/data/announcements/api-contract';
-import { onAnnouncementExpiry } from '@/data/announcements/expiry';
 import { formatUtcMinute } from '@/lib/format/time';
-import { apiFetch } from '@/transport/api-client';
+import { useAnnouncementEditor } from './use-announcement-editor';
 
 const audiences = { everyone: 'Everyone', members: 'Signed-in users', guests: 'Guests' };
 const audienceItems = audienceSchema.options.map((value) => ({ value, label: audiences[value] }));
@@ -44,34 +42,6 @@ function LivePost({ post, withdraw }: { post: Announcement | null; withdraw: () 
       <SectionHeader variant="sub" label={`${announcementKinds[post.kind].label} · ${audiences[post.audience]}`} hint={`Expires ${formatUtcMinute(post.expiresAt)}`} />
     </div>
   );
-}
-
-function useAnnouncementEditor(initial: AnnouncementSlot) {
-  const [{ current, revision }, setSlot] = useState(initial);
-  const gate = useConfirmGate<AnnouncementEdit>();
-  const [error, setError] = useState('');
-  useEffect(() => {
-    if (!current) return;
-    return onAnnouncementExpiry(current.expiresAt, () => setSlot({ current: null, revision }));
-  }, [current, revision]);
-
-  async function save() {
-    const body = gate.target;
-    if (!body) return false;
-    const result = await gate.run(() => apiFetch(editAnnouncementEndpoint, { body }), (response) => !response.ok);
-    if (!result.ok) {
-      setError(result.kind === 'api' && result.status === 409
-        ? 'The announcement changed. Reload this page to review the latest post.'
-        : 'Could not confirm the change. Check your connection and try again.');
-      return false;
-    }
-    const posted = body.action === 'publish';
-    setSlot({ current: posted ? result.data : null, revision: result.data.revision });
-    gate.reset();
-    toast.success(posted ? 'Announcement posted' : 'Announcement withdrawn');
-    return posted;
-  }
-  return { gate, current, revision, save, error: gate.errored ? error : undefined };
 }
 
 function confirmation(edit: AnnouncementEdit | null) {
