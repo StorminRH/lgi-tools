@@ -24,6 +24,7 @@ describe('ADMIN_NAV_GROUPS', () => {
       'search',
       'users',
       'statics',
+      'announcements',
       'primitives',
       'cards',
       'widgets',

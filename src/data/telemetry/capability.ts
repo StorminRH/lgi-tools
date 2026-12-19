@@ -13,6 +13,7 @@ import { emitCostMetric } from './cost-metrics';
 export type CapabilityFeature =
   | 'account'
   | 'admin'
+  | 'announcements'
   | 'planner'
   | 'structures'
   | 'market'
@@ -60,7 +61,8 @@ export const CAPABILITIES = catalogueFromSpec({
   structures: { mutation: ['set-corp-structure-rigs', 'create-custom-structure', 'delete-custom-structure', 'update-custom-structure'], read: ['parse-structure-fit', 'search-structures'] },
   planner: { mutation: ['create-saved-plan', 'delete-saved-plan', 'rename-saved-plan', 'favorite-saved-plan', 'create-industry-profile', 'duplicate-industry-profile', 'update-industry-profile', 'delete-industry-profile'], read: ['resolve-entity-names', 'read-cost-indices', 'read-owned-assets', 'read-owned-blueprints', 'read-skill-levels'] },
   maps: { mutation: ['create-map', 'update-access', 'delete-map', 'restore-map', 'request-map-purge', 'eliminate-signatures', 'resolve-jump'], read: ['search-characters', 'resolve-type-names'] },
-  admin: { mutation: ['unlink-character', 'revoke-user-sessions', 'reassign-character', 'set-user-role', 'wh-statics-review'] },
+  announcements: { mutation: ['visit'] },
+  admin: { mutation: ['edit-announcement', 'unlink-character', 'revoke-user-sessions', 'reassign-character', 'set-user-role', 'wh-statics-review'] },
   cron: { cron: ['refresh-gsc', 'refresh-industry-indices', 'refresh-prices', 'refresh-sde', 'refresh-wh-statics', 'purge-maps', 'housekeeping', 'revalue-net-worth'] },
   market: { mutation: ['refresh-market-prices', 'refresh-market-history'] },
   feedback: { mutation: ['submit-feedback'] },
