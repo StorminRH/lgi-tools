@@ -150,14 +150,25 @@ export async function getBoardForUserOnView(userId: string, metrics: BoardMetric
   }
 
   const linked = await timed('rosterMs', () => listLinkedCharacters(userId));
+  // Schedule the refresh once the plan settles, so a failed name or history read
+  // still repairs stale data, and a failed plan falls back to every dataset.
+  const planned = timed('freshnessMs', () => planRefresh(charactersWithHealth(linked))).then(
+    (due) => {
+      if (due.length > 0) after(() => refreshPlan(userId, due));
+      return due;
+    },
+    (error: unknown) => {
+      after(() => refreshBoardDatasets(userId));
+      throw error;
+    },
+  );
   const [[raws, names], history, plan] = await Promise.all([
     timed('datasetsMs', () => readRaws(linked)).then(async (rows) =>
       [rows, await timed('namesMs', () => resolveNameBook(collectNameIds(rows)))] as const),
     timed('historyMs', () => getNetWorthHistory(userId)),
-    timed('freshnessMs', () => planRefresh(charactersWithHealth(linked))),
+    planned,
   ]);
   metrics.dueDatasets = plan.map(({ name }) => name);
   const refreshing = plan.length > 0;
-  if (refreshing) after(() => refreshPlan(userId, plan));
   return { ...assembleBoard(raws, names, Date.now(), history.map(toHistoryDay)), refreshing };
 }

@@ -524,6 +524,34 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     expect(pilotAt(recorded, 0).netWorth).toMatchObject({ data: { total: NET_WORTH, liquid: WALLET } });
   });
 
+  it('still schedules the due refresh when a name read fails after planning', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementationOnce(async (keys) => keys.map((key) =>
+      key.route === '/characters/{character_id}/skills/' ? null : Date.now() + 60_000));
+    mocks.resolveEntityNames.mockRejectedValueOnce(new Error('names outage'));
+    mocks.after.mockClear();
+    try {
+      await expect(getBoardForUserOnView(USER_ID)).rejects.toThrow('names outage');
+      await vi.waitFor(() => expect(mocks.after).toHaveBeenCalledTimes(1));
+    } finally {
+      expiry.mockRestore();
+    }
+  });
+
+  it('falls back to refreshing every dataset when the refresh plan cannot be read', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries').mockRejectedValueOnce(new Error('expiry read failed'));
+    mocks.refreshSheets.mockClear();
+    mocks.after.mockClear();
+    try {
+      await expect(getBoardForUserOnView(USER_ID)).rejects.toThrow('expiry read failed');
+      expect(mocks.after).toHaveBeenCalledTimes(1);
+      const callback = mocks.after.mock.lastCall?.[0] as () => Promise<unknown>;
+      await callback();
+      expect(mocks.refreshSheets).toHaveBeenCalled();
+    } finally {
+      expiry.mockRestore();
+    }
+  });
+
   it('returns an empty roster for a user with no linked characters', async () => {
     await expect(getBoardForUserOnView('nobody')).resolves.toMatchObject({ characters: [], history: [] });
   });
