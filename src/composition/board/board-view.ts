@@ -108,7 +108,11 @@ const datasets = [
 
 type Dataset = (typeof datasets)[number];
 
-export function refreshBoardDatasets(userId: string, plan: Dataset[] = datasets): Promise<unknown> {
+export function refreshBoardDatasets(userId: string): Promise<unknown> {
+  return refreshPlan(userId, datasets);
+}
+
+function refreshPlan(userId: string, plan: Dataset[]): Promise<unknown> {
   return Promise.allSettled(plan.map((dataset) => dataset.refresh(userId)));
 }
 
@@ -154,6 +158,6 @@ export async function getBoardForUserOnView(userId: string, metrics: BoardMetric
   ]);
   metrics.dueDatasets = plan.map(({ name }) => name);
   const refreshing = plan.length > 0;
-  if (refreshing) after(() => refreshBoardDatasets(userId, plan));
+  if (refreshing) after(() => refreshPlan(userId, plan));
   return { ...assembleBoard(raws, names, Date.now(), history.map(toHistoryDay)), refreshing };
 }
