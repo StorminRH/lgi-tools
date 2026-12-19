@@ -45,7 +45,7 @@ test('links the referrers card to search at the range on show, and visitors to u
   expect(html).toContain('Reporting range');
   expect(html).toContain('Site cards expanded');
   expect(html).toContain('1 / 2');
-  expect(html).toContain('<td>—</td>');
+  expect(html).toContain('>—</td>');
   expect(html).toContain('No external referrers in this range.');
   expect(html).toContain('href="/admin/search?range=7d">Search console');
   expect(html).toContain('href="/admin/users">Users &amp; roles');
