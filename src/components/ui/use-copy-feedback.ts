@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 type CopyState = 'idle' | 'copied' | 'unavailable';
 
-export function useCopyFeedback(value: string | (() => string)) {
+export function useCopyFeedback(value: string | (() => string), onCopied?: () => void) {
   const [state, setState] = useState<CopyState>('idle');
 
   useEffect(() => {
@@ -23,7 +23,9 @@ export function useCopyFeedback(value: string | (() => string)) {
         setState('copied');
       } catch {
         setState('unavailable');
+        return;
       }
+      onCopied?.();
     },
   };
 }

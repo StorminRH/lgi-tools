@@ -1,3 +1,4 @@
+import { getEngagement } from '@/data/telemetry/engagement';
 import { DistributionBars } from '@/components/ui/distribution-bars';
 import { EmptyState } from '@/components/ui/empty-state';
 import { CardLink } from '@/components/ui/text-link';
@@ -47,6 +48,10 @@ const RANKINGS = [
   },
 ] as const;
 
+function retention(returned: number, eligible: number) {
+  return eligible === 0 ? '—' : `${returned} / ${eligible}`;
+}
+
 async function TrafficContent({ searchParams }: { searchParams: RangeSearchParams }) {
   const rangeKey = parseRange((await searchParams).range);
   const range = rangeFor(rangeKey);
@@ -94,6 +99,37 @@ async function TrafficContent({ searchParams }: { searchParams: RangeSearchParam
         load={() => loadVisitors(range, previous)}
       >
         {(visitors) => <VisitorsBody visitors={visitors} />}
+      </AdminSection>
+      <AdminSection title="Feature use and retention" name="feature-retention" reveal={4}
+        load={() => getEngagement(range)}>
+        {(rows) => rows.length === 0 ? <EmptyState>No activity in this range.</EmptyState> : (
+          <div className="overflow-x-auto px-3.5 py-3">
+            <table className="w-full text-right text-ui tabular-nums">
+              <thead>
+                <tr>
+                  <th className="text-left">Action</th>
+                  <th>Events</th><th>Browsers</th><th>Multiple days</th><th>Day 7</th><th>Day 30</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.action} className="border-t border-border-soft">
+                    <th scope="row" className="py-2 pr-4 text-left font-normal">{row.label}</th>
+                    <td>{row.total}</td><td>{row.browsers}</td><td>{row.repeat}</td>
+                    <td>{retention(row.returned7, row.eligible7)}</td>
+                    <td>{retention(row.returned30, row.eligible30)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-3 text-micro text-muted">
+              Multiple days counts browsers active on at least two UTC dates. Day 7 and Day 30 show
+              browsers repeating the action during that 24-hour window after first use in this range,
+              out of browsers with a complete window. Choose 90 days to see Day 30.
+              Events without a browser ID count only toward totals.
+            </p>
+          </div>
+        )}
       </AdminSection>
     </>
   );
