@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BULK_THRESHOLD, PER_TYPE_CONCURRENCY } from './constants';
+import { fetchStoredMany } from '@/data/esi-store';
 import { EsiBudgetExhaustedError, EsiServerError } from '@/platform/esi';
 import { computeDepth, computeSide, fetchPricesFromSource, fetchPricesPerType } from './source';
 import type { RawMarketPrice } from './types';
@@ -34,11 +35,10 @@ vi.mock('@/data/esi-store', async () => {
     return { kind: 'fresh', value, meta: { key, expiresAt: EXPIRES_MS, etags: [res.headers.get('ETag') ?? ''], lastModified: null, checkedAt: CHECKED_AT } };
   };
   return {
-    fetchStored,
-    fetchStoredMany: async (keys: { route: string }[], init: Init & { concurrency: number }) => {
+    fetchStoredMany: vi.fn(async (keys: { route: string }[], init: Init & { concurrency: number }) => {
       h.batchConcurrency.push(init.concurrency);
       return Promise.all(keys.map((key) => fetchStored(key, init).catch((error: unknown) => ({ kind: 'failed', error }))));
-    },
+    }),
   };
 });
 
@@ -500,6 +500,14 @@ describe('fetchPricesFromSource — bulk path (≥ BULK_THRESHOLD types)', () =>
     expect(result).toHaveLength(ids.length);
     expect(result.every((r) => r.source === 'fuzzwork-fallback')).toBe(true);
     expect(budgetExhausted).toBe(true);
+  });
+
+  it('propagates a wrapped downtime lookup timeout without retrying the store', async () => {
+    const error = new Error('status lookup failed', { cause: new DOMException('timed out', 'TimeoutError') });
+    vi.mocked(fetchStoredMany).mockRejectedValueOnce(error);
+    await expect(fetchPricesFromSource(bulkTypeIds())).rejects.toBe(error);
+    expect(fetchStoredMany).toHaveBeenCalledOnce();
+    expect(esiFetch).not.toHaveBeenCalled();
   });
 
   it('retries only the timed-out page with one extra request allowed across the dump', async () => {

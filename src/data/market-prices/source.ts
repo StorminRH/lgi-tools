@@ -7,7 +7,7 @@ import {
   REGIONAL_DISCOUNT_MIN_PCT,
   REGIONAL_DISCOUNT_MIN_UNITS,
 } from './constants';
-import { fetchStored, fetchStoredMany, type EsiResponseMeta, type StoredManyAnswer } from '@/data/esi-store';
+import { fetchStoredMany, type EsiResponseMeta, type StoredManyAnswer } from '@/data/esi-store';
 import {
   EsiBudgetExhaustedError,
   EsiContractError,
@@ -161,14 +161,22 @@ interface DumpPage {
  * dump learns about expiry is fanned out to the type keys it priced. The
  * page is cut down to the wanted types inside its own call.
  */
-async function fetchDumpPage(page: number, wanted: Set<number>): Promise<{ value: DumpPage; meta: EsiResponseMeta }> {
-  const result = await fetchStored(regionDumpKey(page), {
+async function fetchDumpPage(page: number, wanted: Set<number>): Promise<StoredManyAnswer<DumpPage>> {
+  // The batch API keeps ESI failures on the key. A failed downtime
+  // lookup rejects the entire batch and must never consume a page retry.
+  const results = await fetchStoredMany([regionDumpKey(page)], {
+    concurrency: 1,
     transient: true,
     parse: (body, headers): DumpPage => ({
       totalPages: esiPageCount(headers),
       orders: parseEsiOrders(filterRawByWantedType(body, wanted)),
     }),
   });
+  return results[0]!;
+}
+
+function requireDumpPage(result: StoredManyAnswer<DumpPage>) {
+  if (result.kind === 'failed') throw result.error;
   if (result.kind === 'unchanged') throw new DumpUnavailable();
   if (result.kind === 'error') throw new EsiServerError(result.status);
   return result;
@@ -185,13 +193,16 @@ async function fetchViaEsiRegionDump(
   let retryAvailable = true;
   const readPage = async (page: number) => {
     try {
-      return await fetchDumpPage(page, wanted);
+      let result = await fetchDumpPage(page, wanted);
+      if (retryAvailable && result.kind === 'failed' && isTimeoutError(result.error)) {
+        retryAvailable = false;
+        result = await fetchDumpPage(page, wanted);
+      }
+      return requireDumpPage(result);
     } catch (error) {
       // A terminal failure also closes the retry window for in-flight pages.
-      const retry = retryAvailable && isTimeoutError(error);
       retryAvailable = false;
-      if (!retry) throw error;
-      return fetchDumpPage(page, wanted);
+      throw error;
     }
   };
 
