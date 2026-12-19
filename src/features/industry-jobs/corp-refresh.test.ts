@@ -18,7 +18,6 @@ interface FakeOptions {
   /** One read per corporation, or one per token when a corp answers members differently. */
   reads?: Record<number, SingleOwnerRead | ((accessToken: string) => SingleOwnerRead)>;
   due?: Record<number, boolean>;
-  syncStates?: Record<number, { lastRefreshedAt: Date | null }>;
 }
 
 function makeFakePort(opts: FakeOptions) {
@@ -51,10 +50,6 @@ function makeFakePort(opts: FakeOptions) {
       calls.readJobs.push(corporationId);
       const read = opts.reads?.[corporationId];
       return Promise.resolve(typeof read === 'function' ? read(accessToken) : read ?? { kind: 'unchanged' });
-    },
-    readSyncState: (_userId, corporationId) => {
-      const state = opts.syncStates?.[corporationId];
-      return Promise.resolve(state ? { lastRefreshedAt: state.lastRefreshedAt, syncError: null } : null);
     },
     saveJobs: (_userId, corporationId, jobs, etag) => {
       calls.saveJobs.push({ corporationId, jobs, etag });
@@ -90,7 +85,6 @@ test('a due corp saves its board on a fresh read and stamps freshness on a 304, 
 
   const unchanged = makeFakePort({
     members: [ownerFixture(1, { corporationId: 2000 })],
-    syncStates: { 2000: { lastRefreshedAt: null } },
     reads: { 2000: { kind: 'unchanged' } },
   });
   expect(await refreshCorpJobsForUser(unchanged.port, 'user-1')).toEqual([{ kind: 'succeeded', target: CORP }]);

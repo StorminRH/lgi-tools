@@ -10,7 +10,7 @@ import {
   type OwnedAssetDetailEntry,
 } from '@/features/owned-assets/detail';
 import { ownedAssetsDueKeys, ownedAssetsKey } from '@/features/owned-assets/keys';
-import { getOwnedAssetMap, readOwnerSyncState, stampOwnerFresh } from '@/features/owned-assets/queries';
+import { getOwnedAssetMap, stampOwnerFresh } from '@/features/owned-assets/queries';
 import {
   refreshCharacterOwnedAssetsForUser,
   refreshOwnedAssetsForUser,
@@ -33,7 +33,6 @@ function makeOwnedAssetsPort(userId: string): OwnedAssetsPort {
     isDue: (owner) => isDueFor(userId, [ownedAssetsKey(owner)]),
     openSession: openReadSession,
     read: (session, owner, accessToken) => session.readPaged(ownedAssetsKey(owner), accessToken),
-    readSyncState: (owner) => readOwnerSyncState(owner),
     save: saveOwnedAssetsFromSource,
     stampFresh: (owner) => stampOwnerFresh(owner),
     recordRefusal: (owner, expiresAt) => recordRefusalFor(userId, [ownedAssetsKey(owner)], expiresAt),

@@ -16,7 +16,7 @@ import {
 } from './blueprint-map';
 import type { OwnedBlueprint } from './esi-projection';
 import { ownedBlueprintsKey } from './keys';
-import type { OwnerKey, PagedOwnerSyncState } from '@/platform/owner-sync';
+import type { OwnerKey } from '@/platform/owner-sync';
 import { ownedBlueprints, ownedBlueprintSyncs } from './schema';
 
 /** One owner's blueprint rows, cached across instances until the stored paged answer behind them expires. */
@@ -67,15 +67,6 @@ export async function getOwnedBlueprintMap(
     Promise.all(scope.corps.map((grant) => corpInputs(grant, evidenceByCorp.get(grant.corporationId) ?? null))),
   ]);
   return toOwnedBlueprintMap([...characters.flat(), ...corps.flat()]);
-}
-
-export async function readBlueprintSyncState(owner: OwnerKey): Promise<PagedOwnerSyncState | null> {
-  const rows = await db
-    .select({ lastRefreshedAt: ownedBlueprintSyncs.lastRefreshedAt })
-    .from(ownedBlueprintSyncs)
-    .where(ownerKeyWhere(ownedBlueprintSyncs, owner))
-    .limit(1);
-  return rows[0] ?? null;
 }
 
 /**

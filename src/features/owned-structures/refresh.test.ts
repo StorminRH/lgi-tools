@@ -31,7 +31,6 @@ function makePort(overrides: Partial<CorpStructuresPort> = {}): CorpStructuresPo
     readStructures: vi.fn(
       async (): Promise<PagedOwnerReadResult> => ({ kind: 'fresh', items: [], etags: [], responseHeaders: [] }),
     ),
-    readSyncState: vi.fn(async () => null),
     saveStructures: vi.fn(async () => 'saved' as const),
     stampFresh: vi.fn(async () => {}),
     recordRefusal: vi.fn(async () => {}),
@@ -60,7 +59,6 @@ describe('refreshCorpStructuresForUser', () => {
   it('reads with a Director token whatever the sharing switch says', async () => {
     const port = makePort({
       listMembers: vi.fn(async () => [member(1)]),
-      readSyncState: vi.fn(async () => null),
       vendToken: vi.fn(async () => 'director-token'),
       readRoles: vi.fn(async () => ['Director']),
       readStructures: vi.fn(
@@ -87,7 +85,6 @@ describe('refreshCorpStructuresForUser', () => {
   it('reads with a Station_Manager member token and saves the shared corp-keyed row', async () => {
     const port = makePort({
       listMembers: vi.fn(async () => [member(1), member(2)]),
-      readSyncState: vi.fn(async () => null),
       vendToken: vi.fn(async (id: number) => `token-${id}`),
       readRoles: vi.fn(async (id: number) => (id === 2 ? ['Station_Manager'] : ['Accountant'])),
       readStructures: vi.fn(
@@ -115,7 +112,6 @@ describe('refreshCorpStructuresForUser', () => {
   it('skips a corp with no Station_Manager or Director member — never clobbering the shared board', async () => {
     const port = makePort({
       listMembers: vi.fn(async () => [member(1)]),
-      readSyncState: vi.fn(async () => null),
       readRoles: vi.fn(async () => ['Accountant']),
     });
 
@@ -129,7 +125,6 @@ describe('refreshCorpStructuresForUser', () => {
   it('only stamps freshness on an unchanged answer (no row rewrite)', async () => {
     const port = makePort({
       listMembers: vi.fn(async () => [member(1)]),
-      readSyncState: vi.fn(async () => ({ lastRefreshedAt: null })),
       readStructures: vi.fn(async (): Promise<PagedOwnerReadResult> => ({ kind: 'unchanged' })),
     });
 
@@ -143,7 +138,6 @@ describe('refreshCorpStructuresForUser', () => {
   it('treats a mid-read 403 as needs_role: the next role-holder is tried and the board is never clobbered', async () => {
     const port = makePort({
       listMembers: vi.fn(async () => [member(1), member(2)]),
-      readSyncState: vi.fn(async () => null),
       vendToken: vi.fn(async (id: number) => `token-${id}`),
       readStructures: vi.fn(
         async (): Promise<PagedOwnerReadResult> => ({ kind: 'error', code: 'esi_403' }),
@@ -182,7 +176,6 @@ describe('refreshCorpStructuresForUser', () => {
     const make = () =>
       makePort({
         listMembers: vi.fn(async (userId: string) => [member(userId === 'userA' ? 1 : 2)]),
-        readSyncState: vi.fn(async () => null),
         readStructures: vi.fn(
           async (): Promise<PagedOwnerReadResult> => ({
             kind: 'fresh',
@@ -208,7 +201,6 @@ describe('refreshCorpStructuresForUser', () => {
         member(1, { corporationId: 5000 }),
         member(2, { corporationId: 6000 }),
       ]),
-      readSyncState: vi.fn(async () => null),
       readStructures: vi.fn(
         async (): Promise<PagedOwnerReadResult> => ({ kind: 'fresh', items: [esiStructure(1)], etags: [], responseHeaders: [] }),
       ),
@@ -226,13 +218,11 @@ describe('refreshCorpStructuresForUser', () => {
   it('skips a member missing the structures scope (the corp does not sync through them)', async () => {
     const port = makePort({
       listMembers: vi.fn(async () => [member(1, { missingScopes: [STRUCTURES_SCOPE] })]),
-      readSyncState: vi.fn(async () => null),
     });
 
     await refreshCorpStructuresForUser(port, 'u1');
 
     expect(port.isDue).not.toHaveBeenCalled();
-    expect(port.readSyncState).not.toHaveBeenCalled();
     expect(port.readStructures).not.toHaveBeenCalled();
   });
 });

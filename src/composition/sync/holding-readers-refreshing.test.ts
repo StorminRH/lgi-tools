@@ -26,7 +26,6 @@ vi.mock('./owned-assets-source-save', () => ({ saveOwnedAssetsFromSource: vi.fn(
 vi.mock('@/features/owned-assets/queries', () => ({
   getCorpAssetEvidence: vi.fn(async () => null),
   getOwnedAssetMap: vi.fn(async () => new Map()),
-  readOwnerSyncState: vi.fn(),
   stampOwnerFresh: vi.fn(),
 }));
 vi.mock('@/features/owned-assets/refresh', () => ({
@@ -35,7 +34,6 @@ vi.mock('@/features/owned-assets/refresh', () => ({
 }));
 vi.mock('@/features/owned-blueprints/queries', () => ({
   getOwnedBlueprintMap: vi.fn(async () => new Map()),
-  readBlueprintSyncState: vi.fn(),
   saveOwnedBlueprints: vi.fn(),
   stampBlueprintFresh: vi.fn(),
 }));

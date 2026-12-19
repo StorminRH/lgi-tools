@@ -33,7 +33,6 @@ export interface CorpJobsSyncState {
 export interface CorpJobsPort extends CorpSyncBase<EsiReadSession> {
   isDue(userId: string, corporationId: number): Promise<boolean>;
   readJobs(session: EsiReadSession, userId: string, corporationId: number, accessToken: string): Promise<SingleOwnerRead>;
-  readSyncState(userId: string, corporationId: number): Promise<CorpJobsSyncState | null>;
   /** The jobs write, which the refresh's commit runs atomically with its answers. */
   saveJobs(userId: string, corporationId: number, jobs: IndustryJob[], etag: string | null): OwnerWrite;
   saveNeedsRole(userId: string, corporationId: number): Promise<void>;

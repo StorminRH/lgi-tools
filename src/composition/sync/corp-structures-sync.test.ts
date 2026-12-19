@@ -27,7 +27,6 @@ vi.mock('@/features/owned-structures/queries', () => ({
   getCorpStructureRigs: mocks.getCorpStructureRigs,
   getCorpStructures: mocks.getCorpStructures,
   listCorpStructureSyncStates: mocks.listCorpStructureSyncStates,
-  readCorpStructureSyncState: vi.fn(),
   saveCorpStructures: vi.fn(),
   stampCorpStructuresFresh: vi.fn(),
 }));

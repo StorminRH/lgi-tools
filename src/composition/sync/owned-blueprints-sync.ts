@@ -11,7 +11,7 @@ import {
   type OwnedBlueprintDetailEntry,
 } from '@/features/owned-blueprints/detail';
 import { ownedBlueprintsDueKeys, ownedBlueprintsKey } from '@/features/owned-blueprints/keys';
-import { getOwnedBlueprintMap, readBlueprintSyncState, saveOwnedBlueprints, stampBlueprintFresh } from '@/features/owned-blueprints/queries';
+import { getOwnedBlueprintMap, saveOwnedBlueprints, stampBlueprintFresh } from '@/features/owned-blueprints/queries';
 import { refreshOwnedBlueprintsForUser } from '@/features/owned-blueprints/refresh';
 import type { OwnedBlueprintsPort } from '@/features/owned-blueprints/types';
 import { mapByIdDroppingNulls } from '@/lib/fan-out';
@@ -31,7 +31,6 @@ function makeOwnedBlueprintsPort(userId: string): OwnedBlueprintsPort {
     isDue: (owner) => isDueFor(userId, [ownedBlueprintsKey(owner)]),
     openSession: openReadSession,
     read: (session, owner, accessToken) => session.readPaged(ownedBlueprintsKey(owner), accessToken),
-    readSyncState: (owner) => readBlueprintSyncState(owner),
     save: (owner, rows, etags, _source, tx) => saveOwnedBlueprints(owner, rows, etags, { database: tx }),
     stampFresh: (owner) => stampBlueprintFresh(owner),
     recordRefusal: (owner, expiresAt) => recordRefusalFor(userId, [ownedBlueprintsKey(owner)], expiresAt),

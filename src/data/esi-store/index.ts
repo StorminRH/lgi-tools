@@ -29,6 +29,7 @@ import { esiHalted } from './halt';
 import { resolvePath } from './key';
 import {
   deleteStoredRows,
+  readExpiryRows,
   readStoredRows,
   recordResponses,
   recordUnchangedMany,
@@ -418,7 +419,7 @@ export function forgetStored(keys: readonly EsiStoreKey[]): Promise<void> {
 
 /** Whether any of `keys` has no stored answer or an expired one. Nothing to refresh is never due. */
 export async function isDue(keys: readonly EsiStoreKey[], now: number = Date.now()): Promise<boolean> {
-  const rows = await readStoredRows(keys);
+  const rows = await readExpiryRows(keys);
   return rows.some((row) => isExpired(row?.expiresAt ?? null, now));
 }
 
@@ -442,7 +443,7 @@ export function refusalKeyFor(userId: string, key: EsiStoreKey): EsiStoreKey {
  * `refusalKeyFor`) have expired. Other users see only the shared answer.
  */
 export async function isDueFor(userId: string, keys: readonly EsiStoreKey[], now: number = Date.now()): Promise<boolean> {
-  const rows = await readStoredRows([...keys, ...keys.map((key) => refusalKeyFor(userId, key))]);
+  const rows = await readExpiryRows([...keys, ...keys.map((key) => refusalKeyFor(userId, key))]);
   return keys.some(
     (_key, i) => isExpired(rows[i]?.expiresAt ?? null, now) && isExpired(rows[keys.length + i]?.expiresAt ?? null, now),
   );
@@ -451,12 +452,12 @@ export async function isDueFor(userId: string, keys: readonly EsiStoreKey[], now
 /** The earliest stored expiry over `keys`, in epoch ms; null when any key is due. */
 export async function storedExpiry(keys: readonly EsiStoreKey[]): Promise<number | null> {
   if (keys.length === 0) return null;
-  return earliestExpiry(await readStoredRows(keys));
+  return earliestExpiry(await readExpiryRows(keys));
 }
 
 /** Each key's stored expiry in key order, in epoch ms; null where the key is due. */
 export async function storedExpiries(keys: readonly EsiStoreKey[]): Promise<(number | null)[]> {
-  const rows = await readStoredRows(keys);
+  const rows = await readExpiryRows(keys);
   return rows.map((row) => row?.expiresAt ?? null);
 }
 

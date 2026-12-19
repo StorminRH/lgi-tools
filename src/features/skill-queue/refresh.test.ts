@@ -35,7 +35,6 @@ function makePort(overrides: Partial<SkillsPort> = {}): SkillsPort {
         etag: '"s"',
       }),
     ),
-    readSyncState: vi.fn(async () => null),
     saveSkills: vi.fn(() => NO_STATEMENTS),
     stampFresh: vi.fn(async () => {}),
     recordRefusal: vi.fn(async () => {}),
@@ -61,7 +60,6 @@ describe('refreshSkillsForUser', () => {
   it('fetches and saves both halves for a never-synced character', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1)]),
-      readSyncState: vi.fn(async () => null),
     });
 
     await refreshSkillsForUser(port, 'u1');
@@ -98,7 +96,6 @@ describe('refreshSkillsForUser', () => {
   it('only stamps freshness when BOTH halves come back unchanged', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1)]),
-      readSyncState: vi.fn(async () => ({ lastRefreshedAt: null })),
       readSkillQueue: vi.fn(async (): Promise<SingleOwnerRead> => ({ kind: 'unchanged' })),
       readSkills: vi.fn(async (): Promise<SingleOwnerRead> => ({ kind: 'unchanged' })),
     });
@@ -112,7 +109,6 @@ describe('refreshSkillsForUser', () => {
   it('persists ONLY the fresh half on a partial 304 (queue changed, totals unchanged)', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1)]),
-      readSyncState: vi.fn(async () => ({ lastRefreshedAt: null })),
       readSkillQueue: vi.fn(
         async (): Promise<SingleOwnerRead> => ({ kind: 'fresh', body: [esiQueueEntry(99, 0)], etag: '"q2"' }),
       ),
@@ -144,7 +140,6 @@ describe('refreshSkillsForUser', () => {
   it('refreshes several stale characters in one parallel pass', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1), ownerFixture(2), ownerFixture(3)]),
-      readSyncState: vi.fn(async () => null),
     });
 
     await refreshSkillsForUser(port, 'u1');
@@ -164,7 +159,6 @@ describe('refreshSkillsForUser', () => {
     await refreshSkillsForUser(port, 'u1');
 
     expect(port.isDue).not.toHaveBeenCalled();
-    expect(port.readSyncState).not.toHaveBeenCalled();
     expect(port.vendToken).not.toHaveBeenCalled();
   });
 

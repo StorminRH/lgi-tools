@@ -120,7 +120,7 @@ export interface OwnerSyncDescriptor<TOwner, TState, TSave, TSession extends Rea
   openSession(): TSession;
   characterAxis?: OwnerAxis<TOwner>;
   corpAxis?: CorpOwnerAxis<TOwner>;
-  readState(owner: TOwner): Promise<TState | null>;
+  readState?(owner: TOwner): Promise<TState | null>;
   fetchAndPlan(owner: TOwner, accessToken: string, state: TState | null, session: TSession): Promise<PersistVerdict<TSave>>;
   /** The owner's write, which the session's commit runs atomically with its answers. */
   save(owner: TOwner, payload: TSave): OwnerWrite;
