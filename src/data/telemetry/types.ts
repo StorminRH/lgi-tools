@@ -1,4 +1,5 @@
-export const CLIENT_USAGE_ACTIONS = ['page_view'] as const;
+export const FEATURE_ACTIONS = ['site_expanded', 'multibuy_copied', 'atlas_map_created'] as const;
+export type FeatureAction = (typeof FEATURE_ACTIONS)[number];
 
 export type ServerUsageAction =
   | 'auth_login'
@@ -36,7 +37,7 @@ export type ServerUsageAction =
   | 'account_purge'
   | 'auth_merge'
   | 'capability_outcome';
-export type UsageAction = (typeof CLIENT_USAGE_ACTIONS)[number] | ServerUsageAction;
+export type UsageAction = 'page_view' | FeatureAction | ServerUsageAction;
 
 export interface DateRange {
   from: Date;

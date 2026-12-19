@@ -14,6 +14,7 @@ export function CopyButton({
   copiedLabel = 'Copied',
   unavailableLabel = 'Select text',
   feedbackLabel,
+  onCopied,
   unavailableAnnouncement = 'Clipboard unavailable; select the value manually',
   disabled = false,
   className,
@@ -24,11 +25,12 @@ export function CopyButton({
   copiedLabel?: string;
   unavailableLabel?: string;
   feedbackLabel?: string;
+  onCopied?: () => void;
   unavailableAnnouncement?: string;
   disabled?: boolean;
   className?: string;
 }) {
-  const { state, copy } = useCopyFeedback(value);
+  const { state, copy } = useCopyFeedback(value, onCopied);
   const bubbles: Record<CopyState, ReactNode> = {
     idle: null,
     copied: copiedLabel,

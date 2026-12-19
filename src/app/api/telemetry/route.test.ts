@@ -107,3 +107,17 @@ test('POST /api/telemetry refuses forged, malformed and oversized bodies with 40
   expect(getSessionCharacterIdMock).not.toHaveBeenCalled();
   expect(afterMock).not.toHaveBeenCalled();
 });
+
+test('feature actions allow only a browser UUID and never look up a character', async () => {
+  resetMocks();
+  const metadata = { visitor_id: '1b1b0772-33a8-409d-99a2-9b6739e9ea34' };
+  const action = 'multibuy_copied';
+  for (const bad of [{ ...metadata, clipboard: 'private' }, { visitor_id: 'invalid' }]) {
+    expect((await POST(postJson(ROUTE, { action, metadata: bad }))).status).toBe(400);
+  }
+  expect(afterMock).not.toHaveBeenCalled();
+  expect((await POST(postJson(ROUTE, { action, metadata }))).status).toBe(204);
+  await afterMock.mock.calls[0]![0]();
+  expect(getSessionCharacterIdMock).not.toHaveBeenCalled();
+  expect(logUsageEventMock).toHaveBeenCalledExactlyOnceWith({ action, metadata, characterId: null });
+});

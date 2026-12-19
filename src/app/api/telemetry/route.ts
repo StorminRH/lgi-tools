@@ -42,7 +42,7 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   emitUsageEvent('telemetry', async () => ({
     action: parsed.data.action,
-    characterId: await getSessionCharacterId(),
+    characterId: parsed.data.action === 'page_view' ? await getSessionCharacterId() : null,
     metadata: safeMetadata,
   }));
 
