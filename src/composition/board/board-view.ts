@@ -1,5 +1,5 @@
 import { after } from 'next/server';
-import { type EsiStoreKey, isDueFor } from '@/data/esi-store';
+import { isExpired, storedExpiries } from '@/data/esi-store';
 import { sheetDueKeys } from '@/features/character-sheet/keys';
 import { getCharacterSheets, readSheetRow } from '@/features/character-sheet/queries';
 import { jobsDueKeys } from '@/features/industry-jobs/keys';
@@ -97,37 +97,67 @@ export async function recordNetWorthSnapshot(userId: string, now = new Date()): 
   await seedUnpricedTypes(valuation.unseeded);
 }
 
+// All four datasets are personal. Corporation refusal keys belong to the
+// separate corporation views and must never enter this plan.
+const datasets = [
+  { name: 'skills', keys: skillsDueKeys, refresh: refreshSkillsOnView },
+  { name: 'jobs', keys: jobsDueKeys, refresh: refreshJobsOnView },
+  { name: 'sheet', keys: sheetDueKeys, refresh: refreshCharacterSheetsOnView },
+  { name: 'assets', keys: characterAssetsDueKeys, refresh: refreshCharacterAssetsOnView },
+];
+
+type Dataset = (typeof datasets)[number];
+
 export function refreshBoardDatasets(userId: string): Promise<unknown> {
-  return Promise.allSettled([
-    refreshSkillsOnView(userId),
-    refreshJobsOnView(userId),
-    refreshCharacterSheetsOnView(userId),
-    refreshCharacterAssetsOnView(userId),
-  ]);
+  return refreshPlan(userId, datasets);
 }
 
-/** The stored answers the four board refreshes would check, so the board says `refreshing` exactly when one of them will reach ESI. */
-function boardDueKeys(owners: readonly EnumeratedOwner[]): EsiStoreKey[] {
-  return [
-    ...skillsDueKeys(owners),
-    ...jobsDueKeys(owners),
-    ...sheetDueKeys(owners),
-    ...characterAssetsDueKeys(owners),
-  ];
+function refreshPlan(userId: string, plan: Dataset[]): Promise<unknown> {
+  return Promise.allSettled(plan.map((dataset) => dataset.refresh(userId)));
 }
 
-/**
- * Serves net worth from the recorded days only: the view refreshes the pilots' datasets behind their
- * freshness gates but never values or records them, so nothing prices on view.
- */
-export async function getBoardForUserOnView(userId: string): Promise<BoardResponse> {
-  const linked = await listLinkedCharacters(userId);
-  const raws = await readRaws(linked);
-  after(() => refreshBoardDatasets(userId));
-  const [names, history, refreshing] = await Promise.all([
-    resolveNameBook(collectNameIds(raws)),
-    getNetWorthHistory(userId),
-    isDueFor(userId, boardDueKeys(charactersWithHealth(linked))),
+async function planRefresh(owners: readonly EnumeratedOwner[]): Promise<Dataset[]> {
+  const groups = datasets.map(({ keys }) => keys(owners));
+  const expiries = await storedExpiries(groups.flat());
+  const now = Date.now();
+  let offset = 0;
+  return datasets.filter((_, i) => {
+    const keys = groups[i]!;
+    const start = offset;
+    offset += keys.length;
+    return keys.some((_, j) => isExpired(expiries[start + j] ?? null, now));
+  });
+}
+
+export interface BoardMetrics {
+  rosterMs?: number;
+  datasetsMs?: number;
+  namesMs?: number;
+  historyMs?: number;
+  freshnessMs?: number;
+  dueDatasets?: string[];
+}
+
+/** Independent reads overlap. Each duration is wall time, not additive CPU time. */
+export async function getBoardForUserOnView(userId: string, metrics: BoardMetrics = {}): Promise<BoardResponse> {
+  async function timed<T>(key: Exclude<keyof BoardMetrics, 'dueDatasets'>, read: () => Promise<T>): Promise<T> {
+    const start = performance.now();
+    try {
+      return await read();
+    } finally {
+      metrics[key] = Math.round(performance.now() - start);
+    }
+  }
+
+  const linked = await timed('rosterMs', () => listLinkedCharacters(userId));
+  const [[raws, names], history, plan] = await Promise.all([
+    timed('datasetsMs', () => readRaws(linked)).then(async (rows) =>
+      [rows, await timed('namesMs', () => resolveNameBook(collectNameIds(rows)))] as const),
+    timed('historyMs', () => getNetWorthHistory(userId)),
+    timed('freshnessMs', () => planRefresh(charactersWithHealth(linked))),
   ]);
+  metrics.dueDatasets = plan.map(({ name }) => name);
+  const refreshing = plan.length > 0;
+  if (refreshing) after(() => refreshPlan(userId, plan));
   return { ...assembleBoard(raws, names, Date.now(), history.map(toHistoryDay)), refreshing };
 }

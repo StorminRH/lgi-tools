@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { EVE_SCOPES } from '@/config/eve-scopes';
+import * as store from '@/data/esi-store';
 import { commitWithWrite } from '@/data/esi-store';
 import {
   createDbTestHarness,
@@ -346,6 +347,28 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     expect(board.characters.map((c) => c.characterId)).toEqual([AUREL, BRAM, ILYANA]);
     expect(mocks.after).toHaveBeenCalledTimes(1);
     expect(mocks.resolveEntityNames).toHaveBeenCalledWith([CALDARI_NAVY, 1000086, ALLIANCE, AMARR_ORIS], { interactive: true });
+  });
+
+  it('does no background work for fresh keys and schedules just the expired dataset', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries');
+    try {
+      for (const stale of [false, true]) {
+        mocks.after.mockClear();
+        const metrics = {};
+        expiry.mockImplementationOnce(async (keys) => keys.map((key) =>
+          stale && key.route === '/characters/{character_id}/skills/' ? null : Date.now() + 60_000));
+        const board = await getBoardForUserOnView(USER_ID, metrics);
+        expect(board.refreshing).toBe(stale);
+        expect(mocks.after).toHaveBeenCalledTimes(stale ? 1 : 0);
+        expect(metrics).toMatchObject({
+          dueDatasets: stale ? ['skills'] : [],
+          historyMs: expect.any(Number),
+          freshnessMs: expect.any(Number),
+        });
+      }
+    } finally {
+      expiry.mockRestore();
+    }
   });
 
   it('names every section of a fully synced character from the SDE, the sheet and the names resolver', async () => {
