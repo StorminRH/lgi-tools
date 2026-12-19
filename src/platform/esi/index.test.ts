@@ -68,7 +68,7 @@ describe('esiFetch', () => {
     vi.useRealTimers();
   });
 
-  it('reports a dispatch that got no answer to the scoreboard before rethrowing', async () => {
+  it('reports a dispatch that got no answer to the scoreboard, but not a request its own caller cancelled', async () => {
     const report = vi.fn().mockResolvedValue(undefined);
     __setScoreboardForTests({
       preDispatch: vi.fn().mockResolvedValue({ effectiveRemaining: 100, blockedRetryAfter: null }),
@@ -80,16 +80,8 @@ describe('esiFetch', () => {
 
     await expect(esiFetch(TEST_URL)).rejects.toThrow('socket hang up');
     expect(report).toHaveBeenCalledWith(expect.objectContaining({ url: TEST_URL, status: 0 }));
-  });
 
-  it('does not report a request its own caller cancelled', async () => {
-    const report = vi.fn().mockResolvedValue(undefined);
-    __setScoreboardForTests({
-      preDispatch: vi.fn().mockResolvedValue({ effectiveRemaining: 100, blockedRetryAfter: null }),
-      budgetSnapshot: vi.fn(),
-      availabilitySnapshot: vi.fn(),
-      report,
-    });
+    report.mockClear();
     const caller = new AbortController();
     fetchSpy.mockImplementationOnce(async () => {
       caller.abort();

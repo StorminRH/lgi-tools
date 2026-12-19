@@ -148,20 +148,27 @@ test('splits more than 1000 ids into separate POSTs', async () => {
   expect(h.esiFetch.mock.calls.map(([, init]) => posted(init as RequestInit).length)).toEqual([1000, 1]);
 });
 
-test('asks ESI when stored names are unavailable', async () => {
+test('answers from ESI when stored names can be neither read nor written', async () => {
   fresh();
   h.readStored.mockRejectedValue(new Error('db down'));
+  h.store.mockRejectedValue(new Error('db down'));
   h.esiFetch.mockImplementation(esiKnowing(new Set([1, 2])));
 
   await expect(resolveEntityNames([1, 2])).resolves.toEqual({ '1': 'Pilot 1', '2': 'Pilot 2' });
   expect(h.esiFetch).toHaveBeenCalledOnce();
 });
 
-test('remembers nothing from an outage', async () => {
+test('remembers nothing from an outage and serves an older stored name meanwhile', async () => {
   fresh();
   h.esiFetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
-
   await expect(resolveEntityNames([1, 2])).resolves.toEqual({});
+  expect(h.store).not.toHaveBeenCalled();
+
+  h.readStored.mockResolvedValue(new Map([
+    [1, { name: 'Old Name', category: 'corporation', resolvedAt: new Date(Date.now() - 20 * DAY) }],
+  ]));
+  h.esiFetch.mockReset().mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await expect(resolveEntityNames([1, 2])).resolves.toEqual({ '1': 'Old Name' });
   expect(h.store).not.toHaveBeenCalled();
 });
 
@@ -181,25 +188,6 @@ test('reports which ids ESI could not answer this time, apart from ids it does n
   // 3 falls back to its stored name; only 2 is left to ask for again.
   expect(outcome).toEqual({ names: { '3': 'Old Name' }, pending: [2] });
   expect(storedRows()).toEqual([{ id: 1, name: null, category: null }]);
-});
-
-test('serves an older stored name when ESI cannot answer for it now', async () => {
-  fresh();
-  h.readStored.mockResolvedValue(new Map([
-    [1, { name: 'Old Name', category: 'corporation', resolvedAt: new Date(Date.now() - 20 * DAY) }],
-  ]));
-  h.esiFetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
-
-  await expect(resolveEntityNames([1, 2])).resolves.toEqual({ '1': 'Old Name' });
-  await expect(resolveEntityNamesStrict([1])).rejects.toThrow();
-});
-
-test('still answers when the names cannot be stored', async () => {
-  fresh();
-  h.store.mockRejectedValue(new Error('db down'));
-  h.esiFetch.mockImplementation(esiKnowing(new Set([1])));
-
-  await expect(resolveEntityNames([1])).resolves.toEqual({ '1': 'Pilot 1' });
 });
 
 test('strict resolution throws for a malformed body, an empty answer, any unnamed id, and an outage, then recovers', async () => {

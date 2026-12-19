@@ -1,75 +1,49 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, test, vi } from 'vitest';
 import { settle } from '@/lib/__tests__/hook-runtime';
 import { mapByIdDroppingNulls, mapConcurrent, runUntilDeadline } from './fan-out';
 
-describe('mapByIdDroppingNulls', () => {
-  it('keeps only the ids whose getter returns non-null, keyed by id', async () => {
-    const map = await mapByIdDroppingNulls([1, 2, 3], async (id) =>
-      id === 2 ? null : { value: id * 10 },
-    );
+test('mapByIdDroppingNulls keys each non-null answer by id, dropping only null, and an empty map when nothing answers', async () => {
+  const map = await mapByIdDroppingNulls([1, 2, 3], async (id) => (id === 2 ? null : { value: id * 10 }));
+  expect([...map.entries()]).toEqual([
+    [1, { value: 10 }],
+    [3, { value: 30 }],
+  ]);
 
-    expect([...map.entries()]).toEqual([
-      [1, { value: 10 }],
-      [3, { value: 30 }],
-    ]);
-    expect(map.has(2)).toBe(false);
-  });
+  const falsy = await mapByIdDroppingNulls<number | string | never[]>([1, 2, 3], async (id) =>
+    id === 1 ? 0 : id === 2 ? '' : [],
+  );
+  expect([...falsy.entries()]).toEqual([
+    [1, 0],
+    [2, ''],
+    [3, []],
+  ]);
 
-  it('returns an empty map for no ids', async () => {
-    const map = await mapByIdDroppingNulls([], async () => ({ value: 1 }));
-    expect(map.size).toBe(0);
-  });
+  expect((await mapByIdDroppingNulls([], async () => ({ value: 1 }))).size).toBe(0);
+  expect((await mapByIdDroppingNulls([1, 2], async () => null)).size).toBe(0);
+});
 
-  it('returns an empty map when every owner is unsynced (all null)', async () => {
-    const map = await mapByIdDroppingNulls([1, 2], async () => null);
-    expect(map.size).toBe(0);
-  });
-
-  it('keeps a falsy-but-non-null value (0, empty string) — only null is dropped', async () => {
-    const map = await mapByIdDroppingNulls<number>([1, 2], async (id) => (id === 1 ? 0 : 5));
-    expect(map.get(1)).toBe(0);
-    expect(map.get(2)).toBe(5);
-  });
-
-  it('keeps every entry of a non-nullable getter, an empty list included, over readonly ids', async () => {
-    const ids: readonly number[] = [7, 8];
-    const map = await mapByIdDroppingNulls(ids, async (id) => (id === 7 ? [] : ['row']));
-    expect([...map.entries()]).toEqual([
-      [7, []],
-      [8, ['row']],
-    ]);
-  });
-
-  it('runs the getters concurrently (Promise.all), not sequentially', async () => {
+test('mapByIdDroppingNulls runs every getter at once, or at most `limit` in flight when a limit is given', async () => {
+  const tracked = (wait: () => Promise<unknown>) => {
     let active = 0;
-    let maxActive = 0;
-    await mapByIdDroppingNulls([1, 2, 3], async (id) => {
+    let peak = 0;
+    const getter = async (id: number) => {
       active += 1;
-      maxActive = Math.max(maxActive, active);
-      await Promise.resolve();
+      peak = Math.max(peak, active);
+      await wait();
       active -= 1;
-      return { value: id };
-    });
-    expect(maxActive).toBeGreaterThan(1);
-  });
+      return id === 3 ? null : { value: id };
+    };
+    return { getter, peak: () => peak };
+  };
 
-  it('keeps at most `limit` getters in flight when a limit is given, still keyed by id', async () => {
-    let active = 0;
-    let maxActive = 0;
-    const map = await mapByIdDroppingNulls(
-      [1, 2, 3, 4, 5],
-      async (id) => {
-        active += 1;
-        maxActive = Math.max(maxActive, active);
-        await new Promise((resolve) => setTimeout(resolve, 1));
-        active -= 1;
-        return id === 3 ? null : { value: id };
-      },
-      2,
-    );
-    expect([...map.keys()]).toEqual([1, 2, 4, 5]);
-    expect(maxActive).toBe(2);
-  });
+  const unbounded = tracked(() => Promise.resolve());
+  await mapByIdDroppingNulls([1, 2, 4], unbounded.getter);
+  expect(unbounded.peak()).toBe(3);
+
+  const bounded = tracked(() => new Promise((resolve) => setTimeout(resolve, 1)));
+  const map = await mapByIdDroppingNulls([1, 2, 3, 4, 5], bounded.getter, 2);
+  expect([...map.keys()]).toEqual([1, 2, 4, 5]);
+  expect(bounded.peak()).toBe(2);
 });
 
 /** A worker whose calls stay in flight until the test settles each one by index. */
