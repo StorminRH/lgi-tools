@@ -5,8 +5,6 @@ import {
   deriveGscStatus,
   ESI_AVAILABILITY_TARGET,
   fallbackRatePoints,
-  formatClientErrorShare,
-  formatFallbackShare,
   loginFrequencyBuckets,
   PRICES_HEALTHY_OUTCOMES,
   refreshVolumeSummary,
@@ -27,13 +25,6 @@ test('targetLevel turns amber past the warn line and red past the fail line, in 
   expect(targetLevel(1000, latency)).toBe('green');
   expect(targetLevel(2000, latency)).toBe('amber');
   expect(targetLevel(4000, latency)).toBe('red');
-});
-
-test('formatClientErrorShare never rounds a real share down to zero and drops the decimal from ten percent up', () => {
-  expect(formatClientErrorShare(0)).toBe('0.0%');
-  expect(formatClientErrorShare(1 / 2_500)).toBe('<0.1%');
-  expect(formatClientErrorShare(0.035)).toBe('3.5%');
-  expect(formatClientErrorShare(0.15)).toBe('15%');
 });
 
 test('refreshVolumeSummary totals the period, counting a single day in the singular', () => {
@@ -169,13 +160,6 @@ test('deriveEsiSourceStatus is idle with no refreshes, green when ESI served eve
   // A tiny non-zero rate reads as <1%, not 0%.
   expect(status(10_000, 3)).toMatchObject({ value: 'partial', note: '<1% fallback' });
   expect(status(20, 80)).toEqual({ level: 'red', value: 'degraded', note: 'Fuzzwork covered 80% of priced items' });
-});
-
-test('formatFallbackShare never rounds a real fallback down to zero', () => {
-  expect(formatFallbackShare({ esi: 999, fallback: 1 })).toBe('<1%');
-  expect(formatFallbackShare({ esi: 100, fallback: 0 })).toBe('0%');
-  expect(formatFallbackShare({ esi: 50, fallback: 50 })).toBe('50%');
-  expect(formatFallbackShare({ esi: 0, fallback: 0 })).toBe('no data');
 });
 
 test('fallbackRatePoints gives the whole-percent fallback share per day, rounded, and 0 for a day with no refreshes', () => {

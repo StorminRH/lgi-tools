@@ -3,6 +3,7 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db, runAtomically } from '@/db';
 import { directDatabase } from '@/db/direct-database';
 import { chunk } from '@/lib/array';
+import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import type { AnyPgDb } from '@/lib/db-types';
 import { excluded, excludedSet, proposedRowsWhere } from '@/lib/db-upsert';
 import type { EsiRoute } from '@/lib/esi-datasets/routes';
@@ -56,10 +57,8 @@ function toStoredRow(row: SelectedRow): StoredRow {
 export async function readStoredRows(keys: readonly EsiStoreKey[]): Promise<(StoredRow | null)[]> {
   if (keys.length === 0) return [];
   const identities = keys.map(rowIdentity);
-  const rows = await db
-    .select()
-    .from(esiResponses)
-    .where(or(...identities.map(identityWhere)));
+  const filter = or(...identities.map(identityWhere));
+  const rows = await withColdStartRetry(() => db.select().from(esiResponses).where(filter));
   const byIdentity = new Map(rows.map((row) => [identityText(row), toStoredRow(row)] as const));
   return identities.map((identity) => byIdentity.get(identityText(identity)) ?? null);
 }

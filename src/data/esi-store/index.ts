@@ -103,7 +103,7 @@ function unchangedRow(row: StoredRow | null): StoredUnchanged {
 }
 
 /** The ETags to send back, every page's for a paged read; none when the route or this call is unconditional. */
-function heldEtags(declaration: EsiRouteDeclaration, row: StoredRow | null, conditional: boolean | undefined): string[] {
+function heldEtags(declaration: EsiRouteDeclaration, row: StoredRow | null, conditional?: boolean): string[] {
   if (declaration.conditional === false || conditional === false) return [];
   return [...(row?.etags ?? [])];
 }
@@ -195,7 +195,7 @@ function fetchOptions(interactive: boolean | undefined): EsiFetchOptions | undef
  */
 async function callPublic<T>(call: PublicCall, init: StoredFetchInit<T>, checkedAt: number): Promise<PublicAnswer<T>> {
   const { key, declaration, row } = call;
-  const [etag] = heldEtags(declaration, row, init.conditional);
+  const [etag] = heldEtags(declaration, row);
   const headers: Record<string, string> = etag === undefined ? {} : { 'If-None-Match': etag };
   const res = await esiFetch(esiUrl(resolvePath(key)), { headers }, fetchOptions(init.interactive));
   logAnswer(key, res.status, res.headers.get('x-esi-cache-status'));
@@ -247,7 +247,7 @@ async function fanOut<T>(calls: readonly PublicCall[], init: StoredManyInit<T>, 
 export async function fetchStoredMany<T>(keys: readonly EsiStoreKey[], init: StoredManyInit<T>): Promise<StoredManyAnswer<T>[]> {
   if (keys.length === 0) return [];
   const declarations = keys.map(storedDeclaration);
-  const rows = await readStoredRows(keys);
+  const rows = init.transient ? keys.map(() => null) : await readStoredRows(keys);
   const checkedAt = Date.now();
   const due = keys.flatMap((_key, i) => (isExpired(rows[i]?.expiresAt ?? null, checkedAt) ? [i] : []));
   const answers: StoredManyAnswer<T>[] = rows.map(unchangedRow);
@@ -258,7 +258,7 @@ export async function fetchStoredMany<T>(keys: readonly EsiStoreKey[], init: Sto
     answers[i] = settled[n]!.answer;
   });
   const unchangedRecords = settled.flatMap((call) => (call.unchanged === undefined ? [] : [call.unchanged]));
-  if (unchangedRecords.length > 0) await recordUnchangedMany(unchangedRecords);
+  if (!init.transient && unchangedRecords.length > 0) await recordUnchangedMany(unchangedRecords);
   return answers;
 }
 

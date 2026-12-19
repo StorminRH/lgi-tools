@@ -10,7 +10,7 @@ import {
 } from './proof-kit';
 
 describe(`generated-chain properties over the ${PROOF_CORPUS.length}-chain seeded corpus`, () => {
-  it(`keeps every pairwise distance ≥ minSeparation (${DEFAULT_LAYOUT_CONFIG.minSeparation}) across all ${PROOF_CORPUS.length} corpus chains`, async () => {
+  it(`keeps every pairwise distance ≥ minSeparation (${DEFAULT_LAYOUT_CONFIG.minSeparation}) and confines every crossing to loop-closing edges across all ${PROOF_CORPUS.length} corpus chains`, async () => {
     for (const entry of PROOF_CORPUS) {
       const chain = generateChain(entry);
       const positions = await compassKernel(chain, DEFAULT_LAYOUT_CONFIG);
@@ -19,16 +19,8 @@ describe(`generated-chain properties over the ${PROOF_CORPUS.length}-chain seede
         separationViolations(positions, DEFAULT_LAYOUT_CONFIG.minSeparation),
         `seed ${entry.seed} n=${entry.size} produced overlapping nodes`,
       ).toEqual([]);
-    }
-  });
-
-  it(`confines every edge crossing to loop-closing edges under the shipped default across all ${PROOF_CORPUS.length} corpus chains`, async () => {
-    for (const entry of PROOF_CORPUS) {
-      const chain = generateChain(entry);
-      const positions = await compassKernel(chain, DEFAULT_LAYOUT_CONFIG);
-      const report = crossingReport(chain, positions);
       expect(
-        report.treeTreeCrossings,
+        crossingReport(chain, positions).treeTreeCrossings,
         `seed ${entry.seed} n=${entry.size} crossed spanning-tree edges`,
       ).toBe(0);
     }

@@ -93,19 +93,7 @@ test('omits the body for a request-less endpoint and attaches the Vercel bypass 
   }, undefined);
 });
 
-test('substitutes path params into the URL instead of sending the [segment] template', async () => {
-  fetchWithTimeout.mockResolvedValue(Response.json({ accessToken: 'fresh' }));
-
-  await expect(
-    serviceFetch(pathParamEndpoint, { ...init, params: { characterId: 42 } }),
-  ).resolves.toEqual({ ok: true, status: 200, data: { accessToken: 'fresh' } });
-  expect(fetchWithTimeout).toHaveBeenCalledWith('https://app.test/api/internal/test-status/42', {
-    method: 'GET',
-    headers: { Authorization: 'Bearer service-secret' },
-  }, undefined);
-});
-
-test('appFetch sends no Authorization header but keeps the Vercel bypass header when set', async () => {
+test('appFetch substitutes path params and sends no Authorization header but keeps the Vercel bypass header when set', async () => {
   vi.stubEnv('VERCEL_AUTOMATION_BYPASS_SECRET', 'bypass-secret');
   fetchWithTimeout.mockResolvedValue(Response.json({ accessToken: 'fresh' }));
 

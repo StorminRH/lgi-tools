@@ -9,6 +9,8 @@ vi.mock('./source', () => ({
 }));
 vi.mock('@/data/esi-store', () => ({ recordMetas: (...args: unknown[]) => recordMetasMock(...args) }));
 
+import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
+import { refreshStalePrices } from './cache';
 import { priceKey } from './keys';
 import { persistPrices, refreshPrices } from './ingest';
 
@@ -61,6 +63,30 @@ describe('refreshPrices — source mix (3.0.10 O-1)', () => {
     const [rows] = db.insert.mock.results[0]!.value.values.mock.calls[0]!;
     expect(rows.map((r: { typeId: number; staleAfter: Date; updatedAt: Date }) => [r.typeId, r.staleAfter.getTime() === EXPIRES || r.staleAfter === r.updatedAt])).toEqual([[1, true], [2, true], [3, true]]);
     expect(recordMetasMock).toHaveBeenCalledWith([META, { ...META, key: priceKey(2) }]);
+  });
+
+  it('reconnects on either side of the price write without repeating the sweep', async () => {
+    const closed = Object.assign(new Error('socket closed'), { code: 'CONNECTION_CLOSED' });
+    const where = vi.fn().mockRejectedValueOnce(closed).mockResolvedValue([{ typeId: 1 }]);
+    const limit = vi.fn().mockRejectedValueOnce(closed).mockResolvedValue([{ updatedAt: new Date(EXPIRES) }]);
+    const db = { ...fakeDb(), select: () => ({ from: () => ({ where, orderBy: () => ({ limit }) }) }) };
+    fetchPricesFromSourceMock.mockResolvedValue({
+      prices: [row(1, 'esi')], budgetExhausted: false, metaByType: new Map([[1, META]]),
+    });
+
+    const warnings = silenceConsolePrefixes('warn', ['[neon-cold-start-retry]']);
+    vi.useFakeTimers();
+    try {
+      const result = refreshStalePrices(db as never);
+      await vi.runAllTimersAsync();
+      await expect(result).resolves.toMatchObject({ status: 'refreshed', lastUpdatedAt: new Date(EXPIRES) });
+      expect(fetchPricesFromSourceMock).toHaveBeenCalledOnce();
+      expect(db.insert).toHaveBeenCalledOnce();
+      expect(recordMetasMock).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+      warnings.mockRestore();
+    }
   });
 
   it('zeroes the mix on empty input without calling the source', async () => {

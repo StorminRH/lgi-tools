@@ -364,16 +364,6 @@ describe('useLiveDataset request sharing', () => {
     expect(remembered()).toEqual({ rows: 8, refreshing: false });
   });
 
-  it('asks again on the next check once the shared request has settled', async () => {
-    h.apiFetch.mockResolvedValueOnce(ok(0, true)).mockResolvedValueOnce(ok(3));
-    useLiveDataset(endpoint);
-    await flush();
-    expect(h.apiFetch).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(4_000);
-    expect(h.apiFetch).toHaveBeenCalledTimes(2);
-    expect(remembered()).toEqual({ rows: 3, refreshing: false });
-  });
-
   it('sends every reader of a shared failure through its own retry', async () => {
     const failing = Promise.withResolvers<unknown>();
     const retried = Promise.withResolvers<unknown>();

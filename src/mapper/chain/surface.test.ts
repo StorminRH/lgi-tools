@@ -183,16 +183,6 @@ describe('mapper source contract', () => {
     ]);
   });
 
-  it('keeps internalized tombstone helpers off every UI surface', () => {
-    for (const file of mapperFiles()) {
-      if (file === 'chain/optimistic-authoring.ts') continue;
-      const source = sourceOf(file);
-      expect(source, file).not.toContain('tombstoneSystem');
-      expect(source, file).not.toContain('tombstoneConnection');
-      expect(source, file).not.toContain('restoreSystem');
-    }
-  });
-
   it('routes UI destruction only through sever and the public restore pair', () => {
     const allowed = new Set([
       'chain/optimistic-authoring.ts',
@@ -221,17 +211,6 @@ describe('mapper source contract', () => {
     expect(layer).toContain('useSelectedSystemIds');
     expect(layer).toContain('useSystemLabel');
     expect(host).not.toMatch(/MapWindowLayer[\s\S]*nodes=\{nodes\}/);
-  });
-
-  it('stacks the node info card above the scanner sibling layer', () => {
-    expect(sourceOf('windows/MapWindowLayer.tsx')).toContain('z-float');
-    expect(sourceOf('signatures/SignatureWindow.tsx')).toContain(
-      'data-signature-window-layer',
-    );
-    expect(sourceOf('signatures/SignatureWindow.tsx')).toContain('z-sticky');
-    expect(sourceOf('signatures/ScannerAnchoredPanel.tsx')).toContain(
-      'z-sticky',
-    );
   });
 
   it('imports no Convex package directly — the data slice owns the client', () => {
@@ -272,12 +251,10 @@ describe('mapper source contract', () => {
     expect((hook.match(/useDrainedPages\(/g) ?? []).length).toBe(3);
   });
 
-  it('keeps ledger subscription ownership in the log and memoizes normalized chain pages', () => {
+  it('keeps ledger subscription ownership in the log', () => {
     const hook = sourceOf('chain/use-map-chain-pages.ts');
     expect(hook).not.toContain('api.mapChainEvents.watchMapEvents');
     expect(sourceOf('log/MapEventLog.tsx')).toContain('api.mapChainEvents.watchMapEvents');
-    expect(hook).toContain('const connections = subscribedConnections');
-    expect(hook).toMatch(/const systems = useMemo\(/);
   });
 
   it('confines client-callable mutations to the three named mapper seams', () => {

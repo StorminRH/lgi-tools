@@ -361,6 +361,9 @@ describe.skipIf(!harness.reachable)('admin-user queries (real Postgres)', () => 
     expect(runners.runBeforeCharacterUnlink).toHaveBeenCalledWith({
       userId: SOURCE_ID, characterId: MOVED_CHAR,
     });
+    expect(runners.runAfterCharacterUnlink).toHaveBeenCalledWith({
+      userId: SOURCE_ID, characterId: MOVED_CHAR, mapIds: [],
+    });
     expect(runners.runBeforeUserDelete).toHaveBeenCalledWith(SOURCE_ID);
     expect(runners.runAfterCharacterLinkChanged).toHaveBeenCalledWith({
       userId: SOURCE_ID,
