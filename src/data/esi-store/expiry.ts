@@ -20,7 +20,7 @@ export function isExpired(expiresAt: number | null, now: number): boolean {
 }
 
 /** The earliest expiry over a set of rows: null when any row is missing or has none, since that key is due. */
-export function earliestExpiry(rows: readonly (StoredRow | null)[]): number | null {
+export function earliestExpiry(rows: readonly (Pick<StoredRow, 'expiresAt'> | null)[]): number | null {
   let earliest: number | null = null;
   for (const row of rows) {
     if (row === null || row.expiresAt === null) return null;

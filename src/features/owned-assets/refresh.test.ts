@@ -43,7 +43,6 @@ describe('refreshOwnedAssetsForUser — character path', () => {
   it('fetches and saves a stale owner, aggregating + dropping item_id via the projection', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1)]),
-      readSyncState: vi.fn(async () => null),
       read: vi.fn(
         async (): Promise<PagedOwnerReadResult> => ({
           kind: 'fresh',
@@ -68,7 +67,6 @@ describe('refreshOwnedAssetsForUser — character path', () => {
   it('only stamps freshness on an unchanged answer (no row rewrite)', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1)]),
-      readSyncState: vi.fn(async () => ({ lastRefreshedAt: null })),
       read: vi.fn(async (): Promise<PagedOwnerReadResult> => ({ kind: 'unchanged' })),
     });
 
@@ -82,7 +80,6 @@ describe('refreshOwnedAssetsForUser — character path', () => {
   it('refreshes several stale character owners (the parallel pass saves each one)', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1), ownerFixture(2), ownerFixture(3)]),
-      readSyncState: vi.fn(async () => null),
       read: vi.fn(
         async (): Promise<PagedOwnerReadResult> => ({
           kind: 'fresh',
@@ -110,7 +107,6 @@ describe('refreshOwnedAssetsForUser — character path', () => {
     await refreshOwnedAssetsForUser(port, 'u1');
 
     expect(port.isDue).not.toHaveBeenCalled();
-    expect(port.readSyncState).not.toHaveBeenCalled();
     expect(port.read).not.toHaveBeenCalled();
   });
 });
@@ -120,7 +116,6 @@ describe('refreshOwnedAssetsForUser — corporation path', () => {
     const members = [ownerFixture(1, { corporationId: 5000 }), ownerFixture(2, { corporationId: 5000 })];
     const port = makePort({
       listCharacters: vi.fn(async () => members),
-      readSyncState: vi.fn(async () => null),
       vendToken: vi.fn(async (id: number) => `token-${id}`),
       readRoles: vi.fn(async (id: number) => (id === 2 ? ['Director'] : ['Accountant'])),
       read: vi.fn(
@@ -145,7 +140,6 @@ describe('refreshOwnedAssetsForUser — corporation path', () => {
   it('skips a corp gracefully when no member holds the Director role', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1, { corporationId: 5000 })]),
-      readSyncState: vi.fn(async () => null),
       readRoles: vi.fn(async () => ['Accountant']),
     });
 
@@ -172,7 +166,6 @@ describe('refreshCharacterOwnedAssetsForUser — the board variant', () => {
   it('refreshes personal hangars and never reads roles or corporation assets, even for a Director', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1, { corporationId: 5000 }), ownerFixture(2, { corporationId: 5000 })]),
-      readSyncState: vi.fn(async () => null),
       vendToken: vi.fn(async (id: number) => `token-${id}`),
       readRoles: vi.fn(async () => ['Director']),
       read: vi.fn(

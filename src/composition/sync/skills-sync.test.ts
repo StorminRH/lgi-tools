@@ -17,7 +17,6 @@ vi.mock('@/platform/auth/linked-characters', () => ({
 vi.mock('@/features/skill-queue/queries', () => ({
   getCharacterSkillLevels: h.getCharacterSkillLevels,
   getSkillLevelsForCharacters: h.getSkillLevelsForCharacters,
-  readCharacterSyncState: vi.fn(),
   saveCharacterSkills: vi.fn(),
   stampCharacterFresh: vi.fn(),
 }));
@@ -66,4 +65,12 @@ test('one character\'s levels come back only for an owned id, checked without re
   expect(h.getCharacterSkillLevels).toHaveBeenCalledExactlyOnceWith(100);
   expect(h.after).toHaveBeenCalledOnce();
   expect(h.listLinkedCharacters).not.toHaveBeenCalled();
+});
+
+test('a fresh roster does not schedule another round of owner checks', async () => {
+  h.listLinkedCharacters.mockResolvedValueOnce([{ characterId: 100 }]);
+  h.getSkillLevelsForCharacters.mockResolvedValueOnce(new Map());
+  h.refreshDue.mockResolvedValueOnce(false);
+  expect((await getSkillLevelsForUserOnView('user-1')).refreshing).toBe(false);
+  expect(h.after).not.toHaveBeenCalled();
 });

@@ -11,7 +11,7 @@ vi.mock('@/composition/corp-access', () => ({ resolveUserCorpAccess: mocks.resol
 vi.mock('@/features/industry-jobs/queries', () => ({
   listCorpJobSyncStates: mocks.listCorpJobSyncStates,
   getCorpJobsForUser: mocks.getCorpJobsForUser,
-  readCorpJobSyncState: vi.fn(), saveCorpJobs: vi.fn(), saveCorpNeedsRole: vi.fn(), stampCorpJobsFresh: vi.fn(),
+  saveCorpJobs: vi.fn(), saveCorpNeedsRole: vi.fn(), stampCorpJobsFresh: vi.fn(),
 }));
 vi.mock('@/features/industry-jobs/corp-refresh', () => ({ refreshCorpJobsForUser: vi.fn() }));
 vi.mock('@/data/eve-data/queries', () => ({ getTypeNameRecord: vi.fn().mockResolvedValue({}) }));

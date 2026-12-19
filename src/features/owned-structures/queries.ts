@@ -7,7 +7,6 @@ import { getSystemFacts } from '@/data/eve-data/character-facts';
 import { systemSecurityClass } from '@/data/eve-data/security';
 import type { AnyPgDb } from '@/lib/db-types';
 import { mapByIdDroppingNulls } from '@/lib/fan-out';
-import type { PagedOwnerSyncState } from '@/platform/owner-sync';
 import type { ParsedCorpStructure } from './esi-projection';
 import { corpStructuresKey } from './keys';
 import { corpStructureRigs, corpStructures, corpStructureSyncs } from './schema';
@@ -39,17 +38,6 @@ export async function getCorpStructures(
   corporationIds: number[],
 ): Promise<Map<number, CorpStructureRow[]>> {
   return mapByIdDroppingNulls(corporationIds, getCorpStructureRows);
-}
-
-export async function readCorpStructureSyncState(
-  corporationId: number,
-): Promise<PagedOwnerSyncState | null> {
-  const rows = await db
-    .select({ lastRefreshedAt: corpStructureSyncs.lastRefreshedAt })
-    .from(corpStructureSyncs)
-    .where(eq(corpStructureSyncs.corporationId, corporationId))
-    .limit(1);
-  return rows[0] ?? null;
 }
 
 export async function listCorpStructureSyncStates(

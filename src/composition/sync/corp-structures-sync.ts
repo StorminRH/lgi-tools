@@ -10,7 +10,6 @@ import {
   getCorpStructureRigs,
   getCorpStructures,
   listCorpStructureSyncStates,
-  readCorpStructureSyncState,
   saveCorpStructures,
   stampCorpStructuresFresh,
 } from '@/features/owned-structures/queries';
@@ -38,7 +37,6 @@ function makeCorpStructuresPort(userId: string): CorpStructuresPort {
     isDue: (corporationId) => isDueFor(userId, [corpStructuresKey(corporationId)]),
     openSession: openReadSession,
     readStructures: (session, corporationId, accessToken) => session.readPaged(corpStructuresKey(corporationId), accessToken),
-    readSyncState: (corporationId) => readCorpStructureSyncState(corporationId),
     saveStructures: (corporationId, rows, etags, tx) => saveCorpStructures(corporationId, rows, etags, tx),
     stampFresh: (corporationId) => stampCorpStructuresFresh(corporationId),
     recordRefusal: (corporationId, expiresAt) => recordRefusalFor(userId, [corpStructuresKey(corporationId)], expiresAt),
