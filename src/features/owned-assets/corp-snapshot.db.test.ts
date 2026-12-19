@@ -134,9 +134,9 @@ describe.skipIf(!harness.reachable)('corporation asset publication and authoriza
     const before = Date.now();
     await save(1, 25, await snapshot(1, 25));
     expect(await storedPageEtags()).toEqual(['division-1']);
-    const [row] = await harness.sql`SELECT last_refreshed_at FROM owned_asset_syncs
+    const [row] = await harness.sql`SELECT extract(epoch from last_refreshed_at) * 1000 AS refreshed_ms FROM owned_asset_syncs
       WHERE owner_type = 'corporation' AND owner_id = ${CORP}`;
-    expect(row?.last_refreshed_at.getTime()).toBeGreaterThanOrEqual(before);
+    expect(Number(row?.refreshed_ms)).toBeGreaterThanOrEqual(before);
   });
 
   it('publishes an empty content set together with the moved container', async () => {
