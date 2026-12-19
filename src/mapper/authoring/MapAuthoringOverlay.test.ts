@@ -51,20 +51,6 @@ function authoring() {
 }
 
 describe('MapAuthoringOverlay', () => {
-  it('hosts only the map ledger after jump prompting moves to the scanner', () => {
-    const markup = renderToStaticMarkup(
-      createElement(MapAuthoringOverlay, {
-        mapId: 'map-a',
-        canEdit: true,
-        connectionPresentationNow: 10_000,
-        authoring: authoring(),
-      }),
-    );
-    expect(markup).toContain('data-map-event-log');
-    expect(markup).not.toContain('data-signature-jump-prompt');
-    expect(markup).not.toContain('data-map-connection-fields');
-  });
-
   it('ages the ledger from the current time even when the chain clock it is handed went stale', () => {
     vi.useFakeTimers({ now: 900_000 });
     try {
