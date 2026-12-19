@@ -9,7 +9,6 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@/data/eve-data/meta', () => ({ getCachedSdeVersion: h.sdeVersion }));
 vi.mock('next/cache', () => ({ cacheLife: h.cacheLife, cacheTag: h.cacheTag }));
-vi.mock('@/lib/neon-cold-start-retry', () => ({ withColdStartRetry: (read: () => unknown) => read() }));
 vi.mock('@/data/esi-store', async () => ({
   ...(await vi.importActual<typeof import('@/data/esi-store/downtime')>('@/data/esi-store/downtime')),
   ...(await vi.importActual<typeof import('@/data/esi-store/expiry')>('@/data/esi-store/expiry')),

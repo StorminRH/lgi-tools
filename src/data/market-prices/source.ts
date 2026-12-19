@@ -162,7 +162,7 @@ interface DumpPage {
  */
 async function fetchDumpPage(page: number, wanted: Set<number>): Promise<{ value: DumpPage; meta: EsiResponseMeta }> {
   const result = await fetchStored(regionDumpKey(page), {
-    conditional: false,
+    transient: true,
     parse: (body, headers): DumpPage => ({
       totalPages: esiPageCount(headers),
       orders: parseEsiOrders(filterRawByWantedType(body, wanted)),
@@ -179,7 +179,20 @@ async function fetchViaEsiRegionDump(
   const wanted = new Set(typeIds);
   const buckets = new Map<number, OrderBucket>();
 
-  const first = await fetchDumpPage(1, wanted);
+  // One extra GET across the whole dump. A stalled page must not replay
+  // completed pages or multiply the timeout by the number of workers.
+  let retried = false;
+  const readPage = async (page: number) => {
+    try {
+      return await fetchDumpPage(page, wanted);
+    } catch (error) {
+      if (retried || !(error instanceof Error) || error.name !== 'TimeoutError') throw error;
+      retried = true;
+      return fetchDumpPage(page, wanted);
+    }
+  };
+
+  const first = await readPage(1);
   const totalPages = first.value.totalPages;
   absorbOrders(first.value.orders, wanted, buckets);
 
@@ -187,7 +200,7 @@ async function fetchViaEsiRegionDump(
     const pages: number[] = [];
     for (let p = 2; p <= totalPages; p++) pages.push(p);
     await mapConcurrent(pages, PAGE_CONCURRENCY, async (page) => {
-      const { value } = await fetchDumpPage(page, wanted);
+      const { value } = await readPage(page);
       absorbOrders(value.orders, wanted, buckets);
     });
   }

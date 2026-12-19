@@ -11,14 +11,13 @@ import { refreshWhStaticsDeclaration } from '../refresh-wh-statics/declaration';
 import { revalueNetWorthDeclaration } from '../revalue-net-worth/declaration';
 
 /**
- * The daily Vercel cron. Pro fires it on the minute, at 12:07 UTC, after
- * CCP's 11:00 downtime and the 11:30 SDE refresh, and off the hour, where
- * CCP asks clients not to spike; running the steps in one invocation keeps
- * their order fixed. Net worth is revalued after the price
- * sweep so it carries the new prices; without new prices there is no revalue,
- * and the board carries yesterday's day. Housekeeping runs last under its own
- * time budget, so a backlog never delays the refreshes. The SDE refresh keeps
- * its own invocation.
+ * Start the batch four minutes after GSC, which starts two minutes after
+ * SDE. This leaves room for the usual runs while avoiding a five-minute
+ * idle gap that can put Neon to sleep as the batch starts. The jobs have
+ * separate invocations, so the schedule alone cannot guarantee ordering.
+ *
+ * Within the batch, only revalue net worth after a price refresh. Otherwise
+ * the board keeps the previous day. Housekeeping runs last on its own budget.
  */
 export const maxDuration = 300;
 
