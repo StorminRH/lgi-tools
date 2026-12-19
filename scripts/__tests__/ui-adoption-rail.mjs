@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createEslintRail } from './__tests__/eslint-rail.mjs';
+import { rail } from './eslint-rail.mjs';
 
-const { messagesFor, expectSyntax } = createEslintRail(import.meta.url);
+const { messagesFor, expectSyntax } = rail;
 const productionProbe = 'src/features/industry-planner/ui-adoption-probe.tsx';
 const previewProbe = 'src/app/(site)/preview/ui-adoption-probe.tsx';
 
