@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import { createEslintRail } from './__tests__/eslint-rail.mjs';
+import { rail } from './eslint-rail.mjs';
 
-const { messagesFor, expectImportHas, expectImportEmpty } = createEslintRail(import.meta.url);
+const { messagesFor, expectImportHas, expectImportEmpty } = rail;
 
 const COMPONENT_PROBE = 'src/features/wormhole-sites/components/schema-rail-probe.tsx';
 const MODULE_PROBE = 'src/features/wormhole-sites/schema-rail-probe.ts';

@@ -110,8 +110,10 @@ browser is connected, run a short scripted Playwright check against the
 local dev server. If neither is possible, say so in the round comment. Never
 skip it silently.
 
-Then run `pnpm verify` through the test-runner subagent (in Codex, give a
-subagent `.claude/agents/test-runner.md`). Before verifying, stop any running
+Run `pnpm verify` through the test-runner subagent (in Codex, give a
+subagent `.claude/agents/test-runner.md`). This covers the pre-push check.
+Reuse a successful full run across review rounds only when the Git tree,
+dependencies, and local test environment are unchanged. Before verifying, stop any running
 `pnpm dev`; it exhausts local Postgres connections. Verify uses the local
 Postgres only, never Neon. If a date or time test fails only locally, compare
 the database timezone (`SHOW timezone`) with CI's UTC before changing code.
@@ -158,8 +160,9 @@ Greptile passes in total: hold and report what Greptile still flags.
 
 ## Verify
 
-After the last round's comment, and only for a head where `pnpm verify`
-passed, dispatch Verify:
+Once `pnpm verify` passes and the round comment is posted, start Verify
+alongside bot review. Reuse an in-progress or successful run for that
+exact head SHA and branch. Otherwise dispatch Verify:
 
 ```
 gh workflow run Verify --ref <head>
@@ -177,6 +180,7 @@ again, hold and report the run URL.
 
 ## Hold, merge, and merge back
 
+Keep the pull request's Testing section current with results and run links.
 When the gates are green, stop. Reply with the pull request URL, head SHA,
 Verify and Coverage health run URLs, and, for promote, Greptile's score.
 

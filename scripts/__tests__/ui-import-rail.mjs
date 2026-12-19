@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createEslintRail } from './__tests__/eslint-rail.mjs';
+import { rail } from './eslint-rail.mjs';
 
 describe('UI package import rail', () => {
-  const { messagesFor } = createEslintRail(import.meta.url);
+  const { messagesFor } = rail;
 
   async function restrictedImportMessages(filePath, packageName) {
     return messagesFor(filePath, `import '${packageName}';`, 'no-restricted-imports');

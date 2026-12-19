@@ -1,15 +1,12 @@
-import { ESLint } from 'eslint';
-import { fileURLToPath } from 'node:url';
+import { rail } from './eslint-rail.mjs';
 import { describe, expect, it } from 'vitest';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
-const eslint = new ESLint({ cwd: root });
 const rule = 'render-clock/no-read';
 
 /** The 1-based lines render-clock reports when `lines` is linted as `file`. */
 async function reportedLines(file, lines) {
-  const [result] = await eslint.lintText(lines.join('\n'), { filePath: `${root}${file}` });
-  return result.messages.filter((message) => message.ruleId === rule).map((message) => message.line);
+  const messages = await rail.messagesFor(file, lines.join('\n'), rule);
+  return messages.map((message) => message.line);
 }
 
 describe('render clock', () => {
