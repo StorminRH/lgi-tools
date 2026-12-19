@@ -572,6 +572,16 @@ const ROUTE_ENTRIES: readonly IdempotencyEntry[] = [
   customStructuresSearchRoute,
   accountActiveCharacterRoute,
   preferencesRoute,
+  mutationRoute({
+    route: 'src/app/api/admin/announcements/route.ts',
+    verdict: 'inherently-idempotent',
+    evidence: 'Only the first post or withdrawal for an expected revision can advance the slot.',
+  }),
+  mutationRoute({
+    route: 'src/app/api/announcements/route.ts',
+    verdict: 'inherently-idempotent',
+    evidence: 'A receipt can only advance once per announcement and account.',
+  }),
   corpSharingRoute,
   corpStructuresRigsRoute,
   customStructuresUpdateRoute,

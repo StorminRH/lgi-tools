@@ -16,6 +16,7 @@ export * from '../features/net-worth/schema';
 export * from '../features/industry-jobs/schema';
 export * from '../data/telemetry/schema';
 export * from '../data/gsc/schema';
+export * from '../data/announcements/schema';
 export * from '../data/preferences/schema';
 export * from '../data/esi-snapshots/schema';
 export * from '../data/esi-store/schema';

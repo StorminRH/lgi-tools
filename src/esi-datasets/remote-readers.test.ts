@@ -31,10 +31,12 @@ const EXPIRY_LIFE = /\bcacheLife\(untilExpires\(/;
 const MAX_LIFE = /\bcacheLife\('max'\)/;
 
 /** Dataset tags that every write of the dataset clears, so an aggregate under one may live until the clear. */
-const WRITE_CLEARED_TAGS = ['MARKET_PRICES_TAG', 'INDUSTRY_INDICES_TAG'];
+const EVE_WRITE_CLEARED_TAGS = ['MARKET_PRICES_TAG', 'INDUSTRY_INDICES_TAG'];
+const WRITE_CLEARED_TAGS = [...EVE_WRITE_CLEARED_TAGS, 'ANNOUNCEMENT_TAG'];
 
 /** The files holding those aggregate readers, pinned so a new one is a deliberate choice. */
 const WRITE_CLEARED_READER_FILES = [
+  'src/data/announcements/queries.ts',
   'src/data/market-prices/cache.ts',
   'src/features/industry-planner/queries.ts',
   'src/features/wormhole-sites/queries.ts',
@@ -88,18 +90,24 @@ describe('remote readers of stored EVE data', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('gives every remote entry outside the scoreboard an expiry from the store, or a write-cleared life, and an eveTag-derived tag', () => {
+  it('requires EVE tags on stored EVE data and a write-cleared tag on the announcement slot', () => {
     const offenders = scopesByFile
       .filter(isRemote)
       .filter((scope) => !REMOTE_SCOPES_WITHOUT_EXPIRY.includes(scope.file))
-      .filter((scope) => !(EXPIRY_LIFE.test(scope.body) || livesUntilWriteClears(scope)) || !tagsEveData(scope))
+      .filter((scope) => {
+        if (scope.file === 'src/data/announcements/queries.ts') {
+          return !MAX_LIFE.test(scope.body) || !cacheTagArguments(scope.body).includes('ANNOUNCEMENT_TAG');
+        }
+        const cleared = MAX_LIFE.test(scope.body) && cacheTagArguments(scope.body).some((tag) => EVE_WRITE_CLEARED_TAGS.includes(tag));
+        return !(EXPIRY_LIFE.test(scope.body) || cleared) || !tagsEveData(scope);
+      })
       .map((scope) => scope.file);
     expect(offenders).toEqual([]);
   });
 
-  it('allows a write-cleared life only under an eveTag-derived tag that a write clears', () => {
+  it('verifies the source and invalidation of write-cleared tags', () => {
+    for (const tag of EVE_WRITE_CLEARED_TAGS) expect(derivesFromEveTag(tag), tag).toBe(true);
     for (const tag of WRITE_CLEARED_TAGS) {
-      expect(derivesFromEveTag(tag), tag).toBe(true);
       expect(clearedOnWrite(tag), tag).toBe(true);
     }
     expect(clearedOnWrite('UNCLEARED_SYNTHETIC_TAG')).toBe(false);

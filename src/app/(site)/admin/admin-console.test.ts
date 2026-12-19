@@ -5,6 +5,7 @@ import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { adminSessionFixture } from '@/composition/__tests__/session-fixture';
 import type { BetterAuthSession } from '@/composition/route-guards';
 import { AdminPageFrame } from './AdminFrame';
+import AnnouncementsPage from './announcements/page';
 import AdminLayout from './layout';
 
 const mocks = vi.hoisted(() => ({
@@ -20,6 +21,11 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/admin/statics',
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+}));
+
+vi.mock('@/lib/request-now', () => ({ requestNow: async () => 1000 }));
+vi.mock('@/data/announcements/queries', () => ({
+  readAnnouncement: async () => ({ revision: 2, expiresAt: 1000, title: 'Expired post' }),
 }));
 
 vi.mock('./shared-reads', () => ({
@@ -102,6 +108,14 @@ test('renders the console chrome and page for an admin', async () => {
   }
   // Statics reads no range, so its head offers none.
   expect(markup).not.toContain('Reporting range');
+});
+
+test('an expired announcement leaves an empty composer behind the admin gate', async () => {
+  gate(adminSessionFixture({ user: { id: 'admin-1' } }));
+  const markup = await render(AnnouncementsPage());
+  expect(markup).toContain('No active announcement.');
+  expect(markup).toContain('Preview toast');
+  expect(markup).not.toContain('Expired post');
 });
 
 test('heads a ranged section with its title and a range control linked to its own page', async () => {
