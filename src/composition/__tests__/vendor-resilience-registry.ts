@@ -45,7 +45,7 @@ const eveEsi = policy({
   wrapper: { module: 'src/platform/esi/index.ts', symbol: 'esiFetch' },
   timeout: '10s per request (OUTBOUND_FETCH_TIMEOUT_MS via fetchWithTimeout).',
   retryableErrors:
-    'The gate never retries. The market dump allows one extra GET across all pages for a direct TimeoutError, through the same budget gate.',
+    'The gate never retries. Until a page fails permanently, the market dump allows one extra GET across all pages for a direct or wrapped TimeoutError, through the same budget gate.',
   backoff:
     'No client backoff. A CCP 429 becomes a Redis-recorded block on the rate-limit group it names (the normalized path when it names none), a 420 zeroes the error budget, and the pre-dispatch gate refuses calls until the block expires.',
   rateLimit:
@@ -126,7 +126,7 @@ const neonPostgres = policy({
   timeout:
     'HTTP driver: 30000ms per query, installed as the driver-global neonConfig.fetchFunction inside the lazy client builder (the driver exposes no per-client hook; there is exactly one neon() consumer, so the global bounds only this client). postgres-js: connect_timeout 30s, establishment only. No statement timeout — advisory-lock holders and ingest legitimately run long.',
   retryableErrors:
-    "Connection-class only, per isNeonColdStartError: the driver's fetch-rejection wrap, a proxy 5xx, Neon SQLSTATE class 08 or 57P03, and postgres.js CONNECTION_CLOSED. Explicitly excluded is a wrap caused by our own timeout abort, which would otherwise multiply one bounded 30s wait into the full retry envelope.",
+    "Connection-class only, per isNeonColdStartError: the driver's fetch-rejection wrap, a proxy 5xx, Neon SQLSTATE class 08 or 57P03, socket failures (CONNECTION_CLOSED, ECONNRESET, EPIPE) and postgres.js shutdown (57P01). Explicitly excluded is a wrap caused by our own timeout abort, which would otherwise multiply one bounded 30s wait into the full retry envelope.",
   backoff:
     'Exponential across at most 4 attempts (500ms / 1s / 2s), sized to stay under Next’s prerender cache-fill ceiling. Shared by cached reads, ESI response lookups and standalone price sweep reads.',
   rateLimit: 'None; connection ceilings are managed by pool sizing per client.',

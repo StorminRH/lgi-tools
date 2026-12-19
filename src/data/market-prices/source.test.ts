@@ -506,7 +506,7 @@ describe('fetchPricesFromSource — bulk path (≥ BULK_THRESHOLD types)', () =>
     const timeout = new DOMException('timed out', 'TimeoutError');
     const fetch = vi.mocked(esiFetch);
     fetch.mockResolvedValueOnce(ordersResponse([], '2'))
-      .mockRejectedValueOnce(timeout)
+      .mockRejectedValueOnce(new Error('fetch failed', { cause: timeout }))
       .mockResolvedValueOnce(ordersResponse([], '2'));
     await fetchPricesFromSource(bulkTypeIds());
     expect(fetch.mock.calls.map(([url]) => new URL(url).searchParams.get('page'))).toEqual(['1', '2', '2']);
@@ -516,6 +516,20 @@ describe('fetchPricesFromSource — bulk path (≥ BULK_THRESHOLD types)', () =>
       .mockRejectedValueOnce(timeout);
     await expect(fetchPricesFromSource(bulkTypeIds())).rejects.toBe(timeout);
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not retry an in-flight timeout after another page triggered fallback', async () => {
+    const pending = Promise.withResolvers<Response>();
+    vi.mocked(esiFetch).mockResolvedValueOnce(ordersResponse([], '3'))
+      .mockRejectedValueOnce(new EsiServerError(503))
+      .mockReturnValueOnce(pending.promise);
+    vi.mocked(fetchPricesFromFuzzwork).mockResolvedValueOnce([]);
+
+    await fetchPricesFromSource(bulkTypeIds());
+    expect(fetchPricesFromFuzzwork).toHaveBeenCalledOnce();
+    pending.reject(new DOMException('timed out', 'TimeoutError'));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(esiFetch).toHaveBeenCalledTimes(3);
   });
 
   it('stops dispatching new region-dump pages after one worker fails', async () => {

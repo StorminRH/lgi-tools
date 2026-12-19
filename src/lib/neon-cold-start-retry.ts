@@ -62,7 +62,8 @@ function isConnectionFailure(node: unknown): boolean {
   if (!(node instanceof Error)) return false;
   const code = (node as { code?: unknown }).code;
   // postgres.js reconnects on the next query after a socket closes.
-  if (code === 'CONNECTION_CLOSED') return true;
+  if (code === 'CONNECTION_CLOSED' || code === 'ECONNRESET' || code === 'EPIPE') return true;
+  if (node.name === 'PostgresError') return code === '57P01';
   if (node.name !== 'NeonDbError') return false;
   return (
     node.message.startsWith('Error connecting to database') ||

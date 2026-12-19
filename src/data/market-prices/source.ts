@@ -16,6 +16,7 @@ import {
 import { esiPageCount } from '@/platform/esi/headers';
 import { dedupe, getOrInsertComputed } from '@/lib/array';
 import { bestEffort } from '@/lib/best-effort';
+import { isTimeoutError } from '@/lib/error-chain';
 import { mapConcurrent } from '@/lib/fan-out';
 import {
   computeDepth,
@@ -181,13 +182,15 @@ async function fetchViaEsiRegionDump(
 
   // One extra GET across the whole dump. A stalled page must not replay
   // completed pages or multiply the timeout by the number of workers.
-  let retried = false;
+  let retryAvailable = true;
   const readPage = async (page: number) => {
     try {
       return await fetchDumpPage(page, wanted);
     } catch (error) {
-      if (retried || !(error instanceof Error) || error.name !== 'TimeoutError') throw error;
-      retried = true;
+      // A terminal failure also closes the retry window for in-flight pages.
+      const retry = retryAvailable && isTimeoutError(error);
+      retryAvailable = false;
+      if (!retry) throw error;
       return fetchDumpPage(page, wanted);
     }
   };
