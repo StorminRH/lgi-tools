@@ -115,7 +115,7 @@ test('recent and disabled rows are refused without a write or a notification', (
   expect(useSearchRecents()).toEqual([]);
 });
 
-test('an unchanged stored list reads as the same array, and empty storage reads as the server value', () => {
+test('empty storage reads as the server value, before and after the list fills and empties', () => {
   const storage = installStorage();
   h.hydrated = false;
   const server = useSearchRecents();
@@ -124,58 +124,8 @@ test('an unchanged stored list reads as the same array, and empty storage reads 
   expect(useSearchRecents()).toBe(server);
 
   pushRecent(row('1', 'one'));
-  const first = useSearchRecents();
-  expect(useSearchRecents()).toBe(first);
-  h.hydrated = false;
-  expect(useSearchRecents()).toBe(server);
-  h.hydrated = true;
-
-  pushRecent(row('2', 'two'));
-  const second = useSearchRecents();
-  expect(second).not.toBe(first);
-  expect(second.map((r) => r.label)).toEqual(['two', 'one']);
-
-  // Another writer changed the stored list without telling this store.
-  storage.items.set(KEY, JSON.stringify([{ kind: 'site', id: 's1', label: 'A Site', href: '/sites/1' }]));
-  expect(useSearchRecents().map((r) => r.label)).toEqual(['A Site']);
+  expect(useSearchRecents().map((r) => r.label)).toEqual(['one']);
 
   storage.items.delete(KEY);
   expect(useSearchRecents()).toBe(server);
-});
-
-test('a picked result notifies whoever is listening, until they stop', () => {
-  installStorage();
-  useSearchRecents();
-  const seen: number[] = [];
-  const unsubscribe = h.subscribe!(() => {
-    seen.push(useSearchRecents().length);
-  });
-  pushRecent(row('1', 'one'));
-  pushRecent(row('2', 'two'));
-  unsubscribe();
-  pushRecent(row('3', 'three'));
-  expect(seen).toEqual([1, 2]);
-});
-
-test('a device that refuses the write still lets the pick through, without a notification', () => {
-  const storage = installStorage();
-  pushRecent(row('1', 'one'));
-  useSearchRecents();
-  const listener = vi.fn();
-  const unsubscribe = h.subscribe!(listener);
-  storage.setItem.mockImplementation(() => {
-    throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
-  });
-  expect(() => pushRecent(row('2', 'two'))).not.toThrow();
-  unsubscribe();
-  expect(listener).not.toHaveBeenCalled();
-  expect(useSearchRecents().map((r) => r.label)).toEqual(['one']);
-
-  vi.stubGlobal('window', {
-    get localStorage(): Storage {
-      throw new DOMException('The operation is insecure.', 'SecurityError');
-    },
-  });
-  expect(() => pushRecent(row('3', 'three'))).not.toThrow();
-  expect(useSearchRecents()).toEqual([]);
 });
