@@ -624,6 +624,13 @@
       "when": 1791931993856,
       "tag": "0088_user_cap_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1797702941760,
+      "tag": "0089_site_announcement",
+      "breakpoints": true
     }
   ]
 }

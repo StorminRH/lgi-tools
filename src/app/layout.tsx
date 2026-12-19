@@ -8,6 +8,10 @@ import { TelemetryReporter } from "@/components/composition/TelemetryReporter";
 import { AuthProvider } from "@/platform/auth/components/AuthProvider";
 import { ConvexClientProvider } from "@/platform/auth/components/ConvexClientProvider";
 import { LoadingToastProvider } from "@/components/ui/loading-toast";
+import { readOr } from "./(site)/read-or";
+import { cachedAnnouncement } from "@/data/announcements/queries";
+import { requestNow } from "@/lib/request-now";
+import { AnnouncementVisit } from "@/components/composition/AnnouncementVisit";
 import { Toaster } from "@/components/ui/toast";
 import { PreferencesProvider } from "@/components/PreferencesProvider";
 import { PageMenuProvider } from "@/components/composition/PageMenuProvider";
@@ -66,6 +70,15 @@ export const viewport: Viewport = {
   interactiveWidget: "overlays-content",
 };
 
+// Stream only availability. No visit request or receipt when the slot is empty,
+// and no audience-restricted message text in the shared page shell.
+async function AnnouncementSlot() {
+  const now = await requestNow();
+  const post = await readOr("Announcement unavailable", cachedAnnouncement, null);
+  if (!post || post.expiresAt <= now) return null;
+  return <AnnouncementVisit revision={post.revision} audience={post.audience} expiresAt={post.expiresAt} />;
+}
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -80,6 +93,9 @@ export default function RootLayout({
         <div className="page-backdrop" aria-hidden="true" />
         <div className="page-grain" aria-hidden="true" />
         <AuthProvider>
+          <Suspense fallback={null}>
+            <AnnouncementSlot />
+          </Suspense>
           <PreferencesProvider>
             <ConvexClientProvider>
               <LoadingToastProvider>
