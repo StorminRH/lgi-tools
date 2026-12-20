@@ -79,3 +79,16 @@ test('a delayed older post neither shows nor rolls back a newer receipt from ano
   expect(h.custom).not.toHaveBeenCalled();
   expect(page.cookie).toBe('lgi_announcement=2');
 });
+
+test('a refused Web Lock still shows the post through the receipt check', async () => {
+  const page = guestPage(false);
+  const request = vi.fn().mockRejectedValue(new Error('SecurityError: storage access denied'));
+  vi.stubGlobal('navigator', { locks: { request } });
+  h.apiFetch.mockResolvedValue({ ok: true, data: { announcement: post(3) } });
+  rt.render(AnnouncementVisit, post(3));
+  await settle();
+  await settle();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(h.custom).toHaveBeenCalledTimes(1);
+  expect(page.cookie).toContain('lgi_announcement=3');
+});

@@ -22,6 +22,7 @@ import { marketPrices } from '@/data/market-prices/schema';
 import { characterSheets } from '@/features/character-sheet/schema';
 import * as sheetQueries from '@/features/character-sheet/queries';
 import type { SheetSections } from '@/features/character-sheet/types';
+import * as netWorthQueries from '@/features/net-worth/queries';
 import { netWorthDays } from '@/features/net-worth/schema';
 import { ownedAssetsKey } from '@/features/owned-assets/keys';
 import { ownedAssets, ownedAssetSyncs } from '@/features/owned-assets/schema';
@@ -535,6 +536,20 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
       await vi.waitFor(() => expect(mocks.after).toHaveBeenCalledTimes(1));
     } finally {
       expiry.mockRestore();
+    }
+  });
+
+  it('registers due work before a failed history read fails the board', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementationOnce(async (keys) => keys.map((key) =>
+      key.route.includes('/assets/') ? null : Date.now() + 60_000));
+    const history = vi.spyOn(netWorthQueries, 'getNetWorthHistory').mockRejectedValueOnce(new Error('history outage'));
+    mocks.after.mockClear();
+    try {
+      await expect(getBoardForUserOnView(USER_ID)).rejects.toThrow('history outage');
+      expect(mocks.after).toHaveBeenCalledTimes(1);
+    } finally {
+      expiry.mockRestore();
+      history.mockRestore();
     }
   });
 

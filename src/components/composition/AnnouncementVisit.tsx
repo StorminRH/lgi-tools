@@ -63,7 +63,8 @@ export function AnnouncementVisit({ audience, revision, expiresAt }: Pick<Announ
       if (!post) return;
       whenVisible(signal, () => {
         // Serialize the guest cookie check and display across competing tabs.
-        if (!userId && navigator.locks) void navigator.locks.request(GUEST_COOKIE, () => display(post));
+        // A storage policy can refuse the lock; the receipt check still runs then.
+        if (!userId && navigator.locks) navigator.locks.request(GUEST_COOKIE, () => display(post)).catch(() => display(post));
         else display(post);
       });
     }
