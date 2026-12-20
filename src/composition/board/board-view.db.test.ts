@@ -23,6 +23,7 @@ import { characterSheets } from '@/features/character-sheet/schema';
 import * as sheetQueries from '@/features/character-sheet/queries';
 import type { SheetSections } from '@/features/character-sheet/types';
 import { netWorthDays } from '@/features/net-worth/schema';
+import { ownedAssetsKey } from '@/features/owned-assets/keys';
 import { ownedAssets, ownedAssetSyncs } from '@/features/owned-assets/schema';
 import { characterSkills, characterSkillSyncs } from '@/features/skill-queue/schema';
 import { BOARD_GAPS, boardResponseSchema } from './api-contract';
@@ -41,7 +42,7 @@ vi.mock('@/composition/sync/industry-jobs-sync', () => ({ refreshJobsOnView: vi.
 vi.mock('@/composition/sync/character-sheet-sync', () => ({ refreshCharacterSheetsOnView: mocks.refreshSheets }));
 vi.mock('@/composition/sync/owned-assets-sync', () => ({ refreshCharacterAssetsOnView: vi.fn() }));
 
-import { getBoardForUserOnView, recordNetWorthSnapshot } from './board-view';
+import { type BoardMetrics, getBoardForUserOnView, recordNetWorthSnapshot } from './board-view';
 
 const harness = await createDbTestHarness({
   schema: 'test_board_view',
@@ -547,6 +548,68 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
       const callback = mocks.after.mock.lastCall?.[0] as () => Promise<unknown>;
       await callback();
       expect(mocks.refreshSheets).toHaveBeenCalled();
+    } finally {
+      expiry.mockRestore();
+    }
+  });
+
+  it('stays idle while a fresh personal refusal stands in for the assets answer', async () => {
+    const userId = 'refusal-user';
+    const characterId = 90000401;
+    await seedUser(harness.db, userId);
+    await seedCharacter(harness.db, characterId);
+    await seedEveAccount(harness.db, { id: userId, characterId, userId }, { refreshToken: 'rt', scope: EVE_SCOPES.join(' ') });
+    const assets = ownedAssetsKey({ ownerType: 'character', ownerId: characterId });
+    const readExpiries = store.storedExpiries;
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementation(async (keys) => {
+      const stored = await readExpiries(keys);
+      return keys.map((key, i) => (key.route === assets.route ? (stored[i] ?? null) : Date.now() + 60_000));
+    });
+    try {
+      for (const refused of [false, true]) {
+        if (refused) await store.recordRefusalFor(userId, [assets], Date.now() + 60_000);
+        mocks.after.mockClear();
+        const metrics: BoardMetrics = {};
+        const board = await getBoardForUserOnView(userId, metrics);
+        expect(board.refreshing).toBe(!refused);
+        expect(metrics.dueDatasets).toEqual(refused ? [] : ['assets']);
+        expect(mocks.after).toHaveBeenCalledTimes(refused ? 0 : 1);
+        expect(await store.isDueFor(userId, [assets])).toBe(!refused);
+      }
+    } finally {
+      expiry.mockRestore();
+    }
+  });
+
+  it.each([
+    { label: 'a structure it never resolved', characterId: 90000301, names: null, stampedAt: STAMP, due: true },
+    { label: 'a hidden name past its retry time', characterId: 90000302, names: { [ANCHORAGE]: { kind: 'hidden' as const } }, stampedAt: STAMP, due: true },
+    { label: 'a hidden name inside its retry time', characterId: 90000303, names: { [ANCHORAGE]: { kind: 'hidden' as const } }, stampedAt: null, due: false },
+  ])('schedules the sheet for $label while every stored answer is fresh, without reporting refreshing', async ({ characterId, names, stampedAt, due }) => {
+    const userId = `structures-user-${characterId}`;
+    await seedUser(harness.db, userId);
+    await seedCharacter(harness.db, characterId);
+    await seedEveAccount(harness.db, { id: userId, characterId, userId }, { refreshToken: 'rt', scope: EVE_SCOPES.join(' ') });
+    const sections: SheetSections = {
+      status: envelope({
+        location: { solarSystemId: JITA, stationId: null, structureId: ANCHORAGE },
+        ship: { shipTypeId: TENGU, shipItemId: 2, shipName: 'Far Ledger' },
+        online: { online: false, lastLogin: null, lastLogout: null },
+      }),
+      ...(names === null ? {} : { structures: { data: { names }, refreshedAt: stampedAt ?? new Date().toISOString() } }),
+    };
+    await harness.db.insert(characterSheets).values({ characterId, sections, lastRefreshedAt: new Date(STAMP) });
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementation(async (keys) => keys.map(() => Date.now() + 60_000));
+    mocks.after.mockClear();
+    mocks.refreshSheets.mockClear();
+    try {
+      const metrics: BoardMetrics = {};
+      const board = await getBoardForUserOnView(userId, metrics);
+      expect(board.refreshing).toBe(false);
+      expect(metrics.dueDatasets).toEqual(due ? ['sheet'] : []);
+      expect(mocks.after).toHaveBeenCalledTimes(due ? 1 : 0);
+      if (due) await (mocks.after.mock.lastCall?.[0] as () => Promise<unknown>)();
+      expect(mocks.refreshSheets).toHaveBeenCalledTimes(due ? 1 : 0);
     } finally {
       expiry.mockRestore();
     }

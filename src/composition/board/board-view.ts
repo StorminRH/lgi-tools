@@ -2,6 +2,8 @@ import { after } from 'next/server';
 import { isExpired, storedExpiries } from '@/data/esi-store';
 import { sheetDueKeys } from '@/features/character-sheet/keys';
 import { getCharacterSheets, readSheetRow } from '@/features/character-sheet/queries';
+import { structuresDue } from '@/features/character-sheet/refresh';
+import { canSyncSection } from '@/features/character-sheet/sync-eligibility';
 import { jobsDueKeys } from '@/features/industry-jobs/keys';
 import { getJobsForCharacters, listCharacterJobSyncStates, readCharacterJobs } from '@/features/industry-jobs/queries';
 import { getNetWorthHistory, upsertNetWorthDay } from '@/features/net-worth/queries';
@@ -97,12 +99,15 @@ export async function recordNetWorthSnapshot(userId: string, now = new Date()): 
   await seedUnpricedTypes(valuation.unseeded);
 }
 
-// All four datasets are personal. Corporation refusal keys belong to the
-// separate corporation views and must never enter this plan.
+// All four datasets are personal: every key is a character's, so a refusal
+// is recorded on the answer's own row (`refusalKeyFor` is the identity) and
+// one expiry read sees it, as `isDueFor` would. Corporation refusal keys
+// belong to the separate corporation views and must never enter this plan.
+const sheet = { name: 'sheet', keys: sheetDueKeys, refresh: refreshCharacterSheetsOnView };
 const datasets = [
   { name: 'skills', keys: skillsDueKeys, refresh: refreshSkillsOnView },
   { name: 'jobs', keys: jobsDueKeys, refresh: refreshJobsOnView },
-  { name: 'sheet', keys: sheetDueKeys, refresh: refreshCharacterSheetsOnView },
+  sheet,
   { name: 'assets', keys: characterAssetsDueKeys, refresh: refreshCharacterAssetsOnView },
 ];
 
@@ -129,12 +134,57 @@ async function planRefresh(owners: readonly EnumeratedOwner[]): Promise<Dataset[
   });
 }
 
+/** Whether the sheet refresh's structure pass has names to resolve or retry, which no stored answer's expiry shows. */
+function structurePassDue(owners: readonly EnumeratedOwner[], raws: readonly BoardRaw[], now: Date): boolean {
+  const sheets = new Map(raws.map((raw) => [raw.identity.characterId, raw.sheet]));
+  return owners.some((owner) => canSyncSection('structures', owner) && structuresDue(sheets.get(owner.characterId) ?? null, now));
+}
+
+/**
+ * Adds the sheet to a plan when only its structure pass is due. That pass
+ * never sets `refreshing`: a lookup that keeps failing would otherwise keep
+ * the board polling. A failed dataset read schedules no structure pass.
+ */
+async function withStructurePass(
+  due: Dataset[],
+  owners: readonly EnumeratedOwner[],
+  rows: Promise<BoardRaw[]>,
+): Promise<Dataset[]> {
+  if (due.includes(sheet)) return due;
+  const raws = await rows.catch(() => null);
+  return raws !== null && structurePassDue(owners, raws, new Date()) ? [...due, sheet] : due;
+}
+
+/**
+ * Schedules what is due once the plan settles, so a failed name or history
+ * read still repairs stale data, and a failed plan falls back to every
+ * dataset. Never rejects.
+ */
+async function scheduleRefresh(
+  userId: string,
+  owners: readonly EnumeratedOwner[],
+  planned: Promise<Dataset[]>,
+  rows: Promise<BoardRaw[]>,
+): Promise<Dataset[]> {
+  let due: Dataset[];
+  try {
+    due = await planned;
+  } catch {
+    after(() => refreshBoardDatasets(userId));
+    return datasets;
+  }
+  const run = await withStructurePass(due, owners, rows);
+  if (run.length > 0) after(() => refreshPlan(userId, run));
+  return run;
+}
+
 export interface BoardMetrics {
   rosterMs?: number;
   datasetsMs?: number;
   namesMs?: number;
   historyMs?: number;
   freshnessMs?: number;
+  /** The datasets scheduled; `sheet` can be here for its structure pass alone, which leaves `refreshing` false. */
   dueDatasets?: string[];
 }
 
@@ -150,25 +200,16 @@ export async function getBoardForUserOnView(userId: string, metrics: BoardMetric
   }
 
   const linked = await timed('rosterMs', () => listLinkedCharacters(userId));
-  // Schedule the refresh once the plan settles, so a failed name or history read
-  // still repairs stale data, and a failed plan falls back to every dataset.
-  const planned = timed('freshnessMs', () => planRefresh(charactersWithHealth(linked))).then(
-    (due) => {
-      if (due.length > 0) after(() => refreshPlan(userId, due));
-      return due;
-    },
-    (error: unknown) => {
-      after(() => refreshBoardDatasets(userId));
-      throw error;
-    },
-  );
-  const [[raws, names], history, plan] = await Promise.all([
-    timed('datasetsMs', () => readRaws(linked)).then(async (rows) =>
-      [rows, await timed('namesMs', () => resolveNameBook(collectNameIds(rows)))] as const),
+  const owners = charactersWithHealth(linked);
+  const rows = timed('datasetsMs', () => readRaws(linked));
+  const planned = timed('freshnessMs', () => planRefresh(owners));
+  const scheduled = scheduleRefresh(userId, owners, planned, rows);
+  const [[raws, names], history, due] = await Promise.all([
+    rows.then(async (read) => [read, await timed('namesMs', () => resolveNameBook(collectNameIds(read)))] as const),
     timed('historyMs', () => getNetWorthHistory(userId)),
     planned,
   ]);
-  metrics.dueDatasets = plan.map(({ name }) => name);
-  const refreshing = plan.length > 0;
+  metrics.dueDatasets = (await scheduled).map(({ name }) => name);
+  const refreshing = due.length > 0;
   return { ...assembleBoard(raws, names, Date.now(), history.map(toHistoryDay)), refreshing };
 }

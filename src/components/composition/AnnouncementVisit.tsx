@@ -9,8 +9,18 @@ import { useReadIdentity } from '@/platform/auth/read-identity';
 import { apiFetch } from '@/transport/api-client';
 import { showAnnouncement } from './AnnouncementToast';
 
+type Snapshot = Pick<Announcement, 'revision' | 'audience' | 'expiresAt'>;
+
+// A receipt for a newer post also covers an older one, so a delayed response
+// can neither show an old post nor roll the receipt back.
 function guestHasSeen(revision: number) {
-  return document.cookie.split(';').some((part) => part.trim() === `${GUEST_COOKIE}=${revision}`);
+  const prefix = `${GUEST_COOKIE}=`;
+  const seen = document.cookie.split(';').map((part) => part.trim()).find((part) => part.startsWith(prefix));
+  return Number(seen?.slice(prefix.length)) >= revision;
+}
+
+function nothingToDeliver(userId: string | null, { audience, revision, expiresAt }: Snapshot, now: number) {
+  return now >= expiresAt || audience === (userId ? 'guests' : 'members') || (!userId && guestHasSeen(revision));
 }
 
 function whenVisible(signal: AbortSignal, action: () => void) {
@@ -21,11 +31,13 @@ function whenVisible(signal: AbortSignal, action: () => void) {
 
 // Mounted in the persistent layout. Wait for a visible visit with a settled
 // account, independent of client navigation or active character changes.
+// The layout's snapshot describes the slot as the page loaded, so it can only
+// skip a visit made then; a tab first seen later asks for the current slot.
 export function AnnouncementVisit({ audience, revision, expiresAt }: Pick<Announcement, 'revision' | 'audience' | 'expiresAt'>) {
   const { loading } = useAuth();
   const userId = useReadIdentity()?.userId ?? null;
   useEffect(() => {
-    if (loading || audience === (userId ? 'guests' : 'members')) return;
+    if (loading) return;
     const controller = new AbortController();
     const { signal } = controller;
     let clear: (() => void) | undefined;
@@ -46,7 +58,6 @@ export function AnnouncementVisit({ audience, revision, expiresAt }: Pick<Announ
     }
 
     async function visit() {
-      if (Date.now() >= expiresAt || (!userId && guestHasSeen(revision))) return;
       const result = await apiFetch(visitAnnouncementEndpoint, { body: { userId }, signal });
       const post = result.ok && result.data.announcement;
       if (!post) return;
@@ -57,7 +68,10 @@ export function AnnouncementVisit({ audience, revision, expiresAt }: Pick<Announ
       });
     }
 
-    const timer = setTimeout(() => whenVisible(signal, visit), 0);
+    const timer = setTimeout(() => {
+      if (document.hidden) whenVisible(signal, visit);
+      else if (!nothingToDeliver(userId, { audience, revision, expiresAt }, Date.now())) void visit();
+    }, 0);
     return () => {
       clearTimeout(timer);
       controller.abort();

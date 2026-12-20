@@ -1,3 +1,4 @@
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { toast } from '@/components/ui/toast';
 import { useConfirmGate } from '@/components/ui/use-confirm-gate';
@@ -9,8 +10,19 @@ import {
 import { onAnnouncementExpiry } from '@/data/announcements/expiry';
 import { apiFetch } from '@/transport/api-client';
 
+const CONFLICT = 'The announcement changed. Review the live post, then post again.';
+
 export function useAnnouncementEditor(initial: AnnouncementSlot) {
-  const [{ current, revision }, setSlot] = useState(initial);
+  const router = useRouter();
+  // A refresh after a conflict renders a new live slot. Adopt it during render
+  // so the draft, held by the composer, stays while the revision moves on.
+  const [shown, setShown] = useState(initial);
+  const [slot, setSlot] = useState(initial);
+  if (shown !== initial) {
+    setShown(initial);
+    setSlot(initial);
+  }
+  const { current, revision } = shown === initial ? slot : initial;
   const gate = useConfirmGate<AnnouncementEdit>();
   const [error, setError] = useState('');
   useEffect(() => {
@@ -22,10 +34,14 @@ export function useAnnouncementEditor(initial: AnnouncementSlot) {
     const body = gate.target;
     if (!body) return false;
     const result = await gate.run(() => apiFetch(editAnnouncementEndpoint, { body }), (response) => !response.ok);
+    if (!result.ok && result.kind === 'api' && result.status === 409) {
+      gate.cancel();
+      router.refresh();
+      toast.error(CONFLICT);
+      return false;
+    }
     if (!result.ok) {
-      setError(result.kind === 'api' && result.status === 409
-        ? 'The announcement changed. Reload this page to review the latest post.'
-        : 'Could not confirm the change. Check your connection and try again.');
+      setError('Could not confirm the change. Check your connection and try again.');
       return false;
     }
     const posted = body.action === 'publish';

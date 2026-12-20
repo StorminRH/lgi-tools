@@ -1,9 +1,9 @@
 'use client';
 
-import { recordFeature } from '@/components/telemetry/client';
 import { flushSync } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import type { SiteDetail } from '../types';
+import { recordSiteExpanded } from './site-expanded';
 import { SiteDetailsBody } from './SiteDetailsBody';
 
 export function LazySiteDetails({
@@ -27,7 +27,7 @@ export function LazySiteDetails({
     const onToggle = () => {
       if (!details.open) return;
       flushSync(() => setOpen(true));
-      recordFeature('site_expanded');
+      recordSiteExpanded(details);
     };
     details.addEventListener('toggle', onToggle);
     return () => details.removeEventListener('toggle', onToggle);

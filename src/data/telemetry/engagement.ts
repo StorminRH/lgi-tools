@@ -35,9 +35,12 @@ export async function getEngagement(range: DateRange) {
     day30: sql`bool_or(${events.age} >= interval '720 hours' and ${events.age} < interval '744 hours')`.as('day30'),
   }).from(events).groupBy(events.action, events.visitor, events.first).as('per_visitor');
 
-  const end = range.to.toISOString();
-  const eligible7 = sql`${perVisitor.first} + interval '192 hours' <= ${end}::timestamptz`;
-  const eligible30 = sql`${perVisitor.first} + interval '744 hours' <= ${end}::timestamptz`;
+  // A window is complete once it closes by the range end and by the moment the
+  // database answers: the range rounds up to the next minute, and the database
+  // clock is the one that stamps each event.
+  const end = sql`least(${range.to.toISOString()}::timestamptz, now())`;
+  const eligible7 = sql`${perVisitor.first} + interval '192 hours' <= ${end}`;
+  const eligible30 = sql`${perVisitor.first} + interval '744 hours' <= ${end}`;
   const tally = (condition: ReturnType<typeof sql>) =>
     sql<number>`count(${perVisitor.visitor}) filter (where ${condition})`.mapWith(Number);
   const rows = await db.select({

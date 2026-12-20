@@ -27,3 +27,19 @@ test.skipIf(!harness.reachable)('counts completed windows per action, excluding 
       eligible7: 2, returned7: 1, eligible30: 1, returned30: 1 },
   ]);
 });
+
+test.skipIf(!harness.reachable)('leaves out a window still open when the database answers, inside the rounded range end', async () => {
+  const hour = 3_600_000;
+  const now = Date.now();
+  const event = (offset: number, visitor: string) => ({
+    action: 'multibuy_copied', timestamp: new Date(now + offset), metadata: { visitor_id: visitor },
+  });
+  await harness.db.insert(usageLogs).values([
+    event(-192 * hour - 30_000, 'closed'),
+    event(-192 * hour + 30_000, 'open'),
+  ]);
+  const range = { from: new Date(now - 200 * hour), to: new Date(now + 60_000) };
+  expect(await getEngagement(range)).toEqual([expect.objectContaining({
+    action: 'multibuy_copied', browsers: 2, eligible7: 1, returned7: 0,
+  })]);
+});
