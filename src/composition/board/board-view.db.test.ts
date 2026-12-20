@@ -21,6 +21,7 @@ import { adjustedPrices } from '@/data/industry-indices/schema';
 import { marketPrices } from '@/data/market-prices/schema';
 import { characterSheets } from '@/features/character-sheet/schema';
 import * as sheetQueries from '@/features/character-sheet/queries';
+import * as sheetRefresh from '@/features/character-sheet/refresh';
 import type { SheetSections } from '@/features/character-sheet/types';
 import * as netWorthQueries from '@/features/net-worth/queries';
 import { netWorthDays } from '@/features/net-worth/schema';
@@ -587,6 +588,28 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
       expect(mocks.refreshSheets).toHaveBeenCalled();
     } finally {
       expiry.mockRestore();
+    }
+  });
+
+  it('keeps the due refresh when the structure check fails on a malformed sheet while history loads', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementationOnce(async (keys) => keys.map((key) =>
+      key.route === '/characters/{character_id}/skills/' ? null : Date.now() + 60_000));
+    const structures = vi.spyOn(sheetRefresh, 'structuresDue').mockImplementation(() => {
+      throw new TypeError('malformed structures section');
+    });
+    const history = vi.spyOn(netWorthQueries, 'getNetWorthHistory').mockImplementationOnce(
+      () => new Promise((resolve) => setTimeout(() => resolve([]), 50)));
+    mocks.after.mockClear();
+    const metrics: BoardMetrics = {};
+    try {
+      await expect(getBoardForUserOnView(USER_ID, metrics)).resolves.toMatchObject({ refreshing: true });
+      expect(structures).toHaveBeenCalled();
+      expect(metrics.dueDatasets).toEqual(['skills']);
+      expect(mocks.after).toHaveBeenCalledTimes(1);
+    } finally {
+      expiry.mockRestore();
+      structures.mockRestore();
+      history.mockRestore();
     }
   });
 

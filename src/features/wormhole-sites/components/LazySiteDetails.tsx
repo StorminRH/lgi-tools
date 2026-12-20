@@ -20,8 +20,10 @@ export function LazySiteDetails({
     if (open) return;
     const details = ref.current?.closest('details');
     if (!details) return;
+    // Opened before hydration: no card renders open, so the visitor did it.
     if (details.open) {
       setOpen(true);
+      recordSiteExpanded(details);
       return;
     }
     const onToggle = () => {

@@ -152,7 +152,13 @@ async function withStructurePass(
 ): Promise<Dataset[]> {
   if (due.includes(sheet)) return due;
   const raws = await rows.catch(() => null);
-  return raws !== null && structurePassDue(owners, raws, new Date()) ? [...due, sheet] : due;
+  if (raws === null) return due;
+  try {
+    return structurePassDue(owners, raws, new Date()) ? [...due, sheet] : due;
+  } catch {
+    // A malformed stored sheet must not cost the refresh that is already due.
+    return due;
+  }
 }
 
 /**
