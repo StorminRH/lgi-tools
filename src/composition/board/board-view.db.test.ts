@@ -324,6 +324,13 @@ async function seedDatasets() {
 
 type Board = Awaited<ReturnType<typeof getBoardForUserOnView>>;
 
+/** Runs every after() callback, including those registered while earlier ones run. */
+async function drainAfter(): Promise<void> {
+  for (let i = 0; i < mocks.after.mock.calls.length; i += 1) {
+    await (mocks.after.mock.calls[i]![0] as () => unknown)();
+  }
+}
+
 function pilotAt(board: Board, index: number): Board['characters'][number] {
   const pilot = board.characters[index];
   if (pilot === undefined) throw new Error(`expected a pilot at index ${index}`);
@@ -533,7 +540,8 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     mocks.after.mockClear();
     try {
       await expect(getBoardForUserOnView(USER_ID)).rejects.toThrow('names outage');
-      await vi.waitFor(() => expect(mocks.after).toHaveBeenCalledTimes(1));
+      await drainAfter();
+      expect(mocks.after).toHaveBeenCalledTimes(2);
     } finally {
       expiry.mockRestore();
     }
@@ -546,10 +554,25 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     mocks.after.mockClear();
     try {
       await expect(getBoardForUserOnView(USER_ID)).rejects.toThrow('history outage');
-      expect(mocks.after).toHaveBeenCalledTimes(1);
+      expect(mocks.after).toHaveBeenCalled();
+      await drainAfter();
+      expect(mocks.after).toHaveBeenCalledTimes(2);
     } finally {
       expiry.mockRestore();
       history.mockRestore();
+    }
+  });
+
+  it('fails a broken rows read at once while the refresh plan is still pending', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementationOnce(() => new Promise(() => {}));
+    const sheets = vi.spyOn(sheetQueries, 'getCharacterSheets').mockRejectedValueOnce(new Error('rows outage'));
+    mocks.after.mockClear();
+    try {
+      await expect(getBoardForUserOnView(USER_ID)).rejects.toThrow('rows outage');
+      expect(mocks.after).toHaveBeenCalledTimes(1);
+    } finally {
+      expiry.mockRestore();
+      sheets.mockRestore();
     }
   });
 
@@ -559,9 +582,8 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     mocks.after.mockClear();
     try {
       await expect(getBoardForUserOnView(USER_ID)).rejects.toThrow('expiry read failed');
-      expect(mocks.after).toHaveBeenCalledTimes(1);
-      const callback = mocks.after.mock.lastCall?.[0] as () => Promise<unknown>;
-      await callback();
+      expect(mocks.after).toHaveBeenCalled();
+      await drainAfter();
       expect(mocks.refreshSheets).toHaveBeenCalled();
     } finally {
       expiry.mockRestore();

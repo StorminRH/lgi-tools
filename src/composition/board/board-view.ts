@@ -204,14 +204,14 @@ export async function getBoardForUserOnView(userId: string, metrics: BoardMetric
   const rows = timed('datasetsMs', () => readRaws(linked));
   const planned = timed('freshnessMs', () => planRefresh(owners));
   const scheduled = scheduleRefresh(userId, owners, planned, rows);
-  // A failed read waits for the refresh decision, so due work is registered
-  // before the request fails. `scheduled` never rejects.
+  // A failed read hands the pending refresh decision to after(), so due work
+  // still runs without holding the error response. `scheduled` never rejects.
   const [[raws, names], history, due] = await Promise.all([
     rows.then(async (read) => [read, await timed('namesMs', () => resolveNameBook(collectNameIds(read)))] as const),
     timed('historyMs', () => getNetWorthHistory(userId)),
     planned,
-  ]).catch(async (error: unknown) => {
-    await scheduled;
+  ]).catch((error: unknown) => {
+    after(() => scheduled);
     throw error;
   });
   metrics.dueDatasets = (await scheduled).map(({ name }) => name);
