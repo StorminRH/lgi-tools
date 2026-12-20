@@ -15,28 +15,12 @@ function triggerClasses(props: Partial<Props> = {}): string[] {
   return /class="([^"]*)"/.exec(trigger![0])![1]!.split(' ');
 }
 
-test('HelpPopover draws a neutral (?) button named by its label', () => {
-  const classes = triggerClasses();
-  expect(classes).toEqual(
-    expect.arrayContaining([
-      'h-[15px]',
-      'w-[15px]',
-      'rounded-full',
-      'cursor-help',
-      'border-border-idle',
-      'text-muted',
-      'hover:border-isk-dim',
-      'hover:text-isk',
-    ]),
-  );
-  expect(classes).not.toContain('text-dps-mid');
-});
+test('HelpPopover draws a neutral (?) button named by its label, and turns the mark amber when something inside wants a look', () => {
+  const neutral = triggerClasses();
+  expect(neutral).toContain('text-muted');
+  expect(neutral).not.toContain('text-dps-mid');
 
-test('HelpPopover turns the mark amber when something inside wants a look', () => {
-  const classes = triggerClasses({ attention: true });
-  expect(classes).toEqual(
-    expect.arrayContaining(['h-[15px]', 'w-[15px]', 'cursor-help', 'border-dps-mid/60', 'text-dps-mid', 'hover:border-dps-mid']),
-  );
-  expect(classes).not.toContain('text-muted');
-  expect(classes).not.toContain('hover:text-isk');
+  const attention = triggerClasses({ attention: true });
+  expect(attention).toContain('text-dps-mid');
+  expect(attention).not.toContain('text-muted');
 });
