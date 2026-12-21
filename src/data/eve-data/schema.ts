@@ -321,3 +321,16 @@ export const eveEntityNames = pgTable('eve_entity_names', {
   // Housekeeping deletes by age in batches; without it each batch scans the table.
   resolvedAtIdx: index('eve_entity_names_resolved_at_idx').on(t.resolvedAt),
 }));
+
+/** Materialized during validation, before a release becomes visible. */
+export const sdeUniverseAssets = pgTable('sde_universe_assets', {
+  name: text('name').primaryKey(),
+  version: text('version').notNull(),
+  payload: jsonb('payload').notNull(),
+});
+
+/** One prior release. PostgreSQL writes and restores typed rows without a JS round trip. */
+export const sdeRollbackData = pgTable('sde_rollback_data', {
+  relation: text('relation').notNull(),
+  data: jsonb('data').notNull(),
+});
