@@ -1,5 +1,5 @@
 import { mapConcurrent } from '@/lib/fan-out';
-import { esiPageCount, httpDateMs, intHeader } from './headers';
+import { entityTag, esiPageCount, httpDateMs, intHeader } from './headers';
 import { esiFetch, esiUrl, type EsiFetchOptions } from './index';
 import { esiAuthInit, esiJsonPostInit } from './request-init';
 import type { EsiPageResponseHeaders, EsiResponseHeaders } from './response-metadata';
@@ -49,7 +49,7 @@ async function toAuthedRead(res: Response, rl?: RlSnapshot): Promise<EsiAuthedRe
   const cache = captureCacheHeaders(res);
   if (res.status === 304) return { kind: 'unchanged', expiresAt, ...cache };
   if (res.status === 200) {
-    return { kind: 'fresh', body: (await res.json()) as unknown, etag: res.headers.get('ETag'), expiresAt, ...cache };
+    return { kind: 'fresh', body: (await res.json()) as unknown, etag: entityTag(res.headers), expiresAt, ...cache };
   }
   return readError(res.status, expiresAt);
 }
@@ -137,7 +137,7 @@ async function fetchPage(
   const cache = captureCacheHeaders(res);
   if (res.status === 304) return { kind: 'unchanged', expiresAt, xPages, ...cache };
   if (res.status === 200) {
-    const etagValue = res.headers.get('ETag');
+    const etagValue = entityTag(res.headers);
     return {
       kind: 'fresh',
       body: (await res.json()) as unknown,

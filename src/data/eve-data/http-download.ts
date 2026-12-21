@@ -5,6 +5,7 @@ import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { OUTBOUND_USER_AGENT } from '@/config/user-agent';
 import { errorMessage } from '@/lib/failure';
 import { fetchWithTimeout, SDE_DOWNLOAD_TIMEOUT_MS } from '@/lib/fetch-with-timeout';
+import { entityTag } from '@/platform/esi/headers';
 import type { SdeManifest } from './http-manifest';
 import { normalizeSdeRow } from './http-normalize';
 import { SDE_JSONL_NAMES, type SdeJsonlName, type SdeJsonlPaths } from './sde-tables';
@@ -25,7 +26,7 @@ function validateResponse(response: Response, table: SdeManifest['tables'][SdeJs
   if (response.url && response.url !== table.url && response.url !== blob) {
     throw new Error('Unexpected SDE table redirect');
   }
-  const etag = response.headers.get('etag')?.replace(/^W\//, '');
+  const etag = entityTag(response.headers)?.replace(/^W\//, '');
   if (etag && etag !== `"${table.version}"`) throw new Error('SDE table version mismatch');
 }
 

@@ -25,3 +25,8 @@ export function httpDateMs(value: string | null): number | null {
 export function esiPageCount(headers: Headers): number {
   return Math.max(1, intHeader(headers, 'X-Pages') ?? 1);
 }
+
+/** The opaque entity tag as sent, including quotes and any weak prefix. */
+export function entityTag(headers: Headers): string | null {
+  return headers.get('ETag');
+}
