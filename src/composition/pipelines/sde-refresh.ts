@@ -13,7 +13,7 @@ import { downloadSdeJsonl } from '@/data/eve-data/source';
 import type { PostgresJsDb } from '@/lib/db-types';
 import { runSdePipeline } from './sde-pipeline';
 
-type RefreshOptions = {
+export type RefreshOptions = {
   onPublishedChange?: () => void;
   keepCache?: boolean;
 } & (
@@ -22,7 +22,7 @@ type RefreshOptions = {
   | { policy: 'seed'; manifest: SdeManifest; force: boolean }
 );
 
-interface RefreshResult {
+export interface RefreshResult {
   status: 'remote-unreachable' | 'deferred' | 'up-to-date' | 'acknowledged' | 'reingested';
   storedVersion: string | null;
   remoteVersion: string | null;

@@ -12,7 +12,7 @@ import { decide, readSdeState, recordSdeState } from '@/data/eve-data/sde-state'
 import { SDE_JSONL_NAMES } from '@/data/eve-data/sde-tables';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
-import { installFromZip, refreshSde } from './sde-refresh';
+import { installFromZip, refreshSde, type RefreshOptions, type RefreshResult } from './sde-refresh';
 
 const mocks = vi.hoisted(() => ({
   getSdeManifest: vi.fn(),
@@ -57,7 +57,7 @@ const initial = manifest('20261217T111834Z', 3857798, 'v1');
 const changed = manifest('20261218T111834Z', 3857798, 'v2');
 const equivalent = manifest('20261219T111834Z', 3857800, 'v1');
 
-function refresh(options: Parameters<typeof refreshSde>[1] = {}) {
+function refresh(options: RefreshOptions = {}): Promise<RefreshResult> {
   return refreshSde(harness.db as PostgresJsDb, { onPublishedChange: mocks.onPublishedChange, ...options });
 }
 
