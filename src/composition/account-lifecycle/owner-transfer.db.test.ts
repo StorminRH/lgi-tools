@@ -106,6 +106,9 @@ describe.skipIf(!harness.reachable)('owner-transfer queries (real Postgres)', ()
     revalueAfterRosterChange.mockReset();
     await seedUser(SOURCE_ID, MOVED_CHAR, new Date('2026-02-01T00:00:00Z'));
     await seedUser(TARGET_ID, null, new Date('2026-01-01T00:00:00Z'));
+    await harness.db.insert(session).values({
+      id: 'target-session', userId: TARGET_ID, token: 'target-token', expiresAt: new Date(Date.now() + 60_000),
+    });
   });
 
   async function seedUser(id: string, activeCharacterId: number | null, createdAt: Date) {
@@ -253,7 +256,7 @@ describe.skipIf(!harness.reachable)('owner-transfer queries (real Postgres)', ()
     await seedEveAccount('moved', MOVED_CHAR, SOURCE_ID, H1);
 
     await expect(
-      proveCharacter({ characterId: MOVED_CHAR, ownerHash: H1, linkingUserId: TARGET_ID }),
+      proveCharacter({ characterId: MOVED_CHAR, ownerHash: H1, linkingUserId: TARGET_ID, linkingSessionId: 'target-session' }),
     ).resolves.toEqual({ kind: 'merged', survivorUserId: TARGET_ID, sourceUserId: SOURCE_ID });
 
     expect(await readAccount(MOVED_CHAR)).toEqual({ ownerHash: H1, userId: TARGET_ID });
@@ -276,7 +279,7 @@ describe.skipIf(!harness.reachable)('owner-transfer queries (real Postgres)', ()
     await seedEveAccount('moved', MOVED_CHAR, SOURCE_ID, null, { accessToken: encryptToken(eveToken(H1)) });
 
     await expect(
-      proveCharacter({ characterId: MOVED_CHAR, ownerHash: H1, linkingUserId: TARGET_ID }),
+      proveCharacter({ characterId: MOVED_CHAR, ownerHash: H1, linkingUserId: TARGET_ID, linkingSessionId: 'target-session' }),
     ).resolves.toEqual({ kind: 'merged', survivorUserId: TARGET_ID, sourceUserId: SOURCE_ID });
     expect(await readAccount(MOVED_CHAR)).toEqual({ ownerHash: H1, userId: TARGET_ID });
     expect(await userIds()).toEqual([TARGET_ID]);
@@ -305,7 +308,7 @@ describe.skipIf(!harness.reachable)('owner-transfer queries (real Postgres)', ()
       `;
       const [holder] = await blocker<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
       // The proof sees the committed legacy row, then waits to backfill behind the changed row.
-      proof = proveCharacter({ characterId: MOVED_CHAR, ownerHash: H1, linkingUserId });
+      proof = proveCharacter({ characterId: MOVED_CHAR, ownerHash: H1, linkingUserId, linkingSessionId: 'target-session' });
       await expect.poll(async () => {
         const [row] = await harness.sql<{ count: number }[]>`
           SELECT count(*)::integer AS count FROM pg_stat_activity
@@ -336,7 +339,7 @@ describe.skipIf(!harness.reachable)('owner-transfer queries (real Postgres)', ()
     await seedEveAccount('moved', MOVED_CHAR, SOURCE_ID, null, { accessToken: encryptToken(eveToken(H2)) });
 
     await expect(
-      proveCharacter({ characterId: MOVED_CHAR, ownerHash: H1, linkingUserId: TARGET_ID }),
+      proveCharacter({ characterId: MOVED_CHAR, ownerHash: H1, linkingUserId: TARGET_ID, linkingSessionId: 'target-session' }),
     ).resolves.toEqual({ kind: 'none' });
     expect(await readAccount(MOVED_CHAR)).toBeUndefined();
     expect(await userIds()).toEqual([TARGET_ID]);
@@ -349,7 +352,7 @@ describe.skipIf(!harness.reachable)('owner-transfer queries (real Postgres)', ()
     await seedEveAccount('moved', MOVED_CHAR, SOURCE_ID, null, { accessToken: null });
 
     await expect(
-      proveCharacter({ characterId: MOVED_CHAR, ownerHash: H1, linkingUserId: TARGET_ID }),
+      proveCharacter({ characterId: MOVED_CHAR, ownerHash: H1, linkingUserId: TARGET_ID, linkingSessionId: 'target-session' }),
     ).resolves.toEqual({ kind: 'none' });
     expect(await readAccount(MOVED_CHAR)).toEqual({ ownerHash: null, userId: SOURCE_ID });
     expect(await userIds()).toEqual([SOURCE_ID, TARGET_ID]);

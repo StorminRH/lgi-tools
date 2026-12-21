@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { expect, test } from 'vitest';
 import { seatOrderedLayout } from '../chain/stub-layout';
 import { layoutFacts } from './__tests__/layout-facts-fixture';
 import { compassKernel } from './compass';
@@ -25,62 +25,6 @@ const PROPORTIONAL = {
 };
 const FIXED_SLOT = { ...DEFAULT_LAYOUT_CONFIG, wedgePolicy: 'fixed-slot' as const };
 
-describe('leaf adds under the fixed-slot posture', () => {
-  it('adding a deep leaf moves no existing node', async () => {
-    const before = await compassKernel(layoutFacts([A, B, C], [[A, B], [B, C]]), FIXED_SLOT);
-    const after = await compassKernel(layoutFacts([A, B, C, D], [[A, B], [B, C], [C, D]]), FIXED_SLOT);
-    expect(movedSystems(before, after)).toEqual([]);
-  });
-
-  it('adding a new root child (claiming a fresh compass sector) moves no existing node', async () => {
-    const before = await compassKernel(layoutFacts([A, B, C], [[A, B], [B, C]]), FIXED_SLOT);
-    const after = await compassKernel(layoutFacts([A, B, C, D], [[A, B], [B, C], [A, D]]), FIXED_SLOT);
-    expect(movedSystems(before, after)).toEqual([]);
-  });
-
-  it('growing a corpus-scale chain by one leaf moves no existing node', async () => {
-    const base: (readonly [number, number])[] = [
-      [A, B], [B, C], [C, D], [B, E],
-      [A, 31_000_006], [31_000_006, 31_000_007], [31_000_007, 31_000_008],
-      [A, 31_000_009], [31_000_009, 31_000_010], [D, 31_000_011],
-    ];
-    const ids = [A, B, C, D, E, 31_000_006, 31_000_007, 31_000_008, 31_000_009, 31_000_010, 31_000_011];
-    const before = await compassKernel(layoutFacts(ids, base), FIXED_SLOT);
-    const after = await compassKernel(
-      layoutFacts([...ids, 31_000_012], [...base, [31_000_011, 31_000_012] as const]),
-      FIXED_SLOT,
-    );
-    expect(movedSystems(before, after)).toEqual([]);
-  });
-});
-
-describe('corpus-wide growth under the fixed-slot posture', () => {
-  it('replays every corpus chain spawn by spawn: no attached node ever moves', async () => {
-    for (const entry of PROOF_CORPUS) {
-      const full = generateChainTimeline(entry);
-      let beforeFacts = chainPrefix(full, 1);
-      let before = await compassKernel(beforeFacts, FIXED_SLOT);
-      for (let size = 2; size <= entry.size; size += 1) {
-        const afterFacts = chainPrefix(full, size);
-        const after = await compassKernel(afterFacts, FIXED_SLOT);
-        const parked = new Set([
-          ...deriveChainTree(beforeFacts).orphans,
-          ...deriveChainTree(afterFacts).orphans,
-        ]);
-        const moved = movedSystems(before, after).filter(
-          (systemId) => !parked.has(systemId),
-        );
-        expect(
-          moved,
-          `seed ${entry.seed} step ${size - 1}→${size} moved attached nodes`,
-        ).toEqual([]);
-        beforeFacts = afterFacts;
-        before = after;
-      }
-    }
-  });
-});
-
 function factsWithStubs(timeline: ChainTimeline, size: number): LayoutFacts {
   const prefix = chainPrefix(timeline, size);
   const rootId = prefix.systems[0]?.systemId ?? 31_000_001;
@@ -102,14 +46,18 @@ function factsWithStubs(timeline: ChainTimeline, size: number): LayoutFacts {
   }).facts;
 }
 
-describe('corpus replay with interleaved stub rows', () => {
-  it('reports no attached node moves when stub rows append at every step', async () => {
+test('replays every corpus chain spawn by spawn under the fixed-slot posture, with and without stub rows appending: no attached node ever moves', async () => {
+  const replays = [
+    ['plain', chainPrefix],
+    ['with stubs', factsWithStubs],
+  ] as const;
+  for (const [label, factsAt] of replays) {
     for (const entry of PROOF_CORPUS) {
       const full = generateChainTimeline(entry);
-      let beforeFacts = factsWithStubs(full, 1);
+      let beforeFacts = factsAt(full, 1);
       let before = await compassKernel(beforeFacts, FIXED_SLOT);
       for (let size = 2; size <= entry.size; size += 1) {
-        const afterFacts = factsWithStubs(full, size);
+        const afterFacts = factsAt(full, size);
         const after = await compassKernel(afterFacts, FIXED_SLOT);
         const parked = new Set([
           ...deriveChainTree(beforeFacts).orphans,
@@ -120,49 +68,33 @@ describe('corpus replay with interleaved stub rows', () => {
         );
         expect(
           moved,
-          `seed ${entry.seed} step ${size - 1}→${size} moved attached nodes`,
+          `${label}: seed ${entry.seed} step ${size - 1}→${size} moved attached nodes`,
         ).toEqual([]);
         beforeFacts = afterFacts;
         before = after;
       }
     }
-  });
+  }
 });
 
-describe('sector fills', () => {
-  it('filling a sector under the fixed-slot posture moves nothing at all', async () => {
-    const before = await compassKernel(layoutFacts([A, B, C, E], [[A, B], [B, C], [C, E]]), FIXED_SLOT);
-    const after = await compassKernel(
-      layoutFacts([A, B, C, E, D], [[A, B], [B, C], [C, E], [B, D]]),
-      FIXED_SLOT,
-    );
-    expect(movedSystems(before, after)).toEqual([]);
-  });
+test('a proportional first child moves nothing, and filling a sector re-spreads exactly the sibling group with its subtree', async () => {
+  const lone = await compassKernel(layoutFacts([A, B], [[A, B]]), PROPORTIONAL);
+  const firstChild = await compassKernel(layoutFacts([A, B, C], [[A, B], [B, C]]), PROPORTIONAL);
+  expect(movedSystems(lone, firstChild)).toEqual([]);
 
-  it('filling a sector under proportional re-spreads exactly the sibling group', async () => {
-    const before = await compassKernel(layoutFacts([A, B, C], [[A, B], [B, C]]), PROPORTIONAL);
-    const after = await compassKernel(
-      layoutFacts([A, B, C, D], [[A, B], [B, C], [B, D]]),
-      PROPORTIONAL,
-    );
-    expect(movedSystems(before, after)).toEqual([C]);
-  });
+  const filled = await compassKernel(
+    layoutFacts([A, B, C, D], [[A, B], [B, C], [B, D]]),
+    PROPORTIONAL,
+  );
+  expect(movedSystems(firstChild, filled)).toEqual([C]);
 
-  it('a proportional re-spread carries the sibling subtree and nothing outside it', async () => {
-    const before = await compassKernel(
-      layoutFacts([A, B, C, E], [[A, B], [B, C], [C, E]]),
-      PROPORTIONAL,
-    );
-    const after = await compassKernel(
-      layoutFacts([A, B, C, E, D], [[A, B], [B, C], [C, E], [B, D]]),
-      PROPORTIONAL,
-    );
-    expect(movedSystems(before, after)).toEqual([C, E]);
-  });
-
-  it('a proportional first child appears without moving anything', async () => {
-    const before = await compassKernel(layoutFacts([A, B], [[A, B]]), PROPORTIONAL);
-    const after = await compassKernel(layoutFacts([A, B, C], [[A, B], [B, C]]), PROPORTIONAL);
-    expect(movedSystems(before, after)).toEqual([]);
-  });
+  const before = await compassKernel(
+    layoutFacts([A, B, C, E], [[A, B], [B, C], [C, E]]),
+    PROPORTIONAL,
+  );
+  const after = await compassKernel(
+    layoutFacts([A, B, C, E, D], [[A, B], [B, C], [C, E], [B, D]]),
+    PROPORTIONAL,
+  );
+  expect(movedSystems(before, after)).toEqual([C, E]);
 });

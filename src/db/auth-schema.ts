@@ -37,6 +37,7 @@ export const user = pgTable('user', {
   image: text('image'),
   role: characterRoleEnum('role').default('USER').notNull(),
   activeCharacterId: bigint('active_character_id', { mode: 'number' }),
+  lastAnnouncementRevision: integer('last_announcement_revision').default(0).notNull(),
   // Set when account deletion starts; the daily run retries until the row is gone.
   deletionRequestedAt: timestamp('deletion_requested_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -125,6 +126,8 @@ export const jwks = pgTable('jwks', {
   privateKey: text('private_key').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   expiresAt: timestamp('expires_at'),
+  alg: text('alg'),
+  crv: text('crv'),
 });
 
 export const corpMemberRoles = pgTable('corp_member_roles', {

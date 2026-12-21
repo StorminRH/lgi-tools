@@ -12,6 +12,7 @@ const SESSION = sessionFixture();
 const getSessionMock = vi.fn<() => Promise<BetterAuthSession | null>>();
 const unlinkAccountMock = vi.fn();
 const listLinkedCharactersMock = vi.fn();
+const linkedAccountRowIdMock = vi.fn<(userId: string, characterId: number) => Promise<string | null>>();
 const reconcileAfterCharacterRemovalMock = vi.fn();
 const emitUsageEventMock = vi.fn();
 const enqueueAffectedMapAccessChangesMock = vi.fn();
@@ -37,6 +38,7 @@ vi.mock('@/composition/auth', () => ({
 vi.mock('@/platform/auth/linked-characters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/platform/auth/linked-characters')>()),
   listLinkedCharacters: (u: string) => listLinkedCharactersMock(u),
+  linkedAccountRowId: (u: string, c: number) => linkedAccountRowIdMock(u, c),
 }));
 
 vi.mock('@/platform/auth/account-purge', () => ({
@@ -75,6 +77,7 @@ vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 vi.mock('next/server', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/server')>()),
   after: vi.fn(),
+  connection: () => Promise.resolve(),
 }));
 
 import { postForm } from '@/lib/__tests__/route-requests';
@@ -94,6 +97,7 @@ describe('POST /api/account/characters/unlink', () => {
     getSessionMock.mockReset();
     unlinkAccountMock.mockReset();
     listLinkedCharactersMock.mockReset();
+    linkedAccountRowIdMock.mockReset().mockImplementation(async (_u, c) => `account-row-${c}`);
     reconcileAfterCharacterRemovalMock.mockReset().mockResolvedValue({ accountEmptied: false });
     emitUsageEventMock.mockReset();
     emitCostMetricMock.mockReset();
@@ -145,7 +149,7 @@ describe('POST /api/account/characters/unlink', () => {
     expect(eraseNetWorthHistoryMock).toHaveBeenCalledWith('eve-user-1', 100);
     expect(locationOf(res)).toBe('http://localhost:3000/settings/characters');
     expect(unlinkAccountMock).toHaveBeenCalledWith({
-      body: { providerId: 'eve', accountId: '100' },
+      body: { accountId: 'account-row-100' },
       headers: expect.any(Headers),
     });
     expect(revokeUserMapClaimsMock).toHaveBeenCalledWith('eve-user-1', []);
@@ -174,6 +178,19 @@ describe('POST /api/account/characters/unlink', () => {
       metadata: { userId: 'eve-user-1', unlinkedCharacterId: 100 },
     });
     expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([{ outcome: 'succeeded', code: 'ok' }]);
+  });
+
+  it('skips the Better Auth unlink and its usage event when the account row is already gone', async () => {
+    getSessionMock.mockResolvedValue(SESSION);
+    listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
+    linkedAccountRowIdMock.mockResolvedValue(null);
+
+    const res = await POST(postForm(ROUTE, { characterId: '100' }));
+    expect(res.status).toBe(303);
+    expect(locationOf(res)).toBe('http://localhost:3000/settings/characters');
+    expect(linkedAccountRowIdMock).toHaveBeenCalledWith('eve-user-1', 100);
+    expect(unlinkAccountMock).not.toHaveBeenCalled();
+    expect(emitUsageEventMock).not.toHaveBeenCalled();
   });
 
   it('finishes identity and location cleanup before reporting a history-erasure failure', async () => {
@@ -205,40 +222,33 @@ describe('POST /api/account/characters/unlink', () => {
     errorSpy.mockRestore();
   });
 
-  it('keeps the character linked when Convex revocation fails', async () => {
+  it('keeps the character linked when queuing the affected maps or Convex revocation fails', async () => {
     getSessionMock.mockResolvedValue(SESSION);
     listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
-    enqueueAffectedMapAccessChangesMock.mockResolvedValueOnce([{ mapId: 'map-1', version: 'v1' }]);
-    revokeUserMapClaimsMock.mockRejectedValue(new Error('Convex unavailable'));
+    unlinkAccountMock.mockResolvedValue({ status: true });
     const errorSpy = silenceConsolePrefixes('error', [
       '[account/unlink] map access revocation failed',
     ]);
 
-    const response = await POST(postForm(ROUTE, { characterId: '100' }));
+    enqueueAffectedMapAccessChangesMock.mockRejectedValueOnce(new Error('neon enqueue failed'));
+    const queueFailed = await POST(postForm(ROUTE, { characterId: '100' }));
+    expect(queueFailed.status).toBe(303);
+    expect(locationOf(queueFailed)).toContain('error=unlink_failed');
+    expect(errorSpy).toHaveBeenLastCalledWith('[account/unlink] map access revocation failed', expect.any(Error));
 
-    expect(locationOf(response)).toContain('error=unlink_failed');
+    enqueueAffectedMapAccessChangesMock.mockReset().mockResolvedValueOnce([{ mapId: 'map-1', version: 'v1' }]);
+    enqueueAffectedMapAccessChangesMock.mockResolvedValue([]);
+    revokeUserMapClaimsMock.mockReset().mockRejectedValue(new Error('Convex unavailable'));
+    emitCostMetricMock.mockReset();
+    errorSpy.mockClear();
+    const revokeFailed = await POST(postForm(ROUTE, { characterId: '100' }));
+    expect(locationOf(revokeFailed)).toContain('error=unlink_failed');
     expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([{ outcome: 'unexpected', code: 'unlink_failed' }]);
     expect(revokeUserMapClaimsMock).toHaveBeenCalledWith('eve-user-1', ['map-1']);
     expect(errorSpy).toHaveBeenCalledWith('[account/unlink] map access revocation failed', expect.any(Error));
+
     expect(unlinkAccountMock).not.toHaveBeenCalled();
     expect(reconcileAfterCharacterRemovalMock).not.toHaveBeenCalled();
-    errorSpy.mockRestore();
-  });
-
-  it('keeps the character linked when queuing the affected maps fails', async () => {
-    getSessionMock.mockResolvedValue(SESSION);
-    listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
-    unlinkAccountMock.mockResolvedValue({ status: true });
-    enqueueAffectedMapAccessChangesMock.mockRejectedValue(new Error('neon enqueue failed'));
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const res = await POST(postForm(ROUTE, { characterId: '100' }));
-
-    expect(res.status).toBe(303);
-    expect(locationOf(res)).toContain('error=unlink_failed');
-    expect(unlinkAccountMock).not.toHaveBeenCalled();
-    expect(reconcileAfterCharacterRemovalMock).not.toHaveBeenCalled();
-    expect(errorSpy).toHaveBeenCalled();
     errorSpy.mockRestore();
   });
 });

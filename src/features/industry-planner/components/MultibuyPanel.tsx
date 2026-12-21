@@ -1,5 +1,6 @@
 'use client';
 
+import { recordFeature } from '@/components/telemetry/client';
 import { useMemo } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { CopyButton } from '@/components/ui/copy-button';
@@ -131,6 +132,7 @@ export function MultibuyPanel({ structure }: { structure: BlueprintStructure }) 
       <div className="flex items-center justify-between gap-3">
         <CopyButton
           value={copyValue}
+          onCopied={() => recordFeature('multibuy_copied')}
           displayValue={entryCount}
           feedbackLabel={entryCount}
           unavailableLabel="Unavailable"

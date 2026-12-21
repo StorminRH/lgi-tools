@@ -15,7 +15,6 @@ function makeDescriptor(port: CorpStructuresPort) {
     eligible: canSyncCorpStructures,
     requiredRoles: CORP_STRUCTURES_REQUIRED_ROLES,
     isDue: (owner) => port.isDue(owner.corporationId),
-    readState: (owner) => port.readSyncState(owner.corporationId),
     fetchAndPlan: async (owner, accessToken, _state, session) => {
       const read = await port.readStructures(session, owner.corporationId, accessToken);
       return planRead(read, (fresh) => {

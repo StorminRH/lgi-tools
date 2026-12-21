@@ -45,11 +45,14 @@ test('streams lazily: a record is yielded before a later malformed line is parse
   });
 });
 
-test('batch inserter flushes every batchSize rows and the remainder on flush(), each batch a fresh array', async () => {
+test('batch inserter skips an empty flush, flushes every batchSize rows and the remainder on flush(), each batch a fresh array', async () => {
   const batches: number[][] = [];
   const inserter = makeBatchInserter<number>(2, async (batch) => {
     batches.push(batch);
   });
+  await inserter.flush();
+  expect(batches).toEqual([]);
+  expect(inserter.written()).toBe(0);
   await inserter.add([1, 2, 3]);
   expect(batches).toEqual([[1, 2]]);
   expect(inserter.written()).toBe(2);
@@ -61,14 +64,4 @@ test('batch inserter flushes every batchSize rows and the remainder on flush(), 
   await inserter.flush();
   expect(batches).toEqual([[1, 2], [3, 4], [5]]);
   expect(inserter.written()).toBe(5);
-});
-
-test('batch inserter never calls the sink when nothing was added', async () => {
-  let calls = 0;
-  const inserter = makeBatchInserter<number>(2, async () => {
-    calls++;
-  });
-  await inserter.flush();
-  expect(calls).toBe(0);
-  expect(inserter.written()).toBe(0);
 });

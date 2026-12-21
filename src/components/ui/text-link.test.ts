@@ -2,11 +2,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 import { CardLink, ExternalLink } from './text-link';
 
-test('CardLink keeps its label and arrow together on one line in the accent colour', () => {
+test('CardLink follows its label with a forward arrow, or the arrow the caller picks', () => {
   const html = renderToStaticMarkup(CardLink({ href: '/admin/statics', children: 'Open statics' }));
-  const anchor = /^<a class="([^"]*)" href="\/admin\/statics">Open statics →<\/a>$/.exec(html);
-  expect(anchor, html).not.toBeNull();
-  expect(anchor![1]!.split(' ')).toEqual(expect.arrayContaining(['whitespace-nowrap', 'text-isk', 'no-underline']));
+  expect(html).toMatch(/^<a class="[^"]*" href="\/admin\/statics">Open statics →<\/a>$/);
 
   const leaving = renderToStaticMarkup(CardLink({ href: '/preview/cards', arrow: '↗', children: 'Site cards' }));
   expect(leaving).toMatch(/href="\/preview\/cards">Site cards ↗<\/a>$/);

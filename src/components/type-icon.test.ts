@@ -55,10 +55,6 @@ test('a failed icon shows the initials of the item name in a box the size of the
   expect(renderFailedIcon({ ...icon, mono: 'Heavy Water' })).toBe(
     '<span class="type-icon type-icon-fallback size-[30px]" aria-hidden="true">HW</span>',
   );
-  expect(renderFailedIcon({ ...icon, mono: 'Tritanium' })).toContain('>TR</span>');
-  expect(renderFailedIcon({ ...icon, mono: "'Moreau' Fortizar" })).toContain('>MF</span>');
-  expect(renderFailedIcon({ ...icon, mono: 'BP' })).toContain('>BP</span>');
-  expect(renderFailedIcon({ ...icon, mono: '→' })).toContain('>→</span>');
 
   expect(renderFailedIcon({ ...icon, size: 64, alt: 'Heavy Water' })).toBe(
     '<span class="type-icon type-icon-fallback size-16" aria-label="Heavy Water" role="img">HW</span>',

@@ -9,21 +9,21 @@ vi.mock('better-auth/api', () => ({
   },
 }));
 
-import { readLinkingUserId, rebindLinkTarget } from './link-intent';
+import { readLinkIntent, rebindLinkTarget } from './link-intent';
 
 beforeEach(() => {
   oauthState.value = null;
   oauthState.error = null;
 });
 
-describe('readLinkingUserId', () => {
-  it('returns the link target of a link callback and null for sign-in or outside a request', async () => {
-    oauthState.value = { callbackURL: '/', link: { userId: 'user-b', email: 'b@eve.invalid' } };
-    await expect(readLinkingUserId()).resolves.toBe('user-b');
+describe('readLinkIntent', () => {
+  it('refuses a link without server-supplied session identity and never downgrades a state error to sign-in', async () => {
+    oauthState.value = { link: { userId: 'user-b' }, linkingSessionId: 'client-supplied' };
+    await expect(readLinkIntent()).resolves.toBeNull();
     oauthState.value = { callbackURL: '/' };
-    await expect(readLinkingUserId()).resolves.toBeNull();
+    await expect(readLinkIntent()).resolves.toEqual({ linkingUserId: null });
     oauthState.error = new Error('No request state found.');
-    await expect(readLinkingUserId()).resolves.toBeNull();
+    await expect(readLinkIntent()).rejects.toThrow('No request state found.');
   });
 });
 

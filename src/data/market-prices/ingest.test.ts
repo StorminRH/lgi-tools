@@ -9,6 +9,8 @@ vi.mock('./source', () => ({
 }));
 vi.mock('@/data/esi-store', () => ({ recordMetas: (...args: unknown[]) => recordMetasMock(...args) }));
 
+import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
+import { refreshStalePrices } from './cache';
 import { priceKey } from './keys';
 import { persistPrices, refreshPrices } from './ingest';
 
@@ -61,6 +63,30 @@ describe('refreshPrices — source mix (3.0.10 O-1)', () => {
     const [rows] = db.insert.mock.results[0]!.value.values.mock.calls[0]!;
     expect(rows.map((r: { typeId: number; staleAfter: Date; updatedAt: Date }) => [r.typeId, r.staleAfter.getTime() === EXPIRES || r.staleAfter === r.updatedAt])).toEqual([[1, true], [2, true], [3, true]]);
     expect(recordMetasMock).toHaveBeenCalledWith([META, { ...META, key: priceKey(2) }]);
+  });
+
+  it('reconnects on either side of the price write without repeating the sweep', async () => {
+    const closed = Object.assign(new Error('socket closed'), { code: 'CONNECTION_CLOSED' });
+    const where = vi.fn().mockRejectedValueOnce(closed).mockResolvedValue([{ typeId: 1 }]);
+    const limit = vi.fn().mockRejectedValueOnce(closed).mockResolvedValue([{ updatedAt: new Date(EXPIRES) }]);
+    const db = { ...fakeDb(), select: () => ({ from: () => ({ where, orderBy: () => ({ limit }) }) }) };
+    fetchPricesFromSourceMock.mockResolvedValue({
+      prices: [row(1, 'esi')], budgetExhausted: false, metaByType: new Map([[1, META]]),
+    });
+
+    const warnings = silenceConsolePrefixes('warn', ['[neon-cold-start-retry]']);
+    vi.useFakeTimers();
+    try {
+      const result = refreshStalePrices(db as never);
+      await vi.runAllTimersAsync();
+      await expect(result).resolves.toMatchObject({ status: 'refreshed', lastUpdatedAt: new Date(EXPIRES) });
+      expect(fetchPricesFromSourceMock).toHaveBeenCalledOnce();
+      expect(db.insert).toHaveBeenCalledOnce();
+      expect(recordMetasMock).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+      warnings.mockRestore();
+    }
   });
 
   it('zeroes the mix on empty input without calling the source', async () => {
@@ -125,21 +151,21 @@ describe('persistPrices — upsert already-fetched rows (3.2.4a write-behind)', 
     expect(fallback.staleAfter).toEqual(fetchedAt);
   });
 
-  it('chunks a large batch into ≤1,000-row inserts', async () => {
-    const db = fakeDb();
-    const rows = Array.from({ length: 2500 }, (_, i) => row(i + 1, 'esi'));
-    const summary = await persistPrices(db as never, rows);
-    expect(db.insert).toHaveBeenCalledTimes(3);
-    expect(summary.written).toBe(2500);
-  });
-
-  it('writes a ≤1,000-row batch in a single insert', async () => {
-    const db = fakeDb();
-    const summary = await persistPrices(
-      db as never,
+  it('writes up to 1,000 rows in one insert and chunks a larger batch into ≤1,000-row inserts', async () => {
+    const single = fakeDb();
+    const atLimit = await persistPrices(
+      single as never,
       Array.from({ length: 1000 }, (_, i) => row(i + 1, 'esi')),
     );
-    expect(db.insert).toHaveBeenCalledTimes(1);
-    expect(summary.written).toBe(1000);
+    expect(single.insert).toHaveBeenCalledTimes(1);
+    expect(atLimit.written).toBe(1000);
+
+    const chunked = fakeDb();
+    const large = await persistPrices(
+      chunked as never,
+      Array.from({ length: 2500 }, (_, i) => row(i + 1, 'esi')),
+    );
+    expect(chunked.insert).toHaveBeenCalledTimes(3);
+    expect(large.written).toBe(2500);
   });
 });

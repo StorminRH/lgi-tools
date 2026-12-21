@@ -95,6 +95,7 @@ const NEW_AT = new Date('2026-06-01T00:00:00Z');
 function request(over: Partial<MergeRequest> = {}): MergeRequest {
   return {
     linkingUserId: NEW,
+    linkingSessionId: 'sess-new',
     otherUserId: OLD,
     provenCharacterId: OLD_CHAR,
     jwtOwnerHash: H,
@@ -136,13 +137,15 @@ async function seedPair(
   await seedEveAccount(harness.db, { id: 'acct-old', characterId: OLD_CHAR, userId: OLD }, { ownerHash: H });
   await seedEveAccount(harness.db, { id: 'acct-new', characterId: NEW_CHAR, userId: NEW }, { ownerHash: H });
   await seedEveAccount(harness.db, { id: 'acct-new-alt', characterId: NEW_ALT, userId: NEW }, { ownerHash: H });
+  await harness.db.insert(session).values({
+    id: 'sess-new', token: 'token-new', userId: NEW, expiresAt: new Date(Date.now() + 60_000),
+  });
 }
 
 async function seedUserData() {
   const expiresAt = new Date(Date.now() + 60_000);
   await harness.db.insert(session).values([
     { id: 'sess-old', token: 'token-old', userId: OLD, expiresAt },
-    { id: 'sess-new', token: 'token-new', userId: NEW, expiresAt },
     { id: 'sess-new-phone', token: 'token-new-phone', userId: NEW, expiresAt },
   ]);
   await harness.db.insert(corpAccessAudit).values([
@@ -221,6 +224,15 @@ async function ownersOf<T extends { userId: string }>(rows: Promise<T[]>): Promi
 }
 
 describe.skipIf(!harness.reachable)('mergeUsers (real Postgres, one transaction)', () => {
+  it('refuses a revoked link even if the same user has another live session', async () => {
+    await seedPair();
+    await seedUserData();
+    await harness.db.delete(session).where(eq(session.id, 'sess-new'));
+    await expect(merge(request())).resolves.toEqual({ kind: 'noop', reason: 'invalid-link' });
+    expect(await userIds()).toEqual([NEW, OLD]);
+    expect(snapshotMergeTracking).not.toHaveBeenCalled();
+  });
+
   it('moves everything onto the older user, keeps its values on conflicts, takes the higher role, and deletes the source last', async () => {
     await seedPair({ newRole: 'ADMIN' });
     await seedUserData();

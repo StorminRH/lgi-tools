@@ -2,7 +2,7 @@ import type { PillTone } from '@/components/ui/pill';
 import { adminSection } from './admin-sections';
 
 export interface AdminActionRow {
-  id: 'statics' | 'users';
+  id: 'statics' | 'users' | 'announcements';
   title: string;
   status: string;
   href: string;
@@ -18,12 +18,8 @@ export interface StaticsVersions {
 export function deriveActionRows(input: { statics: StaticsVersions | null }): AdminActionRow[] {
   return [
     staticsRow(input.statics),
-    {
-      ...sectionRow('users'),
-      status: '',
-      cta: 'Open',
-      badge: null,
-    },
+    { ...sectionRow('users'), status: '', cta: 'Open', badge: null },
+    { ...sectionRow('announcements'), status: '', cta: 'Compose', badge: null },
   ];
 }
 

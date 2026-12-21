@@ -25,7 +25,6 @@ export interface OwnedDatasetPort<TRow, TSession extends ReadSession> {
   isDue(owner: OwnerKey): Promise<boolean>;
   openSession(): TSession;
   read(session: TSession, owner: OwnerKey, accessToken: string): Promise<PagedOwnerReadResult>;
-  readSyncState(owner: OwnerKey): Promise<PagedOwnerSyncState | null>;
   save(
     owner: OwnerKey,
     rows: TRow[],
@@ -80,7 +79,6 @@ export function makeOwnedDescriptor<TRow, TSession extends ReadSession>(
       requiredRoles: spec.requiredRoles,
       readRoles: (characterId, accessToken) => port.readRoles(characterId, accessToken),
     },
-    readState: (owner) => port.readSyncState(owner),
     fetchAndPlan: async (owner, accessToken, _state, session) => {
       const endpoint = ownedResourcePath(spec.resource, owner);
       const read = await port.read(session, owner, accessToken);

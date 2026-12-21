@@ -1,0 +1,83 @@
+'use client';
+
+import { useEffect } from 'react';
+import { toast } from '@/components/ui/toast';
+import { GUEST_COOKIE, visitAnnouncementEndpoint, type Announcement } from '@/data/announcements/api-contract';
+import { onAnnouncementExpiry } from '@/data/announcements/expiry';
+import { useAuth } from '@/platform/auth/components/AuthProvider';
+import { useReadIdentity } from '@/platform/auth/read-identity';
+import { apiFetch } from '@/transport/api-client';
+import { showAnnouncement } from './AnnouncementToast';
+
+type Snapshot = Pick<Announcement, 'revision' | 'audience' | 'expiresAt'>;
+
+// A receipt for a newer post also covers an older one, so a delayed response
+// can neither show an old post nor roll the receipt back.
+function guestHasSeen(revision: number) {
+  const prefix = `${GUEST_COOKIE}=`;
+  const seen = document.cookie.split(';').map((part) => part.trim()).find((part) => part.startsWith(prefix));
+  return Number(seen?.slice(prefix.length)) >= revision;
+}
+
+function nothingToDeliver(userId: string | null, { audience, revision, expiresAt }: Snapshot, now: number) {
+  return now >= expiresAt || audience === (userId ? 'guests' : 'members') || (!userId && guestHasSeen(revision));
+}
+
+function whenVisible(signal: AbortSignal, action: () => void) {
+  if (signal.aborted) return;
+  if (document.hidden) document.addEventListener('visibilitychange', action, { once: true, signal });
+  else action();
+}
+
+// Mounted in the persistent layout. Wait for a visible visit with a settled
+// account, independent of client navigation or active character changes.
+// The layout's snapshot describes the slot as the page loaded, so it can only
+// skip a visit made then; a tab first seen later asks for the current slot.
+export function AnnouncementVisit({ audience, revision, expiresAt }: Pick<Announcement, 'revision' | 'audience' | 'expiresAt'>) {
+  const { loading } = useAuth();
+  const userId = useReadIdentity()?.userId ?? null;
+  useEffect(() => {
+    if (loading) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let clear: (() => void) | undefined;
+
+    function display(post: Announcement) {
+      if (signal.aborted || document.hidden || Date.now() >= post.expiresAt) return;
+      if (!userId && guestHasSeen(post.revision)) return;
+      const id = `announcement-${post.revision}`;
+      showAnnouncement(post, id);
+      const cancel = onAnnouncementExpiry(post.expiresAt, () => toast.dismiss(id));
+      clear = () => {
+        cancel();
+        toast.dismiss(id);
+      };
+      if (!userId) {
+        document.cookie = `${GUEST_COOKIE}=${post.revision}; Path=/; SameSite=Lax; Expires=${new Date(post.expiresAt).toUTCString()}`;
+      }
+    }
+
+    async function visit() {
+      const result = await apiFetch(visitAnnouncementEndpoint, { body: { userId }, signal });
+      const post = result.ok && result.data.announcement;
+      if (!post) return;
+      whenVisible(signal, () => {
+        // Serialize the guest cookie check and display across competing tabs.
+        // A storage policy can refuse the lock; the receipt check still runs then.
+        if (!userId && navigator.locks) navigator.locks.request(GUEST_COOKIE, () => display(post)).catch(() => display(post));
+        else display(post);
+      });
+    }
+
+    const timer = setTimeout(() => {
+      if (document.hidden) whenVisible(signal, visit);
+      else if (!nothingToDeliver(userId, { audience, revision, expiresAt }, Date.now())) void visit();
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+      clear?.();
+    };
+  }, [loading, userId, audience, revision, expiresAt]);
+  return null;
+}

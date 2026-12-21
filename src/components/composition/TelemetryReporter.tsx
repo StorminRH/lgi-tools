@@ -2,7 +2,7 @@
 
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect } from 'react';
-import { postTelemetry } from '@/components/telemetry/client';
+import { getOrCreateVisitorId, postTelemetry } from '@/components/telemetry/client';
 import {
   buildPageViewMetadata,
   readUtmTags,
@@ -10,7 +10,6 @@ import {
   shouldSkip,
 } from '@/components/telemetry/page-view-metadata';
 
-const VISITOR_KEY = 'lgi:visitor_id';
 const SESSION_FLAG_KEY = 'lgi:session_started';
 
 function readReferrerHost(): string | null {
@@ -18,19 +17,6 @@ function readReferrerHost(): string | null {
     const raw = typeof document !== 'undefined' ? document.referrer : '';
     const currentHost = typeof window !== 'undefined' ? window.location.host : '';
     return referrerHostFrom(raw, currentHost);
-  } catch {
-    return null;
-  }
-}
-
-function getOrCreateVisitorId(): string | null {
-  try {
-    if (typeof window === 'undefined') return null;
-    const existing = window.localStorage.getItem(VISITOR_KEY);
-    if (existing) return existing;
-    const fresh = crypto.randomUUID();
-    window.localStorage.setItem(VISITOR_KEY, fresh);
-    return fresh;
   } catch {
     return null;
   }

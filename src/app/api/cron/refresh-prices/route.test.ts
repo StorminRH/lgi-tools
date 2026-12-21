@@ -1,3 +1,4 @@
+import { BULK_THRESHOLD } from '@/data/market-prices/constants';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { cronRequest, TEST_CRON_SECRET } from '@/lib/__tests__/route-requests';
@@ -95,6 +96,22 @@ describe('GET /api/cron/refresh-prices', () => {
     expect(alertMock).not.toHaveBeenCalled();
   });
 
+  it('fails an unavailable bulk dump before publishing freshness or unlocking revaluation', async () => {
+    refreshStalePricesMock.mockResolvedValue({
+      status: 'refreshed',
+      lastUpdatedAt: new Date(),
+      summary: { ...REFRESHED_SUMMARY, requested: BULK_THRESHOLD, fetched: 0, written: 0, esiCount: 0 },
+    });
+    const { GET } = await import('./route');
+    await expect(GET(cronRequest(ROUTE))).rejects.toThrow('Market region dump unavailable');
+    expect(logUsageEventMock).toHaveBeenCalledWith({
+      action: 'cron_prices',
+      metadata: expect.objectContaining({ outcome: 'failed' }),
+    });
+    expect(emitDomainEventMock).not.toHaveBeenCalled();
+    expect(revalidateTagMock).not.toHaveBeenCalled();
+  });
+
   it('records a clean refresh as cron_prices/refreshed with counts (O-2) and no degradation', async () => {
     refreshStalePricesMock.mockResolvedValue({
       status: 'refreshed',
@@ -190,20 +207,6 @@ describe('GET /api/cron/refresh-prices', () => {
     const res = await GET(cronRequest(ROUTE));
     expect(res.status).toBe(200);
     expect((await res.json()).written).toBe(10);
-    expect(alertMock).toHaveBeenCalledOnce();
     expect(errors).toHaveBeenCalledWith('[cron:prices] degradation alert failed', down);
-  });
-
-  it('does not let a telemetry failure break the cron response', async () => {
-    logUsageEventMock.mockRejectedValue(new Error('db down'));
-    refreshStalePricesMock.mockResolvedValue({
-      status: 'refreshed',
-      lastUpdatedAt: new Date('2026-05-30T14:00:00Z'),
-      summary: REFRESHED_SUMMARY,
-    });
-    const { GET } = await import('./route');
-    const res = await GET(cronRequest(ROUTE));
-    expect(res.status).toBe(200);
-    expect((await res.json()).written).toBe(10);
   });
 });

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BULK_THRESHOLD, PER_TYPE_CONCURRENCY } from './constants';
+import { fetchStoredMany } from '@/data/esi-store';
 import { EsiBudgetExhaustedError, EsiServerError } from '@/platform/esi';
 import { computeDepth, computeSide, fetchPricesFromSource, fetchPricesPerType } from './source';
 import type { RawMarketPrice } from './types';
@@ -24,9 +25,9 @@ vi.mock('@/platform/esi', async () => {
  */
 vi.mock('@/data/esi-store', async () => {
   const { resolvePath } = await vi.importActual<typeof import('@/data/esi-store/key')>('@/data/esi-store/key');
-  type Init = { conditional?: boolean; parse: (body: unknown, headers: Headers) => unknown };
+  type Init = { transient?: true; parse: (body: unknown, headers: Headers) => unknown };
   const fetchStored = async (key: { route: string }, init: Init) => {
-    const passed = init.conditional === undefined ? undefined : { conditional: init.conditional };
+    const passed = init.transient ? { transient: true } : undefined;
     const res: Response = await h.esiFetch(`https://esi.evetech.net${resolvePath(key as never)}`, passed);
     if (res.status === 304) return { kind: 'unchanged', expiresAt: null };
     if (res.status !== 200) return { kind: 'error', status: res.status };
@@ -34,11 +35,10 @@ vi.mock('@/data/esi-store', async () => {
     return { kind: 'fresh', value, meta: { key, expiresAt: EXPIRES_MS, etags: [res.headers.get('ETag') ?? ''], lastModified: null, checkedAt: CHECKED_AT } };
   };
   return {
-    fetchStored,
-    fetchStoredMany: async (keys: { route: string }[], init: Init & { concurrency: number }) => {
+    fetchStoredMany: vi.fn(async (keys: { route: string }[], init: Init & { concurrency: number }) => {
       h.batchConcurrency.push(init.concurrency);
       return Promise.all(keys.map((key) => fetchStored(key, init).catch((error: unknown) => ({ kind: 'failed', error }))));
-    },
+    }),
   };
 });
 
@@ -502,6 +502,44 @@ describe('fetchPricesFromSource — bulk path (≥ BULK_THRESHOLD types)', () =>
     expect(budgetExhausted).toBe(true);
   });
 
+  it('propagates a wrapped downtime lookup timeout without retrying the store', async () => {
+    const error = new Error('status lookup failed', { cause: new DOMException('timed out', 'TimeoutError') });
+    vi.mocked(fetchStoredMany).mockRejectedValueOnce(error);
+    await expect(fetchPricesFromSource(bulkTypeIds())).rejects.toBe(error);
+    expect(fetchStoredMany).toHaveBeenCalledOnce();
+    expect(esiFetch).not.toHaveBeenCalled();
+  });
+
+  it('retries only the timed-out page with one extra request allowed across the dump', async () => {
+    const timeout = new DOMException('timed out', 'TimeoutError');
+    const fetch = vi.mocked(esiFetch);
+    fetch.mockResolvedValueOnce(ordersResponse([], '2'))
+      .mockRejectedValueOnce(new Error('fetch failed', { cause: timeout }))
+      .mockResolvedValueOnce(ordersResponse([], '2'));
+    await fetchPricesFromSource(bulkTypeIds());
+    expect(fetch.mock.calls.map(([url]) => new URL(url).searchParams.get('page'))).toEqual(['1', '2', '2']);
+
+    fetch.mockClear().mockRejectedValueOnce(timeout)
+      .mockResolvedValueOnce(ordersResponse([], '2'))
+      .mockRejectedValueOnce(timeout);
+    await expect(fetchPricesFromSource(bulkTypeIds())).rejects.toBe(timeout);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not retry an in-flight timeout after another page triggered fallback', async () => {
+    const pending = Promise.withResolvers<Response>();
+    vi.mocked(esiFetch).mockResolvedValueOnce(ordersResponse([], '3'))
+      .mockRejectedValueOnce(new EsiServerError(503))
+      .mockReturnValueOnce(pending.promise);
+    vi.mocked(fetchPricesFromFuzzwork).mockResolvedValueOnce([]);
+
+    await fetchPricesFromSource(bulkTypeIds());
+    expect(fetchPricesFromFuzzwork).toHaveBeenCalledOnce();
+    pending.reject(new DOMException('timed out', 'TimeoutError'));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(esiFetch).toHaveBeenCalledTimes(3);
+  });
+
   it('stops dispatching new region-dump pages after one worker fails', async () => {
     let calls = 0;
     vi.mocked(esiFetch).mockImplementation(async (url) => {
@@ -861,7 +899,7 @@ describe('fetchPricesFromSource — dispatch', () => {
       lastModified: null,
       checkedAt: CHECKED_AT,
     });
-    expect(vi.mocked(esiFetch).mock.calls[0]?.[1]).toEqual({ conditional: false });
+    expect(vi.mocked(esiFetch).mock.calls[0]?.[1]).toEqual({ transient: true });
 
     vi.mocked(esiFetch).mockResolvedValue(new Response(null, { status: 304 }));
     const halted = await fetchPricesFromSource(ids);

@@ -30,7 +30,6 @@ function makePort(overrides: Partial<JobsPort> = {}): JobsPort {
     readJobs: vi.fn(
       async (): Promise<SingleOwnerRead> => ({ kind: 'fresh', body: [esiJob(5)], etag: '"j"' }),
     ),
-    readSyncState: vi.fn(async () => null),
     saveJobs: vi.fn(() => NO_STATEMENTS),
     stampFresh: vi.fn(async () => {}),
     recordRefusal: vi.fn(async () => {}),
@@ -56,7 +55,6 @@ describe('refreshJobsForUser', () => {
   it('fetches and saves the board for a never-synced character', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1)]),
-      readSyncState: vi.fn(async () => null),
     });
 
     const result = await refreshJobsForUser(port, 'u1');
@@ -73,7 +71,6 @@ describe('refreshJobsForUser', () => {
   it('only stamps freshness on an unchanged answer', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1)]),
-      readSyncState: vi.fn(async () => ({ lastRefreshedAt: null })),
       readJobs: vi.fn(async (): Promise<SingleOwnerRead> => ({ kind: 'unchanged' })),
     });
 
@@ -119,7 +116,6 @@ describe('refreshJobsForUser', () => {
   it('refreshes several stale characters in one parallel pass', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1), ownerFixture(2), ownerFixture(3)]),
-      readSyncState: vi.fn(async () => null),
     });
 
     await refreshJobsForUser(port, 'u1');
@@ -139,7 +135,6 @@ describe('refreshJobsForUser', () => {
     await refreshJobsForUser(port, 'u1');
 
     expect(port.isDue).not.toHaveBeenCalled();
-    expect(port.readSyncState).not.toHaveBeenCalled();
     expect(port.vendToken).not.toHaveBeenCalled();
   });
 

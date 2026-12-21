@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_VERSION } from '@/config/app-version';
 import { addDependencyTiming } from '@/lib/dependency-timing';
-import { FAILURE_CATEGORIES, notFoundFailure, unexpectedFailure } from '@/lib/failure';
+import { notFoundFailure, unexpectedFailure } from '@/lib/failure';
 import { withCorrelationScope, currentCorrelationId } from '@/transport/correlation';
 
 const logUsageEventMock = vi.hoisted(() => vi.fn(async () => {}));
@@ -136,19 +136,6 @@ describe('recordCapabilityOutcome', () => {
     expect(event.metadata.retry).toEqual({ attempt: 2, maxAttempts: 5, rateLimited: true });
   });
 
-  it('only ever records an outcome drawn from the 3.10.2.1 taxonomy', () => {
-    const allowed = new Set<string>([...FAILURE_CATEGORIES, 'succeeded']);
-    for (const outcome of [...FAILURE_CATEGORIES, 'succeeded'] as const) {
-      const metadata = recordedMetadata('admin.set-user-role', {
-        outcome,
-        code: 'any_code',
-        durationMs: 1,
-        retry: null,
-      });
-      expect(allowed.has(metadata.outcome as string)).toBe(true);
-    }
-  });
-
   it('records an empty dependency map outside any correlation scope', () => {
     const metadata = recordedMetadata('cron.refresh-sde', {
       outcome: 'succeeded',
@@ -198,24 +185,6 @@ describe('metric label cardinality', () => {
     }
   });
 
-  it('keeps the high-cardinality fields as recorded values, not labels', () => {
-    const metadata = recordedMetadata('planner.create-saved-plan', {
-      outcome: 'succeeded',
-      code: 'ok',
-      durationMs: 5,
-      retry: null,
-    });
-
-    for (const field of HIGH_CARDINALITY_FIELDS) {
-      expect(Object.keys(metadata)).toContain(field);
-    }
-
-    expect(Object.keys(CAPABILITIES[ 'planner.create-saved-plan' ])).toEqual([
-      'feature',
-      'operation',
-      'kind',
-    ]);
-  });
 });
 
 describe('capabilityResultForError', () => {

@@ -7,7 +7,6 @@ import { corpJobsDueKeys, corpJobsKey } from '@/features/industry-jobs/keys';
 import {
   getCorpJobsForUser,
   listCorpJobSyncStates,
-  readCorpJobSyncState,
   saveCorpJobs,
   saveCorpNeedsRole,
   stampCorpJobsFresh,
@@ -27,7 +26,6 @@ function makeCorpJobsPort(): CorpJobsPort {
     openSession: openReadSession,
     readJobs: (session, userId, corporationId, accessToken) =>
       session.readAuthed(corpJobsKey(userId, corporationId), accessToken),
-    readSyncState: (userId, corporationId) => readCorpJobSyncState(userId, corporationId),
     saveJobs: (userId, corporationId, jobs, etag) => saveCorpJobs(userId, corporationId, jobs, etag),
     saveNeedsRole: (userId, corporationId) => saveCorpNeedsRole(userId, corporationId),
     stampFresh: (userId, corporationId) => stampCorpJobsFresh(userId, corporationId),

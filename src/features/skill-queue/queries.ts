@@ -80,17 +80,6 @@ const syncStateColumns = {
   lastRefreshedAt: characterSkillSyncs.lastRefreshedAt,
 };
 
-export async function readCharacterSyncState(
-  characterId: number,
-): Promise<CharacterSkillSyncState | null> {
-  const rows = await db
-    .select(syncStateColumns)
-    .from(characterSkillSyncs)
-    .where(eq(characterSkillSyncs.characterId, characterId))
-    .limit(1);
-  return rows[0] ?? null;
-}
-
 /** Uncached, in one query: each listed character's sync state; a character with no row is absent. */
 export async function listCharacterSkillSyncStates(
   characterIds: number[],

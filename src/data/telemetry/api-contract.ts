@@ -4,12 +4,18 @@ import {
   emptyBody,
   problem,
 } from '@/transport/endpoint';
-import { CLIENT_USAGE_ACTIONS } from './types';
+import { FEATURE_ACTIONS } from './types';
 
-export const telemetryRequestSchema = z.object({
-  action: z.enum(CLIENT_USAGE_ACTIONS),
-  metadata: z.record(z.string(), z.unknown()).optional(),
-});
+export const telemetryRequestSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('page_view'),
+    metadata: z.record(z.string(), z.unknown()).optional(),
+  }),
+  z.strictObject({
+    action: z.enum(FEATURE_ACTIONS),
+    metadata: z.strictObject({ visitor_id: z.uuid().optional() }),
+  }),
+]);
 
 export const telemetryEndpoint = defineEndpoint({
   method: 'POST',

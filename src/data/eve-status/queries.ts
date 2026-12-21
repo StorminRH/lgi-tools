@@ -2,7 +2,6 @@ import { cacheLife, cacheTag } from 'next/cache';
 import { storedRow, STATUS_KEY, untilExpires } from '@/data/esi-store';
 import { getCachedSdeVersion } from '@/data/eve-data/meta';
 import { eveTag } from '@/lib/esi-datasets/routes';
-import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import { statusRecordOf } from './record';
 import type { SdeBuild, ServerStatus } from './types';
 
@@ -20,7 +19,7 @@ export interface StoredServerStatus {
 export async function getNavServerStatus(): Promise<StoredServerStatus> {
   'use cache: remote';
   cacheTag(eveTag('eve_status'));
-  const row = await withColdStartRetry(() => storedRow(STATUS_KEY));
+  const row = await storedRow(STATUS_KEY);
   const expiresAt = row?.expiresAt ?? null;
   cacheLife(untilExpires(expiresAt));
   return { status: statusRecordOf(row?.body).status, expiresAt };

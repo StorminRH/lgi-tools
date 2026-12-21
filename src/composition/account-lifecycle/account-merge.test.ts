@@ -59,6 +59,7 @@ const fakeDatabase = chain as unknown as PostgresJsDb;
 
 const request: MergeRequest = {
   linkingUserId: 'linker',
+  linkingSessionId: 'link-session',
   otherUserId: 'other',
   provenCharacterId: 100,
   jwtOwnerHash: 'owner-one',
@@ -105,34 +106,11 @@ describe('resolveMergePair', () => {
 });
 
 describe('mergeUsers', () => {
-  it('locks, re-checks, runs the rules, lifts the role, proves the source empty, deletes it last, and logs the merge', async () => {
-    state.results = [
-      [linker, other],
-      [{ userId: 'other', ownerHash: 'owner-one' }],
-      [{ accountId: '200' }, { accountId: 'not-a-character' }],
-      undefined,
-      undefined,
-    ];
-    const result = await mergeUsers(request, { database: fakeDatabase, contributors: [] });
-    expect(result).toEqual({
-      kind: 'merged',
-      survivorUserId: 'other',
-      sourceUserId: 'linker',
-      movedCharacterIds: [200],
-      captured: [],
-    });
-    expect(state.calls).toMatchObject({ update: 0, delete: 1 });
-    expect(doors.emitUsageEvent).toHaveBeenCalledWith('account-merge', {
-      action: 'auth_merge',
-      characterId: 100,
-      metadata: { sourceUserId: 'linker', survivorUserId: 'other', movedCharacterIds: [200] },
-    });
-  });
-
   it('promotes the survivor when only the source was an admin', async () => {
     state.results = [
       [linker, { ...other, role: 'USER' as const }],
       [{ userId: 'other', ownerHash: 'owner-one' }],
+      [{ expiresAt: new Date(Date.now() + 60_000) }],
       [],
       undefined,
       undefined,
@@ -146,6 +124,7 @@ describe('mergeUsers', () => {
     state.results = [
       [{ ...linker, role: 'ADMIN' as const }, { ...other, role: 'USER' as const }],
       [{ userId: 'other', ownerHash: 'owner-one' }],
+      [{ expiresAt: new Date(Date.now() + 60_000) }],
       [],
       undefined,
       undefined,

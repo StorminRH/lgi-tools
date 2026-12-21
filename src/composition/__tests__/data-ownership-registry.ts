@@ -2,6 +2,7 @@ import type { PgTable } from 'drizzle-orm/pg-core';
 import * as schema from '../drizzle-schema';
 
 export type SliceId =
+  | 'data/announcements'
   | 'data/corp-holdings'
   | 'data/domain-events'
   | 'data/esi-snapshots'
@@ -860,6 +861,17 @@ export const DATA_OWNERSHIP = [
       note: 'One insert, update, or delete per user action. The per-user structure cap is the same serializable conditional insert as saved plans (insertWithinCap), so two concurrent saves at the cap admit exactly one.',
     },
     dataClass: 'personal',
+  },
+  {
+    table: schema.siteAnnouncement,
+    owner: 'data/announcements',
+    reads: [],
+    invariants: ['pk(slot)'],
+    boundary: {
+      kind: 'single-statement',
+      note: 'Insert the singleton once, then replace or withdraw only the revision the admin saw.',
+    },
+    dataClass: 'operational',
   },
   {
     table: schema.userPreferences,

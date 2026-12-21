@@ -9,7 +9,7 @@ import { insertEsiSnapshot } from '@/data/esi-snapshots/queries';
 import { compileCorpGrant, compileReadScope } from '@/platform/auth/corp-visibility';
 import { ownedResourcePath } from '@/platform/owner-sync';
 import { ownedDatasetPortFake, ownerFixture } from '@/platform/owner-sync/__tests__/owner-fixtures';
-import { getCorpAssetEvidence, getOwnedAssetMap, readOwnerSyncState, saveCorpOwnedAssets } from './queries';
+import { getCorpAssetEvidence, getOwnedAssetMap, saveCorpOwnedAssets } from './queries';
 import { OWNED_ASSETS_RESOURCE, refreshOwnedAssetsForUser } from './refresh';
 import { ownedAssets } from './schema';
 import type { OwnedAssetsPort } from './types';
@@ -134,7 +134,9 @@ describe.skipIf(!harness.reachable)('corporation asset publication and authoriza
     const before = Date.now();
     await save(1, 25, await snapshot(1, 25));
     expect(await storedPageEtags()).toEqual(['division-1']);
-    expect((await readOwnerSyncState(owner))?.lastRefreshedAt?.getTime()).toBeGreaterThanOrEqual(before);
+    const [row] = await harness.sql`SELECT extract(epoch from last_refreshed_at) * 1000 AS refreshed_ms FROM owned_asset_syncs
+      WHERE owner_type = 'corporation' AND owner_id = ${CORP}`;
+    expect(Number(row?.refreshed_ms)).toBeGreaterThanOrEqual(before);
   });
 
   it('publishes an empty content set together with the moved container', async () => {

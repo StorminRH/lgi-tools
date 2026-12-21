@@ -32,9 +32,11 @@ vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 vi.mock('next/server', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/server')>()),
   after: vi.fn(),
+  connection: () => Promise.resolve(),
 }));
 
 import { postForm } from '@/lib/__tests__/route-requests';
+import { identityProjectionRunners } from '@/composition/map-access-identity';
 import { POST } from './route';
 
 const ROUTE = '/api/admin/characters/reassign';
@@ -81,13 +83,7 @@ describe('POST /api/admin/characters/reassign', () => {
       characterId: 200,
       fromUserId: 'eve-user-2',
       toUserId: 'admin-1',
-      runners: expect.objectContaining({
-        runBeforeUserDelete: expect.any(Function),
-        runBeforeCharacterUnlink: expect.any(Function),
-        runAfterFailedCharacterUnlink: expect.any(Function),
-        runAfterCharacterUnlink: expect.any(Function),
-        runAfterCharacterLinkChanged: expect.any(Function),
-      }),
+      runners: identityProjectionRunners,
     });
     expect(emitUsageEventMock).toHaveBeenCalledExactlyOnceWith(
       'admin/characters/reassign',

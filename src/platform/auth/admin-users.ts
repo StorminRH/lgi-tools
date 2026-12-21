@@ -220,11 +220,11 @@ export async function deleteLinkedCharacter(
 }
 
 export async function revokeUserSessions(userId: string): Promise<number> {
-  const deleted = await db
-    .delete(session)
-    .where(eq(session.userId, userId))
-    .returning({ id: session.id });
-  return deleted.length;
+  // Match mergeUsers' lock order before the bulk delete can lock any session.
+  return withLockedUsers([userId], async (tx) => {
+    const deleted = await tx.delete(session).where(eq(session.userId, userId)).returning({ id: session.id });
+    return deleted.length;
+  });
 }
 
 export async function getActiveSessionCount(userId: string): Promise<number> {

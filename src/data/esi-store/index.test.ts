@@ -12,6 +12,7 @@ const readEsiPagedAuthedMock = vi.fn();
 const expireNowMock = vi.fn();
 
 vi.mock('./rows', () => ({
+  readExpiryRows: (...args: unknown[]) => readStoredRowsMock(...args),
   readStoredRows: (...args: unknown[]) => readStoredRowsMock(...args),
   recordResponses: (...args: unknown[]) => recordResponsesMock(...args),
   recordUnchangedMany: (...args: unknown[]) => recordUnchangedManyMock(...args),
@@ -199,10 +200,15 @@ describe('fetchStored', () => {
     expect(recordUnchangedManyMock).not.toHaveBeenCalled();
   });
 
-  it('sends no If-None-Match when the call is declared unconditional', async () => {
-    rows(stored(NOW - 1));
-    esiFetchMock.mockResolvedValueOnce(response(200, { ETag: '"dump"', Expires: EXPIRES }));
-    await fetchStored(PRICE_KEY, { ...AS_IS, conditional: false, interactive: true });
+  it('fetches transient pages without a stored row, even on an unexpected 304', async () => {
+    const page = { ...PRICE_KEY, params: { region_id: 10000002, page: 2 } };
+    esiFetchMock.mockResolvedValueOnce(response(200, { ETag: '"dump"', Expires: EXPIRES }))
+      .mockResolvedValueOnce(response(304));
+    const init = { ...AS_IS, transient: true, interactive: true } as const;
+    await expect(fetchStored(page, init)).resolves.toMatchObject({ kind: 'fresh', meta: { expiresAt: Date.parse(EXPIRES) } });
+    await expect(fetchStored(page, init)).resolves.toMatchObject({ kind: 'unchanged' });
+    expect(readStoredRowsMock).not.toHaveBeenCalled();
+    expect(recordUnchangedManyMock).not.toHaveBeenCalled();
     expect(fetchHeaders().has('If-None-Match')).toBe(false);
     expect(esiFetchMock.mock.calls[0]?.[2]).toEqual({ interactive: true });
   });
@@ -656,6 +662,7 @@ describe('the daily downtime halt', () => {
     );
 
     await expect(fetchStored(PRICE_KEY, AS_IS)).resolves.toEqual({ kind: 'unchanged', expiresAt: IN_WINDOW - 1 });
+    await expect(fetchStored(PRICE_KEY, { ...AS_IS, transient: true })).resolves.toEqual({ kind: 'unchanged', expiresAt: null });
     // An owner stamped fresh from an unchecked "unchanged" would read as refreshed now, so a due authed read fails like ESI would.
     await expect(readStoredAuthed(SKILLS_KEY, TOKEN)).rejects.toBeInstanceOf(EsiServerError);
     await expect(readStoredPaged(ASSETS_KEY, TOKEN)).rejects.toBeInstanceOf(EsiServerError);

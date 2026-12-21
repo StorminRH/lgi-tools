@@ -1,10 +1,9 @@
 import { bestEffort } from '@/lib/best-effort';
-import { isTimeoutError } from '@/lib/error-chain';
+import { errorChainSome, isTimeoutError } from '@/lib/error-chain';
 import { sleep } from '@/lib/retry';
 
 const MAX_ATTEMPTS = 4;
 const BASE_DELAY_MS = 500;
-const MAX_CHAIN_DEPTH = 10;
 
 export interface NeonColdStartMetric {
   outcome: 'recovered' | 'exhausted';
@@ -59,31 +58,28 @@ async function pauseBeforeRetry(
   await sleep(delayMs);
 }
 
+function isConnectionFailure(node: unknown): boolean {
+  if (!(node instanceof Error)) return false;
+  const code = (node as { code?: unknown }).code;
+  // postgres.js reconnects on the next query after a socket closes.
+  if (code === 'CONNECTION_CLOSED' || code === 'ECONNRESET' || code === 'EPIPE') return true;
+  if (node.name === 'PostgresError') return code === '57P01';
+  if (node.name !== 'NeonDbError') return false;
+  return (
+    node.message.startsWith('Error connecting to database') ||
+    /^Server error \(HTTP status 5\d\d\)/.test(node.message) ||
+    (typeof code === 'string' && (code.startsWith('08') || code === '57P03'))
+  );
+}
+
 export function isNeonColdStartError(err: unknown): boolean {
-  if (isTimeoutError(err)) return false;
-  let node: unknown = err;
-  for (let depth = 0; depth < MAX_CHAIN_DEPTH && node instanceof Error; depth++) {
-    if (node.name === 'NeonDbError') {
-      const code = (node as { code?: unknown }).code;
-      if (
-        node.message.startsWith('Error connecting to database') ||
-        /^Server error \(HTTP status 5\d\d\)/.test(node.message) ||
-        (typeof code === 'string' && (code.startsWith('08') || code === '57P03'))
-      ) {
-        return true;
-      }
-    }
-    node =
-      (node as { cause?: unknown }).cause ??
-      (node as { sourceError?: unknown }).sourceError;
-  }
-  return false;
+  return !isTimeoutError(err) && errorChainSome(err, isConnectionFailure);
 }
 
 /**
- * Runs a read, retrying a Neon cold start up to 4 attempts on a 500ms, 1s,
- * 2s backoff. A timeout abort fails at once unless `retryTimeouts` is set;
- * `label` tags each attempt's warn line.
+ * Rebuild a standalone read on each attempt. A lost connection cannot tell
+ * us whether a write committed, and a transaction cannot switch connections.
+ * Allow four attempts with 500ms, 1s and 2s backoff. Timeout retries are opt-in.
  */
 export async function withColdStartRetry<T>(
   read: () => Promise<T>,

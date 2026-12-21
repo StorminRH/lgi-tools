@@ -29,6 +29,7 @@ import { esiHalted } from './halt';
 import { resolvePath } from './key';
 import {
   deleteStoredRows,
+  readExpiryRows,
   readStoredRows,
   recordResponses,
   recordUnchangedMany,
@@ -103,7 +104,7 @@ function unchangedRow(row: StoredRow | null): StoredUnchanged {
 }
 
 /** The ETags to send back, every page's for a paged read; none when the route or this call is unconditional. */
-function heldEtags(declaration: EsiRouteDeclaration, row: StoredRow | null, conditional: boolean | undefined): string[] {
+function heldEtags(declaration: EsiRouteDeclaration, row: StoredRow | null, conditional?: boolean): string[] {
   if (declaration.conditional === false || conditional === false) return [];
   return [...(row?.etags ?? [])];
 }
@@ -195,7 +196,7 @@ function fetchOptions(interactive: boolean | undefined): EsiFetchOptions | undef
  */
 async function callPublic<T>(call: PublicCall, init: StoredFetchInit<T>, checkedAt: number): Promise<PublicAnswer<T>> {
   const { key, declaration, row } = call;
-  const [etag] = heldEtags(declaration, row, init.conditional);
+  const [etag] = heldEtags(declaration, row);
   const headers: Record<string, string> = etag === undefined ? {} : { 'If-None-Match': etag };
   const res = await esiFetch(esiUrl(resolvePath(key)), { headers }, fetchOptions(init.interactive));
   logAnswer(key, res.status, res.headers.get('x-esi-cache-status'));
@@ -247,7 +248,7 @@ async function fanOut<T>(calls: readonly PublicCall[], init: StoredManyInit<T>, 
 export async function fetchStoredMany<T>(keys: readonly EsiStoreKey[], init: StoredManyInit<T>): Promise<StoredManyAnswer<T>[]> {
   if (keys.length === 0) return [];
   const declarations = keys.map(storedDeclaration);
-  const rows = await readStoredRows(keys);
+  const rows = init.transient ? keys.map(() => null) : await readStoredRows(keys);
   const checkedAt = Date.now();
   const due = keys.flatMap((_key, i) => (isExpired(rows[i]?.expiresAt ?? null, checkedAt) ? [i] : []));
   const answers: StoredManyAnswer<T>[] = rows.map(unchangedRow);
@@ -258,7 +259,7 @@ export async function fetchStoredMany<T>(keys: readonly EsiStoreKey[], init: Sto
     answers[i] = settled[n]!.answer;
   });
   const unchangedRecords = settled.flatMap((call) => (call.unchanged === undefined ? [] : [call.unchanged]));
-  if (unchangedRecords.length > 0) await recordUnchangedMany(unchangedRecords);
+  if (!init.transient && unchangedRecords.length > 0) await recordUnchangedMany(unchangedRecords);
   return answers;
 }
 
@@ -418,7 +419,7 @@ export function forgetStored(keys: readonly EsiStoreKey[]): Promise<void> {
 
 /** Whether any of `keys` has no stored answer or an expired one. Nothing to refresh is never due. */
 export async function isDue(keys: readonly EsiStoreKey[], now: number = Date.now()): Promise<boolean> {
-  const rows = await readStoredRows(keys);
+  const rows = await readExpiryRows(keys);
   return rows.some((row) => isExpired(row?.expiresAt ?? null, now));
 }
 
@@ -442,7 +443,7 @@ export function refusalKeyFor(userId: string, key: EsiStoreKey): EsiStoreKey {
  * `refusalKeyFor`) have expired. Other users see only the shared answer.
  */
 export async function isDueFor(userId: string, keys: readonly EsiStoreKey[], now: number = Date.now()): Promise<boolean> {
-  const rows = await readStoredRows([...keys, ...keys.map((key) => refusalKeyFor(userId, key))]);
+  const rows = await readExpiryRows([...keys, ...keys.map((key) => refusalKeyFor(userId, key))]);
   return keys.some(
     (_key, i) => isExpired(rows[i]?.expiresAt ?? null, now) && isExpired(rows[keys.length + i]?.expiresAt ?? null, now),
   );
@@ -451,12 +452,12 @@ export async function isDueFor(userId: string, keys: readonly EsiStoreKey[], now
 /** The earliest stored expiry over `keys`, in epoch ms; null when any key is due. */
 export async function storedExpiry(keys: readonly EsiStoreKey[]): Promise<number | null> {
   if (keys.length === 0) return null;
-  return earliestExpiry(await readStoredRows(keys));
+  return earliestExpiry(await readExpiryRows(keys));
 }
 
 /** Each key's stored expiry in key order, in epoch ms; null where the key is due. */
 export async function storedExpiries(keys: readonly EsiStoreKey[]): Promise<(number | null)[]> {
-  const rows = await readStoredRows(keys);
+  const rows = await readExpiryRows(keys);
   return rows.map((row) => row?.expiresAt ?? null);
 }
 

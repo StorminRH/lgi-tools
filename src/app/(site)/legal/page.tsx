@@ -71,6 +71,9 @@ export default function LegalPage() {
                 is held in our{' '}
                 <ExternalLink href="https://neon.com">Neon</ExternalLink>{' '}
                 database on a 180-day retention schedule and is shown on the LGI.tools admin dashboard.
+                We use a random browser ID to count repeat visits and actions such as expanding a site,
+                copying a multibuy list or creating a map. These action events exclude clipboard contents,
+                map IDs and character IDs.
               </p>
             </LegalSection>
 

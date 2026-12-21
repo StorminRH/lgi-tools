@@ -18,7 +18,7 @@ const harness = await createDbTestHarness({
 const DAY = 24 * 60 * 60 * 1000;
 
 describe.skipIf(!harness.reachable)('entity names store', () => {
-  it('stores names and misses, and reads back only the ids asked for', async () => {
+  it('stores names and misses, reads back only the ids asked for, and replaces an older answer', async () => {
     const resolvedAt = new Date('2026-10-01T00:00:00Z');
     await storeEntityNames(
       [
@@ -29,20 +29,16 @@ describe.skipIf(!harness.reachable)('entity names store', () => {
       resolvedAt,
     );
 
-    const stored = await readStoredEntityNames([90_000_001, 98_000_001, 12345]);
-
-    expect(stored).toEqual(new Map([
+    expect(await readStoredEntityNames([90_000_001, 98_000_001, 12345])).toEqual(new Map([
       [90_000_001, { name: 'Pilot One', category: 'character', resolvedAt }],
       [98_000_001, { name: null, category: null, resolvedAt }],
     ]));
-  });
 
-  it('replaces an older answer for the same id', async () => {
-    await storeEntityNames([{ id: 7, name: null, category: null }], new Date('2026-10-01T00:00:00Z'));
+    // A later answer for a remembered miss replaces it.
     const later = new Date('2026-10-02T00:00:00Z');
-    await storeEntityNames([{ id: 7, name: 'Renamed', category: 'corporation' }], later);
+    await storeEntityNames([{ id: 98_000_001, name: 'Renamed', category: 'corporation' }], later);
 
-    expect((await readStoredEntityNames([7])).get(7)).toEqual({
+    expect((await readStoredEntityNames([98_000_001])).get(98_000_001)).toEqual({
       name: 'Renamed',
       category: 'corporation',
       resolvedAt: later,

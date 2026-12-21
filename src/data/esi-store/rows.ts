@@ -3,6 +3,7 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db, runAtomically } from '@/db';
 import { directDatabase } from '@/db/direct-database';
 import { chunk } from '@/lib/array';
+import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import type { AnyPgDb } from '@/lib/db-types';
 import { excluded, excludedSet, proposedRowsWhere } from '@/lib/db-upsert';
 import type { EsiRoute } from '@/lib/esi-datasets/routes';
@@ -56,12 +57,29 @@ function toStoredRow(row: SelectedRow): StoredRow {
 export async function readStoredRows(keys: readonly EsiStoreKey[]): Promise<(StoredRow | null)[]> {
   if (keys.length === 0) return [];
   const identities = keys.map(rowIdentity);
-  const rows = await db
-    .select()
-    .from(esiResponses)
-    .where(or(...identities.map(identityWhere)));
+  const filter = or(...identities.map(identityWhere));
+  const rows = await withColdStartRetry(() => db.select().from(esiResponses).where(filter));
   const byIdentity = new Map(rows.map((row) => [identityText(row), toStoredRow(row)] as const));
   return identities.map((identity) => byIdentity.get(identityText(identity)) ?? null);
+}
+
+/** Project just identities and expiry, preserving order and duplicate positions
+ * for callers pairing shared answers with per-user refusals. */
+export async function readExpiryRows(keys: readonly EsiStoreKey[]) {
+  if (keys.length === 0) return [];
+  const identities = keys.map(rowIdentity);
+  const unique = new Map(identities.map((id) => [identityText(id), id]));
+  const filter = or(...Array.from(unique.values(), identityWhere));
+  const rows = await withColdStartRetry(() => db.select({
+    route: esiResponses.route,
+    holderType: esiResponses.holderType,
+    holderId: esiResponses.holderId,
+    userId: esiResponses.userId,
+    params: esiResponses.params,
+    expiresAt: esiResponses.expiresAt,
+  }).from(esiResponses).where(filter));
+  const byKey = new Map(rows.map((row) => [identityText(row), { expiresAt: dateMs(row.expiresAt) }]));
+  return identities.map((id) => byKey.get(identityText(id)) ?? null);
 }
 
 /** Deletes the stored row of each key; a key with no row is nothing to delete. */

@@ -180,25 +180,19 @@ test.each(['503', 'network', 'timeout', 'invalid JSON'] as const)(
   },
 );
 
-test('takes the gate\'s interactive floor when asked, so a read a user waits on trickles through a scoreboard outage', async () => {
+test('marks budget (unless interactive), 5xx, empty-200, and unparseable bodies as transient, but unexpected dispatch errors still throw', async () => {
+  const transient = { rows: [], transientFailure: true, answers: [] };
   __setScoreboardForTests('unavailable');
-  fetchMock.mockImplementation(async () => Response.json([{ character_id: 101, corporation_id: 98000001 }]));
-
-  await expect(fetchAffiliations([101])).resolves.toMatchObject({ transientFailure: true });
+  await expect(fetchAffiliations([101])).resolves.toEqual(transient);
   expect(fetchMock).not.toHaveBeenCalled();
 
+  // An interactive read takes the gate's floor, so a read a user waits on trickles through the outage.
+  fetchMock.mockResolvedValueOnce(Response.json([{ character_id: 101, corporation_id: 98000001 }]));
   await expect(fetchAffiliations([101], { interactive: true })).resolves.toMatchObject({
     transientFailure: false,
     rows: [{ characterId: 101, corporationId: 98000001 }],
   });
   expect(fetchMock).toHaveBeenCalledOnce();
-});
-
-test('marks budget, 5xx, empty-200, and unparseable bodies as transient, but unexpected dispatch errors still throw', async () => {
-  const transient = { rows: [], transientFailure: true, answers: [] };
-  __setScoreboardForTests('unavailable');
-  await expect(fetchAffiliations([101])).resolves.toEqual(transient);
-  expect(fetchMock).not.toHaveBeenCalled();
 
   __setScoreboardForTests(permissiveScoreboard);
   fetchMock.mockResolvedValueOnce(new Response('boom', { status: 503 }));

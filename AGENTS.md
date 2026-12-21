@@ -24,8 +24,8 @@ fixed jobs; call them for those jobs instead of doing the work inline:
   Code waits on its Documentation brief.
 - `repo-mapper` for relationship, caller, dependency, or blast-radius
   questions. It uses Codegraph and returns a Repository map.
-- `test-runner` for every local check: `pnpm check` before each push,
-  `pnpm verify` when a full run is needed, and focused tests for the diff.
+- `test-runner` for every local check. Run `pnpm check` before pushing
+  or `pnpm verify` when full verification is needed.
 
 Split independent questions across parallel agents of the same type: one
 `docs-researcher` per technology, one `repo-mapper` per area. Keep questions
@@ -33,13 +33,13 @@ in one agent when the answer depends on how they interact.
 
 ## Verification
 
-Commit as work progresses. Before every push, run `pnpm check` through
-the test-runner agent: typecheck, lint, tests for everything that differs
-from `origin/development`, and static Fallow over the whole tree. Fetch
-first so that base is current. `pnpm verify` is the full gate, with the
-full suite under coverage and CRAP. The Coverage health workflow runs its
-coverage half on pull request pushes that touch code. Run `pnpm verify`
-before promote or release and whenever Coverage health fails.
+Commit as work progresses. Fetch first so the comparison base is current.
+Before pushing, have the test-runner run `pnpm check` for type checking,
+lint, tests affected by changes from `origin/development`, and static Fallow.
+For promotion, release, or a Coverage health failure, run `pnpm verify`
+instead. It covers the same checks with the full suite under coverage
+and adds the CRAP gate. One successful full run satisfies the pre-push
+requirement for that same tree. Recheck after edits.
 
 Fix every Fallow finding when it appears, whoever introduced it. Do not
 land past a red check by calling findings pre-existing or out of scope.
@@ -62,3 +62,29 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
+
+<!-- BEGIN:convex-agent-rules -->
+
+## This is NOT the Convex you know
+
+<!-- prettier-ignore -->
+This version of Convex may differ from your training data: APIs, conventions and
+recommended components may all have changed. Before writing any Convex code,
+read `node_modules/convex/docs/what-to-use-when.md` first, then the relevant
+guide in `node_modules/convex/docs/`. They match the installed version.
+
+`node_modules/convex/docs/index.md` lists every page.
+
+`npx convex dev` adds this block back if it's removed, so commit it with your
+work.
+
+<!-- To turn this off, run npx convex ai-files disable. -->
+<!-- END:convex-agent-rules -->
