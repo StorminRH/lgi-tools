@@ -238,6 +238,16 @@ export const TABLE_GROWTH_STORIES = [
     table: schema.eveDataMeta,
     reason: 'one keyed marker per finite ingest pipeline concern',
   },
+  {
+    kind: 'bounded',
+    table: schema.sdeUniverseAssets,
+    reason: 'one prepared payload per Atlas asset in the active release',
+  },
+  {
+    kind: 'bounded',
+    table: schema.sdeRollbackData,
+    reason: 'one previous SDE snapshot, replaced on publication',
+  },
 
   {
     kind: 'bounded',

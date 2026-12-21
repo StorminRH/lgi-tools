@@ -1,7 +1,7 @@
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { AnyPgDb } from '@/lib/db-types';
 import {
-  SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
+  SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT, SDE_PENDING_INVALIDATION,
   SDE_META_KEY_LATEST_PUBLISHED, SDE_META_KEY_VERSION, SDE_PUBLISHED_RELEASE, SDE_STATUS,
 } from './constants';
 import type { SdeManifest } from './http-manifest';
@@ -75,4 +75,12 @@ export function publication(manifest: SdeManifest, status: 'pending' | 'failed' 
     [SDE_PUBLISHED_RELEASE]: manifest.release,
     [SDE_STATUS]: status,
   };
+}
+
+/** Response cleanup can run after the lock is released. Never clear a newer publication. */
+export async function acknowledgeSdeInvalidation(db: AnyPgDb, token: string): Promise<void> {
+  await db.delete(eveDataMeta).where(and(
+    eq(eveDataMeta.key, SDE_PENDING_INVALIDATION),
+    eq(eveDataMeta.value, token),
+  ));
 }
