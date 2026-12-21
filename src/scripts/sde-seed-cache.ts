@@ -126,21 +126,24 @@ export function sdeSeedDumpFileName(fingerprint: string, sourceHash: string): st
 }
 
 export type PreparedSdeSeed =
-  | { action: 'restore'; cacheDir: string; sourceHash: string }
+  | { action: 'restore'; cacheDir: string; sourceHash: string; fingerprint: string }
   | { action: 'ingest'; cacheDir: string | null; sourceHash: string };
 
 export function prepareSdeSeedRun(input: {
   argv: readonly string[];
   cacheDirEnv: string | undefined;
   sourceContents: Readonly<Record<string, string>>;
-  fingerprint: string;
+  fingerprint: string | undefined;
+  cachedFingerprint: (directory: string, sourceHash: string) => string | undefined;
   dumpExists: (path: string) => boolean;
 }): PreparedSdeSeed {
   const { cacheDir, forceIngest } = parseSdeSeedArgs(input.argv, input.cacheDirEnv);
   const sourceHash = hashSdeSeedSources(input.sourceContents);
-  const fileName = sdeSeedDumpFileName(input.fingerprint, sourceHash);
-  if (!forceIngest && cacheDir && input.dumpExists(join(cacheDir, fileName))) {
-    return { action: 'restore', cacheDir, sourceHash };
+  if (!forceIngest && cacheDir) {
+    const fingerprint = input.fingerprint ?? input.cachedFingerprint(cacheDir, sourceHash);
+    if (fingerprint && input.dumpExists(join(cacheDir, sdeSeedDumpFileName(fingerprint, sourceHash)))) {
+      return { action: 'restore', cacheDir, sourceHash, fingerprint };
+    }
   }
   return { action: 'ingest', cacheDir, sourceHash };
 }

@@ -1,6 +1,6 @@
 import './load-env';
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { readFile, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -8,7 +8,7 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { readEnv, requireEnv } from '@/lib/env';
 import { refreshSde } from '@/composition/pipelines/sde-refresh';
-import { getSdeManifest } from '@/data/eve-data/http-manifest';
+import { getSdeManifest, SdeUnavailable } from '@/data/eve-data/http-manifest';
 import type { PostgresJsDb } from '@/lib/db-types';
 import { createScriptClient, runScript } from './script-runtime';
 import { seedMatchesManifest } from './sde-ingest-io';
@@ -80,25 +80,48 @@ async function tryRestore(
       console.log(`SDE seed restored (${fileName}).`);
       return true;
     }
-    console.warn('Incomplete or mismatched SDE seed. Ingesting from CCP.');
+    console.warn('Incomplete or mismatched SDE seed.');
   } catch (err) {
-    console.warn('SDE seed restore failed. Ingesting from CCP.', err);
+    console.warn('SDE seed restore failed.', err);
   }
   return false;
 }
 
+// Actions retains one dump. A local cache can also contain older releases.
+function cachedFingerprint(directory: string, sourceHash: string) {
+  if (!existsSync(directory)) return;
+  const candidates = readdirSync(directory, { withFileTypes: true })
+    .filter(entry => entry.isFile() && /^sde-[a-f0-9]{64}-[a-f0-9]{12}\.dump$/.test(entry.name)
+      && entry.name.endsWith(`-${sourceHash}.dump`))
+    .map(entry => ({
+      fingerprint: entry.name.split('-')[1],
+      modified: statSync(join(directory, entry.name)).mtimeMs,
+    }));
+  return candidates.sort((a, b) => b.modified - a.modified)[0]?.fingerprint;
+}
+
 async function main(): Promise<void> {
-  const manifest = await getSdeManifest();
-  const { action, cacheDir, sourceHash } = prepareSdeSeedRun({
+  const manifest = await getSdeManifest().catch(error => {
+    if (!(error instanceof SdeUnavailable)) throw error;
+    return null;
+  });
+  const plan = prepareSdeSeedRun({
     argv: process.argv.slice(2),
     cacheDirEnv: readEnv('SDE_SEED_CACHE_DIR'),
     sourceContents: await readSeedSourceContents(),
-    fingerprint: manifest.fingerprint,
+    fingerprint: manifest?.fingerprint,
+    cachedFingerprint,
     dumpExists: existsSync,
   });
   const db = drizzle(client);
   const target = parseSdeSeedPgTarget(databaseUrl);
-  const restored = action === 'restore' && await tryRestore(db, cacheDir, manifest.fingerprint, sourceHash, target);
+  const { cacheDir, sourceHash } = plan;
+  const restored = plan.action === 'restore' && await tryRestore(db, plan.cacheDir, plan.fingerprint, sourceHash, target);
+  if (!manifest) {
+    if (!restored) throw new Error('CCP SDE unavailable and no verified seed for this importer.');
+    console.warn('CCP SDE unavailable. Using a verified cached seed without checking freshness.');
+    return;
+  }
   // Even a matching dump may need to acknowledge a newer release of the same tables.
   const result = await refreshSde(db, { policy: 'seed', manifest, force: !restored });
   if (!result.manifest || result.status === 'remote-unreachable') {

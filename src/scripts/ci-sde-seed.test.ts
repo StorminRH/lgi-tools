@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { SdeUnavailable } from '@/data/eve-data/http-manifest';
+import { hashSdeSeedSources, SDE_SEED_SOURCE_FILES, sdeSeedDumpFileName } from './sde-seed-cache';
 import './ci-sde-seed';
 
 const seed = vi.hoisted(() => ({
@@ -8,6 +10,7 @@ const seed = vi.hoisted(() => ({
   refresh: vi.fn(),
   matches: vi.fn(),
   exists: vi.fn(),
+  files: vi.fn(),
   rename: vi.fn(),
   docker: vi.fn(),
 }));
@@ -22,10 +25,14 @@ vi.mock('@/lib/env', () => ({
   readEnv: () => undefined,
 }));
 vi.mock('drizzle-orm/postgres-js', () => ({ drizzle: () => seed.db }));
-vi.mock('@/data/eve-data/http-manifest', () => ({ getSdeManifest: seed.load }));
+vi.mock('@/data/eve-data/http-manifest', () => ({
+  getSdeManifest: seed.load, SdeUnavailable: class extends Error {},
+}));
 vi.mock('@/composition/pipelines/sde-refresh', () => ({ refreshSde: seed.refresh }));
 vi.mock('./sde-ingest-io', () => ({ seedMatchesManifest: seed.matches }));
-vi.mock('node:fs', () => ({ existsSync: seed.exists }));
+vi.mock('node:fs', () => ({
+  existsSync: seed.exists, readdirSync: seed.files, statSync: () => ({ mtimeMs: 1 }),
+}));
 vi.mock('node:fs/promises', () => ({
   readFile: async (path: string) => path,
   unlink: async () => undefined,
@@ -83,4 +90,43 @@ it('does not write a dump when the seed failed', async () => {
   seed.refresh.mockResolvedValueOnce({ status: 'remote-unreachable', manifest: null });
   await expect(seed.main()).rejects.toThrow('Could not install');
   expect(seed.rename).not.toHaveBeenCalled();
+});
+
+const sourceHash = hashSdeSeedSources(Object.fromEntries(SDE_SEED_SOURCE_FILES.map(path => [path, path])));
+const dump = sdeSeedDumpFileName(manifest.fingerprint, sourceHash);
+
+function offline(...names: string[]) {
+  seed.load.mockRejectedValueOnce(new SdeUnavailable());
+  seed.files.mockReturnValue(names.map(name => ({ name, isFile: () => true })));
+}
+
+it('restores a source-matched seed offline and verifies its embedded fingerprint without a refresh', async () => {
+  offline(dump + '.tmp', dump, 'sde-invalid-' + sourceHash + '.dump');
+  await seed.main();
+  expect(seed.load).toHaveBeenCalledOnce();
+  expect(seed.docker).toHaveBeenCalledExactlyOnceWith(expect.arrayContaining(['pg_restore', '/sde-cache/' + dump]));
+  expect(seed.matches).toHaveBeenCalledWith(seed.db, manifest.fingerprint);
+  expect(seed.refresh).not.toHaveBeenCalled();
+  expect(seed.rename).not.toHaveBeenCalled();
+});
+
+it.each(['wrong source', 'missing cache', 'forced', 'incomplete', 'broken'])(
+  'fails offline with a %s seed instead of accepting unchecked data', async mode => {
+    offline(mode === 'wrong source' ? sdeSeedDumpFileName(manifest.fingerprint, '000000000000') : dump);
+    if (mode === 'missing cache') seed.exists.mockReturnValueOnce(false);
+    if (mode === 'forced') process.argv.push('--force');
+    if (mode === 'incomplete') seed.matches.mockResolvedValueOnce(false);
+    if (mode === 'broken') seed.docker.mockReturnValueOnce(new Error('restore failed'));
+    await expect(seed.main()).rejects.toThrow('no verified seed');
+    if (mode !== 'incomplete' && mode !== 'broken') expect(seed.docker).not.toHaveBeenCalled();
+    expect(seed.refresh).not.toHaveBeenCalled();
+    expect(seed.rename).not.toHaveBeenCalled();
+  },
+);
+
+it('does not hide an invalid manifest behind the offline fallback', async () => {
+  seed.load.mockRejectedValueOnce(new Error('invalid manifest'));
+  await expect(seed.main()).rejects.toThrow('invalid manifest');
+  expect(seed.files).not.toHaveBeenCalled();
+  expect(seed.docker).not.toHaveBeenCalled();
 });

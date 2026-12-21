@@ -106,12 +106,13 @@ describe('prepareSdeSeedRun', () => {
     cacheDirEnv: undefined,
     sourceContents: CONTENTS,
     fingerprint,
+    cachedFingerprint: () => fingerprint,
     dumpExists: (path: string) => path === dumpPath,
   };
 
   it('restores only the dump of the same required tables and import code', () => {
     expect(sdeSeedDumpFileName(fingerprint, sourceHash)).toBe(`sde-${fingerprint}-${sourceHash}.dump`);
-    expect(prepareSdeSeedRun(input)).toEqual({ action: 'restore', cacheDir, sourceHash });
+    expect(prepareSdeSeedRun(input)).toEqual({ action: 'restore', cacheDir, sourceHash, fingerprint });
   });
 
   it.each([
