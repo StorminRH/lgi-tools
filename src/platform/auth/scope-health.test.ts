@@ -34,48 +34,29 @@ test('deriveScopeHealth reports only the required missing scopes and treats spac
   ).toEqual(deriveScopeHealth({ scope: `${SKILLS},${JOBS}`, hasRefreshToken: true }, [SKILLS, JOBS]));
 });
 
-test('a linked character needs a reconnect for a missing required scope, a gone refresh token, or an empty grant', () => {
-  const needsReconnect = (input: { scope: string | null; hasRefreshToken: boolean }) =>
-    deriveLinkedCharacterStatus(input).needsReconnect;
-  expect(needsReconnect({ scope: ALL_COMMA, hasRefreshToken: true })).toBe(false);
-  expect(needsReconnect({ scope: ALL_SPACE, hasRefreshToken: true })).toBe(false);
+test('a linked character asks for a reconnect, and says why, for a missing scope or a gone token, but not while verification is delayed', () => {
+  for (const scope of [ALL_COMMA, ALL_SPACE, [...EVE_SCOPES].reverse().join(',')]) {
+    const healthy = deriveLinkedCharacterStatus({ scope, hasRefreshToken: true });
+    expect(healthy).toMatchObject({ needsReconnect: false, healthLabel: null });
+    expect(healthy.scopes.length).toBeGreaterThan(0);
+  }
 
   const missing = EVE_SCOPES[1];
   const partial = { scope: EVE_SCOPES.filter((s) => s !== missing).join(','), hasRefreshToken: true };
-  expect(needsReconnect(partial)).toBe(true);
+  expect(deriveLinkedCharacterStatus(partial)).toMatchObject({ needsReconnect: true, healthLabel: 'Missing scopes' });
   expect(scopeHolderOf(partial).missingScopes).toEqual([missing]);
-
-  expect(needsReconnect({ scope: ALL_COMMA, hasRefreshToken: false })).toBe(true);
-  expect(needsReconnect({ scope: null, hasRefreshToken: true })).toBe(true);
+  expect(deriveLinkedCharacterStatus({ scope: null, hasRefreshToken: true })).toMatchObject({
+    needsReconnect: true,
+    healthLabel: 'Missing scopes',
+  });
   expect(scopeHolderOf({ scope: '', hasRefreshToken: true }).missingScopes).toEqual([...EVE_SCOPES]);
-});
 
-test('deriveLinkedCharacterStatus labels healthy, disconnected, and missing-scope characters', () => {
-  const healthy = deriveLinkedCharacterStatus({
-    scope: [...EVE_SCOPES].reverse().join(','),
-    hasRefreshToken: true,
+  expect(deriveLinkedCharacterStatus({ scope: ALL_COMMA, hasRefreshToken: false })).toMatchObject({
+    needsReconnect: true,
+    healthLabel: 'Disconnected',
   });
-  expect(healthy.needsReconnect).toBe(false);
-  expect(healthy.healthLabel).toBeNull();
-  expect(healthy.scopes.length).toBeGreaterThan(0);
 
-  const disconnected = deriveLinkedCharacterStatus({
-    scope: 'publicData',
-    hasRefreshToken: false,
-  });
-  expect(disconnected.needsReconnect).toBe(true);
-  expect(disconnected.healthLabel).toBe('Disconnected');
-
-  const missingScopes = deriveLinkedCharacterStatus({
-    scope: 'publicData',
-    hasRefreshToken: true,
-  });
-  expect(missingScopes.needsReconnect).toBe(true);
-  expect(missingScopes.healthLabel).toBe('Missing scopes');
-});
-
-test('delayed verification does not request reconnect and clears when authorization recovers', () => {
-  const character = { scope: EVE_SCOPES.join(' '), hasRefreshToken: true };
+  const character = { scope: ALL_SPACE, hasRefreshToken: true };
   expect(deriveLinkedCharacterStatus({ ...character, authorizationDelayed: true })).toMatchObject({
     needsReconnect: false,
     healthLabel: 'Verification delayed',

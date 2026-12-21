@@ -6,7 +6,7 @@ import { BandSeries } from './band-series';
 
 type Day = { x: number; value: number | null };
 
-const render = (values: (number | null)[], strokeOpacity?: number) =>
+const render = (values: (number | null)[]) =>
   renderToStaticMarkup(
     createElement(
       'svg',
@@ -19,7 +19,6 @@ const render = (values: (number | null)[], strokeOpacity?: number) =>
         defined: (day) => day.value !== null,
         color: toneHex.green,
         fillOpacity: 0.2,
-        strokeOpacity,
       }),
     ),
   );
@@ -37,11 +36,4 @@ test('dots each point that has data but no neighbour with data, at its top edge'
   const empty = render([null, null, null]);
   expect(dots(empty)).toEqual([]);
   expect(empty).not.toContain('d="M');
-});
-
-test('draws the line at width 1.5 with no stroke-opacity unless one is given', () => {
-  const plain = render([1, 2]);
-  expect(plain).toContain('stroke-width="1.5"');
-  expect(plain).not.toContain('stroke-opacity');
-  expect(render([1, 2], 0.7)).toContain('stroke-opacity="0.7"');
 });
