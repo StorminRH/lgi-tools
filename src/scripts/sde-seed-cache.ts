@@ -1,25 +1,8 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
 
-export const SDE_SEED_TABLES = [
-  'eve_categories',
-  'eve_groups',
-  'eve_types',
-  'dgm_attribute_types',
-  'type_dogma',
-  'industry_blueprints',
-  'industry_target_filters',
-  'industry_modifiers',
-  'industry_assembly_lines',
-  'industry_installation_types',
-  'eve_regions',
-  'eve_constellations',
-  'eve_solar_systems',
-  'eve_station_operations',
-  'eve_npc_stations',
-  'eve_system_jumps',
-  'eve_data_meta',
-] as const;
+export const SDE_SEED_TABLES = [...SDE_REFERENCE_TABLES, 'eve_data_meta'] as const;
 
 export const SDE_SEED_SOURCE_FILES = [
   'src/composition/pipelines/sde-pipeline.ts',

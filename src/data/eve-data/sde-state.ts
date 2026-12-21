@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { AnyPgDb } from '@/lib/db-types';
 import {
-  SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT, SDE_PENDING_INVALIDATION,
+  SDE_BLOCKED_FINGERPRINT, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT, SDE_PENDING_INVALIDATION,
   SDE_META_KEY_LATEST_PUBLISHED, SDE_META_KEY_VERSION, SDE_PUBLISHED_RELEASE, SDE_STATUS,
 } from './constants';
 import type { SdeManifest } from './http-manifest';
@@ -39,6 +39,7 @@ export async function readSdeState(db: AnyPgDb) {
   const rows = await db.select().from(eveDataMeta);
   const meta = new Map(rows.map(row => [row.key, row.value]));
   return {
+    blocked: meta.get(SDE_BLOCKED_FINGERPRINT),
     build: meta.get(SDE_META_KEY_VERSION) ?? null,
     installed: meta.get(SDE_INSTALLED_RELEASE),
     fingerprint: meta.get(SDE_META_KEY_FINGERPRINT),
@@ -69,7 +70,7 @@ export async function recordSdeState(
     });
 }
 
-export function publication(manifest: SdeManifest, status: 'pending' | 'failed' | 'current') {
+export function publication(manifest: SdeManifest, status: 'pending' | 'failed' | 'current' | 'held') {
   return {
     [SDE_META_KEY_LATEST_PUBLISHED]: manifest.build,
     [SDE_PUBLISHED_RELEASE]: manifest.release,

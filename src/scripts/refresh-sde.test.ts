@@ -5,6 +5,7 @@ const command = vi.hoisted(() => ({
   work: vi.fn<() => Promise<void>>(),
   refresh: vi.fn(),
   zip: vi.fn(),
+  rollback: vi.fn(),
   lock: vi.fn(),
   db: {},
 }));
@@ -19,7 +20,7 @@ vi.mock('./script-runtime', () => ({
   createScriptClient: () => ({}),
   runScript: (main: () => Promise<void>) => command.work.mockImplementation(main),
 }));
-vi.mock('@/composition/pipelines/sde-refresh', () => ({ installFromZip: command.zip, refreshSde: command.refresh }));
+vi.mock('@/composition/pipelines/sde-refresh', () => ({ rollbackSde: command.rollback, installFromZip: command.zip, refreshSde: command.refresh }));
 vi.mock('@/composition/pipelines/sde-pipeline', () => ({ summarizeMarketPricesRowCount: vi.fn() }));
 
 beforeEach(() => {
@@ -63,4 +64,18 @@ it('fails manual refresh when CCP is unreachable', async () => {
   command.refresh.mockResolvedValueOnce({ status: 'remote-unreachable' });
   runManualSde([]);
   await expect(command.work()).rejects.toThrow('manifest unavailable');
+});
+
+it('rolls back under the ingest lock without checking CCP', async () => {
+  runManualSde(['--rollback']);
+  await command.work();
+  expect(command.lock).toHaveBeenCalledOnce();
+  expect(command.rollback).toHaveBeenCalledExactlyOnceWith(command.db);
+  expect(command.refresh).not.toHaveBeenCalled();
+});
+
+it('rejects ambiguous rollback and import requests', async () => {
+  runManualSde(['--rollback', '--force']);
+  await expect(command.work()).rejects.toThrow('alone');
+  expect(command.rollback).not.toHaveBeenCalled();
 });

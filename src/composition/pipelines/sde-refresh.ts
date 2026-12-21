@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises';
 import type { SdePipelineSummary } from '@/data/eve-data/api-contract';
 import {
-  SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
+  SDE_BLOCKED_FINGERPRINT, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
   SDE_META_KEY_VERSION, SDE_STATUS,
 } from '@/data/eve-data/constants';
 import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
@@ -9,9 +9,11 @@ import { getSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-dat
 import { runIngest, type IngestSummary } from '@/data/eve-data/ingest';
 import { decide, hasSdeData, publication, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
 import { resolveNpcStationNames } from '@/data/eve-data/station-names';
+import { publishSde } from '@/data/eve-data/sde-publication';
+import { parseUniverse } from '@/data/eve-data/universe';
 import { downloadSdeJsonl } from '@/data/eve-data/source';
 import type { PostgresJsDb } from '@/lib/db-types';
-import { runSdePipeline } from './sde-pipeline';
+import { runSdePipeline, seedTrackedTypes } from './sde-pipeline';
 
 export type RefreshOptions = {
   onPublishedChange?: () => void;
@@ -23,7 +25,7 @@ export type RefreshOptions = {
 );
 
 export interface RefreshResult {
-  status: 'remote-unreachable' | 'deferred' | 'up-to-date' | 'acknowledged' | 'reingested';
+  status: 'remote-unreachable' | 'held' | 'deferred' | 'up-to-date' | 'acknowledged' | 'reingested';
   storedVersion: string | null;
   remoteVersion: string | null;
   manifest: SdeManifest | null;
@@ -42,31 +44,42 @@ async function install(
   // Network and validation finish before any destructive database operation.
   const files = await downloadSdeJsonl(manifest);
   try {
-    const start = Date.now();
-    const installed = await db.transaction(async tx => {
-      const summary = rawOnly ? undefined : await runSdePipeline(tx, files.paths);
-      const ingest = summary?.ingest ?? await runIngest(tx, files.paths);
-      if (!await hasSdeData(tx, rawOnly)) throw new Error('Incomplete SDE import');
-      await recordSdeState(tx, {
-        [SDE_META_KEY_VERSION]: files.build,
-        [SDE_INSTALLED_RELEASE]: manifest?.release ?? 'zip',
-        [SDE_META_KEY_FINGERPRINT]: manifest?.fingerprint ?? '',
-        ...(manifest
-          ? publication(manifest, 'current')
-          : { [SDE_STATUS]: 'unverified' }),
+    const identity = {
+      [SDE_META_KEY_VERSION]: files.build,
+      [SDE_INSTALLED_RELEASE]: manifest?.release ?? 'zip',
+      [SDE_META_KEY_FINGERPRINT]: manifest?.fingerprint ?? '',
+    };
+    const status = manifest ? publication(manifest, 'current') : { [SDE_STATUS]: 'unverified' };
+    if (rawOnly) {
+      // The CI sidecar owns a private, disposable database.
+      return await db.transaction(async tx => {
+        const ingest = await runIngest(tx, files.paths);
+        if (!await hasSdeData(tx, true)) throw new Error('Incomplete SDE import');
+        await recordSdeState(tx, { ...identity, ...status });
+        return { ingest, remoteVersion: files.build };
       });
-      return { summary, ingest, remoteVersion: files.build };
+    }
+
+    const start = Date.now();
+    const universe = await parseUniverse(files.paths);
+    const stationNames = await resolveNpcStationNames(universe.stations);
+    return await db.transaction(async tx => {
+      const outputs = await publishSde(tx, {
+        prepare: async () => {
+          const prepared = await runSdePipeline(tx, files.paths, universe);
+          await recordSdeState(tx, identity);
+          return prepared;
+        },
+      });
+      if (!outputs) throw new Error('Missing SDE pipeline outputs');
+      const seed = await seedTrackedTypes(tx);
+      await recordSdeState(tx, status);
+      if (manifest && (await readSdeState(tx)).blocked === manifest.fingerprint) {
+        await recordSdeState(tx, { [SDE_BLOCKED_FINGERPRINT]: '' });
+      }
+      const summary = { ...outputs, seed, stationNames, durationMs: Date.now() - start };
+      return { summary, ingest: summary.ingest, remoteVersion: files.build };
     });
-    const { summary: outputs, ...result } = installed;
-    if (!outputs) return { ...result, summary: undefined };
-    // ESI and its best-effort writes must never hold the table locks or
-    // turn an already committed release into a failed publication.
-    const stationNames = await resolveNpcStationNames(db).catch(error => {
-      console.warn('Station-name resolution skipped', error);
-      return { resolved: 0 };
-    });
-    const summary = { ...outputs, stationNames, durationMs: Date.now() - start };
-    return { ...result, summary };
   } finally {
     if (keepCache) console.log('SDE extracts retained at', files.directory);
     else await rm(files.directory, { recursive: true, force: true }).catch(error =>
@@ -85,6 +98,13 @@ async function evaluateRelease(
   const force = rawOnly ? options.force : options.policy === 'force';
   const action = force ? 'import' : decide(state, manifest, complete);
   const result = { storedVersion: state.build, remoteVersion: manifest.build, manifest };
+  if (!force && state.blocked === manifest.fingerprint) {
+    if (state.published !== manifest.release || state.status !== 'held') {
+      await recordSdeState(db, publication(manifest, 'held'));
+      options.onPublishedChange?.();
+    }
+    return { ...result, status: 'held' };
+  }
   if (action === 'skip') return { ...result, status: 'up-to-date' };
   if (action === 'acknowledge') {
     await recordSdeState(db, publication(manifest, 'current'));
@@ -102,6 +122,16 @@ async function evaluateRelease(
     await recordSdeState(db, publication(manifest, 'failed'));
     throw error;
   }
+}
+
+/** Invoked by the same locked manual path. Never fetch CCP during rollback. */
+export async function rollbackSde(db: PostgresJsDb) {
+  return db.transaction(async tx => {
+    await publishSde(tx, { rollback: true });
+    const seed = await seedTrackedTypes(tx);
+    const { build, installed, blocked } = await readSdeState(tx);
+    return { status: 'rolled-back', build, installed, blocked, seed };
+  });
 }
 
 export async function installFromZip(db: PostgresJsDb, keepCache = false): Promise<RefreshResult> {

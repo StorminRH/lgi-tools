@@ -2,7 +2,7 @@ import './load-env';
 import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { summarizeMarketPricesRowCount } from '@/composition/pipelines/sde-pipeline';
-import { installFromZip, refreshSde } from '@/composition/pipelines/sde-refresh';
+import { installFromZip, refreshSde, rollbackSde } from '@/composition/pipelines/sde-refresh';
 import { resolveLockConnectionUrl } from '@/db';
 import { ADVISORY_LOCKS, withAdvisoryLock } from '@/db/advisory-lock';
 import { createScriptClient, runScript } from './script-runtime';
@@ -14,6 +14,15 @@ export function runManualSde(args: readonly string[]): void {
 
   async function main() {
     const outcome = await withAdvisoryLock(client, ADVISORY_LOCKS.sdeIngest, async () => {
+      if (args.includes('--rollback')) {
+        if (zip || args.includes('--force')) throw new Error('Use --rollback alone');
+        const result = await rollbackSde(db);
+        console.log(JSON.stringify({
+          ...result,
+          cache: 'Pending. Run the authenticated /api/cron/refresh-sde route on this deployment to expire caches.',
+        }, null, 2));
+        return;
+      }
       const keepCache = args.includes('--keep-cache');
       const result = zip
         ? await installFromZip(db, keepCache)

@@ -1,0 +1,138 @@
+import { randomUUID } from 'node:crypto';
+import { eq, inArray, sql } from 'drizzle-orm';
+import type { AnyPgDb } from '@/lib/db-types';
+import {
+  SDE_BLOCKED_FINGERPRINT, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
+  SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_PENDING_INVALIDATION,
+  SDE_PREVIOUS_RELEASE, SDE_STATUS,
+} from './constants';
+import { getSdeMetaValue } from './meta';
+import { eveDataMeta, sdeRollbackData } from './schema';
+import { hasSdeData, readSdeState, recordSdeState } from './sde-state';
+import { SDE_REFERENCE_TABLES } from './sde-tables';
+import { validateSde } from './sde-validation';
+import { prepareUniverseAssets } from './universe-assets';
+
+const DATA = [...SDE_REFERENCE_TABLES, 'blueprint_trees', 'blueprint_flat_materials'];
+const ACTIVE = [...DATA, 'sde_universe_assets'];
+const IDENTITY = [
+  SDE_META_KEY_VERSION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH,
+];
+const keys = sql.join(IDENTITY.map(key => sql`${key}`), sql`, `);
+
+/** All operations run on one transaction-bound connection. No public fallback:
+ * even a missing candidate table must never send an importer TRUNCATE live. */
+async function beginCandidate(tx: AnyPgDb) {
+  const [row] = await tx.execute<{ schema: string }>(sql`SELECT current_schema() AS schema`);
+  if (!row?.schema) throw new Error('Missing active SDE schema');
+  const live = sql.identifier(row.schema);
+  for (const name of [...ACTIVE, 'eve_data_meta']) {
+    const table = sql.identifier(name);
+    await tx.execute(sql`CREATE TEMP TABLE ${table} (LIKE ${live}.${table} INCLUDING ALL) ON COMMIT DROP`);
+  }
+  await tx.execute(sql`SET LOCAL search_path TO pg_temp`);
+  return live;
+}
+
+async function retainActive(tx: AnyPgDb, release: string) {
+  await tx.delete(sdeRollbackData);
+  // Bound each JSON value and preserve bigint, JSONB and timestamps in Postgres.
+  for (const name of [...DATA, 'eve_data_meta']) {
+    const filter = name === 'eve_data_meta' ? sql`WHERE key IN (${keys})` : sql.empty();
+    await tx.execute(sql`
+      INSERT INTO sde_rollback_data (relation, data)
+      SELECT ${name}, jsonb_agg(doc) FROM (
+        SELECT to_jsonb(t) AS doc, (row_number() OVER () - 1) / 500 AS batch
+        FROM ${sql.identifier(name)} t ${filter}
+      ) rows GROUP BY batch
+    `);
+  }
+  await recordSdeState(tx, { [SDE_PREVIOUS_RELEASE]: release });
+}
+
+async function restoreRows(tx: AnyPgDb, live: ReturnType<typeof sql.identifier>) {
+  for (const name of [...DATA, 'eve_data_meta']) {
+    const table = sql.identifier(name);
+    await tx.execute(sql`
+      INSERT INTO ${table}
+      SELECT r.* FROM ${live}.sde_rollback_data a
+      CROSS JOIN LATERAL jsonb_populate_recordset(NULL::${table}, a.data) r
+      WHERE a.relation = ${name}
+    `);
+  }
+}
+
+async function replaceActive(tx: AnyPgDb) {
+  // Refuse new dependencies rather than cascading a deletion into owned data.
+  const names = sql.join(ACTIVE.map(name => sql`${name}`), sql`, `);
+  const [external] = await tx.execute(sql`
+    SELECT conname FROM pg_constraint
+    WHERE contype = 'f' AND confrelid IN (
+      SELECT oid FROM pg_class WHERE relnamespace = current_schema()::regnamespace AND relname IN (${names})
+    ) AND conrelid NOT IN (
+      SELECT oid FROM pg_class WHERE relnamespace = current_schema()::regnamespace AND relname IN (${names})
+    ) LIMIT 1
+  `);
+  if (external) throw new Error('Application foreign key depends on SDE tables');
+  // DELETE retains old tuples for concurrent snapshots. Never swap table OIDs.
+  for (const name of [...ACTIVE].reverse()) {
+    await tx.execute(sql`DELETE FROM ${sql.identifier(name)}`);
+  }
+  for (const name of ACTIVE) {
+    const table = sql.identifier(name);
+    await tx.execute(sql`INSERT INTO ${table} SELECT * FROM pg_temp.${table}`);
+  }
+  await tx.delete(eveDataMeta).where(inArray(eveDataMeta.key, IDENTITY));
+  await tx.execute(sql`INSERT INTO eve_data_meta SELECT * FROM pg_temp.eve_data_meta WHERE key IN (${keys})`);
+}
+
+async function keepStationNames(tx: AnyPgDb, live: ReturnType<typeof sql.identifier>) {
+  await tx.execute(sql`
+    UPDATE eve_npc_stations s SET name = old.name FROM ${live}.eve_npc_stations old
+    WHERE s.id = old.id AND s.industry_capable AND s.name IS NULL AND old.name IS NOT NULL
+      AND s.owner_id = old.owner_id AND s.solar_system_id = old.solar_system_id AND s.type_id = old.type_id
+  `);
+}
+
+/** Caller holds the ingest lock and owns the outer transaction, including
+ * registration of missing market types. Rollback has no network dependencies. */
+export async function publishSde<T>(
+  tx: AnyPgDb,
+  operation: { prepare: () => Promise<T> } | { rollback: true },
+) {
+  const active = await readSdeState(tx);
+  const rollingBack = 'rollback' in operation;
+  const previous = rollingBack ? await getSdeMetaValue(tx, SDE_PREVIOUS_RELEASE) : null;
+  if (rollingBack && !previous) throw new Error('No retained SDE release');
+  const live = await beginCandidate(tx);
+  let result: T | undefined;
+  if (rollingBack) {
+    await restoreRows(tx, live);
+  } else {
+    result = await operation.prepare();
+    await keepStationNames(tx, live);
+  }
+  const incoming = await readSdeState(tx);
+  if (!incoming.build || !await hasSdeData(tx)) throw new Error('Incomplete SDE import');
+  if (rollingBack && previous !== (incoming.installed ?? incoming.build)) {
+    throw new Error('Retained SDE identity mismatch');
+  }
+  await validateSde(tx);
+  await prepareUniverseAssets(tx);
+
+  // Explicitly put pg_temp last. Omitting it implicitly searches it FIRST.
+  await tx.execute(sql`SET LOCAL search_path TO ${live}, pg_temp`);
+  if (rollingBack) {
+    await tx.delete(sdeRollbackData);
+    await tx.delete(eveDataMeta).where(eq(eveDataMeta.key, SDE_PREVIOUS_RELEASE));
+    await recordSdeState(tx, {
+      [SDE_STATUS]: 'held', [SDE_BLOCKED_FINGERPRINT]: active.fingerprint ?? '',
+    });
+  } else if (active.build && active.installed !== 'zip' && active.fingerprint !== incoming.fingerprint
+    && await hasSdeData(tx)) {
+    await retainActive(tx, active.installed ?? active.build);
+  }
+  await replaceActive(tx);
+  await recordSdeState(tx, { [SDE_PENDING_INVALIDATION]: randomUUID() });
+  return result;
+}

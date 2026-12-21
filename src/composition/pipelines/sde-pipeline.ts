@@ -1,6 +1,7 @@
 import type { SdeJsonlPaths } from '@/data/eve-data/sde-tables';
 import { sql } from 'drizzle-orm';
 import type { SdePipelineSummary } from '@/data/eve-data/api-contract';
+import type { UniverseDataset } from '@/data/eve-data/universe';
 import { runIngest } from '@/data/eve-data/ingest';
 import { listTrackedTypeIds } from '@/data/eve-data/queries';
 import { resolveAllTrees } from '@/data/eve-data/tree-resolver';
@@ -17,18 +18,17 @@ import type { AnyPgDb } from '@/lib/db-types';
  * intact with their current prices. `missing` is counted before the
  * insert, so it can exceed `inserted` when another writer got there first.
  */
-async function seedTrackedTypes(db: AnyPgDb): Promise<SdePipelineSummary['seed']> {
+export async function seedTrackedTypes(db: AnyPgDb): Promise<SdePipelineSummary['seed']> {
   const tracked = await listTrackedTypeIds(db);
   const missing = await listMissingTypeIds(db, tracked);
   const inserted = await seedPlaceholderPrices(db, missing);
   return { tracked: tracked.length, missing: missing.length, inserted };
 }
 
-export async function runSdePipeline(db: AnyPgDb, paths: SdeJsonlPaths) {
-  const ingest = await runIngest(db, paths);
+export async function runSdePipeline(db: AnyPgDb, paths: SdeJsonlPaths, universe: UniverseDataset) {
+  const ingest = await runIngest(db, paths, universe);
   const resolve = await resolveAllTrees(db);
-  const seed = await seedTrackedTypes(db);
-  return { ingest, resolve, seed };
+  return { ingest, resolve };
 }
 
 export async function summarizeMarketPricesRowCount(

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import type { AnyPgDb } from '@/lib/db-types';
 import { readEnv } from '@/lib/env';
@@ -6,6 +6,7 @@ import {
   INDUSTRY_ACTIVITY_NAMES,
   REFERENCE_BLUEPRINT_TYPE_IDS,
   SDE_META_KEY_TREE_HASH,
+  SDE_PENDING_INVALIDATION,
   TREE_RESOLVER_ALGO_VERSION,
 } from './constants';
 import { getSdeMetaValue, setSdeMetaValue } from './meta';
@@ -418,9 +419,9 @@ export async function resolveAllTrees(db: AnyPgDb): Promise<ResolveSummary> {
   const computedAt = new Date();
 
   const { flatWritten, treeWritten } = await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`TRUNCATE TABLE ${blueprintFlatMaterials}, ${blueprintTrees}`,
-    );
+    // Deployment can rebuild these directly when the algorithm changes.
+    await tx.delete(blueprintFlatMaterials);
+    await tx.delete(blueprintTrees);
 
     const flat = makeBatchInserter<FlatMaterialRow>(FLAT_BATCH_SIZE, async (batch) => {
       await tx.insert(blueprintFlatMaterials).values(batch);
@@ -441,6 +442,7 @@ export async function resolveAllTrees(db: AnyPgDb): Promise<ResolveSummary> {
 
     assertNoResolverCycles(resolver.stats());
     await setSdeMetaValue(tx, SDE_META_KEY_TREE_HASH, hashAfter);
+    await setSdeMetaValue(tx, SDE_PENDING_INVALIDATION, randomUUID());
     return { flatWritten: flat.written(), treeWritten: tree.written() };
   });
 
