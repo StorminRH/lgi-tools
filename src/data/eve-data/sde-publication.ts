@@ -36,7 +36,8 @@ const IDENTITY = [
 ];
 const keys = sql.join(IDENTITY.map(key => sql`${key}`), sql`, `);
 
-/** All operations run on one transaction-bound connection. No public fallback:
+/** Every prepare query must use unqualified table names on this transaction.
+ * Qualifying a live table bypasses the temporary search path. No public fallback:
  * even a missing candidate table must never send an importer TRUNCATE live. */
 async function beginCandidate(tx: AnyPgDb) {
   const [row] = await tx.execute<{ schema: string }>(sql`SELECT current_schema() AS schema`);

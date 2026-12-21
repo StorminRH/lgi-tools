@@ -18,12 +18,23 @@ import { prepareUniverseAssets } from './universe-assets';
 vi.mock('./sde-validation', () => ({ validateSde: vi.fn() }));
 vi.mock('./universe-assets', () => ({ prepareUniverseAssets: vi.fn() }));
 
+const candidateTables = [
+  ...SDE_REFERENCE_TABLES, 'blueprint_trees', 'blueprint_flat_materials',
+  'eve_data_meta', 'sde_universe_assets',
+];
+
+async function liveChecksums(db: AnyPgDb) {
+  const queries = candidateTables.map(name => sql`
+    SELECT ${name}::text AS relation, count(*) AS rows,
+      md5(string_agg(to_jsonb(t)::text, ',' ORDER BY to_jsonb(t)::text)) AS checksum
+    FROM ${sql.identifier(name)} t
+  `);
+  return db.execute(sql`${sql.join(queries, sql` UNION ALL `)} ORDER BY relation`);
+}
+
 const harness = await createDbTestHarness({
   schema: 'test_sde_publication',
-  tables: [
-    ...SDE_REFERENCE_TABLES, 'blueprint_trees', 'blueprint_flat_materials',
-    'eve_data_meta', 'sde_rollback_data', 'sde_universe_assets', 'market_history',
-  ],
+  tables: [...candidateTables, 'sde_rollback_data', 'market_history'],
   resetBetweenTests: 'delete',
 });
 
@@ -101,6 +112,25 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
     }));
     expect(oid).toBeTruthy();
     expect(await db.execute(sql`SELECT FROM pg_class WHERE oid = ${oid}`)).toHaveLength(0);
+  });
+
+  it('rolls back partial preparation and removes every temporary table', async () => {
+    const { db } = harness;
+    const before = await liveChecksums(db);
+    let oids: number[] = [];
+    await expect(db.transaction(tx => prepareCandidate(tx, async () => {
+      await tx.execute(sql`INSERT INTO eve_types SELECT * FROM public.eve_types LIMIT 1`);
+      await recordSdeState(tx, { [SDE_META_KEY_VERSION]: 'partial' });
+      const tables = await tx.execute<{ oid: number }>(sql`
+        SELECT oid FROM pg_class WHERE relnamespace = pg_my_temp_schema() AND relkind = 'r'
+      `);
+      oids = tables.map(row => row.oid);
+      throw new Error('Interrupted preparation');
+    }))).rejects.toThrow('Interrupted preparation');
+    expect(oids).toHaveLength(candidateTables.length);
+    expect(await liveChecksums(db)).toEqual(before);
+    const ids = sql.join(oids.map(id => sql`${id}`), sql`, `);
+    expect(await db.execute(sql`SELECT FROM pg_class WHERE oid IN (${ids})`)).toHaveLength(0);
   });
 
   it('preserves concurrent snapshots and restores the original identity and derived data', async () => {
