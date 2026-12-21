@@ -9,7 +9,7 @@ import { getSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-dat
 import { runIngest, type IngestSummary } from '@/data/eve-data/ingest';
 import { decide, hasSdeData, publication, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
 import { resolveNpcStationNames } from '@/data/eve-data/station-names';
-import { publishSde } from '@/data/eve-data/sde-publication';
+import { prepareCandidate, restoreCandidate } from '@/data/eve-data/sde-publication';
 import { parseUniverse } from '@/data/eve-data/universe';
 import { downloadSdeJsonl } from '@/data/eve-data/source';
 import type { PostgresJsDb } from '@/lib/db-types';
@@ -64,14 +64,11 @@ async function install(
     const universe = await parseUniverse(files.paths);
     const stationNames = await resolveNpcStationNames(universe.stations);
     return await db.transaction(async tx => {
-      const outputs = await publishSde(tx, {
-        prepare: async () => {
-          const prepared = await runSdePipeline(tx, files.paths, universe);
-          await recordSdeState(tx, identity);
-          return prepared;
-        },
+      const outputs = await prepareCandidate(tx, async () => {
+        const prepared = await runSdePipeline(tx, files.paths, universe);
+        await recordSdeState(tx, identity);
+        return prepared;
       });
-      if (!outputs) throw new Error('Missing SDE pipeline outputs');
       const seed = await seedTrackedTypes(tx);
       await recordSdeState(tx, status);
       if (manifest && (await readSdeState(tx)).blocked === manifest.fingerprint) {
@@ -127,7 +124,7 @@ async function evaluateRelease(
 /** Invoked by the same locked manual path. Never fetch CCP during rollback. */
 export async function rollbackSde(db: PostgresJsDb) {
   return db.transaction(async tx => {
-    await publishSde(tx, { rollback: true });
+    await restoreCandidate(tx);
     const seed = await seedTrackedTypes(tx);
     const { build, installed, blocked } = await readSdeState(tx);
     return { status: 'rolled-back', build, installed, blocked, seed };

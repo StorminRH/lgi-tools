@@ -66,7 +66,7 @@ async function restoreRows(tx: AnyPgDb, live: ReturnType<typeof sql.identifier>)
   }
 }
 
-async function replaceActive(tx: AnyPgDb) {
+async function activateCandidate(tx: AnyPgDb) {
   // Refuse new dependencies rather than cascading a deletion into owned data.
   const names = sql.join(ACTIVE.map(name => sql`${name}`), sql`, `);
   const [external] = await tx.execute(sql`
@@ -88,6 +88,7 @@ async function replaceActive(tx: AnyPgDb) {
   }
   await tx.delete(eveDataMeta).where(inArray(eveDataMeta.key, IDENTITY));
   await tx.execute(sql`INSERT INTO eve_data_meta SELECT * FROM pg_temp.eve_data_meta WHERE key IN (${keys})`);
+  await bumpSdeGeneration(tx);
 }
 
 async function keepStationNames(tx: AnyPgDb, live: ReturnType<typeof sql.identifier>) {
@@ -98,46 +99,49 @@ async function keepStationNames(tx: AnyPgDb, live: ReturnType<typeof sql.identif
   `);
 }
 
-/** Caller holds the ingest lock and owns the outer transaction, including
- * registration of missing market types. Rollback has no network dependencies. */
-export async function publishSde<T>(
-  tx: AnyPgDb,
-  operation: { prepare: () => Promise<T> } | { rollback: true },
-) {
-  const active = await readSdeState(tx);
-  const rollingBack = 'rollback' in operation;
-  const previous = rollingBack ? await getSdeMetaValue(tx, SDE_PREVIOUS_RELEASE) : null;
-  if (rollingBack && !previous) throw new Error('No retained SDE release');
-  const live = await beginCandidate(tx);
-  let result: T | undefined;
-  if (rollingBack) {
-    await restoreRows(tx, live);
-  } else {
-    result = await operation.prepare();
-    await keepStationNames(tx, live);
-  }
+async function validateCandidate(tx: AnyPgDb, live: ReturnType<typeof sql.identifier>, expected?: string) {
   const incoming = await readSdeState(tx);
   if (!incoming.build || !await hasSdeData(tx)) throw new Error('Incomplete SDE import');
-  if (rollingBack && previous !== (incoming.installed ?? incoming.build)) {
+  if (expected && expected !== (incoming.installed ?? incoming.build)) {
     throw new Error('Retained SDE identity mismatch');
   }
   await validateSde(tx);
   await prepareUniverseAssets(tx);
-
   // Explicitly put pg_temp last. Omitting it implicitly searches it FIRST.
   await tx.execute(sql`SET LOCAL search_path TO ${live}, pg_temp`);
-  if (rollingBack) {
-    await clearBackup(tx);
-    await recordSdeState(tx, {
-      [SDE_STATUS]: 'held', [SDE_BLOCKED_FINGERPRINT]: active.fingerprint ?? '',
-    });
-  } else if (active.build && await hasSdeData(tx)) {
+}
+
+/** Both callers hold the ingest lock and own the outer transaction, including
+ * registration of missing market types. */
+export async function prepareCandidate<T>(tx: AnyPgDb, prepare: () => Promise<T>) {
+  const active = await readSdeState(tx);
+  const live = await beginCandidate(tx);
+  const result = await prepare();
+  await keepStationNames(tx, live);
+  await validateCandidate(tx, live);
+
+  if (active.build && await hasSdeData(tx)) {
     await retainActive(tx, active.installed ?? active.build);
   } else {
     // Repairing an incomplete installation must not expose an older backup.
     await clearBackup(tx);
   }
-  await replaceActive(tx);
-  await bumpSdeGeneration(tx);
+  await activateCandidate(tx);
   return result;
+}
+
+/** Restore uses only retained data and never reaches out to CCP. */
+export async function restoreCandidate(tx: AnyPgDb) {
+  const previous = await getSdeMetaValue(tx, SDE_PREVIOUS_RELEASE);
+  if (!previous) throw new Error('No retained SDE release');
+  const active = await readSdeState(tx);
+  const live = await beginCandidate(tx);
+  await restoreRows(tx, live);
+  await validateCandidate(tx, live, previous);
+
+  await clearBackup(tx);
+  await recordSdeState(tx, {
+    [SDE_STATUS]: 'held', [SDE_BLOCKED_FINGERPRINT]: active.fingerprint ?? '',
+  });
+  await activateCandidate(tx);
 }

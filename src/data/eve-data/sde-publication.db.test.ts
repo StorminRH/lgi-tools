@@ -7,7 +7,7 @@ import {
   SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_PREVIOUS_RELEASE,
 } from './constants';
 import { getSdeMetaValue } from './meta';
-import { publishSde } from './sde-publication';
+import { prepareCandidate, restoreCandidate } from './sde-publication';
 import { recordSdeState } from './sde-state';
 import { SDE_REFERENCE_TABLES } from './sde-tables';
 import { validateSde } from './sde-validation';
@@ -55,7 +55,7 @@ async function populate(tx: AnyPgDb, release: string) {
 }
 
 function install(tx: AnyPgDb) {
-  return publishSde(tx, { prepare: () => populate(tx, second) });
+  return prepareCandidate(tx, () => populate(tx, second));
 }
 
 async function snapshot(db: AnyPgDb) {
@@ -91,14 +91,14 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
 
   it('isolates preparation and drops the temporary relation at commit', async () => {
     const { db } = harness;
-    const oid = await db.transaction(tx => publishSde(tx, { prepare: async () => {
+    const oid = await db.transaction(tx => prepareCandidate(tx, async () => {
       await populate(tx, second);
       expect(await snapshot(db)).toMatchObject({ name: first });
       const [candidate] = await tx.execute<{ oid: number }>(sql`
         SELECT 'eve_types'::regclass::oid AS oid WHERE to_regclass('market_history') IS NULL
       `);
       return candidate?.oid;
-    } }));
+    }));
     expect(oid).toBeTruthy();
     expect(await db.execute(sql`SELECT FROM pg_class WHERE oid = ${oid}`)).toHaveLength(0);
   });
@@ -124,26 +124,26 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
 
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');
     expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBe(first);
-    await db.transaction(tx => publishSde(tx, { rollback: true }));
+    await db.transaction(restoreCandidate);
     expect(await snapshot(db)).toEqual(original);
     expect(await getSdeMetaValue(db, SDE_BLOCKED_FINGERPRINT)).toBe(fingerprint(second));
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('2');
     expect(await db.execute(sql`SELECT FROM sde_rollback_data`)).toHaveLength(0);
-    await expect(db.transaction(tx => publishSde(tx, { rollback: true }))).rejects.toThrow('No retained');
+    await expect(db.transaction(restoreCandidate)).rejects.toThrow('No retained');
   });
 
   it.each(['zip', second])('restores the immediate predecessor after replacing %s', async release => {
     const { db } = harness;
-    await db.transaction(tx => publishSde(tx, { prepare: async () => {
+    await db.transaction(tx => prepareCandidate(tx, async () => {
       await populate(tx, release);
       if (release === 'zip') await recordSdeState(tx, { [SDE_META_KEY_FINGERPRINT]: '' });
       await tx.execute(sql`UPDATE eve_types SET name = 'Before reimport'`);
-    } }));
+    }));
     const previous = await snapshot(db);
     expect(previous).toMatchObject({ name: 'Before reimport', version: release });
     await db.transaction(install);
     expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBe(release);
-    await db.transaction(tx => publishSde(tx, { rollback: true }));
+    await db.transaction(restoreCandidate);
     expect(await snapshot(db)).toEqual(previous);
   });
 
@@ -166,7 +166,7 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
         if (stage === 'foreign key') {
           await tx.execute(sql`ALTER TABLE market_history ADD FOREIGN KEY (type_id) REFERENCES eve_types(id) ON DELETE CASCADE`);
         }
-        if (stage === 'incomplete') return publishSde(tx, { prepare: async () => undefined });
+        if (stage === 'incomplete') return prepareCandidate(tx, async () => undefined);
         await install(tx);
         if (stage === 'late failure') throw new Error(stage);
       })).rejects.toThrow(stage === 'incomplete' ? 'Incomplete SDE' : stage);
@@ -181,7 +181,7 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
     await db.transaction(install);
     const active = await snapshot(db);
     await recordSdeState(db, { [SDE_PREVIOUS_RELEASE]: 'different' });
-    await expect(db.transaction(tx => publishSde(tx, { rollback: true }))).rejects.toThrow('identity mismatch');
+    await expect(db.transaction(restoreCandidate)).rejects.toThrow('identity mismatch');
     expect(await snapshot(db)).toEqual(active);
   });
 
@@ -191,7 +191,7 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
     const active = await snapshot(db);
     const generation = await getSdeMetaValue(db, SDE_GENERATION);
     await expect(db.transaction(async tx => {
-      await publishSde(tx, { rollback: true });
+      await restoreCandidate(tx);
       throw new Error('interrupted');
     })).rejects.toThrow('interrupted');
     expect(await snapshot(db)).toEqual(active);
