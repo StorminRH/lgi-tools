@@ -78,7 +78,7 @@ function expectTelemetry(fields: Record<string, unknown>) {
   });
 }
 
-describe('GET /api/cron/refresh-sde', () => {
+describe('/api/cron/refresh-sde', () => {
   beforeEach(() => {
     vi.resetModules();
     refreshSdeMock.mockReset();
@@ -100,6 +100,26 @@ describe('GET /api/cron/refresh-sde', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  it('expires manual publication caches under the cron lock without contacting CCP', async () => {
+    const { POST } = await import('./route');
+    readGenerations.mockResolvedValueOnce({ generation: '7', invalidated: '6' });
+    const res = await POST(new Request(cronRequest(ROUTE), { method: 'POST' }));
+    expect(await res.json()).toEqual({ status: 'cache-only' });
+    expect(reservedTag).toHaveBeenCalledBefore(readGenerations);
+    expect(revalidateTagMock).toHaveBeenCalledExactlyOnceWith(SDE_CACHE_TAG, { expire: 0 });
+    expect(afterMock).toHaveBeenCalledBefore(reservedTag.release);
+    expectTelemetry({ outcome: 'cache-only' });
+    expect(refreshSdeMock).not.toHaveBeenCalled();
+  });
+
+  it('requires cron authorization for manual expiry', async () => {
+    const { POST } = await import('./route');
+    const res = await POST(new Request('http://localhost/api/cron/refresh-sde', { method: 'POST' }));
+    expect(res.status).toBe(401);
+    expect(reserveMock).not.toHaveBeenCalled();
+    expect(readGenerations).not.toHaveBeenCalled();
   });
 
   it.each(['up-to-date', 'acknowledged', 'held'])('leaves caches intact when %s', async (status) => {

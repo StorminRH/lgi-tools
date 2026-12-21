@@ -1,5 +1,6 @@
 import type { CronRefreshSdeResponse } from '@/data/eve-data/api-contract';
 import { defineCronRoute } from '@/composition/pipelines/cron-gate';
+import { drainSdeInvalidation } from '@/composition/pipelines/sde-invalidation';
 import { refreshSdeDeclaration } from './declaration';
 
 /**
@@ -12,3 +13,15 @@ export const maxDuration = 300;
 // authz: cron
 // input: none
 export const GET = defineCronRoute<CronRefreshSdeResponse>(refreshSdeDeclaration);
+
+// Manual publication has already selected the data. A scheduled GET could
+// immediately supersede a ZIP recovery or contact CCP during rollback.
+export const POST = defineCronRoute<CronRefreshSdeResponse | { status: 'cache-only' }>({
+  ...refreshSdeDeclaration,
+  capability: 'cron.refresh-sde',
+  work: async ({ database }) => ({
+    outcome: 'cache-only',
+    workDone: await drainSdeInvalidation(database),
+    body: { status: 'cache-only' },
+  }),
+});
