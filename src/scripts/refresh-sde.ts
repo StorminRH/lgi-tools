@@ -2,7 +2,7 @@ import './load-env';
 import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { summarizeMarketPricesRowCount } from '@/composition/pipelines/sde-pipeline';
-import { refreshSde } from '@/composition/pipelines/sde-refresh';
+import { installFromZip, refreshSde } from '@/composition/pipelines/sde-refresh';
 import { resolveLockConnectionUrl } from '@/db';
 import { ADVISORY_LOCKS, withAdvisoryLock } from '@/db/advisory-lock';
 import { createScriptClient, runScript } from './script-runtime';
@@ -14,11 +14,10 @@ export function runManualSde(args: readonly string[]): void {
 
   async function main() {
     const outcome = await withAdvisoryLock(client, ADVISORY_LOCKS.sdeIngest, async () => {
-      const result = await refreshSde(db, {
-        force: zip || args.includes('--force'),
-        keepCache: args.includes('--keep-cache'),
-        zip,
-      });
+      const keepCache = args.includes('--keep-cache');
+      const result = zip
+        ? await installFromZip(db, keepCache)
+        : await refreshSde(db, { policy: args.includes('--force') ? 'force' : 'automatic', keepCache });
       if (result.status === 'remote-unreachable') {
         throw new Error('CCP SDE manifest unavailable. The installed release has not changed.');
       }

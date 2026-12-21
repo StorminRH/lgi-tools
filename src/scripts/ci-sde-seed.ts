@@ -100,7 +100,7 @@ async function main(): Promise<void> {
   const target = parseSdeSeedPgTarget(databaseUrl);
   const restored = action === 'restore' && await tryRestore(db, cacheDir, manifest.fingerprint, sourceHash, target);
   // Even a matching dump may need to acknowledge a newer release of the same tables.
-  const result = await refreshSde(db, { manifest, force: !restored, rawOnly: true });
+  const result = await refreshSde(db, { policy: 'seed', manifest, force: !restored });
   if (!result.manifest || result.status === 'remote-unreachable') {
     throw new Error('Could not install the CCP SDE seed.');
   }

@@ -48,6 +48,14 @@ export async function readSdeState(db: AnyPgDb) {
   };
 }
 
+export function decide(state: Awaited<ReturnType<typeof readSdeState>>, manifest: SdeManifest, complete: boolean) {
+  if (!complete || !state.build || !state.installed || state.fingerprint !== manifest.fingerprint) {
+    return 'import';
+  }
+  if (state.status !== 'current' || state.published !== manifest.release) return 'acknowledge';
+  return 'skip';
+}
+
 export async function recordSdeState(
   db: AnyPgDb,
   values: Record<string, string>,

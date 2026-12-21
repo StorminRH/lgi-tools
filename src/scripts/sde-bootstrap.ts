@@ -5,7 +5,7 @@ import type { PostgresJsDb } from '@/lib/db-types';
 
 /** A deployment may update the tree algorithm independently of SDE drift. */
 export async function bootstrapSde(db: PostgresJsDb) {
-  const { status, storedVersion, remoteVersion, summary } = await refreshSde(db, { bootstrap: true });
+  const { status, storedVersion, remoteVersion, summary } = await refreshSde(db, { policy: 'if-incomplete' });
   if (status === 'remote-unreachable' && !await hasSdeData(db)) {
     throw new Error('CCP SDE manifest unavailable for an incomplete database.');
   }

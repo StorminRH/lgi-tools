@@ -23,7 +23,7 @@ For a targeted inspection, use the manifest's `tables.<table>.record.urlTemplate
 
 On a local stack, run `pnpm db:refresh-sde` twice. The second result should be `up-to-date` if CCP has published no changes. Use `pnpm db:refresh-sde --force` or `pnpm db:ingest:sde` to rebuild all data. Both commands take the lock. `--keep-cache` prints and retains the attempt directory for inspection. Future runs never reuse it.
 
-The Vercel bootstrap fills empty or incomplete installations and verifies legacy build-only installations with a full import. A complete, fingerprinted installation defers changed data to the daily job and still checks the tree algorithm. CI seeds a private database without derived trees. It checks both the table fingerprint and input code identity for dump reuse, then verifies restored data. The local cloud startup also checks derived tables.
+Vercel bootstrap fully imports only empty or incomplete installations. For complete data it acknowledges equivalent releases, or marks a required import pending for the daily job. This includes build-only and ZIP installations. A matching build alone never proves data identity. Bootstrap still checks the tree algorithm. CI seeds a private database without derived trees. It checks both the table fingerprint and input code identity for dump reuse, then verifies restored data. The local cloud startup also checks derived tables.
 
 ```sql
 SELECT key, value, updated_at

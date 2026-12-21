@@ -60,7 +60,7 @@ it('reuses the same manifest to evaluate a verified restore and skips writing a 
   expect(seed.load).toHaveBeenCalledOnce();
   expect(seed.docker).toHaveBeenCalledExactlyOnceWith(expect.arrayContaining(['pg_restore']));
   expect(seed.matches).toHaveBeenCalledWith(seed.db, manifest.fingerprint);
-  expect(seed.refresh).toHaveBeenCalledExactlyOnceWith(seed.db, { manifest, force: false, rawOnly: true });
+  expect(seed.refresh).toHaveBeenCalledExactlyOnceWith(seed.db, { policy: 'seed', manifest, force: false });
   expect(seed.rename).not.toHaveBeenCalled();
 });
 
@@ -71,7 +71,7 @@ it.each(['missing', 'incomplete', 'broken'])('rebuilds a %s dump and saves the a
   const replacement = { release: '20261218T111834Z', fingerprint: 'b'.repeat(64) };
   seed.refresh.mockResolvedValueOnce({ status: 'reingested', manifest: replacement });
   await seed.main();
-  expect(seed.refresh).toHaveBeenCalledExactlyOnceWith(seed.db, { manifest, force: true, rawOnly: true });
+  expect(seed.refresh).toHaveBeenCalledExactlyOnceWith(seed.db, { policy: 'seed', manifest, force: true });
   expect(seed.docker).toHaveBeenLastCalledWith(expect.arrayContaining(['pg_dump']));
   expect(seed.rename).toHaveBeenCalledWith(
     expect.stringMatching(/\.dump\.tmp$/),

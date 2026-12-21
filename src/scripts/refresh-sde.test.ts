@@ -4,6 +4,7 @@ import { runManualSde } from './refresh-sde';
 const command = vi.hoisted(() => ({
   work: vi.fn<() => Promise<void>>(),
   refresh: vi.fn(),
+  zip: vi.fn(),
   lock: vi.fn(),
   db: {},
 }));
@@ -18,7 +19,7 @@ vi.mock('./script-runtime', () => ({
   createScriptClient: () => ({}),
   runScript: (main: () => Promise<void>) => command.work.mockImplementation(main),
 }));
-vi.mock('@/composition/pipelines/sde-refresh', () => ({ refreshSde: command.refresh }));
+vi.mock('@/composition/pipelines/sde-refresh', () => ({ installFromZip: command.zip, refreshSde: command.refresh }));
 vi.mock('@/composition/pipelines/sde-pipeline', () => ({ summarizeMarketPricesRowCount: vi.fn() }));
 
 beforeEach(() => {
@@ -33,14 +34,22 @@ afterEach(() => {
 });
 
 it.each([
-  { args: [], force: false, zip: false, keepCache: false },
-  { args: ['--force', '--keep-cache'], force: true, zip: false, keepCache: true },
-  { args: ['--zip'], force: true, zip: true, keepCache: false },
+  { args: [], policy: 'automatic', keepCache: false },
+  { args: ['--force', '--keep-cache'], policy: 'force', keepCache: true },
 ])('runs the shared SDE decision for $args', async ({ args, ...options }) => {
   runManualSde(args);
   await command.work();
   expect(command.lock).toHaveBeenCalledExactlyOnceWith({}, 42, expect.any(Function));
   expect(command.refresh).toHaveBeenCalledExactlyOnceWith(command.db, options);
+});
+
+it('runs ZIP recovery separately under the same lock', async () => {
+  command.zip.mockResolvedValueOnce({ status: 'reingested' });
+  runManualSde(['--zip', '--keep-cache']);
+  await command.work();
+  expect(command.lock).toHaveBeenCalledOnce();
+  expect(command.zip).toHaveBeenCalledExactlyOnceWith(command.db, true);
+  expect(command.refresh).not.toHaveBeenCalled();
 });
 
 it('leaves the manifest and database alone when another ingestion owns the lock', async () => {

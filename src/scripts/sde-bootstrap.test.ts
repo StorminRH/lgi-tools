@@ -22,7 +22,7 @@ it.each(['deferred', 'up-to-date', 'acknowledged', 'remote-unreachable'])(
     refreshSde.mockResolvedValue({ status, storedVersion: '100', remoteVersion: '100' });
     resolveAllTrees.mockResolvedValue({ skipped: true });
     expect(await bootstrapSde(db)).toMatchObject({ status, resolve: { skipped: true } });
-    expect(refreshSde).toHaveBeenCalledWith(db, { bootstrap: true });
+    expect(refreshSde).toHaveBeenCalledWith(db, { policy: 'if-incomplete' });
     expect(resolveAllTrees).toHaveBeenCalledExactlyOnceWith(db);
   },
 );
