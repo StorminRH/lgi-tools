@@ -4,10 +4,10 @@ import { commandsSearchSource } from './commands-source';
 import type { Session } from '@/platform/auth/types';
 
 const signOut = vi.hoisted(() => vi.fn());
-const signInOauth2 = vi.hoisted(() => vi.fn());
+const signInSocial = vi.hoisted(() => vi.fn());
 
 vi.mock('@/platform/auth/auth-client', () => ({
-  authClient: { signOut, signIn: { oauth2: signInOauth2 } },
+  authClient: { signOut, signIn: { social: signInSocial } },
 }));
 
 function mockSession(): Session {
@@ -56,7 +56,7 @@ describe('command auth side effects', () => {
     if (!row?.onSelect) throw new Error(`${label} has no onSelect handler`);
     row.onSelect({} as never);
     await vi.waitFor(() => {
-      expect(signOut.mock.calls.length + signInOauth2.mock.calls.length).toBeGreaterThan(0);
+      expect(signOut.mock.calls.length + signInSocial.mock.calls.length).toBeGreaterThan(0);
     });
   };
 
@@ -98,16 +98,16 @@ describe('command auth side effects', () => {
 
   it('asks the client for the EVE provider with the home callback and error callback', async () => {
     stubLocation();
-    signInOauth2.mockResolvedValue({ data: { url: 'https://login.eveonline.test' }, error: null });
+    signInSocial.mockResolvedValue({ data: { url: 'https://login.eveonline.test' }, error: null });
 
     await fire('Log in with EVE', ctx());
 
-    expect(signInOauth2).toHaveBeenCalledWith({ providerId: 'eve', callbackURL: '/', errorCallbackURL: '/' });
+    expect(signInSocial).toHaveBeenCalledWith({ provider: 'eve', callbackURL: '/', errorCallbackURL: '/' });
   });
 
   it('navigates nowhere when sign-in rejects', async () => {
     const location = stubLocation();
-    signInOauth2.mockRejectedValue(new TypeError('Failed to fetch'));
+    signInSocial.mockRejectedValue(new TypeError('Failed to fetch'));
 
     await fire('Log in with EVE', ctx());
 

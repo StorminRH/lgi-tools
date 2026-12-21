@@ -36,8 +36,8 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 const OAUTH_ENTRY_LIMITS = new Map<string, { name: string; perMinute: number }>([
-  ['/api/auth/sign-in/oauth2', { name: 'auth-oauth-signin', perMinute: 10 }],
-  ['/api/auth/oauth2/link', { name: 'auth-oauth-link', perMinute: 10 }],
+  ['/api/auth/sign-in/social', { name: 'auth-oauth-signin', perMinute: 10 }],
+  ['/api/auth/link-social', { name: 'auth-oauth-link', perMinute: 10 }],
 ]);
 
 export async function POST(request: Request): Promise<Response> {

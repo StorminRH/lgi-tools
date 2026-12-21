@@ -12,7 +12,7 @@ export async function readLinkingUserId(): Promise<string | null> {
 }
 
 /**
- * Points Better Auth's pending link branch at the survivor. Better Auth 1.6
+ * Points Better Auth's pending link branch at the survivor. Better Auth 1.7
  * destructures `link` from the same state object getOAuthState() returns
  * (pinned by link-merge.spike.test.ts), so its own same-user relink path then
  * writes the fresh tokens and redirects to the success callbackURL.

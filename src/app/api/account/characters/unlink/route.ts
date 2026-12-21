@@ -8,9 +8,8 @@ import { problemResponse, seeOther } from '@/transport/api-response';
 import { identityProjectionRunners } from '@/composition/map-access-identity';
 import { characterIdFormSchema, type CharacterLinkNotice } from '@/platform/auth/api-contract';
 import { auth } from '@/composition/auth';
-import { EVE_PROVIDER_ID } from '@/lib/eve-provider';
 import { unlinkCharacter } from '@/platform/auth/character-unlink';
-import { listLinkedCharacters, notLinkedFailure } from '@/platform/auth/linked-characters';
+import { linkedAccountRowId, listLinkedCharacters, notLinkedFailure } from '@/platform/auth/linked-characters';
 import { checkSession } from '@/composition/route-guards';
 import { parseFormBody } from '@/transport/route-body';
 
@@ -52,8 +51,10 @@ export async function POST(request: NextRequest): Promise<Response> {
         characterId,
         runners: identityProjectionRunners,
         remove: async () => {
+          const accountRowId = await linkedAccountRowId(session.user.id, characterId);
+          if (accountRowId === null) return false;
           await auth.api.unlinkAccount({
-            body: { providerId: EVE_PROVIDER_ID, accountId: String(characterId) },
+            body: { accountId: accountRowId },
             headers: await headers(),
           });
           return true;

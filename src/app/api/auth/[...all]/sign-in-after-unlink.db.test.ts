@@ -222,22 +222,22 @@ async function eveRoundTrip(
   characterId: number,
   owner: string,
 ): Promise<Response> {
-  const started = await authPost(browser, start, { providerId: 'eve', ...urls });
+  const started = await authPost(browser, start, { provider: 'eve', ...urls });
   expect(started.status).toBe(200);
   const state = new URL(((await started.json()) as { url: string }).url).searchParams.get('state');
   expect(state).toBeTruthy();
-  return authGet(browser, `/oauth2/callback/eve?code=${sso.code(characterId, owner)}&state=${encodeURIComponent(state ?? '')}`);
+  return authGet(browser, `/callback/eve?code=${sso.code(characterId, owner)}&state=${encodeURIComponent(state ?? '')}`);
 }
 
 /** A no-session sign-in, with the URLs startEveSignIn sends. */
 function signIn(browser: Browser, characterId: number, owner = SELLER): Promise<Response> {
-  return eveRoundTrip(browser, '/sign-in/oauth2', { callbackURL: '/', errorCallbackURL: '/' }, characterId, owner);
+  return eveRoundTrip(browser, '/sign-in/social', { callbackURL: '/', errorCallbackURL: '/' }, characterId, owner);
 }
 
 /** Settings → Characters "add character", with the URLs startCharacterLink sends. */
 function addCharacter(browser: Browser, characterId: number, owner = SELLER): Promise<Response> {
   const urls = { callbackURL: '/settings/characters', errorCallbackURL: '/settings/characters' };
-  return eveRoundTrip(browser, '/oauth2/link', urls, characterId, owner);
+  return eveRoundTrip(browser, '/link-social', urls, characterId, owner);
 }
 
 async function unlinkInSettings(browser: Browser, characterId: number): Promise<Response> {
@@ -407,7 +407,7 @@ describe.skipIf(!harness.reachable)('EVE sign-in after an unlink or a sale (real
   it('refuses the raw unlink endpoint while the Settings route still unlinks', async () => {
     const a = await accountWithAlt();
 
-    const raw = await authPost(a.browser, '/unlink-account', { providerId: 'eve', accountId: String(ALT) });
+    const raw = await authPost(a.browser, '/unlink-account', { accountId: String(ALT) });
     expect(raw.status).toBe(404);
     expect(await ownerOf(ALT)).toBe(a.userId);
 
