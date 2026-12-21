@@ -46,14 +46,14 @@ Apply migration 0091 before deploying the new code. It adds two tables. The migr
 1. Download and normalize the candidate. Resolve names for industry stations from the parsed universe before opening a transaction. A failed ESI batch keeps matching known names when the station ID, owner, system and type still agree. A new unresolved station can have a null name.
 2. On one PostgreSQL connection, clone the release tables into transaction-local temporary tables and set the search path to `pg_temp` alone. Importer truncations only touch that private schema. An interruption drops the candidate. CI uses a separate raw-only database and skips publication.
 3. Build manufacturing trees and flat materials. Check completeness, relationships, gate pairs, Dogma and missile charges, wormholes, and a raw-input manufacturing calculation. Build and schema-check the three versioned Atlas payloads before switching.
-4. Restore the live search path with the temporary schema explicitly last. Retain the prior complete installation in `sde_rollback_data`, in batches of up to 500 rows. A repeat of the same fingerprint preserves the distinct backup. A ZIP installation never replaces a verified backup. Build-only predecessors have no verified HTTP identity and must pass the same validation on restore.
+4. Restore the live search path with the temporary schema explicitly last. Retain the prior complete installation in `sde_rollback_data`, in batches of up to 500 rows. The backup always represents the immediately preceding complete installation, including ZIP recovery, a build-only predecessor or a forced reimport of the same fingerprint. Restore checks the saved identity and validates the data. A repair of incomplete or unidentified data clears any older backup.
 5. Replace only the release tables in dependency order, register missing price placeholders and publish metadata, the prepared Atlas payloads and the next generation in one commit. The writer refuses foreign keys into these tables from outside the release. Existing prices and history are never replaced. Any error aborts the transaction, including replacement of the backup.
 
 The live tables keep their identities. PostgreSQL row deletion preserves older snapshots for concurrent readers. Every publication, rollback and standalone tree rebuild increments `sde_generation` in the same transaction. Blueprint structure, search, NPC missile calculations and legacy Atlas builds check that generation before and after dependent HTTP database reads on a cache miss. They retry the whole read on a change and fail after three unstable attempts. Prepared Atlas reads fetch the payload and its installed identity together. A mixed set of cached versions cannot produce a jump attribution.
 
 ## Rollback and cache recovery
 
-Use the intended database environment and check `sde_previous_release` first. One prior installation is available after a distinct complete release supersedes it. To restore it, run the following command with the same access used for manual ingestion.
+Use the intended database environment and check `sde_previous_release` first. Each successful publication replaces the single rollback slot. To restore it, run the following command with the same access used for manual ingestion.
 
 ```sh
 pnpm db:refresh-sde --rollback

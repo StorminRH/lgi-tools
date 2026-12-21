@@ -123,15 +123,37 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
     });
 
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');
-    // A forced repeat must not evict the distinct previous release.
-    await db.transaction(install);
     expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBe(first);
     await db.transaction(tx => publishSde(tx, { rollback: true }));
     expect(await snapshot(db)).toEqual(original);
     expect(await getSdeMetaValue(db, SDE_BLOCKED_FINGERPRINT)).toBe(fingerprint(second));
-    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('3');
+    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('2');
     expect(await db.execute(sql`SELECT FROM sde_rollback_data`)).toHaveLength(0);
     await expect(db.transaction(tx => publishSde(tx, { rollback: true }))).rejects.toThrow('No retained');
+  });
+
+  it.each(['zip', second])('restores the immediate predecessor after replacing %s', async release => {
+    const { db } = harness;
+    await db.transaction(tx => publishSde(tx, { prepare: async () => {
+      await populate(tx, release);
+      if (release === 'zip') await recordSdeState(tx, { [SDE_META_KEY_FINGERPRINT]: '' });
+      await tx.execute(sql`UPDATE eve_types SET name = 'Before reimport'`);
+    } }));
+    const previous = await snapshot(db);
+    expect(previous).toMatchObject({ name: 'Before reimport', version: release });
+    await db.transaction(install);
+    expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBe(release);
+    await db.transaction(tx => publishSde(tx, { rollback: true }));
+    expect(await snapshot(db)).toEqual(previous);
+  });
+
+  it('discards an older backup when repairing an incomplete installation', async () => {
+    const { db } = harness;
+    await db.transaction(install);
+    await db.execute(sql`DELETE FROM blueprint_trees`);
+    await db.transaction(install);
+    expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBeNull();
+    expect(await db.execute(sql`SELECT FROM sde_rollback_data`)).toHaveLength(0);
   });
 
   it.each(['incomplete', 'invalid', 'asset failure', 'foreign key', 'late failure'])(

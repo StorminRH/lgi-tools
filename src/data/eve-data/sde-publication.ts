@@ -33,6 +33,11 @@ async function beginCandidate(tx: AnyPgDb) {
   return live;
 }
 
+async function clearBackup(tx: AnyPgDb) {
+  await tx.delete(sdeRollbackData);
+  await tx.delete(eveDataMeta).where(eq(eveDataMeta.key, SDE_PREVIOUS_RELEASE));
+}
+
 async function retainActive(tx: AnyPgDb, release: string) {
   await tx.delete(sdeRollbackData);
   // Bound each JSON value and preserve bigint, JSONB and timestamps in Postgres.
@@ -122,14 +127,15 @@ export async function publishSde<T>(
   // Explicitly put pg_temp last. Omitting it implicitly searches it FIRST.
   await tx.execute(sql`SET LOCAL search_path TO ${live}, pg_temp`);
   if (rollingBack) {
-    await tx.delete(sdeRollbackData);
-    await tx.delete(eveDataMeta).where(eq(eveDataMeta.key, SDE_PREVIOUS_RELEASE));
+    await clearBackup(tx);
     await recordSdeState(tx, {
       [SDE_STATUS]: 'held', [SDE_BLOCKED_FINGERPRINT]: active.fingerprint ?? '',
     });
-  } else if (active.build && active.installed !== 'zip' && active.fingerprint !== incoming.fingerprint
-    && await hasSdeData(tx)) {
+  } else if (active.build && await hasSdeData(tx)) {
     await retainActive(tx, active.installed ?? active.build);
+  } else {
+    // Repairing an incomplete installation must not expose an older backup.
+    await clearBackup(tx);
   }
   await replaceActive(tx);
   await bumpSdeGeneration(tx);
