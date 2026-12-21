@@ -4,7 +4,7 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { OUTBOUND_USER_AGENT } from '@/config/user-agent';
 import { errorMessage } from '@/lib/failure';
-import { fetchWithTimeout, SDE_DOWNLOAD_TIMEOUT_MS } from '@/lib/fetch-with-timeout';
+import { fetchWithTimeout, SDE_HTTP_TABLES_TIMEOUT_MS } from '@/lib/fetch-with-timeout';
 import { entityTag } from '@/platform/esi/headers';
 import type { SdeManifest } from './http-manifest';
 import { normalizeSdeRow } from './http-normalize';
@@ -60,7 +60,7 @@ async function downloadTable(manifest: SdeManifest, name: SdeJsonlName, path: st
   const table = manifest.tables[name];
   const response = await fetchWithTimeout(table.url, {
     cache: 'no-store', headers: { 'User-Agent': OUTBOUND_USER_AGENT }, signal,
-  }, SDE_DOWNLOAD_TIMEOUT_MS);
+  }, SDE_HTTP_TABLES_TIMEOUT_MS);
   try {
     validateResponse(response, table);
     if (!response.body) throw new Error('Missing SDE table body');
@@ -80,7 +80,7 @@ async function downloadTable(manifest: SdeManifest, name: SdeJsonlName, path: st
  * caller can safely discard its temporary directory once all workers stop. */
 export async function downloadHttpTables(manifest: SdeManifest, paths: SdeJsonlPaths): Promise<void> {
   const stop = new AbortController();
-  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(SDE_DOWNLOAD_TIMEOUT_MS)]);
+  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(SDE_HTTP_TABLES_TIMEOUT_MS)]);
   const queue = SDE_JSONL_NAMES.values();
   async function worker() {
     for (const name of queue) {

@@ -17,7 +17,7 @@ The 11:30 UTC cron and manual refresh take the same advisory lock. They resolve 
 
 Bump `IMPORT_FORMAT` in `http-manifest.ts` when normalization or import rules change the stored output for identical CCP input. The next scheduled check imports all tables once, including on installations with the old unversioned fingerprint. A format-only change affecting Atlas payloads also needs an Atlas layout version bump for immutable URLs.
 
-Four workers share a 60-second transfer deadline. Each streams a pinned URL through UTF-8 decoding, JSONL validation and normalization into a fresh directory. Node decodes compressed HTTP responses. Redirects may change path but must end on the original HTTPS origin with a matching version ETag. Table versions identify content for change detection. CCP does not document them as checksums of the JSONL bytes.
+Four workers share a 60-second transfer deadline (`SDE_HTTP_TABLES_TIMEOUT_MS`), independent of the ZIP budget. Measure the full 19-table transfer on staging before tuning it. Each streams a pinned URL through UTF-8 decoding, JSONL validation and normalization into a fresh directory. Node decodes compressed HTTP responses. Redirects may change path but must end on the original HTTPS origin with a matching version ETag. Table versions identify content for change detection. CCP does not document them as checksums of the JSONL bytes.
 
 For a targeted inspection, use the manifest's `tables.<table>.record.urlTemplate` with a numeric key. For example, [Rifter type 587 for the baseline release](https://sde.evetech.net/tranquility/20261217T111834Z/types/587.json) expires when CCP retires that release. Use the current manifest to get a fresh URL. Rendering a feature never depends on this lookup.
 

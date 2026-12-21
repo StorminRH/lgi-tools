@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OUTBOUND_USER_AGENT } from '@/config/user-agent';
-import { SDE_DOWNLOAD_TIMEOUT_MS } from '@/lib/fetch-with-timeout';
+import { SDE_HTTP_TABLES_TIMEOUT_MS } from '@/lib/fetch-with-timeout';
 import { pairs } from './__fixtures__/http-rows';
 import { downloadHttpTables, ExpiredSdeRelease } from './http-download';
 import { parseSdeManifest } from './http-manifest';
@@ -142,6 +142,6 @@ it('enforces the transfer deadline even if headers arrive and every body stalls'
   await new Promise(resolve => setImmediate(resolve));
   deadline.abort(new Error('deadline elapsed'));
   await expect(pending).rejects.toThrow('deadline elapsed');
-  expect(timer).toHaveBeenCalledWith(SDE_DOWNLOAD_TIMEOUT_MS);
+  expect(timer).toHaveBeenCalledWith(SDE_HTTP_TABLES_TIMEOUT_MS);
   expect(cancel).toHaveBeenCalledTimes(4);
 });
