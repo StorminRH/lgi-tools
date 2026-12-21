@@ -104,6 +104,15 @@ const CRON_ENTRIES: readonly IdempotencyEntry[] = [
       'The ADVISORY_LOCKS.sdeIngest session advisory lock covers the release check and full import. Repeated releases with the same installed table fingerprint skip ingestion.',
   },
   {
+    id: 'cron/refresh-sde-cache',
+    workKind: 'http-route',
+    route: 'src/app/api/cron/refresh-sde/route.ts',
+    redeliverySource: 'The CLI sends one POST with no retry. An operator or the next scheduled GET may repeat expiry.',
+    verdict: 'key-protected',
+    evidence:
+      'The SDE advisory lock serializes expiry. Repeating a tag expiry is safe and the acknowledgement only records the observed generation while it is still active.',
+  },
+  {
     id: 'cron/refresh-wh-statics',
     workKind: 'http-route',
     module: 'src/app/api/cron/refresh-wh-statics/declaration.ts',

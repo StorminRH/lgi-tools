@@ -14,7 +14,8 @@ import { isLocalUrl } from '@/lib/url-safety';
 import { createScriptClient, runScript } from './script-runtime';
 
 const STAGING = 'https://staging.lgi.tools';
-const CACHE_PENDING = 'Pending. Run the authenticated POST /api/cron/refresh-sde on this deployment to expire caches.';
+const CACHE_ROUTE = '/api/cron/refresh-sde';
+const CACHE_PENDING = `Pending. Run the authenticated POST ${CACHE_ROUTE} on this deployment to expire caches.`;
 
 function trustedOrigin(value: string): string | undefined {
   const origin = value.replace(/\/$/, '');
@@ -27,7 +28,7 @@ async function expireCaches(db: PostgresJsDb, expected: string | undefined) {
   const secret = readEnv('CRON_SECRET');
   if (!origin || !secret || !expected) return CACHE_PENDING;
   try {
-    const response = await fetchWithTimeout(`${origin}/api/cron/refresh-sde`, {
+    const response = await fetchWithTimeout(new URL(CACHE_ROUTE, origin).href, {
       method: 'POST',
       redirect: 'error',
       headers: {
