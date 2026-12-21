@@ -77,8 +77,14 @@ test('synthetic pilot can create a private Atlas map on local Convex', async ({ 
 
 test('site detail shows installed Dogma data', async ({ page }) => {
   await page.goto('/sites/51');
-  await expect(page.locator('[data-npc-name]').first()).toContainText('Sleepless Sentinel');
-  await capture(page, page.locator('[data-npc-name]').first().locator('..'), 'sentinel');
+  const name = page.locator('[data-npc-name]').first();
+  await expect(name).toContainText('Sleepless Sentinel');
+  // The server renders an auto-width column. Wait for NpcNameColScope to
+  // measure its text before comparing the positions of the EWAR pills.
+  await expect.poll(() => name.evaluate(element =>
+    getComputedStyle(element).getPropertyValue('--npc-name-col').trim(),
+  )).toMatch(/^\d+px$/);
+  await capture(page, name.locator('..'), 'sentinel');
   const response = await page.request.get('/api/sites/51');
   expect(response.ok()).toBe(true);
   expect(await response.json()).toMatchObject({
