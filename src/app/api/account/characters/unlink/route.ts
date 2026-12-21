@@ -65,11 +65,13 @@ export async function POST(request: NextRequest): Promise<Response> {
         return notice(request, 'unlink_failed', unexpectedFailure('unlink_failed', outcome.error));
       }
 
-      emitUsageEvent('account/characters/unlink', {
-        action: 'character_unlink',
-        characterId: session.characterId,
-        metadata: { userId: session.user.id, unlinkedCharacterId: characterId },
-      });
+      if (outcome.removed) {
+        emitUsageEvent('account/characters/unlink', {
+          action: 'character_unlink',
+          characterId: session.characterId,
+          metadata: { userId: session.user.id, unlinkedCharacterId: characterId },
+        });
+      }
 
       return seeOther(request, CHARACTERS_PAGE);
     },

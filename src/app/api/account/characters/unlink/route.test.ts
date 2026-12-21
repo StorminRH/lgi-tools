@@ -180,7 +180,7 @@ describe('POST /api/account/characters/unlink', () => {
     expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([{ outcome: 'succeeded', code: 'ok' }]);
   });
 
-  it('skips the Better Auth unlink when the account row is already gone', async () => {
+  it('skips the Better Auth unlink and its usage event when the account row is already gone', async () => {
     getSessionMock.mockResolvedValue(SESSION);
     listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
     linkedAccountRowIdMock.mockResolvedValue(null);
@@ -190,6 +190,7 @@ describe('POST /api/account/characters/unlink', () => {
     expect(locationOf(res)).toBe('http://localhost:3000/settings/characters');
     expect(linkedAccountRowIdMock).toHaveBeenCalledWith('eve-user-1', 100);
     expect(unlinkAccountMock).not.toHaveBeenCalled();
+    expect(emitUsageEventMock).not.toHaveBeenCalled();
   });
 
   it('finishes identity and location cleanup before reporting a history-erasure failure', async () => {
