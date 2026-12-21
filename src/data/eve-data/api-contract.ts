@@ -40,6 +40,23 @@ const entityNamesResponseSchema = z.object({
   /** Ids ESI could not answer for this time (as opposed to ids it does not know), worth asking again. */
   pending: z.array(z.number()).optional(),
 });
+
+const generationSchema = z.string().regex(/^(0|[1-9]\d{0,18})$/);
+export const sdeAdminFormSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('retry'),
+    generation: generationSchema,
+    previous: z.undefined().optional(),
+  }),
+  z.object({
+    action: z.literal('rollback'),
+    generation: generationSchema,
+    // A prior installation may be an HTTP release, legacy build or ZIP.
+    previous: z.string().regex(/^(?:\d{8}T\d{6}Z|\d{1,19}|zip)$/),
+  }),
+]);
+export type SdeAdminCommand = z.infer<typeof sdeAdminFormSchema>;
+
 export type SdePipelineSummary = {
   phaseMs: Record<'download' | 'prepare' | 'validate' | 'assets' | 'retain' | 'replace', number>;
   ingest: IngestSummary;

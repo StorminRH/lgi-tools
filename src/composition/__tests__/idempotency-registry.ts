@@ -607,6 +607,12 @@ const ROUTE_ENTRIES: readonly IdempotencyEntry[] = [
   savedPlansRenameRoute,
   savedPlansFavoriteRoute,
   adminRoleRoute,
+  mutationRoute({
+    route: 'src/app/api/admin/sde/route.ts',
+    verdict: 'key-protected',
+    evidence:
+      'Under the shared SDE advisory lock, retry rechecks the active generation and honors rollback holds. Rollback also requires the same retained release and consumes it atomically.',
+  }),
   adminWhStaticsRoute,
   mapsSignatureEliminationRoute,
   mapsJumpRoute,

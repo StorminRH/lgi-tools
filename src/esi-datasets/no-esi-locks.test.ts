@@ -19,6 +19,7 @@ const ALLOWED_LOCK_SITES: Readonly<Record<string, string>> = {
   'src/db/advisory-lock.ts': 'the lock helper and its key registry',
   'src/composition/pipelines/cron-gate.ts':
     'cron gate; ESI crons declare lock mode none (idempotency registry)',
+  'src/composition/pipelines/sde-admin.ts': 'manual SDE recovery and rollback under the ingest lock',
   'src/composition/wh-statics-refresh.ts': 'WH statics promotion',
   'src/app/api/cron/refresh-wh-statics/declaration.ts': 'WH statics cron',
   'src/app/api/cron/refresh-sde/declaration.ts': 'SDE ingest cron',

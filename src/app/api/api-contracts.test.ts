@@ -31,6 +31,7 @@ const FORM_ROUTES = new Set([
   'admin/characters/reassign/route.ts',
   'admin/characters/unlink/route.ts',
   'admin/role/route.ts',
+  'admin/sde/route.ts',
   'admin/sessions/revoke/route.ts',
   'admin/wh-statics/route.ts',
 ]);

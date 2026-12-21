@@ -2,6 +2,9 @@ import type { ReactNode } from 'react';
 import { prerender } from 'react-dom/static';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
+import { postedForms } from '@/lib/__tests__/posted-forms';
+import { sdeAdminFormSchema } from '@/data/eve-data/api-contract';
+import type { SdeOperations } from '@/data/eve-data/sde-operations';
 import { adminSessionFixture } from '@/composition/__tests__/session-fixture';
 
 const m = vi.hoisted(() => ({
@@ -12,6 +15,7 @@ const m = vi.hoisted(() => ({
   latency: vi.fn(),
   clientErrors: vi.fn(),
   events: vi.fn(),
+  operations: vi.fn(),
 }));
 
 vi.mock('@/composition/route-guards', () => ({ requireAdminPage: async () => adminSessionFixture() }));
@@ -31,6 +35,7 @@ vi.mock('../shared-reads', () => ({
   getCapabilityLatencyShared: m.latency,
   getEsiClientErrorsShared: m.clientErrors,
 }));
+vi.mock('@/data/eve-data/sde-operations', () => ({ getSdeOperations: m.operations }));
 vi.mock('@/data/domain-events/queries', () => ({ listRecentDomainEvents: m.events }));
 
 import AdminHealthPage from './page';
@@ -43,8 +48,17 @@ async function render(element: ReactNode): Promise<string> {
   return new Response(prelude).text();
 }
 
-function page(): Promise<string> {
-  return render(AdminHealthPage({ searchParams: Promise.resolve({ range: '7d' }) }));
+const operations: SdeOperations = {
+  installed: '20261217T111834Z', build: '3857798', previous: 'zip',
+  published: '20261218T113009Z', latest: '3857801',
+  blocked: null, held: false, generation: '9', cachePending: false,
+  lastSuccess: '2026-12-17T11:30:00Z', stage: 'download', reason: 'Download timed out',
+  retryState: 'Retry pending', nextOpportunity: '2026-12-18T11:45:00Z',
+  startedAt: '2026-12-18T11:30:00Z', trigger: 'primary', releaseStatus: 'failed', attempts: 1,
+};
+
+function page(sde?: string): Promise<string> {
+  return render(AdminHealthPage({ searchParams: Promise.resolve({ range: '7d', sde }) }));
 }
 
 function stubReads() {
@@ -52,6 +66,7 @@ function stubReads() {
   onTestFinished(() => {
     vi.unstubAllEnvs();
   });
+  m.operations.mockResolvedValue(operations);
   m.lastCronRuns.mockResolvedValue([
     { action: 'cron_prices', timestamp: hoursAgo(3), outcome: 'refreshed' },
     { action: 'cron_sde', timestamp: hoursAgo(5), outcome: 'remote-unreachable' },
@@ -87,6 +102,7 @@ test('admin health renders each titled card, scheduled tasks at #scheduled, with
   for (const [name, title] of [
     ['service-levels', 'Service levels'],
     ['scheduled-tasks', 'Scheduled tasks'],
+    ['sde-recovery', 'SDE recovery'],
     ['event-log', 'Event log'],
   ]) {
     expect(html).toContain(`data-admin-card="${name}"`);
@@ -136,4 +152,43 @@ test('admin health blanks only the card whose read failed', async () => {
 
   expect(html.match(/Unable to load this section\./g)).toHaveLength(1);
   expect(html).toContain('>Price cron</span>');
+});
+
+test('shows live SDE state and submits the generation and exact rollback target', async () => {
+  stubReads();
+  const html = await page('stale');
+  for (const value of [
+    '20261217T111834Z', '3857798', 'zip', '20261218T113009Z', '3857801', 'Retry pending',
+    '2026-12-17 11:30 UTC', '2026-12-18 11:45 UTC', 'Download timed out', 'The installation changed.',
+  ]) expect(html).toContain(value);
+  const forms = postedForms(html).filter(form => form.action === '/api/admin/sde');
+  expect(forms.map(form => sdeAdminFormSchema.parse(form.fields))).toEqual([
+    { action: 'retry', generation: '9' },
+    { action: 'rollback', generation: '9', previous: 'zip' },
+  ]);
+});
+
+test('displays the stored hold, pending cache expiry and no rollback control after restoration', async () => {
+  stubReads();
+  const blocked = 'a'.repeat(64);
+  m.operations.mockResolvedValue({ ...operations, held: true, blocked, previous: null, cachePending: true, reason: null });
+  const html = await page('expiry-pending');
+  expect(html).toContain('Retry the SDE check to expire caches without another rollback.');
+  expect(html).toContain('Rollback hold active');
+  expect(html).toContain(blocked);
+  expect(html).toContain('Expiry pending');
+  expect(html).toContain('Retry SDE check');
+  expect(html).not.toContain('Roll back SDE');
+  expect(await page('unknown-notice')).not.toContain('unknown-notice');
+});
+
+test('keeps the scheduled task history available if the live SDE read fails', async () => {
+  stubReads();
+  const error = silenceConsolePrefixes('error', ['[admin] sde-recovery section unavailable']);
+  onTestFinished(() => { error.mockRestore(); });
+  m.operations.mockRejectedValue(new Error('offline'));
+  const html = await page();
+  expect(html).toContain('Unable to load this section.');
+  expect(html).toContain('>SDE cron</span>');
+  expect(html).not.toContain('Retry SDE check');
 });
