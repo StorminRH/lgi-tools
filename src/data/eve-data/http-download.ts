@@ -21,12 +21,13 @@ function validateResponse(response: Response, table: SdeManifest['tables'][SdeJs
     throw new ExpiredSdeRelease(`SDE release unavailable at ${table.url} (HTTP ${response.status})`);
   }
   if (response.status !== 200) throw new Error(`HTTP ${response.status}`);
-  // CCP redirects release-specific URLs to immutable, versioned CDN blobs.
-  const blob = `https://sde.evetech.net/blobs/${table.version}.jsonl`;
-  if (response.url && response.url !== table.url && response.url !== blob) {
-    throw new Error('Unexpected SDE table redirect');
-  }
+  // CCP can change the CDN path. A redirect must still prove table identity.
   const etag = entityTag(response.headers)?.replace(/^W\//, '');
+  if (response.url && response.url !== table.url) {
+    if (new URL(response.url).origin !== new URL(table.url).origin || !etag) {
+      throw new Error('Unverified SDE table redirect');
+    }
+  }
   if (etag && etag !== `"${table.version}"`) throw new Error('SDE table version mismatch');
 }
 

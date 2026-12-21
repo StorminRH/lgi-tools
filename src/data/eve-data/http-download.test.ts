@@ -35,12 +35,12 @@ function fixture(name: SdeJsonlName) {
   return JSON.stringify({ [key]: id, ...fields });
 }
 
-function blobResponse(name: SdeJsonlName): Response {
+function blobResponse(name: SdeJsonlName, url?: string): Response {
   const version = manifest.tables[name].version;
   const response = new Response(fixture(name) + '\n', {
     headers: { 'Content-Encoding': 'gzip', ETag: `"${version}"` },
   });
-  Object.defineProperty(response, 'url', { value: `https://sde.evetech.net/blobs/${version}.jsonl` });
+  Object.defineProperty(response, 'url', { value: url ?? `https://sde.evetech.net/blobs/${version}.jsonl` });
   return response;
 }
 
@@ -86,13 +86,25 @@ it('preserves a split multibyte character, CRLF and a final line without a newli
   ]);
 });
 
+it('accepts a different HTTPS path with the expected table ETag', async () => {
+  mockTables(() => blobResponse('categories', 'https://sde.evetech.net/cdn/data?revision=2'));
+  await downloadHttpTables(manifest, paths);
+});
+
 it.each([404, 410])('signals an expired release on HTTP %i', async status => {
   mockTables(() => new Response(null, { status }));
   await expect(downloadHttpTables(manifest, paths)).rejects.toBeInstanceOf(ExpiredSdeRelease);
 });
 
 it.each([
-  ['unexpected redirect', () => blobResponse('groups')],
+  ['cross-origin redirect', () => blobResponse('categories', 'https://example.org/blob')],
+  ['insecure redirect', () => blobResponse('categories', 'http://sde.evetech.net/blob')],
+  ['unversioned redirect', () => {
+    const response = blobResponse('categories');
+    response.headers.delete('ETag');
+    return response;
+  }],
+  ['wrong blob', () => blobResponse('groups')],
   ['different version', () => new Response(fixture('categories'), { headers: { ETag: '"old"' } })],
   ['partial response', () => new Response(fixture('categories'), { status: 206 })],
   ['service outage', () => new Response(null, { status: 503 })],
