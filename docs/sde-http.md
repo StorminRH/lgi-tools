@@ -1,6 +1,6 @@
 # HTTP SDE ingestion
 
-PR 2 of #735 changes the source for the 19 tables in [sde-tables.ts](../src/data/eve-data/sde-tables.ts). Features continue reading PostgreSQL. The [CCP announcement](https://developers.eveonline.com/blog/the-sde-over-http-static-data-dynamically) describes the release and table model.
+The HTTP importer and publication pipeline in #735 manage the 19 tables in [sde-tables.ts](../src/data/eve-data/sde-tables.ts). Features continue reading PostgreSQL. The [CCP announcement](https://developers.eveonline.com/blog/the-sde-over-http-static-data-dynamically) describes the release and table model.
 
 ## Daily refresh
 
@@ -8,6 +8,7 @@ The 11:30 UTC cron and manual refresh take the same advisory lock. They resolve 
 
 | Observation | Action |
 | --- | --- |
+| Fingerprint held after rollback | Keep serving restored data until the required inputs change or an operator forces the held import |
 | Verified, complete and already evaluated | Skip downloads and writes |
 | New release, same required versions | Record the evaluation. Preserve the installed build, import time, asset URLs and caches |
 | Missing data, no verified fingerprint or changed required version | Download all 19 tables and run the full pipeline |
@@ -38,14 +39,42 @@ ORDER BY key;
 - `sde_installed_release` and `sde_table_fingerprint` describe the actual table set. Immutable universe URLs incorporate the installed release and format suffix. Legacy installations keep their build-only URLs until import.
 - `sde_published_release` identifies the last observed release. A `current` status means that release was imported or acknowledged. Pending and failed attempts leave the installed identity intact. ZIP recovery sets `unverified`. The accompanying `sde_latest_published` build is for display only.
 
-## Recovery and verification
+## Publication and readers
+
+Apply migration 0091 before deploying the new code. It adds two tables. The migration leaves the populated reference tables, their foreign keys and all application-owned data in place. The runtime role needs temporary table privileges and ordinary DML access. An older deployment can read the same tables. Avoid invoking an older writer during the rollout because it cannot enforce a rollback hold or queue cache recovery.
+
+1. Download and normalize the candidate. Resolve names for industry stations from the parsed universe before opening a transaction. A failed ESI batch keeps matching known names when the station ID, owner, system and type still agree. A new unresolved station can have a null name.
+2. On one PostgreSQL connection, clone the release tables into transaction-local temporary tables and set the search path to `pg_temp` alone. Importer truncations only touch that private schema. An interruption drops the candidate. CI uses a separate raw-only database and skips publication.
+3. Build manufacturing trees and flat materials. Check completeness, relationships, gate pairs, Dogma and missile charges, wormholes, and a raw-input manufacturing calculation. Build and schema-check the three versioned Atlas payloads before switching.
+4. Restore the live search path with the temporary schema explicitly last. Retain the prior complete installation in `sde_rollback_data`, in batches of up to 500 rows. A repeat of the same fingerprint preserves the distinct backup. A ZIP installation never replaces a verified backup. Build-only predecessors have no verified HTTP identity and must pass the same validation on restore.
+5. Replace only the release tables in dependency order, register missing price placeholders and publish metadata, the prepared Atlas payloads and a fresh cache token in one commit. The writer refuses foreign keys into these tables from outside the release. Existing prices and history are never replaced. Any error aborts the transaction, including replacement of the backup.
+
+The live tables keep their identities. PostgreSQL row deletion preserves older snapshots for concurrent readers. Blueprint structure, search and NPC missile calculations read one repeatable snapshot on a cache miss. Atlas reads a prepared payload and its installed identity together. For legacy data it builds from one snapshot. A mixed set of cached versions cannot produce a jump attribution.
+
+## Rollback and cache recovery
+
+Use the intended database environment and check `sde_previous_release` first. One prior installation is available after a distinct complete release supersedes it. To restore it, run the following command with the same access used for manual ingestion.
+
+```sh
+pnpm db:refresh-sde --rollback
+```
+
+The command takes the existing advisory lock. It reconstructs the retained rows locally, revalidates them, rebuilds Atlas assets and restores the original installed identity, tree hash and import timestamp. A failed restore leaves both the active release and backup available. A successful restore consumes the backup and records the rejected HTTP fingerprint as `sde_blocked_fingerprint`. The scheduled job and deployment bootstrap report `held` internally for that fingerprint, even if CCP republishes it under another release. Different inputs resume normal processing. Only use `--force` to override a hold after verifying the upstream fix. A successful forced import of that fingerprint clears the hold.
+
+**After a CLI rollback or import**, invoke the existing authenticated `GET /api/cron/refresh-sde` on the matching deployment to expire cached data immediately. The CLI itself has no Next.js request context. The route also performs the usual release check, including the hold. If the response is busy, retry after the other writer releases the lock. Without an invocation the next scheduled check handles it.
+
+The route checks `sde_pending_invalidation` under the lock before contacting CCP and again after publication. It expires the SDE tag immediately and acknowledges only that generation after the response. Failure before acknowledgment leaves the marker for replay. An old response cannot clear a newer marker. Check that it clears, then verify the status panel, Atlas manifest and a fresh Sites navigation. Next does not provide a durable acknowledgment from every serving instance. Already open tabs may need a fresh navigation.
+
+## ZIP recovery and verification
 
 Use `pnpm db:refresh-sde --zip` only for controlled recovery or comparison. This imports the latest legacy archive and reads its embedded build. The fingerprint is cleared and status becomes unverified. The next HTTP check imports all required tables. A ZIP download cannot select an arbitrary historical release.
 
-The table import, tree resolution, tracked market type seeding, completeness check and metadata write share a transaction. Full imports then resolve station names through ESI after commit. A failed lookup may leave names missing without rolling back the release. A thrown error rolls back the data writes. The current replacement strategy can block readers while rebuilding. Previous-release retention, isolated preparation, cache recovery after interruption and operator rollback belong to PR 3. Keep this branch stacked until the series is ready for hosted testing. Reverting PR 2 restores the legacy importer. Its build-only check cannot detect same-build changes, so force a refresh if the data identity is uncertain.
+For a code rollback leave migration 0091 in place. Reverting PR 3 restores the PR 2 writer and removes the hold and cache recovery behaviour. Resolve any pending invalidation and check the held release before reverting. Reverting PR 2 as well restores the legacy importer, whose build-only check misses same-build changes.
 
 ### Baseline comparison
 
 On release `20261217T111834Z`, build 3857798, all 125,434 normalized records across 19 tables matched the legacy ZIP by key and value. A disposable PostgreSQL database received each full import with identical synthetic station-name responses. All 22 comparisons matched across the 16 reference tables, blueprint trees and flat materials, the three Atlas payloads and sorted tracked market type IDs. Comparisons excluded timestamps and asset version strings. The second run registered no duplicate market rows. Both paths produced 54,147 types, 27,386 Dogma records, 8,089 systems, 5,164 trees and 64,562 flat materials.
+
+PR 3 repeated `pnpm test:ccp-hashes` against a local clone before and after rollback. All 22 outputs matched. The predecessor had simulated earlier metadata with the same build's inputs. Database tests also switch distinct fixture data while a reader holds its previous snapshot. On staging verify the runtime role, temporary storage, execution time within 300 seconds, reader latency, cache propagation and rollback against genuinely different releases.
 
 Follow [the PR 1 replay guide](ccp-regression.md) on the same build. Hosted execution time and production lock behaviour require separate staging checks.
