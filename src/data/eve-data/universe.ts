@@ -49,6 +49,7 @@ export type UniverseStationOperation = {
 
 export type UniverseNpcStation = {
   id: number;
+  name?: string | null;
   solarSystemId: number;
   operationId: number;
   typeId: number;
