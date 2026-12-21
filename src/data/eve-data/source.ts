@@ -13,8 +13,6 @@ import {
   fetchWithTimeout,
   SDE_DOWNLOAD_TIMEOUT_MS,
 } from '@/lib/fetch-with-timeout';
-
-s/buildNumber: z.number()/buildNumber: z.int().positive()/
 import { downloadHttpTables } from './http-download';
 import type { SdeManifest } from './http-manifest';
 import { SDE_JSONL_NAMES, type SdeJsonlPaths } from './sde-tables';
@@ -123,7 +121,7 @@ async function extractEntries(
 
 const sdeBuildRecord = z.object({
   _key: z.literal('sde'),
-  buildNumber: z.number(),
+  buildNumber: z.int().positive(),
 });
 
 export function parseSdeBuildNumber(body: string): string | null {
