@@ -1,18 +1,23 @@
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { cacheLife, cacheTag } from 'next/cache';
 import { db } from '@/db';
+import { directDatabase } from '@/db/direct-database';
 import { getOrInsertComputed, sortedUniqueIds } from '@/lib/array';
 import type { AnyPgDb } from '@/lib/db-types';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
+import { adjacencyEndpoint, systemDirectoryEndpoint, wormholeCodexEndpoint } from './api-contract';
 import { asRecord } from './coerce';
-import { SDE_CACHE_TAG } from './constants';
+import { SDE_CACHE_TAG, SDE_INSTALLED_RELEASE, SDE_META_KEY_VERSION } from './constants';
 import { readSdeVersion } from './meta';
 import {
   dgmAttributeTypes,
+  eveDataMeta,
   eveRegions,
   eveSolarSystems,
   eveSystemJumps,
   eveTypes,
+  sdeUniverseAssets,
   typeDogma,
 } from './schema';
 import {
@@ -327,23 +332,74 @@ export async function readWormholeCodex(
   };
 }
 
+/** The caller has stamped the candidate's metadata and owns the transaction. */
+export async function prepareUniverseAssets(database: AnyPgDb): Promise<void> {
+  const directory = await readSystemDirectory(database);
+  const graph = await readAdjacencyGraph(database);
+  const codex = await readWormholeCodex(database);
+  const { version } = directory;
+  if (graph.version !== version || codex.version !== version) {
+    throw new Error('Mixed SDE versions while preparing universe assets.');
+  }
+  if (!directory.systems.length || !graph.adjacency.length || !codex.types.length || !codex.effects.length) {
+    throw new Error('Incomplete universe assets.');
+  }
+
+  await database.insert(sdeUniverseAssets).values([
+    { name: 'systems', version, payload: systemDirectoryEndpoint.responses[200].schema.parse(directory) },
+    { name: 'adjacency', version, payload: adjacencyEndpoint.responses[200].schema.parse(graph) },
+    { name: 'wormholes', version, payload: wormholeCodexEndpoint.responses[200].schema.parse(codex) },
+  ]).onConflictDoUpdate({
+    target: sdeUniverseAssets.name,
+    set: { version: sql`excluded.version`, payload: sql`excluded.payload` },
+  });
+}
+
+/** One snapshot for the payload and its installed identity. A legacy database
+ * or an import by an overlapping older deployment may lack a matching payload. */
+async function currentAsset<T extends { version: string }>(
+  name: 'systems' | 'adjacency' | 'wormholes',
+  read: (database: AnyPgDb) => Promise<T>,
+): Promise<T> {
+  const release = alias(eveDataMeta, 'release');
+  const [asset] = await db
+    .select({
+      build: eveDataMeta.value,
+      installed: release.value,
+      version: sdeUniverseAssets.version,
+      payload: sdeUniverseAssets.payload,
+    })
+    .from(sdeUniverseAssets)
+    .innerJoin(eveDataMeta, eq(eveDataMeta.key, SDE_META_KEY_VERSION))
+    .leftJoin(release, eq(release.key, SDE_INSTALLED_RELEASE))
+    .where(eq(sdeUniverseAssets.name, name));
+  if (asset && asset.version === composeUniverseAssetVersion(asset.build, asset.installed ?? undefined)
+    && asRecord(asset.payload)?.version === asset.version) {
+    // The writer validates each named payload against the public endpoint.
+    return asset.payload as T;
+  }
+  return directDatabase().transaction(read, {
+    isolationLevel: 'repeatable read', accessMode: 'read only',
+  });
+}
+
 export async function getSystemDirectory(): Promise<SystemDirectoryAsset> {
   'use cache';
   cacheLife('max');
   cacheTag(SDE_CACHE_TAG);
-  return withColdStartRetry(() => readSystemDirectory(db));
+  return withColdStartRetry(() => currentAsset('systems', readSystemDirectory));
 }
 
 export async function getAdjacencyGraph(): Promise<AdjacencyAsset> {
   'use cache';
   cacheLife('max');
   cacheTag(SDE_CACHE_TAG);
-  return withColdStartRetry(() => readAdjacencyGraph(db));
+  return withColdStartRetry(() => currentAsset('adjacency', readAdjacencyGraph));
 }
 
 export async function getWormholeCodex(): Promise<WormholeCodexAsset> {
   'use cache';
   cacheLife('max');
   cacheTag(SDE_CACHE_TAG);
-  return withColdStartRetry(() => readWormholeCodex(db));
+  return withColdStartRetry(() => currentAsset('wormholes', readWormholeCodex));
 }

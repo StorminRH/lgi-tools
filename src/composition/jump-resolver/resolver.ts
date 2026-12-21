@@ -212,6 +212,9 @@ async function emitObservation(
     dependencies.getSystemDirectory(),
     dependencies.getWormholeCodex(),
   ]);
+  // A publication between cache reads is a transient lookup failure. Treating
+  // it as an ineligible observation could remove an existing attribution.
+  if (systems.version !== codex.version) throw new Error('Universe assets changed during observation.');
   const destination = systemFacts(systems, sides.destinationSystemId);
   if (destination === null) return false;
   const observation = observationFor(
@@ -286,6 +289,7 @@ async function loadDoorbellGeography(
       dependencies.getAdjacencyGraph(),
       dependencies.getWormholeCodex(),
     ]);
+    if (systems.version !== adjacency.version || systems.version !== codex.version) return null;
     return { systems, adjacency, codex };
   } catch {
     return null;

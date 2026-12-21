@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import {
   dgmAttributeTypes,
@@ -10,13 +10,20 @@ import {
   eveSolarSystems,
   eveSystemJumps,
   eveTypes,
+  sdeUniverseAssets,
   typeDogma,
 } from './schema';
 import {
+  getAdjacencyGraph,
+  getSystemDirectory,
+  getWormholeCodex,
+  prepareUniverseAssets,
   readAdjacencyGraph,
   readSystemDirectory,
   readWormholeCodex,
 } from './universe-assets';
+
+vi.mock('next/cache', () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
 
 const harness = await createDbTestHarness({
   schema: 'test_universe_assets',
@@ -31,7 +38,9 @@ const harness = await createDbTestHarness({
     'eve_solar_systems',
     'eve_system_jumps',
     'eve_data_meta',
+    'sde_universe_assets',
   ],
+  steerDbProxy: true,
   resetBetweenTests: 'truncate',
 });
 
@@ -202,6 +211,49 @@ beforeEach(async () => {
 });
 
 describe.skipIf(!harness.reachable)('universe asset database reads', () => {
+  it('reads the three prebuilt payloads and falls back to a snapshot when the installed release changes', async () => {
+    const expected = await Promise.all([
+      readSystemDirectory(harness.db),
+      readAdjacencyGraph(harness.db),
+      readWormholeCodex(harness.db),
+    ]);
+    // Migrated legacy installs have no prepared payloads yet.
+    await expect(getSystemDirectory()).resolves.toEqual(expected[0]);
+    await harness.db.transaction(prepareUniverseAssets);
+    await harness.db.transaction(async tx => {
+      await tx.update(eveSolarSystems).set({ name: 'Changed system' });
+      await tx.delete(eveSystemJumps);
+      await tx.delete(typeDogma);
+    });
+    await expect(Promise.all([getSystemDirectory(), getAdjacencyGraph(), getWormholeCodex()]))
+      .resolves.toEqual(expected);
+
+    await harness.db.insert(eveDataMeta).values({ key: 'sde_installed_release', value: '20261217T111834Z' });
+    const directory = await getSystemDirectory();
+    expect(directory.version).toBe('3444265+20261217T111834Z+u5');
+    expect(directory.systems[0]?.name).toBe('Changed system');
+  });
+
+  it('keeps the previous payloads visible until commit and restores them on rollback', async () => {
+    await harness.db.transaction(prepareUniverseAssets);
+    await expect(harness.db.transaction(async tx => {
+      await tx.insert(eveDataMeta).values({ key: 'sde_installed_release', value: '20261217T111834Z' });
+      await prepareUniverseAssets(tx);
+      expect((await tx.select().from(sdeUniverseAssets)).map(row => row.version))
+        .toEqual(Array(3).fill('3444265+20261217T111834Z+u5'));
+      expect((await getSystemDirectory()).version).toBe('3444265+u5');
+      throw new Error('cancel activation');
+    })).rejects.toThrow('cancel activation');
+    expect((await harness.db.select().from(sdeUniverseAssets)).map(row => row.version))
+      .toEqual(Array(3).fill('3444265+u5'));
+  });
+
+  it('refuses to prepare empty geography', async () => {
+    await harness.db.delete(eveSystemJumps);
+    await expect(harness.db.transaction(prepareUniverseAssets)).rejects.toThrow('Incomplete universe assets');
+    expect(await harness.db.select().from(sdeUniverseAssets)).toEqual([]);
+  });
+
   it('stamps the system and adjacency assets and leaves gateless systems absent', async () => {
     const directory = await readSystemDirectory(harness.db);
     const adjacency = await readAdjacencyGraph(harness.db);
