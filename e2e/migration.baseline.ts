@@ -161,7 +161,7 @@ test('Atlas resolves the SDE version to immutable, connected universe assets', a
 
 // Keep routing off here. Interception disables Chromium's HTTP cache.
 // Save only aggregate measurements, never request URLs, headers or bodies.
-test('Sites cold and warm browser navigation and build status', async ({ page }, info) => {
+test('Sites cold and warm browser navigation', async ({ page }, info) => {
   await page.request.get('/sites/51'); // Exclude Next's first route compilation.
   const samples = [];
   for (const visit of ['cold', 'warm']) {
@@ -194,6 +194,10 @@ test('Sites cold and warm browser navigation and build status', async ({ page },
     if (visit === 'cold') await tab.close();
   }
   await writeFile(info.outputPath('navigation.json'), JSON.stringify(samples, null, 2));
+});
+
+test('status shows the installed static data build', async ({ page }) => {
+  await page.goto('/sites/51');
   await page.getByRole('button', { name: /^Tranquility/ }).click();
   await expect(page.getByText('Static data', { exact: true })).toBeVisible();
   const manifest = await page.request.get('/api/universe/assets');

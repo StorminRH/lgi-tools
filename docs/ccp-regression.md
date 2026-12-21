@@ -22,16 +22,7 @@ Do not publish auth storage, traces, raw session responses or environment files.
 - [Skill and queue refresh timeline](../src/composition/sync/skills-esi-roundtrip.db.test.ts) and [location tracking](../convex/characterLocationSync.test.ts) exercise upstream requests and scheduling.
 - [Sites calculations](../src/app/api/sites/%5Bid%5D/site-workflow.db.test.ts), [market ingestion](../src/data/market-prices/ingest.test.ts), [history](../src/data/market-history/refresh-on-view.test.ts) and [valuation](../src/features/net-worth/valuation.test.ts) define the expected figures.
 
-## Browser sample
-
-The local baseline passed 1,246 focused tests in 160 files and eight browser scenarios, including a fresh-seed comparison against all seven reference images. This is one measured pair from the comparison run.
-
-| Browser cache | TTFB | First contentful paint | DOMContentLoaded | Ready | Entries | Transferred | Decoded | Script |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Cold | 286 ms | 1,244 ms | 1,498 ms | 2,958 ms | 59 | 1,939,088 B | 12,438,032 B | 777 ms |
-| Warm | 195 ms | 640 ms | 593 ms | 2,864 ms | 59 | 39,027 B | 12,438,860 B | 1,144 ms |
-
-The warm visit transferred about 98% fewer bytes. The decoded payload stayed roughly the same and the ready time improved by only 94 ms. Check browser work alongside transfer size on subsequent PRs.
+## Recording a comparison
 
 `/sites/51` is compiled before timing. Each tab navigates once in a shared browser context, with request interception off. Ready includes load, a visible NPC row and the hydrated status button. Script time comes from Chromium's Performance domain. Entry counts include the document and completed same-origin resources, including cache hits. Browser timing entries can omit cached body sizes. These development measurements are sensitive to machine load and background requests. Recheck surprising deltas on both revisions before drawing conclusions.
 
