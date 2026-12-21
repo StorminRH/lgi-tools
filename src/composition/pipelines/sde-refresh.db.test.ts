@@ -3,15 +3,17 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION } from '@/data/eve-data/constants';
 import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
 import { parseSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-data/http-manifest';
+import { readSdeAttempt, saveSdeAttempt } from '@/data/eve-data/sde-operations';
 import { eveDataMeta } from '@/data/eve-data/schema';
 import { decide, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
 import { SDE_JSONL_NAMES, SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
+import { runSdeCheck } from './sde-recovery';
 import { installFromZip, refreshSde, rollbackSde, type RefreshOptions, type RefreshResult } from './sde-refresh';
 
 const mocks = vi.hoisted(() => ({
@@ -41,7 +43,12 @@ vi.mock('@/data/eve-data/station-names', () => ({ resolveNpcStationNames: mocks.
 vi.mock('@/data/eve-data/universe', () => ({ parseUniverse: async () => ({ stations: [] }) }));
 vi.mock('@/data/eve-data/sde-validation', () => ({ validateSde: mocks.validate }));
 vi.mock('@/data/eve-data/universe-assets', () => ({ prepareUniverseAssets: mocks.assets }));
-vi.mock('./sde-pipeline', () => ({ runSdePipeline: mocks.runSdePipeline, seedTrackedTypes: mocks.seed }));
+vi.mock('./sde-invalidation', () => ({ drainSdeInvalidation: vi.fn() }));
+vi.mock('@/lib/cache-expiry', () => ({ expireNow: vi.fn() }));
+vi.mock('./sde-pipeline', () => ({
+  runSdePipeline: mocks.runSdePipeline, seedTrackedTypes: mocks.seed,
+  summarizeMarketPricesRowCount: async () => ({ total: 1, priced: 0 }),
+}));
 
 const harness = await createDbTestHarness({
   schema: 'test_sde_refresh',
@@ -116,6 +123,37 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     }));
     mocks.stationNames.mockResolvedValue({ resolved: 2 });
     mocks.runSdePipeline.mockResolvedValue({ ingest: { typesWritten: 10 } });
+  });
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('recovers a killed transaction, then skips republication after a lost completion record', async () => {
+    const db = harness.db as PostgresJsDb;
+    await seedInstalled();
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    vi.setSystemTime('2026-12-20T11:30:00Z');
+    mocks.validate.mockRejectedValueOnce(Object.assign(new Error('DB shutdown'), { code: '57P01' }));
+    expect((await runSdeCheck(db, 'primary')).failed).toBe(true);
+    const failed = await readSdeAttempt(db);
+    expect(failed).toMatchObject({ result: 'retryable', stage: 'publish', attempts: 1 });
+    expect((await readSdeState(db)).installed).toBe(initial.release);
+
+    // Simulate a worker that never reached its catch/finally block.
+    await saveSdeAttempt(db, { ...failed!, result: 'running', reason: null });
+    vi.setSystemTime('2026-12-20T11:45:00Z');
+    expect((await runSdeCheck(db, 'recovery')).outcome).toBe('reingested');
+    expect((await readSdeState(db)).installed).toBe(changed.release);
+    expect(mocks.seed).toHaveBeenCalledOnce();
+
+    const completed = await readSdeAttempt(db);
+    await saveSdeAttempt(db, { ...completed!, result: 'running', stage: 'publish' });
+    vi.setSystemTime('2026-12-20T12:15:00Z');
+    expect((await runSdeCheck(db, 'recovery')).outcome).toBe('up-to-date');
+    expect(mocks.downloadSdeJsonl).toHaveBeenCalledTimes(2);
+    expect(mocks.seed).toHaveBeenCalledOnce();
+    vi.setSystemTime('2026-12-20T13:15:00Z');
+    expect((await runSdeCheck(db, 'recovery')).outcome).toBe('skipped');
+    expect(mocks.getSdeManifest).toHaveBeenCalledTimes(3);
   });
 
   it('reports all publication phases and skips download and retention during restore', async () => {

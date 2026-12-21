@@ -16,6 +16,7 @@ const VALID_INPUT_CLASSES = new Set(['none', 'query', 'path']);
 
 const CRON_ROUTES = new Set([
   'cron/daily-batch/route.ts',
+  'cron/recover-sde/route.ts',
   'cron/refresh-gsc/route.ts',
   'cron/refresh-industry-indices/route.ts',
   'cron/refresh-prices/route.ts',

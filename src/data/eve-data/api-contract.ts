@@ -75,6 +75,8 @@ export const typeNamesEndpoint = defineEndpoint({
 });
 
 export type CronRefreshSdeResponse =
+  | { status: 'failed' }
+  | { status: 'skipped' }
   | { status: 'up-to-date'; sdeVersion: string }
   | { status: 'remote-unreachable'; sdeVersion: string }
   | { status: 'busy'; message: string }

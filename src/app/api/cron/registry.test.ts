@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CronWakeClass } from '@/composition/pipelines/cron-gate';
+import { recoverSdeDeclaration } from './recover-sde/declaration';
+import { maxDuration as recoveryBudget } from './recover-sde/route';
 import { refreshGscDeclaration } from './refresh-gsc/declaration';
 import { refreshPricesDeclaration } from './refresh-prices/declaration';
 import { refreshSdeDeclaration } from './refresh-sde/declaration';
@@ -22,6 +24,7 @@ const cronRegistry = {
   },
   '/api/cron/refresh-gsc': { declaration: refreshGscDeclaration },
   '/api/cron/refresh-sde': { declaration: refreshSdeDeclaration },
+  '/api/cron/recover-sde': { declaration: recoverSdeDeclaration },
 } satisfies Record<string, CronRegistryEntry>;
 
 const vercelConfig = JSON.parse(
@@ -83,6 +86,15 @@ function scheduleOf(path: string): string {
 const DOWNTIME_END_MINUTE = 11 * 60 + 30;
 
 describe('cron schedule registry', () => {
+  it('keeps the daily check, GSC and batch separate from the four SDE recovery windows', () => {
+    expect(scheduleOf('/api/cron/refresh-sde')).toBe('30 11 * * *');
+    expect(scheduleOf('/api/cron/refresh-gsc')).toBe('32 11 * * *');
+    expect(scheduleOf('/api/cron/daily-batch')).toBe('36 11 * * *');
+    const recovery = vercelConfig.crons.filter(cron => cron.path === '/api/cron/recover-sde');
+    expect(recovery.map(cron => cron.schedule)).toEqual(['45 11 * * *', '15 12 * * *', '15 13 * * *', '15 15 * * *']);
+    expect(recoveryBudget).toBe(300);
+  });
+
   it('fires the SDE refresh once downtime ends and before the daily batch', () => {
     const sdeMinute = dailyMinuteOf(scheduleOf('/api/cron/refresh-sde'));
     const batchMinute = dailyMinuteOf(scheduleOf('/api/cron/daily-batch'));

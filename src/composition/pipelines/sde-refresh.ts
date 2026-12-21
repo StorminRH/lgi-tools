@@ -17,6 +17,7 @@ import { runSdePipeline, seedTrackedTypes } from './sde-pipeline';
 
 export type RefreshOptions = {
   onPublishedChange?: () => void;
+  onStage?: (stage: 'download' | 'prepare' | 'publish') => Promise<void>;
   keepCache?: boolean;
 } & (
   | { policy?: 'automatic' | 'force' }
@@ -40,8 +41,10 @@ async function install(
   manifest: SdeManifest | null,
   rawOnly: boolean,
   keepCache = false,
+  onStage?: RefreshOptions['onStage'],
 ) {
   // Network and validation finish before any destructive database operation.
+  await onStage?.('download');
   const timer = publicationTimings();
   const files = await downloadSdeJsonl(manifest);
   timer.finish('download');
@@ -62,9 +65,12 @@ async function install(
       });
     }
 
+    await onStage?.('prepare');
     const start = Date.now();
     const universe = await parseUniverse(files.paths);
     const stationNames = await resolveNpcStationNames(universe.stations);
+    // The stage must survive a killed publication transaction.
+    await onStage?.('publish');
     return await db.transaction(async tx => {
       const outputs = await prepareCandidate(tx, async () => {
         const prepared = await runSdePipeline(tx, files.paths, universe);
@@ -115,7 +121,7 @@ async function evaluateRelease(
   options.onPublishedChange?.();
   if (options.policy === 'if-incomplete' && complete) return { ...result, status: 'deferred' };
   try {
-    const installed = await install(db, manifest, rawOnly, options.keepCache);
+    const installed = await install(db, manifest, rawOnly, options.keepCache, options.onStage);
     return { ...result, ...installed, status: 'reingested' };
   } catch (error) {
     await recordSdeState(db, publication(manifest, 'failed'));

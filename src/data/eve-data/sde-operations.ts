@@ -1,0 +1,118 @@
+import { z } from 'zod';
+import { db } from '@/db';
+import type { AnyPgDb } from '@/lib/db-types';
+import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
+import {
+  SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_INVALIDATED_GENERATION,
+  SDE_META_KEY_LATEST_PUBLISHED, SDE_META_KEY_VERSION, SDE_PREVIOUS_RELEASE, SDE_PUBLISHED_RELEASE, SDE_STATUS,
+} from './constants';
+import { getSdeMetaValue } from './meta';
+import { eveDataMeta } from './schema';
+import { recordSdeState } from './sde-state';
+
+const ATTEMPT = 'sde_refresh_attempt';
+const attemptSchema = z.object({
+  startedAt: z.iso.datetime(),
+  lastSuccess: z.iso.datetime().nullable(),
+  attempts: z.int().positive(),
+  trigger: z.enum(['primary', 'recovery', 'retry', 'rollback']),
+  stage: z.enum(['manifest', 'download', 'prepare', 'publish', 'restore', 'cache', 'complete']),
+  result: z.enum(['running', 'complete', 'retryable', 'blocked']),
+  reason: z.string().nullable(),
+  releaseStatus: z.string().nullable(),
+});
+
+export type SdeAttempt = z.infer<typeof attemptSchema>;
+
+function parseAttempt(raw?: string | null): SdeAttempt | null {
+  if (!raw) return null;
+  try {
+    return attemptSchema.safeParse(JSON.parse(raw)).data ?? null;
+  } catch {
+    // An unreadable record cannot establish that today's release was checked.
+    return null;
+  }
+}
+
+export async function readSdeAttempt(database: AnyPgDb) {
+  return parseAttempt(await getSdeMetaValue(database, ATTEMPT));
+}
+
+export function saveSdeAttempt(database: AnyPgDb, attempt: SdeAttempt) {
+  return recordSdeState(database, { [ATTEMPT]: JSON.stringify(attempt) });
+}
+
+const MINUTE = 60_000;
+const DAY = 1440 * MINUTE;
+const PRIMARY = 11 * 60 + 30;
+const RECOVERY = [11 * 60 + 45, 12 * 60 + 15, 13 * 60 + 15, 15 * 60 + 15];
+const BUDGET = 5 * MINUTE;
+
+function describeAttempt(attempt: SdeAttempt | null, now: number, hasRetry: boolean) {
+  if (attempt?.result === 'complete') return 'Complete';
+  if (attempt?.result === 'blocked') return 'Needs attention';
+  if (attempt?.result === 'running') {
+    return now - Date.parse(attempt.startedAt) < BUDGET ? 'Running' : 'Interrupted';
+  }
+  return hasRetry ? 'Retry pending' : 'Exhausted';
+}
+
+/** A missing start covers a primary that never ran or could not reach the DB.
+ * An interrupted transaction leaves its last durable stage. The ingest lock
+ * and the attempt timestamp jointly prevent a second run in the same slot. */
+export function recoveryPlan(attempt: SdeAttempt | null, now: number) {
+  const midnight = Math.floor(now / DAY) * DAY;
+  const primary = midnight + PRIMARY * MINUTE;
+  const started = attempt ? Date.parse(attempt.startedAt) : 0;
+  const today = started >= primary ? attempt : null;
+  const windows = RECOVERY.map(minute => midnight + minute * MINUTE);
+  const slot = windows.find(time => time <= now && now < time + BUDGET);
+  const eligible = today?.result !== 'complete' && today?.result !== 'blocked';
+  const next = eligible && windows.find(time => time > now);
+  const scheduled = now < primary;
+  return {
+    due: eligible && slot !== undefined && started < slot,
+    attempts: today?.attempts ?? 0,
+    retryState: scheduled ? 'Scheduled' : describeAttempt(today, now, Boolean(next)),
+    nextOpportunity: new Date(scheduled ? primary : next || primary + DAY).toISOString(),
+  };
+}
+
+function installedData(values: Map<string, string>) {
+  const generation = values.get(SDE_GENERATION);
+  const held = values.get(SDE_STATUS) === 'held';
+  return {
+    installed: values.get(SDE_INSTALLED_RELEASE) ?? null,
+    build: values.get(SDE_META_KEY_VERSION) ?? null,
+    previous: values.get(SDE_PREVIOUS_RELEASE) ?? null,
+    published: values.get(SDE_PUBLISHED_RELEASE) ?? null,
+    latest: values.get(SDE_META_KEY_LATEST_PUBLISHED) ?? null,
+    blocked: values.get(SDE_BLOCKED_FINGERPRINT) || null,
+    held,
+    generation: generation ?? '0',
+    cachePending: generation !== values.get(SDE_INVALIDATED_GENERATION),
+  };
+}
+
+/** Admin-only, uncached and read in one HTTP statement. */
+export async function getSdeOperations() {
+  const rows = await withColdStartRetry(() => db.select().from(eveDataMeta));
+  const values = new Map(rows.map(row => [row.key, row.value]));
+  const attempt = parseAttempt(values.get(ATTEMPT));
+  const plan = recoveryPlan(attempt, Date.now());
+  const identity = installedData(values);
+  return {
+    ...identity,
+    lastSuccess: attempt?.lastSuccess ?? null,
+    startedAt: attempt?.startedAt ?? null,
+    stage: attempt?.stage ?? null,
+    reason: attempt?.reason ?? null,
+    trigger: attempt?.trigger ?? null,
+    releaseStatus: identity.held ? 'held' : attempt?.releaseStatus ?? null,
+    retryState: plan.retryState,
+    nextOpportunity: plan.nextOpportunity,
+    attempts: plan.attempts,
+  };
+}
+
+export type SdeOperations = Awaited<ReturnType<typeof getSdeOperations>>;

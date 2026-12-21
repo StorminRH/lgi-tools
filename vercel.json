@@ -23,6 +23,22 @@
     {
       "path": "/api/cron/refresh-sde",
       "schedule": "30 11 * * *"
+    },
+    {
+      "path": "/api/cron/recover-sde",
+      "schedule": "45 11 * * *"
+    },
+    {
+      "path": "/api/cron/recover-sde",
+      "schedule": "15 12 * * *"
+    },
+    {
+      "path": "/api/cron/recover-sde",
+      "schedule": "15 13 * * *"
+    },
+    {
+      "path": "/api/cron/recover-sde",
+      "schedule": "15 15 * * *"
     }
   ]
 }
