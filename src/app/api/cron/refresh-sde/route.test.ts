@@ -8,7 +8,7 @@ const refreshSdeMock = vi.fn();
 const summarizeMarketPricesRowCountMock = vi.fn();
 const logUsageEventMock = vi.fn();
 const revalidateTagMock = vi.fn();
-const readPending = vi.fn();
+const readGenerations = vi.fn();
 const afterMock = vi.fn();
 
 let lockGot = true;
@@ -38,8 +38,8 @@ vi.mock('@/db', () => ({
 
 vi.mock('@/db/direct-database', () => ({ directDatabase: () => ({}) }));
 
-vi.mock('@/data/eve-data/meta', () => ({
-  getSdeMetaValue: (...args: unknown[]) => readPending(...args),
+vi.mock('@/data/eve-data/sde-state', () => ({
+  readSdeGenerations: (...args: unknown[]) => readGenerations(...args),
 }));
 
 vi.mock('next/cache', () => ({
@@ -85,7 +85,7 @@ describe('GET /api/cron/refresh-sde', () => {
     summarizeMarketPricesRowCountMock.mockReset();
     logUsageEventMock.mockReset();
     revalidateTagMock.mockReset();
-    readPending.mockReset().mockResolvedValue(null);
+    readGenerations.mockReset().mockResolvedValue({});
     afterMock.mockReset();
     reserveMock.mockClear();
     reservedTag.mockClear();
@@ -124,10 +124,10 @@ describe('GET /api/cron/refresh-sde', () => {
   });
 
   it.each(['remote-unreachable', 'held', 'up-to-date'])('recovers an interrupted invalidation before %s', async status => {
-    readPending.mockResolvedValueOnce('rollback');
+    readGenerations.mockResolvedValueOnce({ generation: '2' });
     refreshSdeMock.mockResolvedValue({ ...CURRENT, status });
     await run();
-    expect(reservedTag).toHaveBeenCalledBefore(readPending);
+    expect(reservedTag).toHaveBeenCalledBefore(readGenerations);
     expect(revalidateTagMock).toHaveBeenCalledExactlyOnceWith(SDE_CACHE_TAG, { expire: 0 });
     expect(revalidateTagMock).toHaveBeenCalledBefore(refreshSdeMock);
     expect(afterMock).toHaveBeenCalledOnce();
@@ -147,7 +147,7 @@ describe('GET /api/cron/refresh-sde', () => {
     lockGot = false;
     const res = await run();
     expect((await res.json()).status).toBe('busy');
-    expect(readPending).not.toHaveBeenCalled();
+    expect(readGenerations).not.toHaveBeenCalled();
     expect(refreshSdeMock).not.toHaveBeenCalled();
     expect(revalidateTagMock).not.toHaveBeenCalled();
   });
@@ -155,7 +155,7 @@ describe('GET /api/cron/refresh-sde', () => {
   it('invalidates data after a successful same-build import and records the new release', async () => {
     refreshSdeMock.mockImplementation(async (_db, { onPublishedChange }) => {
       onPublishedChange();
-      readPending.mockResolvedValueOnce('published');
+      readGenerations.mockResolvedValueOnce({ generation: '1' });
       return { ...CURRENT, status: 'reingested', summary: PIPELINE_SUMMARY };
     });
     const res = await run();

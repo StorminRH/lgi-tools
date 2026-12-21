@@ -4,7 +4,7 @@ import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import type { AnyPgDb } from '@/lib/db-types';
 import {
   SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
-  SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_PENDING_INVALIDATION, SDE_PREVIOUS_RELEASE,
+  SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_PREVIOUS_RELEASE,
 } from './constants';
 import { getSdeMetaValue } from './meta';
 import { publishSde } from './sde-publication';
@@ -126,15 +126,10 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
     // A forced repeat must not evict the distinct previous release.
     await db.transaction(install);
     expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBe(first);
-    const token = await getSdeMetaValue(db, SDE_PENDING_INVALIDATION);
-    expect(token).toBeTruthy();
     await db.transaction(tx => publishSde(tx, { rollback: true }));
     expect(await snapshot(db)).toEqual(original);
     expect(await getSdeMetaValue(db, SDE_BLOCKED_FINGERPRINT)).toBe(fingerprint(second));
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('3');
-    const rolledBackToken = await getSdeMetaValue(db, SDE_PENDING_INVALIDATION);
-    expect(rolledBackToken).toBeTruthy();
-    expect(rolledBackToken).not.toBe(token);
     expect(await db.execute(sql`SELECT FROM sde_rollback_data`)).toHaveLength(0);
     await expect(db.transaction(tx => publishSde(tx, { rollback: true }))).rejects.toThrow('No retained');
   });
@@ -155,7 +150,7 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
       })).rejects.toThrow(stage === 'incomplete' ? 'Incomplete SDE' : stage);
       expect(await snapshot(db)).toEqual(original);
       expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBeNull();
-      expect(await getSdeMetaValue(db, SDE_PENDING_INVALIDATION)).toBeNull();
+      expect(await getSdeMetaValue(db, SDE_GENERATION)).toBeNull();
     },
   );
 
@@ -172,13 +167,13 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
     const { db } = harness;
     await db.transaction(install);
     const active = await snapshot(db);
-    const token = await getSdeMetaValue(db, SDE_PENDING_INVALIDATION);
+    const generation = await getSdeMetaValue(db, SDE_GENERATION);
     await expect(db.transaction(async tx => {
       await publishSde(tx, { rollback: true });
       throw new Error('interrupted');
     })).rejects.toThrow('interrupted');
     expect(await snapshot(db)).toEqual(active);
-    expect(await getSdeMetaValue(db, SDE_PENDING_INVALIDATION)).toBe(token);
+    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe(generation);
     expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBe(first);
     expect(await getSdeMetaValue(db, SDE_BLOCKED_FINGERPRINT)).toBeNull();
   });

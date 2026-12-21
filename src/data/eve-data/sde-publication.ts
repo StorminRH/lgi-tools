@@ -1,9 +1,8 @@
-import { randomUUID } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
 import type { AnyPgDb } from '@/lib/db-types';
 import {
   SDE_BLOCKED_FINGERPRINT, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
-  SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_PENDING_INVALIDATION,
+  SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION,
   SDE_PREVIOUS_RELEASE, SDE_STATUS,
 } from './constants';
 import { getSdeMetaValue } from './meta';
@@ -134,6 +133,5 @@ export async function publishSde<T>(
   }
   await replaceActive(tx);
   await bumpSdeGeneration(tx);
-  await recordSdeState(tx, { [SDE_PENDING_INVALIDATION]: randomUUID() });
   return result;
 }

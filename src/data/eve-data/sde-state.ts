@@ -1,7 +1,7 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import type { AnyPgDb } from '@/lib/db-types';
 import {
-  SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT, SDE_PENDING_INVALIDATION,
+  SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT, SDE_INVALIDATED_GENERATION,
   SDE_META_KEY_LATEST_PUBLISHED, SDE_META_KEY_VERSION, SDE_PUBLISHED_RELEASE, SDE_STATUS,
 } from './constants';
 import type { SdeManifest } from './http-manifest';
@@ -87,10 +87,22 @@ export function publication(manifest: SdeManifest, status: 'pending' | 'failed' 
   };
 }
 
-/** Response cleanup can run after the lock is released. Never clear a newer publication. */
-export async function acknowledgeSdeInvalidation(db: AnyPgDb, token: string): Promise<void> {
-  await db.delete(eveDataMeta).where(and(
-    eq(eveDataMeta.key, SDE_PENDING_INVALIDATION),
-    eq(eveDataMeta.value, token),
-  ));
+export async function readSdeGenerations(db: AnyPgDb) {
+  const rows = await db.select().from(eveDataMeta)
+    .where(inArray(eveDataMeta.key, [SDE_GENERATION, SDE_INVALIDATED_GENERATION]));
+  const meta = new Map(rows.map(row => [row.key, row.value]));
+  return { generation: meta.get(SDE_GENERATION), invalidated: meta.get(SDE_INVALIDATED_GENERATION) };
+}
+
+/** Response cleanup can outlive the ingest lock. Serialize with the writer
+ * and discard late acknowledgements, even after a newer expiry succeeds. */
+export async function recordExpiredGeneration(db: AnyPgDb, observed: string): Promise<void> {
+  await db.execute(sql`
+    WITH current_generation AS (
+      SELECT value FROM eve_data_meta WHERE key = ${SDE_GENERATION} AND value = ${observed} FOR UPDATE
+    )
+    INSERT INTO eve_data_meta (key, value)
+    SELECT ${SDE_INVALIDATED_GENERATION}, value FROM current_generation
+    ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()
+  `);
 }

@@ -126,6 +126,6 @@ export const SDE_INSTALLED_RELEASE = 'sde_installed_release';
 export const SDE_PUBLISHED_RELEASE = 'sde_published_release';
 export const SDE_STATUS = 'sde_status';
 export const SDE_GENERATION = 'sde_generation';
-export const SDE_PENDING_INVALIDATION = 'sde_pending_invalidation';
+export const SDE_INVALIDATED_GENERATION = 'sde_invalidated_generation';
 export const SDE_PREVIOUS_RELEASE = 'sde_previous_release';
 export const SDE_BLOCKED_FINGERPRINT = 'sde_blocked_fingerprint';
