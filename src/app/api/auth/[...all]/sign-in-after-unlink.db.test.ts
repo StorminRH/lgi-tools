@@ -37,7 +37,7 @@ const sso = vi.hoisted(() => {
         sub: `CHARACTER:EVE:${characterId}`,
         name: `Pilot ${characterId}`,
         owner,
-        scp: ['publicData'],
+        scp: ['publicData', 'esi-skills.read_skills.v1'],
         iss: 'https://login.eveonline.com',
         aud: ['sign-in-after-unlink-client', 'EVE Online'],
         exp: Math.floor(Date.now() / 1000) + 1200,
@@ -221,11 +221,13 @@ async function eveRoundTrip(
   urls: { callbackURL: string; errorCallbackURL: string },
   characterId: number,
   owner: string,
+  duringConsent?: () => Promise<void>,
 ): Promise<Response> {
   const started = await authPost(browser, start, { provider: 'eve', ...urls });
   expect(started.status).toBe(200);
   const state = new URL(((await started.json()) as { url: string }).url).searchParams.get('state');
   expect(state).toBeTruthy();
+  await duringConsent?.();
   return authGet(browser, `/callback/eve?code=${sso.code(characterId, owner)}&state=${encodeURIComponent(state ?? '')}`);
 }
 
@@ -324,6 +326,35 @@ async function snapshot() {
 }
 
 describe.skipIf(!harness.reachable)('EVE sign-in after an unlink or a sale (real auth, real Postgres)', () => {
+  it('replaces partial and retired grants on returning sign-in and relink', async () => {
+    const a = await accountWithAlt();
+    await harness.db.update(account).set({ scope: 'publicData' }).where(accountMatch(MAIN));
+    await harness.db.update(account).set({ scope: 'esi-planets.manage_planets.v1' }).where(accountMatch(ALT));
+    expectRedirect(await signIn(new Browser(), MAIN), 302, '/');
+    expectRedirect(await addCharacter(a.browser, ALT), 302, '/settings/characters');
+    const rows = await harness.db.select({ scope: account.scope }).from(account).where(eq(account.userId, a.userId));
+    expect(rows.map((row) => row.scope)).toEqual(Array(2).fill('publicData,esi-skills.read_skills.v1'));
+  });
+
+  it.each(['expired', 'revoked'])('rejects a link whose initiating session was %s during consent', async (reason) => {
+    const a = await accountWithAlt();
+    const linker = new Browser();
+    expectRedirect(await signIn(linker, OTHER, BUYER), 302, '/');
+    const linkerId = await signedInUserId(linker);
+    expect(linkerId).toBeTruthy();
+    let before: Awaited<ReturnType<typeof snapshot>> | undefined;
+    const urls = { callbackURL: '/settings/characters', errorCallbackURL: '/settings/characters' };
+    const result = await eveRoundTrip(linker, '/link-social', urls, MAIN, BUYER, async () => {
+      const target = eq(session.userId, linkerId!);
+      if (reason === 'expired') await harness.db.update(session).set({ expiresAt: new Date(0) }).where(target);
+      else await harness.db.delete(session).where(target);
+      before = await snapshot();
+    });
+    expectRedirect(result, 302, urls.errorCallbackURL, 'unable_to_get_user_info');
+    expect(await snapshot()).toEqual(before);
+    expect(await ownerOf(MAIN)).toBe(a.userId);
+  });
+
   it.each([
     { who: 'its owner', owner: SELLER },
     { who: 'a buyer', owner: BUYER },

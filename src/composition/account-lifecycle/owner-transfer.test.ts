@@ -161,7 +161,7 @@ describe('proveCharacter with a pending deletion', () => {
 });
 
 describe('proveCharacter on a cross-user link', () => {
-  const linkProof = { characterId: CHAR, ownerHash: H1, linkingUserId: LINKER };
+  const linkProof = { characterId: CHAR, ownerHash: H1, linkingUserId: LINKER, linkingSessionId: 'link-session' };
 
   it('merges when the stored hash matches, schedules the Convex settlement after the response, and reports the survivor', async () => {
     state.results = [row()];
@@ -179,6 +179,7 @@ describe('proveCharacter on a cross-user link', () => {
     });
     expect(merge.mergeUsers).toHaveBeenCalledWith({
       linkingUserId: LINKER,
+      linkingSessionId: 'link-session',
       otherUserId: USER,
       provenCharacterId: CHAR,
       jwtOwnerHash: H1,

@@ -2,6 +2,7 @@ import 'server-only';
 
 import { after } from 'next/server';
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
+import { addOAuthServerContext, createAuthMiddleware, getAuthoritativeSessionFromCtx } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { customSession, genericOAuth, jwt } from 'better-auth/plugins';
 import { emitUsageEvent } from '@/data/telemetry/usage-events';
@@ -17,9 +18,9 @@ import {
   verifyEveJwt,
 } from './eve-sso';
 import { resolveActiveCharacter, upsertCharacterLoginIdentity } from './linked-characters';
-import { readLinkingUserId, rebindLinkTarget } from './link-intent';
+import { readLinkIntent, rebindLinkTarget } from './link-intent';
 import { recordMerge } from './merge-context';
-import { withOwnerHashFromToken } from './owner-hash-claim';
+import { withCurrentEveGrant, withOwnerHashFromToken } from './owner-hash-claim';
 import type { IdentityProjectionRunners } from './identity-projection-runners';
 import { getCachedJwks } from './jwks-cache';
 import { account, jwks, session, user, verification } from '@/db/auth-schema';
@@ -35,10 +36,12 @@ export interface CharacterProof {
   readonly characterId: number;
   readonly ownerHash: string | null;
   readonly linkingUserId: string | null;
+  readonly linkingSessionId?: string;
 }
 
 export type ProofOutcome =
   | { readonly kind: 'none' }
+  | { readonly kind: 'invalid-link' }
   | { readonly kind: 'merged'; readonly survivorUserId: string; readonly sourceUserId: string };
 
 export interface CreateAuthDeps {
@@ -58,11 +61,18 @@ export function createAuth({ runners, proveCharacter, refreshCharacterAffiliatio
     // Unlinks go through unlinkCharacter; the raw endpoint would skip its runners and email
     // repair. Only HTTP requests are refused, so the server-side auth.api.unlinkAccount still works.
     disabledPaths: ['/unlink-account'],
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== '/link-social') return;
+        const source = await getAuthoritativeSessionFromCtx(ctx);
+        if (source) await addOAuthServerContext({ linkingSessionId: source.session.id });
+      }),
+    },
     databaseHooks: {
       account: {
         create: {
           before: async (acct) => ({
-            data: encryptAccountTokens(withOwnerHashFromToken(acct), encryptToken),
+            data: encryptAccountTokens(withCurrentEveGrant(withOwnerHashFromToken(acct)), encryptToken),
           }),
           after: async (acct) => {
             if (acct.providerId !== EVE_PROVIDER_ID) return;
@@ -71,7 +81,7 @@ export function createAuth({ runners, proveCharacter, refreshCharacterAffiliatio
             await runners.runAfterCharacterLinkChanged({ userId: acct.userId, characterId });
           },
         },
-        update: { before: async (acct) => ({ data: encryptAccountTokens(acct, encryptToken) }) },
+        update: { before: async (acct) => ({ data: encryptAccountTokens(withCurrentEveGrant(acct), encryptToken) }) },
       },
     },
     account: {
@@ -149,11 +159,14 @@ export function createAuth({ runners, proveCharacter, refreshCharacterAffiliatio
               if (!tokens.accessToken) return null;
               const claims = await verifyEveJwt(tokens.accessToken);
               const character = claimsToCharacter(claims);
+              const intent = await readLinkIntent();
+              if (!intent) return null;
               const outcome = await proveCharacter({
                 characterId: character.characterId,
                 ownerHash: claims.owner ?? null,
-                linkingUserId: await readLinkingUserId(),
+                ...intent,
               });
+              if (outcome.kind === 'invalid-link') return null;
               if (outcome.kind === 'merged') {
                 await rebindLinkTarget(outcome.survivorUserId);
                 recordMerge();

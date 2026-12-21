@@ -1,4 +1,4 @@
-import { eq, is } from 'drizzle-orm';
+import { and, eq, is } from 'drizzle-orm';
 import { PgTable } from 'drizzle-orm/pg-core';
 import * as schema from '@/composition/drizzle-schema';
 import { purgeUserMapAccessProjection } from '@/composition/map-access-projection';
@@ -9,7 +9,7 @@ import { enqueueTrackingMerge } from '@/data/location-tracking/merge-store';
 import type { PendingMapAccessChange } from '@/data/maps/authorization-sql';
 import { enqueueMergeReprojection } from '@/data/maps/queries';
 import { emitUsageEvent } from '@/data/telemetry/usage-events';
-import { account, user } from '@/db/auth-schema';
+import { account, session, user } from '@/db/auth-schema';
 import { directDatabase } from '@/db/direct-database';
 import { lockUserRows } from '@/db/locked-user';
 import { bestEffort } from '@/lib/best-effort';
@@ -27,12 +27,13 @@ const SCHEMA_TABLES = (Object.values(schema) as unknown[]).filter((value): value
 
 export interface MergeRequest {
   readonly linkingUserId: string;
+  readonly linkingSessionId: string;
   readonly otherUserId: string;
   readonly provenCharacterId: number;
   readonly jwtOwnerHash: string;
 }
 
-export type MergeNoopReason = 'same-user' | 'source-gone' | 'character-moved' | 'owner-unverified';
+export type MergeNoopReason = 'same-user' | 'source-gone' | 'character-moved' | 'owner-unverified' | 'invalid-link';
 
 export interface CommittedMerge {
   readonly survivorUserId: string;
@@ -86,6 +87,8 @@ async function commitMerge(
   return { survivorUserId: survivor.id, sourceUserId: source.id, movedCharacterIds, captured };
 }
 
+class LinkExpired extends Error {}
+
 export async function mergeUsers(request: MergeRequest, deps: MergeDeps = {}): Promise<MergeResult> {
   const database = deps.database ?? directDatabase();
   const contributors = deps.contributors ?? PURGE_CONTRIBUTORS;
@@ -100,7 +103,19 @@ export async function mergeUsers(request: MergeRequest, deps: MergeDeps = {}): P
       .where(accountMatch(request.provenCharacterId))
       .for('update');
     const pair = resolveMergePair(request, lockedUsers, provenAccount);
-    return 'noop' in pair ? pair : commitMerge(tx, contributors, pair);
+    if ('noop' in pair) return pair;
+    // Revocation may have won while we waited on the users. Hold this session
+    // through reassignment and roll back if consent expires during the merge.
+    const [source] = await tx.select({ expiresAt: session.expiresAt }).from(session)
+      .where(and(eq(session.id, request.linkingSessionId), eq(session.userId, request.linkingUserId)))
+      .for('update');
+    if (!source || source.expiresAt <= new Date()) throw new LinkExpired();
+    const merged = await commitMerge(tx, contributors, pair);
+    if (source.expiresAt <= new Date()) throw new LinkExpired();
+    return merged;
+  }).catch((error: unknown) => {
+    if (error instanceof LinkExpired) return { noop: 'invalid-link' } as const;
+    throw error;
   });
   if ('noop' in outcome) return { kind: 'noop', reason: outcome.noop };
   emitUsageEvent('account-merge', {
