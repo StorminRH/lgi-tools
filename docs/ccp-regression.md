@@ -19,7 +19,7 @@ cat test-results/migration/*/navigation.json
 
 The browser run uses Playwright 1.66, Debian 13 Chromium 156.0.8078.79, 1440 × 960, en-US, UTC and reduced motion. Use the same Chromium executable for pixel comparisons. The wrapper runs `pnpm e2e:seed` first, replacing **only the reserved E2E Pilot** and clearing its local sessions, maps and tracking. Leave remote URL, custom storage and skip-seed overrides unset. The suite checks the session before each test and creates a private map. Run it serially, outside other tests using that pilot.
 
-Do not publish auth storage, traces, raw session responses or environment files. The [seven reference images](../e2e/migration-snapshots) exclude remote artwork, dev tools and grain. The planner crop excludes live market prices. Compare without an update flag. Review actual and diff PNGs under `test-results/migration` before accepting any change. A skipped database test leaves the comparison incomplete.
+Do not publish auth storage, traces, raw session responses or environment files. The [seven reference images](../e2e/migration-snapshots) exclude remote artwork, dev tools and grain. The planner crop excludes live market prices. The dashboard compares the wealth chart visually and verifies the industry figures as text (4 active, 2 ready, 6 of 20 slots). Compare without an update flag. Review actual and diff PNGs under `test-results/migration` before accepting any change. A skipped database test leaves the comparison incomplete.
 
 ## What to compare
 

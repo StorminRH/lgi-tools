@@ -28,7 +28,12 @@ test('account overview, offline pilot, training and restricted pilot', async ({ 
   await page.goto('/');
   const overview = page.getByRole('region', { name: 'Pilot overview' });
   await expect(overview).toContainText('7.75B');
-  await capture(page, overview, 'wealth');
+  // Chromium can round the industry figures' vertical position by one pixel.
+  // Check their exact values separately from the net worth chart.
+  const industry = overview.locator('section').filter({ hasText: 'Open jobs' });
+  await expect(industry.locator('dt')).toHaveText(['Active', 'Ready', 'Slots']);
+  await expect(industry.locator('dd')).toHaveText(['4', '2', '6/20']);
+  await capture(page, overview.locator('section').filter({ hasText: 'Wealth' }).first(), 'wealth');
   const pilot = page.locator('[data-pilot-id="9900000002"]');
   await expect(pilot).toContainText('Medium Drone Operation');
   await expect(pilot).toContainText('Tama');
