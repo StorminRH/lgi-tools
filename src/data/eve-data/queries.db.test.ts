@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
-import { STRUCTURE_RIG_SIZE_ATTR } from './constants';
+import { SDE_GENERATION, STRUCTURE_RIG_SIZE_ATTR } from './constants';
+import { setSdeMetaValue } from './meta';
 import {
   eveGroups,
   eveTypes,
@@ -24,11 +25,13 @@ import {
   getStructureRigs,
   getTypeNameRecord,
   readShipMassByType,
+  withSdeSnapshot,
 } from './queries';
 
 const harness = await createDbTestHarness({
   schema: 'test_eve_activities',
   tables: [
+    'eve_data_meta',
     'industry_blueprints',
     'eve_groups',
     'eve_types',
@@ -37,6 +40,34 @@ const harness = await createDbTestHarness({
     'industry_modifiers',
   ],
   steerDbProxy: true,
+});
+
+describe.skipIf(!harness.reachable)('withSdeSnapshot', () => {
+  it('retries a failed read if the generation changed', async () => {
+    const read = vi.fn(async () => 'current').mockImplementationOnce(async () => {
+      await setSdeMetaValue(harness.db, SDE_GENERATION, '1');
+      throw new Error('Missing label during publication');
+    });
+    await expect(withSdeSnapshot(read)).resolves.toBe('current');
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('propagates the original error without retrying on a stable generation', async () => {
+    const failure = new Error('Invalid SDE data');
+    const read = vi.fn().mockRejectedValue(failure);
+    await expect(withSdeSnapshot(read)).rejects.toBe(failure);
+    expect(read).toHaveBeenCalledOnce();
+  });
+
+  it('rejects after three consecutive generation changes', async () => {
+    await setSdeMetaValue(harness.db, SDE_GENERATION, '0');
+    let reads = 0;
+    await expect(withSdeSnapshot(async () => {
+      await setSdeMetaValue(harness.db, SDE_GENERATION, String(++reads));
+      return 'stale';
+    })).rejects.toThrow('SDE generation changed');
+    expect(reads).toBe(3);
+  });
 });
 
 describe.skipIf(!harness.reachable)('getBlueprintActivities executes against Postgres', () => {

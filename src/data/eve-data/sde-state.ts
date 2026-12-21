@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { AnyPgDb } from '@/lib/db-types';
 import {
-  SDE_BLOCKED_FINGERPRINT, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT, SDE_PENDING_INVALIDATION,
+  SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT, SDE_PENDING_INVALIDATION,
   SDE_META_KEY_LATEST_PUBLISHED, SDE_META_KEY_VERSION, SDE_PUBLISHED_RELEASE, SDE_STATUS,
 } from './constants';
 import type { SdeManifest } from './http-manifest';
@@ -33,6 +33,15 @@ export async function hasSdeData(db: AnyPgDb, rawOnly = false): Promise<boolean>
       )) AS complete
   `);
   return row?.complete === true;
+}
+
+// A generation belongs to the live database, never to the retained identity.
+export async function bumpSdeGeneration(tx: AnyPgDb) {
+  await tx.insert(eveDataMeta).values({ key: SDE_GENERATION, value: '1' })
+    .onConflictDoUpdate({
+      target: eveDataMeta.key,
+      set: { value: sql`(${eveDataMeta.value}::bigint + 1)::text`, updatedAt: new Date() },
+    });
 }
 
 export async function readSdeState(db: AnyPgDb) {

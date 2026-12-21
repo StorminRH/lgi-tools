@@ -14,7 +14,7 @@ vi.mock('next/cache', () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
 const harness = await createDbTestHarness({
   schema: 'test_site_workflow',
   tables: [
-    'eve_types', 'type_dogma', 'industry_blueprints', 'market_prices',
+    'eve_data_meta', 'eve_types', 'type_dogma', 'industry_blueprints', 'market_prices',
     'sites', 'waves', 'npcs', 'site_resources',
   ],
   steerDbProxy: true,

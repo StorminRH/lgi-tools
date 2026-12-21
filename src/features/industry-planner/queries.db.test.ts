@@ -10,7 +10,8 @@ import {
   industryTargetFilters,
   typeDogma,
 } from '@/data/eve-data/schema';
-import { SDE_CACHE_TAG } from '@/data/eve-data/constants';
+import { SDE_CACHE_TAG, SDE_GENERATION } from '@/data/eve-data/constants';
+import { setSdeMetaValue } from '@/data/eve-data/meta';
 import { INDUSTRY_INDICES_TAG } from '@/data/industry-indices/keys';
 import { adjustedPrices } from '@/data/industry-indices/schema';
 import type { TreeNode } from '@/data/eve-data/types';
@@ -28,6 +29,7 @@ import { getBlueprintAdjustedPrices, getBlueprintSearchIndex, getBlueprintStruct
 const harness = await createDbTestHarness({
   schema: 'test_industry_planner_structure',
   tables: [
+    'eve_data_meta',
     'eve_categories',
     'eve_groups',
     'eve_types',
@@ -290,26 +292,28 @@ test.skipIf(!harness.reachable)(
 );
 
 test.skipIf(!harness.reachable)(
-  'an in-flight blueprint keeps its original labels across publication and the next read sees the change',
+  'retries the entire blueprint when a publication commits between the output and label reads',
   async () => {
-    const rename = (name: string) =>
-      harness.db.update(eveTypes).set({ name }).where(eq(eveTypes.id, 2000));
+    const rename = (name: string, generation: string) => harness.db.transaction(async tx => {
+      await tx.update(eveTypes).set({ name }).where(eq(eveTypes.id, 2000));
+      await setSdeMetaValue(tx, SDE_GENERATION, generation);
+    });
     const readOutput = sde.getBlueprintOutput;
     const output = vi.spyOn(sde, 'getBlueprintOutput').mockImplementationOnce(async (id, database) => {
       const chosen = await readOutput(id, database);
-      // Commit on an independent connection between the output and label reads.
-      await rename('Revised Widget');
+      await rename('Revised Widget', '1');
       return chosen;
     });
     try {
-      expect((await getBlueprintStructure(1000))?.product.name).toBe('Widget');
+      expect((await getBlueprintStructure(1000))?.product.name).toBe('Revised Widget');
+      expect(output).toHaveBeenCalledTimes(2);
       expect((await getBlueprintStructure(1000))?.product.name).toBe('Revised Widget');
       expect(await getBlueprintSearchIndex()).toContainEqual({
         blueprintTypeId: 1000, productTypeId: 2000, name: 'Revised Widget',
       });
     } finally {
       output.mockRestore();
-      await rename('Widget');
+      await rename('Widget', '2');
     }
   },
 );

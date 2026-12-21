@@ -13,7 +13,7 @@ import { getPricedSiteDetail, listSiteDetails, listSites } from './queries';
 
 const harness = await createDbTestHarness({
   schema: 'test_wormhole_site_queries',
-  tables: ['sites', 'waves', 'npcs', 'site_resources', 'type_dogma'],
+  tables: ['sites', 'waves', 'npcs', 'site_resources', 'type_dogma', 'eve_data_meta'],
   steerDbProxy: true,
 });
 

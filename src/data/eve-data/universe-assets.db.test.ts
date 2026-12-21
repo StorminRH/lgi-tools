@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
+import { SDE_GENERATION, SDE_META_KEY_VERSION } from './constants';
+import * as meta from './meta';
 import {
   dgmAttributeTypes,
   eveCategories,
@@ -211,6 +213,27 @@ beforeEach(async () => {
 });
 
 describe.skipIf(!harness.reachable)('universe asset database reads', () => {
+  it('retries the asset fallback when publication changes the version mid-read', async () => {
+    const readVersion = meta.readSdeVersion;
+    const version = vi.spyOn(meta, 'readSdeVersion').mockImplementationOnce(async database => {
+      const previous = await readVersion(database);
+      await harness.db.transaction(async tx => {
+        await meta.setSdeMetaValue(tx, SDE_META_KEY_VERSION, '3444266');
+        await meta.setSdeMetaValue(tx, SDE_GENERATION, '1');
+        await tx.update(eveSolarSystems).set({ name: 'New system' });
+      });
+      return previous;
+    });
+    try {
+      const directory = await getSystemDirectory();
+      expect(version).toHaveBeenCalledTimes(2);
+      expect(directory.version).toBe('3444266+u5');
+      expect(directory.systems[0]?.name).toBe('New system');
+    } finally {
+      version.mockRestore();
+    }
+  });
+
   it('reads the three prebuilt payloads and falls back to a snapshot when the installed release changes', async () => {
     const expected = await Promise.all([
       readSystemDirectory(harness.db),

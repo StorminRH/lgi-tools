@@ -1,7 +1,6 @@
 import { and, eq, inArray, like } from 'drizzle-orm';
 import { cacheLife, cacheTag } from 'next/cache';
 import { db } from '@/db';
-import { directDatabase } from '@/db/direct-database';
 import {
   blueprintTrees,
   dgmAttributeTypes,
@@ -20,10 +19,12 @@ import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import {
   SDE_CACHE_TAG,
   SDE_CAPITAL_SHIPYARD_TYPE_ID,
+  SDE_GENERATION,
   SDE_INDUSTRY_STRUCTURE_GROUP_IDS,
   SDE_STRUCTURE_MODULE_CATEGORY_ID,
   STRUCTURE_RIG_SIZE_ATTR,
 } from './constants';
+import { getSdeMetaValue } from './meta';
 import {
   attainableFilterSets,
   moduleFitsHull,
@@ -55,10 +56,21 @@ import {
 import type { AttrMap, BlueprintActivities, EveType, TreeNode } from './types';
 import type { AnyPgDb } from '@/lib/db-types';
 
-// An SDE publication can commit between dependent SELECTs. Keep one snapshot
-// inside the outer cache entry and retry the entire read on a cold start.
-export function withSdeSnapshot<T>(read: (database: AnyPgDb) => Promise<T>): Promise<T> {
-  return directDatabase().transaction(read, { isolationLevel: 'repeatable read', accessMode: 'read only' });
+// Keep the generation probes and all dependent SELECTs uncached inside the
+// caller's cache entry. A publication can invalidate even a failed read.
+export async function withSdeSnapshot<T>(read: (database: AnyPgDb) => Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const generation = await getSdeMetaValue(db, SDE_GENERATION);
+    let result: T;
+    try {
+      result = await read(db);
+    } catch (error) {
+      if (await getSdeMetaValue(db, SDE_GENERATION) === generation) throw error;
+      continue;
+    }
+    if (await getSdeMetaValue(db, SDE_GENERATION) === generation) return result;
+  }
+  throw new Error('SDE generation changed during three consecutive reads.');
 }
 
 const TYPE_COLUMNS = {

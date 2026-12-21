@@ -2,7 +2,6 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { cacheLife, cacheTag } from 'next/cache';
 import { db } from '@/db';
-import { directDatabase } from '@/db/direct-database';
 import { getOrInsertComputed, sortedUniqueIds } from '@/lib/array';
 import type { AnyPgDb } from '@/lib/db-types';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
@@ -10,6 +9,7 @@ import { adjacencyEndpoint, systemDirectoryEndpoint, wormholeCodexEndpoint } fro
 import { asRecord } from './coerce';
 import { SDE_CACHE_TAG, SDE_INSTALLED_RELEASE, SDE_META_KEY_VERSION } from './constants';
 import { readSdeVersion } from './meta';
+import { withSdeSnapshot } from './queries';
 import {
   dgmAttributeTypes,
   eveDataMeta,
@@ -378,9 +378,7 @@ async function currentAsset<T extends { version: string }>(
     // The writer validates each named payload against the public endpoint.
     return asset.payload as T;
   }
-  return directDatabase().transaction(read, {
-    isolationLevel: 'repeatable read', accessMode: 'read only',
-  });
+  return withSdeSnapshot(read);
 }
 
 export async function getSystemDirectory(): Promise<SystemDirectoryAsset> {

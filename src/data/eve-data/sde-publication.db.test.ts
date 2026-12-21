@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import type { AnyPgDb } from '@/lib/db-types';
 import {
-  SDE_BLOCKED_FINGERPRINT, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
+  SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
   SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_PENDING_INVALIDATION, SDE_PREVIOUS_RELEASE,
 } from './constants';
 import { getSdeMetaValue } from './meta';
@@ -122,6 +122,7 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
       name: second, version: second, tree_json: [second], total_quantity: '9', station: 'Known station', average: 50,
     });
 
+    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');
     // A forced repeat must not evict the distinct previous release.
     await db.transaction(install);
     expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBe(first);
@@ -130,6 +131,7 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
     await db.transaction(tx => publishSde(tx, { rollback: true }));
     expect(await snapshot(db)).toEqual(original);
     expect(await getSdeMetaValue(db, SDE_BLOCKED_FINGERPRINT)).toBe(fingerprint(second));
+    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('3');
     const rolledBackToken = await getSdeMetaValue(db, SDE_PENDING_INVALIDATION);
     expect(rolledBackToken).toBeTruthy();
     expect(rolledBackToken).not.toBe(token);

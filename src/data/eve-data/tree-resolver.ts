@@ -16,6 +16,7 @@ import {
   eveTypes,
   industryBlueprints,
 } from './schema';
+import { bumpSdeGeneration } from './sde-state';
 import { makeBatchInserter } from './sde-io';
 import type { BlueprintActivities, TreeNode } from './types';
 
@@ -442,6 +443,7 @@ export async function resolveAllTrees(db: AnyPgDb): Promise<ResolveSummary> {
 
     assertNoResolverCycles(resolver.stats());
     await setSdeMetaValue(tx, SDE_META_KEY_TREE_HASH, hashAfter);
+    await bumpSdeGeneration(tx);
     await setSdeMetaValue(tx, SDE_PENDING_INVALIDATION, randomUUID());
     return { flatWritten: flat.written(), treeWritten: tree.written() };
   });

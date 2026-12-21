@@ -8,7 +8,7 @@ import {
 } from './constants';
 import { getSdeMetaValue } from './meta';
 import { eveDataMeta, sdeRollbackData } from './schema';
-import { hasSdeData, readSdeState, recordSdeState } from './sde-state';
+import { bumpSdeGeneration, hasSdeData, readSdeState, recordSdeState } from './sde-state';
 import { SDE_REFERENCE_TABLES } from './sde-tables';
 import { validateSde } from './sde-validation';
 import { prepareUniverseAssets } from './universe-assets';
@@ -133,6 +133,7 @@ export async function publishSde<T>(
     await retainActive(tx, active.installed ?? active.build);
   }
   await replaceActive(tx);
+  await bumpSdeGeneration(tx);
   await recordSdeState(tx, { [SDE_PENDING_INVALIDATION]: randomUUID() });
   return result;
 }
