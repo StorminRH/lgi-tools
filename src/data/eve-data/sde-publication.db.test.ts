@@ -70,14 +70,21 @@ function install(tx: AnyPgDb) {
 }
 
 async function snapshot(db: AnyPgDb) {
+  // Scalar subqueries enforce singleton fixtures and keep one statement
+  // snapshot without planning a six-way Cartesian product on unanalyzed tables.
   const [row] = await db.execute(sql`
-    SELECT t.id, t.name, a.version, a.payload, b.tree_json, b.computed_at::text,
-           f.total_quantity::text, s.name AS station, h.average,
+    SELECT (SELECT id FROM eve_types) AS id,
+           (SELECT name FROM eve_types) AS name,
+           (SELECT version FROM sde_universe_assets) AS version,
+           (SELECT payload FROM sde_universe_assets) AS payload,
+           (SELECT tree_json FROM blueprint_trees) AS tree_json,
+           (SELECT computed_at::text FROM blueprint_trees) AS computed_at,
+           (SELECT total_quantity::text FROM blueprint_flat_materials) AS total_quantity,
+           (SELECT name FROM eve_npc_stations) AS station,
+           (SELECT average FROM market_history) AS average,
            (SELECT updated_at::text FROM eve_data_meta WHERE key = 'sde_version') AS imported,
            (SELECT jsonb_object_agg(key, value) FROM eve_data_meta
             WHERE key IN ('sde_installed_release', 'tree_resolver_hash', 'sde_table_fingerprint', 'other')) AS meta
-    FROM eve_types t, sde_universe_assets a, blueprint_trees b, blueprint_flat_materials f,
-         eve_npc_stations s, market_history h
   `);
   return row;
 }
