@@ -9,7 +9,7 @@ The 11:30 UTC cron and manual refresh take the same advisory lock. They resolve 
 | Observation | Action |
 | --- | --- |
 | Fingerprint held after rollback | Keep serving restored data until the required inputs change or an operator forces the held import |
-| Verified, complete and already evaluated | Skip downloads and writes |
+| Verified, complete and already evaluated | Skip table downloads and publication. Record the check outcome |
 | New release, same required versions | Record the evaluation. Preserve the installed build, import time, asset URLs and caches |
 | Missing data, no verified fingerprint or changed required version | Download all 19 tables and run the full pipeline |
 | CCP withdraws a release | Reconcile against the current manifest in either direction. Clear a superseded pending or failed status when the installed data matches |
@@ -21,6 +21,28 @@ Bump `IMPORT_FORMAT` in `http-manifest.ts` when normalization or import rules ch
 Four workers share a 60-second transfer deadline (`SDE_HTTP_TABLES_TIMEOUT_MS`), independent of the ZIP budget. Measure the full 19-table transfer on staging before tuning it. Each streams a pinned URL through UTF-8 decoding, JSONL validation and normalization into a fresh directory. Node decodes compressed HTTP responses. Redirects may change path but must end on the original HTTPS origin with a matching version ETag. Table versions identify content for change detection. CCP does not document them as checksums of the JSONL bytes.
 
 For a targeted inspection, use the manifest's `tables.<table>.record.urlTemplate` with a numeric key. For example, [Rifter type 587 for the baseline release](https://sde.evetech.net/tranquility/20261217T111834Z/types/587.json) expires when CCP retires that release. Use the current manifest to get a fresh URL. Rendering a feature never depends on this lookup.
+
+## Scheduled recovery
+
+Production keeps the SDE check at 11:30 UTC, GSC at 11:32 and the daily batch at 11:36. Four independent daily entries in [vercel.json](../vercel.json) call the same authenticated `GET /api/cron/recover-sde` at **11:45, 12:15, 13:15 and 15:15 UTC**. Vercel [supports multiple schedules for one path](https://vercel.com/docs/schedules/cron-jobs/manage-cron-jobs). Verify plan-specific timing and actual invocations on the production project. A staging deployment needs manual cron requests.
+
+Each recovery accepts a delivery in the five minutes starting at its scheduled time. The handler takes the existing ingest lock, checks the recorded start against the current window and drains any outstanding cache expiry. Busy runs leave the next opportunity available. Outside the window, after a check completed, or after a permanent error, the handler returns `skipped` without contacting CCP, downloading data or recording a new health result. The cache-only POST also leaves scheduled freshness unchanged.
+
+The current attempt is stored under the `sde_refresh_attempt` key in `eve_data_meta`. It records the start and stage before risky work, outside the publication transaction. A missing result covers a primary that never started or could not write to PostgreSQL. A running record after the 300-second execution budget indicates possible interruption. The next eligible run rechecks CCP and the actual installation under lock. If a commit succeeded before the process died, the fingerprint and completeness checks prevent duplicate publication.
+
+- Temporary network and database errors, transfer interruptions, timeouts and `remote-unreachable` outcomes are eligible for the next window. A missed window does not create extra retries. After the final window, the next automatic opportunity is tomorrow at 11:30 UTC.
+- Schema and candidate validation failures and unclassified application errors require inspection. They stop same-day recovery. Review the failed stage, validation checks or blueprint draw seed before retrying. The ordinary daily job still runs the following day.
+- Recovery never replays the daily batch, reprices existing holdings or rewrites historical valuations. The publication transaction seeds newly tracked types with immediately stale placeholders so they qualify for normal pricing. Net worth still depends on a successful price refresh.
+
+## Admin controls
+
+Open **Admin → Health → SDE recovery** at `/admin/health#sde`. The card reads current release metadata independently of the selected historical range. It shows the latest cron or admin operation, last success, recovery state, next automatic opportunity, any blocked fingerprint and cache acknowledgement. The command-line tools and deployment bootstrap continue to own their existing paths. They can change the displayed installation without creating a scheduled check.
+
+1. **Retry SDE check** runs the ordinary manifest and completeness decision now. It respects rollback holds. An unchanged, complete release requires no download.
+2. **Roll back SDE** requires confirmation and consumes the single retained copy. Both actions check the admin session, request origin and displayed generation. Rollback also verifies the retained identity under lock. If another writer changed the installation, review the refreshed card before trying again.
+3. A failed restore is never automatically repeated. If a restore succeeded but expiry is pending, retry the check or use the authenticated cache-only POST. Confirm the generation matches before testing fresh navigation.
+
+Both admin actions and all scheduled checks use the same 300-second route budget. Never send the cron secret to a browser. For code rollback, revert the PR 4 schedule and handlers together. PR 3 ignores the attempt metadata and retains its existing daily job, hold and CLI recovery. No new migration is required.
 
 ## Operational checks
 

@@ -32,6 +32,8 @@ Record the branch, build, pass counts, visual differences, timings and limitatio
 
 Use a separate disposable database for the [publication and rollback drill](sde-http.md#rollback-and-cache-recovery). Compare the stored build, installed release, original import timestamp, price rows, Atlas versions and hashes before and after rollback. Run `pnpm exec vitest run sde-publication.db sde-refresh.db sde-invalidation.db sde-validation.db` to exercise interruption, reader isolation, held updates and cache recovery. The database comparison below expects the same inputs on both branches.
 
+For PR 4 run `pnpm exec vitest run sde-operations sde-admin sde-failure sde-refresh.db src/app/api/cron/refresh-sde src/app/api/admin/sde src/app/api/cron/registry.test.ts src/app/api/cron/daily-batch src/data/market-prices/queries.db.test.ts`. These tests control the UTC clock and exercise missing runs, delayed recovery, lock contention and the daily pricing dependency. On a disposable clone, verify an ordinary pilot cannot submit the form. With an authorized test admin, confirm a rollback at `/admin/health#sde`, retry under hold, then compare cache generations and rerun the hashes. See [scheduled recovery](sde-http.md#scheduled-recovery) for hosted timing checks.
+
 ## Database comparison
 
 Run `pnpm test:ccp-hashes` on an idle, fully imported local PostgreSQL 16 database. It prints each output's row count and SHA-256 digest and exits unsuccessfully if the report differs from the reference below. For later builds, compare the printed reports from both branches on the same release. A raw CI seed lacks the blueprint outputs.
