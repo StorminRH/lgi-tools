@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   downloadSdeJsonl: vi.fn(),
   hasSdeData: vi.fn(),
   runSdePipeline: vi.fn(),
+  stationNames: vi.fn(),
   runIngest: vi.fn(),
   onPublishedChange: vi.fn(),
 }));
@@ -32,6 +33,7 @@ vi.mock('@/data/eve-data/sde-state', async importOriginal => ({
 }));
 vi.mock('@/data/eve-data/source', () => ({ downloadSdeJsonl: mocks.downloadSdeJsonl }));
 vi.mock('@/data/eve-data/ingest', () => ({ runIngest: mocks.runIngest }));
+vi.mock('@/data/eve-data/station-names', () => ({ resolveNpcStationNames: mocks.stationNames }));
 vi.mock('./sde-pipeline', () => ({ runSdePipeline: mocks.runSdePipeline }));
 
 const harness = await createDbTestHarness({
@@ -101,6 +103,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
       paths: Object.fromEntries(SDE_JSONL_NAMES.map(name => [name, release?.tables[name].url ?? name])),
       build: release?.build ?? initial.build,
     }));
+    mocks.stationNames.mockResolvedValue({ resolved: 2 });
     mocks.runSdePipeline.mockResolvedValue({ ingest: { typesWritten: 10 } });
   });
 
@@ -166,6 +169,24 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     });
   });
 
+  it('enriches stations after commit and keeps the release current if enrichment fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.stationNames.mockImplementationOnce(async () => {
+      const committed = await readSdeState(harness.db);
+      throw new Error('Station lookup failed after ' + committed.installed);
+    });
+    try {
+      const result = await refresh();
+      expect(result.summary?.stationNames).toEqual({ resolved: 0 });
+      expect(mocks.stationNames).toHaveBeenCalledWith(harness.db);
+      expect(warn).toHaveBeenCalledWith('Station-name resolution skipped',
+        new Error('Station lookup failed after ' + initial.release));
+      expect((await refresh()).status).toBe('up-to-date');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('rolls derived writes back on failure and retries the same release without operator action', async () => {
     await seedInstalled();
     await recordSdeState(harness.db, { [SDE_META_KEY_TREE_HASH]: 'old' });
@@ -176,6 +197,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     });
 
     await expect(refresh()).rejects.toThrow('tree rebuild failed');
+    expect(mocks.stationNames).not.toHaveBeenCalled();
     expect((await meta(SDE_META_KEY_TREE_HASH))?.value).toBe('old');
     expect(await readSdeState(harness.db)).toMatchObject({
       installed: initial.release, fingerprint: initial.fingerprint,
@@ -252,6 +274,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     mocks.runIngest.mockResolvedValue({ typesWritten: 10 });
     await refresh({ policy: 'seed', manifest: initial, force: true });
     expect(mocks.runIngest).toHaveBeenCalledOnce();
+    expect(mocks.stationNames).not.toHaveBeenCalled();
     expect(mocks.runSdePipeline).not.toHaveBeenCalled();
     expect(mocks.hasSdeData).toHaveBeenLastCalledWith(expect.anything(), true);
     mocks.hasSdeData.mockResolvedValueOnce(false);

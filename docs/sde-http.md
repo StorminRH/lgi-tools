@@ -40,7 +40,7 @@ ORDER BY key;
 
 Use `pnpm db:refresh-sde --zip` only for controlled recovery or comparison. This imports the latest legacy archive and reads its embedded build. The fingerprint is cleared and status becomes unverified. The next HTTP check imports all required tables. A ZIP download cannot select an arbitrary historical release.
 
-The import and its metadata share a transaction. A thrown error rolls back the data writes. The current replacement strategy can block readers while rebuilding. Previous-release retention, isolated preparation, cache recovery after interruption and operator rollback belong to PR 3. Keep this branch stacked until the series is ready for hosted testing. Reverting PR 2 restores the legacy importer. Its build-only check cannot detect same-build changes, so force a refresh if the data identity is uncertain.
+The table import, tree resolution, tracked market type seeding, completeness check and metadata write share a transaction. Full imports then resolve station names through ESI after commit. A failed lookup may leave names missing without rolling back the release. A thrown error rolls back the data writes. The current replacement strategy can block readers while rebuilding. Previous-release retention, isolated preparation, cache recovery after interruption and operator rollback belong to PR 3. Keep this branch stacked until the series is ready for hosted testing. Reverting PR 2 restores the legacy importer. Its build-only check cannot detect same-build changes, so force a refresh if the data identity is uncertain.
 
 ### Baseline comparison
 

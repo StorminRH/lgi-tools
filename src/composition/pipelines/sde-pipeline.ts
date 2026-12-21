@@ -3,7 +3,6 @@ import { sql } from 'drizzle-orm';
 import type { SdePipelineSummary } from '@/data/eve-data/api-contract';
 import { runIngest } from '@/data/eve-data/ingest';
 import { listTrackedTypeIds } from '@/data/eve-data/queries';
-import { resolveNpcStationNames } from '@/data/eve-data/station-names';
 import { resolveAllTrees } from '@/data/eve-data/tree-resolver';
 import { seedPlaceholderPrices } from '@/data/market-prices/ingest';
 import { listMissingTypeIds } from '@/data/market-prices/queries';
@@ -25,13 +24,11 @@ async function seedTrackedTypes(db: AnyPgDb): Promise<SdePipelineSummary['seed']
   return { tracked: tracked.length, missing: missing.length, inserted };
 }
 
-export async function runSdePipeline(db: AnyPgDb, paths: SdeJsonlPaths): Promise<SdePipelineSummary> {
-  const start = Date.now();
+export async function runSdePipeline(db: AnyPgDb, paths: SdeJsonlPaths) {
   const ingest = await runIngest(db, paths);
   const resolve = await resolveAllTrees(db);
   const seed = await seedTrackedTypes(db);
-  const stationNames = await resolveNpcStationNames(db);
-  return { ingest, resolve, seed, stationNames, durationMs: Date.now() - start };
+  return { ingest, resolve, seed };
 }
 
 export async function summarizeMarketPricesRowCount(

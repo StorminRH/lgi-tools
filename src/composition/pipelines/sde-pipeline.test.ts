@@ -8,13 +8,11 @@ const mocks = vi.hoisted(() => ({
   listTrackedTypeIds: vi.fn(),
   listMissingTypeIds: vi.fn(),
   seedPlaceholderPrices: vi.fn(),
-  resolveNpcStationNames: vi.fn(),
 }));
 
 vi.mock('@/data/eve-data/ingest', () => ({ runIngest: mocks.runIngest }));
 vi.mock('@/data/eve-data/tree-resolver', () => ({ resolveAllTrees: mocks.resolveAllTrees }));
 vi.mock('@/data/eve-data/queries', () => ({ listTrackedTypeIds: mocks.listTrackedTypeIds }));
-vi.mock('@/data/eve-data/station-names', () => ({ resolveNpcStationNames: mocks.resolveNpcStationNames }));
 vi.mock('@/data/market-prices/queries', () => ({ listMissingTypeIds: mocks.listMissingTypeIds }));
 vi.mock('@/data/market-prices/ingest', () => ({ seedPlaceholderPrices: mocks.seedPlaceholderPrices }));
 
@@ -30,14 +28,11 @@ test('seeds placeholder prices for the ingested tracked types that have no price
   mocks.listMissingTypeIds.mockResolvedValue([35, 36]);
   // Another writer seeded type 36 between the missing-row read and the insert.
   mocks.seedPlaceholderPrices.mockResolvedValue(1);
-  mocks.resolveNpcStationNames.mockResolvedValue({ resolved: 4 });
 
   await expect(runSdePipeline(db, {} as SdeJsonlPaths)).resolves.toEqual({
     ingest,
     resolve,
     seed: { tracked: 3, missing: 2, inserted: 1 },
-    stationNames: { resolved: 4 },
-    durationMs: expect.any(Number),
   });
 
   expect(mocks.listMissingTypeIds).toHaveBeenCalledWith(db, [34, 35, 36]);

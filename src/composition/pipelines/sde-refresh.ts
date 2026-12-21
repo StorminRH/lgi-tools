@@ -8,6 +8,7 @@ import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
 import { getSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-data/http-manifest';
 import { runIngest, type IngestSummary } from '@/data/eve-data/ingest';
 import { decide, hasSdeData, publication, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
+import { resolveNpcStationNames } from '@/data/eve-data/station-names';
 import { downloadSdeJsonl } from '@/data/eve-data/source';
 import type { PostgresJsDb } from '@/lib/db-types';
 import { runSdePipeline } from './sde-pipeline';
@@ -41,7 +42,8 @@ async function install(
   // Network and validation finish before any destructive database operation.
   const files = await downloadSdeJsonl(manifest);
   try {
-    return await db.transaction(async tx => {
+    const start = Date.now();
+    const installed = await db.transaction(async tx => {
       const summary = rawOnly ? undefined : await runSdePipeline(tx, files.paths);
       const ingest = summary?.ingest ?? await runIngest(tx, files.paths);
       if (!await hasSdeData(tx, rawOnly)) throw new Error('Incomplete SDE import');
@@ -55,6 +57,16 @@ async function install(
       });
       return { summary, ingest, remoteVersion: files.build };
     });
+    const { summary: outputs, ...result } = installed;
+    if (!outputs) return { ...result, summary: undefined };
+    // ESI and its best-effort writes must never hold the table locks or
+    // turn an already committed release into a failed publication.
+    const stationNames = await resolveNpcStationNames(db).catch(error => {
+      console.warn('Station-name resolution skipped', error);
+      return { resolved: 0 };
+    });
+    const summary = { ...outputs, stationNames, durationMs: Date.now() - start };
+    return { ...result, summary };
   } finally {
     if (keepCache) console.log('SDE extracts retained at', files.directory);
     else await rm(files.directory, { recursive: true, force: true }).catch(error =>
