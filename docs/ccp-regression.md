@@ -7,12 +7,7 @@ PR 1 of #735 uses the runtime from `development` at `1bc7d7d2`. The installed SD
 Use an isolated [local stack](../.claude/cloud/GUIDE.md) with migrated PostgreSQL, seeded Sites, complete SDE and industry data, anonymous Convex with local auth configured, and Next dev on localhost port 3000. Keep the same database snapshot, machine, fonts and browser across both runs. If the SDE has changed, first run the PR 1 code on that same build and record the difference separately. Do not change the application's automatic SDE update policy to pin a test build.
 
 ```sh
-pnpm exec vitest run src/platform/esi/ src/data/esi-store/ src/data/eve-data/ src/data/eve-status/ src/data/location-tracking/ \
-  src/data/market-prices/ src/data/market-history/ \
-  src/composition/board/ src/composition/sync/ src/composition/corp-viewer.test.ts \
-  src/features/net-worth/ src/features/owned-blueprints/ src/features/owned-assets/ src/features/owned-structures/ \
-  src/features/skill-queue/ src/features/industry-jobs/ src/features/industry-planner/build-pricing.test.ts src/components/composition/server-status-presentation.test.ts \
-  src/app/api/sites/ convex/characterLocationSync convex/engine.test.ts
+pnpm test:ccp-baseline
 BASELINE_CHROMIUM=/usr/bin/chromium pnpm test:e2e -c e2e/migration.config.ts
 cat test-results/migration/*/navigation.json
 ```
