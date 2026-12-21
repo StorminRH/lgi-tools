@@ -1,6 +1,7 @@
 import { and, eq, inArray, like } from 'drizzle-orm';
 import { cacheLife, cacheTag } from 'next/cache';
 import { db } from '@/db';
+import { directDatabase } from '@/db/direct-database';
 import {
   blueprintTrees,
   dgmAttributeTypes,
@@ -54,6 +55,12 @@ import {
 import type { AttrMap, BlueprintActivities, EveType, TreeNode } from './types';
 import type { AnyPgDb } from '@/lib/db-types';
 
+// An SDE publication can commit between dependent SELECTs. Keep one snapshot
+// inside the outer cache entry and retry the entire read on a cold start.
+export function withSdeSnapshot<T>(read: (database: AnyPgDb) => Promise<T>): Promise<T> {
+  return directDatabase().transaction(read, { isolationLevel: 'repeatable read', accessMode: 'read only' });
+}
+
 const TYPE_COLUMNS = {
   id: eveTypes.id,
   groupId: eveTypes.groupId,
@@ -89,10 +96,10 @@ export async function readShipMassByType(
   return row?.mass ?? null;
 }
 
-export async function getTypeNames(ids: number[]): Promise<Map<number, string>> {
+export async function getTypeNames(ids: number[], database: AnyPgDb = db): Promise<Map<number, string>> {
   const out = new Map<number, string>();
   if (ids.length === 0) return out;
-  const rows = await db
+  const rows = await database
     .select({ id: eveTypes.id, name: eveTypes.name })
     .from(eveTypes)
     .where(inArray(eveTypes.id, ids));
@@ -107,10 +114,10 @@ export async function getTypeNameRecord(ids: Iterable<number>): Promise<Record<s
 
 export type TypeLabel = { name: string; groupId: number; groupName: string; categoryId: number; categoryName: string };
 
-export async function getTypeLabels(ids: number[]): Promise<Map<number, TypeLabel>> {
+export async function getTypeLabels(ids: number[], database: AnyPgDb = db): Promise<Map<number, TypeLabel>> {
   const out = new Map<number, TypeLabel>();
   if (ids.length === 0) return out;
-  const rows = await db
+  const rows = await database
     .select({
       id: eveTypes.id,
       name: eveTypes.name,
@@ -137,11 +144,12 @@ export async function getTypeLabels(ids: number[]): Promise<Map<number, TypeLabe
 
 export async function getTypeAttributesBatch(
   typeIds: number[],
+  database: AnyPgDb = db,
 ): Promise<Map<number, AttrMap>> {
   const result = new Map<number, AttrMap>();
   if (typeIds.length === 0) return result;
   for (const id of typeIds) result.set(id, {});
-  const rows = await db
+  const rows = await database
     .select({ typeId: typeDogma.typeId, attributes: typeDogma.attributes })
     .from(typeDogma)
     .where(inArray(typeDogma.typeId, typeIds));
@@ -153,8 +161,9 @@ export async function getTypeAttributesBatch(
 
 export async function getBlueprintTree(
   blueprintId: number,
+  database: AnyPgDb = db,
 ): Promise<{ treeJson: TreeNode[]; computedAt: Date } | null> {
-  const [row] = await db
+  const [row] = await database
     .select({
       treeJson: blueprintTrees.treeJson,
       computedAt: blueprintTrees.computedAt,
@@ -166,12 +175,13 @@ export async function getBlueprintTree(
 }
 
 async function mapBlueprintActivities<T>(
+  database: AnyPgDb,
   blueprintTypeIds: number[],
   derive: (activities: BlueprintActivities) => T | null,
 ): Promise<Map<number, T>> {
   const out = new Map<number, T>();
   if (blueprintTypeIds.length === 0) return out;
-  const rows = await db
+  const rows = await database
     .select({
       blueprintTypeId: industryBlueprints.blueprintTypeId,
       activities: industryBlueprints.activities,
@@ -187,20 +197,23 @@ async function mapBlueprintActivities<T>(
 
 export async function getActivityByBlueprint(
   blueprintTypeIds: number[],
+  database: AnyPgDb = db,
 ): Promise<Map<number, number>> {
-  return mapBlueprintActivities(blueprintTypeIds, pickProducingActivityId);
+  return mapBlueprintActivities(database, blueprintTypeIds, pickProducingActivityId);
 }
 
 export async function getBlueprintActivityTimes(
   blueprintTypeIds: number[],
+  database: AnyPgDb = db,
 ): Promise<Map<number, number>> {
-  return mapBlueprintActivities(blueprintTypeIds, pickBuildTimeSeconds);
+  return mapBlueprintActivities(database, blueprintTypeIds, pickBuildTimeSeconds);
 }
 
 export async function getBlueprintActivities(
   blueprintTypeIds: number[],
+  database: AnyPgDb = db,
 ): Promise<Map<number, BlueprintActivitySet>> {
-  return mapBlueprintActivities(blueprintTypeIds, parseBlueprintActivities);
+  return mapBlueprintActivities(database, blueprintTypeIds, parseBlueprintActivities);
 }
 
 export async function listTrackedTypeIds(db: AnyPgDb): Promise<number[]> {
@@ -215,8 +228,9 @@ export async function listTrackedTypeIds(db: AnyPgDb): Promise<number[]> {
 
 export async function getBlueprintOutput(
   blueprintId: number,
+  database: AnyPgDb = db,
 ): Promise<BlueprintOutput | null> {
-  const [row] = await db
+  const [row] = await database
     .select({ activities: industryBlueprints.activities })
     .from(industryBlueprints)
     .innerJoin(eveTypes, eq(industryBlueprints.blueprintTypeId, eveTypes.id))
@@ -231,8 +245,8 @@ export async function getBlueprintOutput(
   return pickBlueprintOutput(row.activities);
 }
 
-export async function getBlueprintSearchRows(): Promise<BlueprintSearchRow[]> {
-  const rows = await db
+export async function getBlueprintSearchRows(database: AnyPgDb): Promise<BlueprintSearchRow[]> {
+  const rows = await database
     .select({
       blueprintTypeId: industryBlueprints.blueprintTypeId,
       activities: industryBlueprints.activities,
@@ -244,7 +258,7 @@ export async function getBlueprintSearchRows(): Promise<BlueprintSearchRow[]> {
   const { pending, productIds } = collectSearchPending(rows);
   if (productIds.size === 0) return [];
 
-  const nameRows = await db
+  const nameRows = await database
     .select({ id: eveTypes.id, name: eveTypes.name })
     .from(eveTypes)
     .where(and(inArray(eveTypes.id, [...productIds]), eq(eveTypes.published, true)));
@@ -374,12 +388,16 @@ function productionModifierSources() {
     );
 }
 
+export function readIndustryTargetFilters(database: AnyPgDb): Promise<TargetFilter[]> {
+  return database.select().from(industryTargetFilters).orderBy(industryTargetFilters.id);
+}
+
 /** CCP's industry target filters: the product classes hull and rig bonuses aim at. */
 export async function getIndustryTargetFilters(): Promise<TargetFilter[]> {
   'use cache';
   cacheLife('max');
   cacheTag(SDE_CACHE_TAG);
-  return withColdStartRetry(() => db.select().from(industryTargetFilters).orderBy(industryTargetFilters.id));
+  return withColdStartRetry(() => readIndustryTargetFilters(db));
 }
 
 export async function getIndustryTargetFilterSets(): Promise<number[][]> {

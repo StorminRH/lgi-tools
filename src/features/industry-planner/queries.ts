@@ -10,7 +10,8 @@ import {
   getBlueprintOutput,
   getBlueprintSearchRows,
   getBlueprintTree,
-  getIndustryTargetFilters,
+  readIndustryTargetFilters,
+  withSdeSnapshot,
   getTypeAttributesBatch,
   getTypeLabels,
   getTypeNames,
@@ -27,6 +28,7 @@ import { MARKET_PRICES_TAG } from '@/data/market-prices/keys';
 import { toClientPrice } from '@/data/market-prices/narrow';
 import { getPrices } from '@/data/market-prices/queries';
 import { dedupe } from '@/lib/array';
+import type { AnyPgDb } from '@/lib/db-types';
 import { unresolvedName } from '@/lib/format/names';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import { collectBlueprintTypeIds, collectRawTypeIds, productTypeByBlueprint } from './build-batch';
@@ -71,9 +73,10 @@ function bucketRawCategories(
 }
 
 async function nodeTimeSkillsFor(
+  database: AnyPgDb,
   blueprintTypeIds: number[],
 ): Promise<BlueprintStructure['nodeTimeSkills']> {
-  const activitySets = await getBlueprintActivities(blueprintTypeIds);
+  const activitySets = await getBlueprintActivities(blueprintTypeIds, database);
   const requiredByBlueprint = new Map<number, { typeId: number; level: number }[]>();
   const skillIds = new Set<number>();
   for (const [bp, set] of activitySets) {
@@ -83,8 +86,8 @@ async function nodeTimeSkillsFor(
     for (const skill of manufacturing.skills) skillIds.add(skill.typeId);
   }
   const [skillAttrs, skillNames] = await Promise.all([
-    getTypeAttributesBatch([...skillIds]),
-    getTypeNames([...skillIds]),
+    getTypeAttributesBatch([...skillIds], database),
+    getTypeNames([...skillIds], database),
   ]);
   const nodeTimeSkills: BlueprintStructure['nodeTimeSkills'] = {};
   for (const [bp, skills] of requiredByBlueprint) {
@@ -111,22 +114,22 @@ export async function getBlueprintStructure(
   'use cache';
   cacheLife('max');
   cacheTag(SDE_CACHE_TAG);
-  return withColdStartRetry(async () => {
-    const chosen = await getBlueprintOutput(blueprintId);
+  return withColdStartRetry(() => withSdeSnapshot(async database => {
+    const chosen = await getBlueprintOutput(blueprintId, database);
     if (!chosen) return null;
 
-    const treeResult = await getBlueprintTree(blueprintId);
+    const treeResult = await getBlueprintTree(blueprintId, database);
     const tree = treeResult?.treeJson ?? [];
     const rawTypeIds = collectRawTypeIds(tree);
 
     const labelIds = dedupe([chosen.productTypeId, ...collectTreeTypeIds(tree)]);
     const blueprintIds = collectBlueprintTypeIds(tree, blueprintId);
     const [labels, activityByBlueprint, activityTimeMap, nodeTimeSkills, targetFilters] = await Promise.all([
-      getTypeLabels(labelIds),
-      getActivityByBlueprint(blueprintIds),
-      getBlueprintActivityTimes(blueprintIds),
-      nodeTimeSkillsFor(blueprintIds),
-      getIndustryTargetFilters(),
+      getTypeLabels(labelIds, database),
+      getActivityByBlueprint(blueprintIds, database),
+      getBlueprintActivityTimes(blueprintIds, database),
+      nodeTimeSkillsFor(database, blueprintIds),
+      readIndustryTargetFilters(database),
     ]);
     const topJobSeconds = activityTimeMap.get(blueprintId) ?? null;
     const nodeJobSeconds: Record<number, number> = {};
@@ -176,7 +179,7 @@ export async function getBlueprintStructure(
       ),
       nodeTimeSkills,
     };
-  });
+  }));
 }
 
 function nodeFilterIdsFor(
@@ -227,7 +230,7 @@ export async function getBlueprintSearchIndex(): Promise<BlueprintIndexEntry[]> 
   cacheLife('max');
   cacheTag(SDE_CACHE_TAG);
 
-  const rows = await withColdStartRetry(() => getBlueprintSearchRows());
+  const rows = await withColdStartRetry(() => withSdeSnapshot(getBlueprintSearchRows));
 
   const byBlueprint = new Map<
     number,

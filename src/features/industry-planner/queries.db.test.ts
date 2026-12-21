@@ -1,4 +1,6 @@
+import { eq } from 'drizzle-orm';
 import { beforeAll, expect, test, vi } from 'vitest';
+import * as sde from '@/data/eve-data/queries';
 import {
   blueprintTrees,
   eveCategories,
@@ -21,7 +23,7 @@ vi.mock('next/cache', () => ({
 
 import { cacheLife, cacheTag } from 'next/cache';
 
-import { getBlueprintAdjustedPrices, getBlueprintStructure } from './queries';
+import { getBlueprintAdjustedPrices, getBlueprintSearchIndex, getBlueprintStructure } from './queries';
 
 const harness = await createDbTestHarness({
   schema: 'test_industry_planner_structure',
@@ -284,5 +286,30 @@ test.skipIf(!harness.reachable)(
     ]);
     // A blueprint that resolves to nothing has nothing to price.
     await expect(getBlueprintAdjustedPrices(1300)).resolves.toEqual([]);
+  },
+);
+
+test.skipIf(!harness.reachable)(
+  'an in-flight blueprint keeps its original labels across publication and the next read sees the change',
+  async () => {
+    const rename = (name: string) =>
+      harness.db.update(eveTypes).set({ name }).where(eq(eveTypes.id, 2000));
+    const readOutput = sde.getBlueprintOutput;
+    const output = vi.spyOn(sde, 'getBlueprintOutput').mockImplementationOnce(async (id, database) => {
+      const chosen = await readOutput(id, database);
+      // Commit on an independent connection between the output and label reads.
+      await rename('Revised Widget');
+      return chosen;
+    });
+    try {
+      expect((await getBlueprintStructure(1000))?.product.name).toBe('Widget');
+      expect((await getBlueprintStructure(1000))?.product.name).toBe('Revised Widget');
+      expect(await getBlueprintSearchIndex()).toContainEqual({
+        blueprintTypeId: 1000, productTypeId: 2000, name: 'Revised Widget',
+      });
+    } finally {
+      output.mockRestore();
+      await rename('Widget');
+    }
   },
 );
