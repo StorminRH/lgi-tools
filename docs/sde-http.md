@@ -45,11 +45,17 @@ Apply migration 0091 before deploying the new code. It adds two tables. The migr
 
 1. Download and normalize the candidate. Resolve names for industry stations from the parsed universe before opening a transaction. A failed ESI batch keeps matching known names when the station ID, owner, system and type still agree. A new unresolved station can have a null name.
 2. On one PostgreSQL connection, clone the release tables into transaction-local temporary tables and set the search path to `pg_temp` alone. All prepare queries must use unqualified names on the transaction connection so importer truncations only touch that private schema. An interruption drops the candidate. CI uses a separate raw-only database and skips publication.
-3. Build manufacturing trees and flat materials. Check completeness, relationships, gate pairs, Dogma and missile charges, wormholes, and a raw-input manufacturing calculation. Build and schema-check the three versioned Atlas payloads before switching.
+3. Build manufacturing trees and flat materials. Check completeness, relationships, gate pairs, Dogma and missile charges, wormholes, and 100 distinct manufacturing blueprints sampled from the candidate recipes. Build and schema-check the three versioned Atlas payloads before switching.
 4. Restore the live search path with the temporary schema explicitly last. Retain the prior complete installation in `sde_rollback_data`, in batches of up to 500 rows. The backup always represents the immediately preceding complete installation, including ZIP recovery, a build-only predecessor or a forced reimport of the same fingerprint. Restore checks the saved identity and validates the data. A repair of incomplete or unidentified data clears any older backup.
 5. Replace only the release tables in dependency order, register missing price placeholders and publish metadata, the prepared Atlas payloads and the next generation in one commit. The writer refuses foreign keys into these tables from outside the release. Existing prices and history are never replaced. Any error aborts the transaction, including replacement of the backup.
 
 The live tables keep their identities. PostgreSQL row deletion preserves older snapshots for concurrent readers. Every publication, rollback and standalone tree rebuild increments `sde_generation` in the same transaction. Blueprint structure, search, NPC missile calculations and legacy Atlas builds check that generation before and after dependent HTTP database reads on a cache miss. They retry the whole read on a change and fail after three unstable attempts. Prepared Atlas reads fetch the payload and its installed identity together. A mixed set of cached versions cannot produce a jump attribution.
+
+### Manufacturing sample
+
+Each publication and restore draws a fresh sample of 100 published manufacturing blueprints with published products. Rank recipes randomly within product groups, then rotate across groups and product categories, separating direct raw inputs from multi-stage builds. The sample uses CCP activities before reading derived results, so missing materials cannot hide a recipe. Reaction-only recipes and retired self-recipes are excluded as roots. Nested reactions are checked.
+
+For each blueprint, compare every tree edge and producer with the candidate recipes, multiply fractional runs through the chain and round each accumulated raw quantity once. Compare the full set with the flat materials. Fewer than 100 eligible recipes or any mismatch aborts publication. The error includes the failing blueprint ID and draw seed. To reproduce the draw on the same candidate, pass that seed as the second argument to `validateManufacturing` in a local database test.
 
 ### Staging timing
 

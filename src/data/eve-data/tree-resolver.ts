@@ -298,19 +298,13 @@ export function hashResolverInputs(
     .digest('hex');
 }
 
-type ResolverInputRow = {
-  blueprintTypeId: number;
-  activities: BlueprintActivities;
-  published: boolean | null;
-};
-
 /**
  * The resolver's one read: every blueprint's activities, left-joined to its
  * own type for the published flag (null when the type row is missing). The
  * input hash, the indexes and the blueprint id list all come from these rows,
  * so the stored hash describes exactly the rows the trees were built from.
  */
-async function readResolverInputs(db: AnyPgDb): Promise<ResolverInputRow[]> {
+export async function readResolverInputs(db: AnyPgDb) {
   return db
     .select({
       blueprintTypeId: industryBlueprints.blueprintTypeId,

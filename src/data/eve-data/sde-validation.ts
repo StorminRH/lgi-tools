@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { AnyPgDb } from '@/lib/db-types';
+import { validateManufacturing } from './manufacturing-validation';
 import { FAR_SIDE_WORMHOLE_CODE } from './wormhole-contract';
 
 /**
@@ -79,33 +80,4 @@ export async function validateSde(db: AnyPgDb): Promise<void> {
   const broken = Object.keys(checks).filter(key => !checks[key]);
   if (broken.length) throw new Error(`Invalid SDE candidate: ${broken.join(', ')}`);
   await validateManufacturing(db);
-}
-
-/** For a recipe made entirely from raw inputs, one run must cost exactly
- * the sum of its leaves. Derive the quantities from this release's recipe. */
-async function validateManufacturing(db: AnyPgDb) {
-  const [row] = await db.execute<{ valid: boolean }>(sql`
-    WITH recipe AS (
-      SELECT b.blueprint_type_id, b.activities #> '{manufacturing,materials}' AS materials, t.tree_json
-      FROM industry_blueprints b JOIN blueprint_trees t USING (blueprint_type_id)
-      WHERE jsonb_array_length(b.activities #> '{manufacturing,materials}') > 0
-        AND jsonb_array_length(t.tree_json) > 0 AND NOT jsonb_path_exists(t.tree_json, '$[*].producedBy')
-        AND NOT b.activities ? 'reaction'
-      ORDER BY b.blueprint_type_id LIMIT 1
-    ), inputs AS (
-      SELECT (m->>'typeID')::int AS id, sum((m->>'quantity')::int) AS quantity
-      FROM recipe, jsonb_array_elements(materials) m GROUP BY 1
-    ), leaves AS (
-      SELECT (n->>'typeId')::int AS id, sum((n->>'quantity')::int) AS quantity
-      FROM recipe, jsonb_array_elements(tree_json) n GROUP BY 1
-    ), flat AS (
-      SELECT raw_material_type_id AS id, total_quantity AS quantity
-      FROM blueprint_flat_materials JOIN recipe USING (blueprint_type_id)
-    )
-    SELECT EXISTS (SELECT FROM inputs) AND NOT EXISTS (
-      SELECT FROM inputs i FULL JOIN leaves l USING (id) FULL JOIN flat f USING (id)
-      WHERE i.quantity IS DISTINCT FROM l.quantity OR l.quantity IS DISTINCT FROM f.quantity
-    ) AS valid
-  `);
-  if (!row?.valid) throw new Error('Invalid SDE candidate: manufacturing calculation');
 }
