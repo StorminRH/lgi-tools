@@ -101,7 +101,13 @@ function makeHarness({
             getUserInfo: async () => {
               if (rebindTo !== null) {
                 const state = (await getOAuthState()) as { link?: { userId: string } } | null;
-                if (state?.link) state.link.userId = rebindTo;
+                if (state?.link) {
+                  // The real merge rekeys the linker's sessions to the survivor before the
+                  // rebind (purge.ts merge rule), which Better Auth 1.7's live-session check needs.
+                  const linker = state.link.userId;
+                  for (const row of db.session) if (row.userId === linker) row.userId = rebindTo;
+                  state.link.userId = rebindTo;
+                }
               }
               return {
                 id: provenCharacter,
@@ -240,7 +246,8 @@ describe('link-target rebind (Better Auth 1.7.x pipeline)', () => {
       userId: 'user-a',
       accessToken: 'new-at',
       refreshToken: 'new-rt',
-      scope: 'scope-a',
+      // 1.7 unions the stored and newly granted scopes on a same-user relink.
+      scope: 'old-scope,scope-a',
     });
     expect(db.account.filter((a) => a.providerId === 'eve')).toHaveLength(1);
     expect(db.user.find((u) => u.id === 'user-a')?.name, 'updateUserInfoOnLink stays unset').toBe(
