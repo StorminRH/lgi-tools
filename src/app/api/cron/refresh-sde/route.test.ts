@@ -63,6 +63,7 @@ const PIPELINE_SUMMARY = {
   resolve: { blueprintsResolved: 4000, skipped: false, durationMs: 60000 },
   seed: { tracked: 5500, missing: 0, inserted: 0 },
   stationNames: { resolved: 34 },
+  phaseMs: { download: 8000, prepare: 83000, validate: 2500, assets: 4500, retain: 11000, replace: 18000 },
   durationMs: 120000,
 };
 

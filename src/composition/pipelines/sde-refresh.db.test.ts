@@ -118,6 +118,18 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     mocks.runSdePipeline.mockResolvedValue({ ingest: { typesWritten: 10 } });
   });
 
+  it('reports all publication phases and skips download and retention during restore', async () => {
+    await seedInstalled();
+    const { summary } = await refresh({ policy: 'force' });
+    const phases = {
+      download: expect.any(Number), prepare: expect.any(Number), validate: expect.any(Number),
+      assets: expect.any(Number), retain: expect.any(Number), replace: expect.any(Number),
+    };
+    expect(summary?.phaseMs).toEqual(phases);
+    const restored = await rollbackSde(harness.db as PostgresJsDb);
+    expect(restored.phaseMs).toEqual({ ...phases, download: 0, retain: 0 });
+  });
+
   it('bootstraps an empty database, skips a repeat and repairs missing outputs on the same release', async () => {
     mocks.hasSdeData.mockResolvedValueOnce(false);
     expect((await refresh({ policy: 'if-incomplete' })).status).toBe('reingested');

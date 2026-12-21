@@ -9,7 +9,7 @@ import { getSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-dat
 import { runIngest, type IngestSummary } from '@/data/eve-data/ingest';
 import { decide, hasSdeData, publication, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
 import { resolveNpcStationNames } from '@/data/eve-data/station-names';
-import { prepareCandidate, restoreCandidate } from '@/data/eve-data/sde-publication';
+import { prepareCandidate, publicationTimings, restoreCandidate } from '@/data/eve-data/sde-publication';
 import { parseUniverse } from '@/data/eve-data/universe';
 import { downloadSdeJsonl } from '@/data/eve-data/source';
 import type { PostgresJsDb } from '@/lib/db-types';
@@ -42,7 +42,9 @@ async function install(
   keepCache = false,
 ) {
   // Network and validation finish before any destructive database operation.
+  const timer = publicationTimings();
   const files = await downloadSdeJsonl(manifest);
+  timer.finish('download');
   try {
     const identity = {
       [SDE_META_KEY_VERSION]: files.build,
@@ -68,13 +70,13 @@ async function install(
         const prepared = await runSdePipeline(tx, files.paths, universe);
         await recordSdeState(tx, identity);
         return prepared;
-      });
+      }, timer);
       const seed = await seedTrackedTypes(tx);
       await recordSdeState(tx, status);
       if (manifest && (await readSdeState(tx)).blocked === manifest.fingerprint) {
         await recordSdeState(tx, { [SDE_BLOCKED_FINGERPRINT]: '' });
       }
-      const summary = { ...outputs, seed, stationNames, durationMs: Date.now() - start };
+      const summary = { ...outputs, seed, stationNames, phaseMs: timer.phaseMs, durationMs: Date.now() - start };
       return { summary, ingest: summary.ingest, remoteVersion: files.build };
     });
   } finally {
@@ -124,10 +126,10 @@ async function evaluateRelease(
 /** Invoked by the same locked manual path. Never fetch CCP during rollback. */
 export async function rollbackSde(db: PostgresJsDb) {
   return db.transaction(async tx => {
-    await restoreCandidate(tx);
+    const phaseMs = await restoreCandidate(tx);
     const seed = await seedTrackedTypes(tx);
     const { build, installed, blocked } = await readSdeState(tx);
-    return { status: 'rolled-back', build, installed, blocked, seed };
+    return { status: 'rolled-back', build, installed, blocked, seed, phaseMs };
   });
 }
 

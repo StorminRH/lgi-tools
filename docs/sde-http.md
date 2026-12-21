@@ -51,6 +51,12 @@ Apply migration 0091 before deploying the new code. It adds two tables. The migr
 
 The live tables keep their identities. PostgreSQL row deletion preserves older snapshots for concurrent readers. Every publication, rollback and standalone tree rebuild increments `sde_generation` in the same transaction. Blueprint structure, search, NPC missile calculations and legacy Atlas builds check that generation before and after dependent HTTP database reads on a cache miss. They retry the whole read on a change and fail after three unstable attempts. Prepared Atlas reads fetch the payload and its installed identity together. A mixed set of cached versions cannot produce a jump attribution.
 
+### Staging timing
+
+The CLI and cron telemetry expose `summary.phaseMs` in milliseconds. `download` includes normalization. `prepare` includes universe parsing, station resolution, temporary setup, import and trees. `validate` checks completeness and data invariants. `assets` builds Atlas payloads. `retain` saves the preceding installation and `replace` activates the candidate. Rollback reports `phaseMs` directly, with zero download and retention time. Its preparation reconstructs the retained rows.
+
+Compare the phases with total cron time against the 300-second budget. Existing summary `durationMs` starts after download and includes tracked-type seeding and metadata work outside these phases. Measure on staging before considering any alternative to JSON retention.
+
 ## Rollback and cache recovery
 
 Use the intended database environment and check `sde_previous_release` first. Each successful publication replaces the single rollback slot. To restore it, run the following command with the same access used for manual ingestion.

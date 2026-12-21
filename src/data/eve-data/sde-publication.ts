@@ -1,5 +1,6 @@
 import { eq, inArray, sql } from 'drizzle-orm';
 import type { AnyPgDb } from '@/lib/db-types';
+import type { SdePipelineSummary } from './api-contract';
 import {
   SDE_BLOCKED_FINGERPRINT, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
   SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION,
@@ -11,6 +12,22 @@ import { bumpSdeGeneration, hasSdeData, readSdeState, recordSdeState } from './s
 import { SDE_REFERENCE_TABLES } from './sde-tables';
 import { validateSde } from './sde-validation';
 import { prepareUniverseAssets } from './universe-assets';
+
+// Publication is sequential. Mark each boundary once using a monotonic clock.
+export function publicationTimings() {
+  const phaseMs: SdePipelineSummary['phaseMs'] = {
+    download: 0, prepare: 0, validate: 0, assets: 0, retain: 0, replace: 0,
+  };
+  let start = performance.now();
+  return {
+    phaseMs,
+    finish(phase: keyof typeof phaseMs) {
+      const now = performance.now();
+      phaseMs[phase] = Math.round(now - start);
+      start = now;
+    },
+  };
+}
 
 const DATA = [...SDE_REFERENCE_TABLES, 'blueprint_trees', 'blueprint_flat_materials'];
 const ACTIVE = [...DATA, 'sde_universe_assets'];
@@ -99,26 +116,34 @@ async function keepStationNames(tx: AnyPgDb, live: ReturnType<typeof sql.identif
   `);
 }
 
-async function validateCandidate(tx: AnyPgDb, live: ReturnType<typeof sql.identifier>, expected?: string) {
+async function validateCandidate(
+  tx: AnyPgDb,
+  live: ReturnType<typeof sql.identifier>,
+  timer: ReturnType<typeof publicationTimings>,
+  expected?: string,
+) {
+  timer.finish('prepare');
   const incoming = await readSdeState(tx);
   if (!incoming.build || !await hasSdeData(tx)) throw new Error('Incomplete SDE import');
   if (expected && expected !== (incoming.installed ?? incoming.build)) {
     throw new Error('Retained SDE identity mismatch');
   }
   await validateSde(tx);
+  timer.finish('validate');
   await prepareUniverseAssets(tx);
+  timer.finish('assets');
   // Explicitly put pg_temp last. Omitting it implicitly searches it FIRST.
   await tx.execute(sql`SET LOCAL search_path TO ${live}, pg_temp`);
 }
 
 /** Both callers hold the ingest lock and own the outer transaction, including
  * registration of missing market types. */
-export async function prepareCandidate<T>(tx: AnyPgDb, prepare: () => Promise<T>) {
+export async function prepareCandidate<T>(tx: AnyPgDb, prepare: () => Promise<T>, timer = publicationTimings()) {
   const active = await readSdeState(tx);
   const live = await beginCandidate(tx);
   const result = await prepare();
   await keepStationNames(tx, live);
-  await validateCandidate(tx, live);
+  await validateCandidate(tx, live, timer);
 
   if (active.build && await hasSdeData(tx)) {
     await retainActive(tx, active.installed ?? active.build);
@@ -126,22 +151,27 @@ export async function prepareCandidate<T>(tx: AnyPgDb, prepare: () => Promise<T>
     // Repairing an incomplete installation must not expose an older backup.
     await clearBackup(tx);
   }
+  timer.finish('retain');
   await activateCandidate(tx);
+  timer.finish('replace');
   return result;
 }
 
 /** Restore uses only retained data and never reaches out to CCP. */
 export async function restoreCandidate(tx: AnyPgDb) {
+  const timer = publicationTimings();
   const previous = await getSdeMetaValue(tx, SDE_PREVIOUS_RELEASE);
   if (!previous) throw new Error('No retained SDE release');
   const active = await readSdeState(tx);
   const live = await beginCandidate(tx);
   await restoreRows(tx, live);
-  await validateCandidate(tx, live, previous);
+  await validateCandidate(tx, live, timer, previous);
 
   await clearBackup(tx);
   await recordSdeState(tx, {
     [SDE_STATUS]: 'held', [SDE_BLOCKED_FINGERPRINT]: active.fingerprint ?? '',
   });
   await activateCandidate(tx);
+  timer.finish('replace');
+  return timer.phaseMs;
 }
