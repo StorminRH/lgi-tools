@@ -4,7 +4,7 @@ PR 2 of #735 changes the source for the 19 tables in [sde-tables.ts](../src/data
 
 ## Daily refresh
 
-The 11:30 UTC cron and manual refresh take the same advisory lock. They resolve the [latest Tranquility manifest](https://sde.evetech.net/tranquility/latest/) once and compare the installed fingerprint with the sorted pairs of table names and opaque versions. A build number is a display value. A release can change without the build increasing.
+The 11:30 UTC cron and manual refresh take the same advisory lock. They resolve the [latest Tranquility manifest](https://sde.evetech.net/tranquility/latest/) once and compare the installed fingerprint with the SHA-256 digest of the LGI importer format and sorted pairs of table names and opaque versions. A build number is a display value. A release can change without the build increasing.
 
 | Observation | Action |
 | --- | --- |
@@ -14,6 +14,8 @@ The 11:30 UTC cron and manual refresh take the same advisory lock. They resolve 
 | CCP withdraws a release | Reconcile against the current manifest in either direction. Clear a superseded pending or failed status when the installed data matches |
 | Release URL returns 404 or 410 | Cancel outstanding work, discard the directory, resolve a new manifest and reconsider the entire release once |
 | Download or import fails | Preserve installed data. The next check compares with the installed fingerprint again |
+
+Bump `IMPORT_FORMAT` in `http-manifest.ts` when normalization or import rules change the stored output for identical CCP input. The next scheduled check imports all tables once, including on installations with the old unversioned fingerprint. A format-only change affecting Atlas payloads also needs an Atlas layout version bump for immutable URLs.
 
 Four workers share a 60-second transfer deadline. Each streams a pinned URL through UTF-8 decoding, JSONL validation and normalization into a fresh directory. Node decodes compressed HTTP responses. Table versions identify content for change detection. CCP does not document them as checksums of the JSONL bytes.
 

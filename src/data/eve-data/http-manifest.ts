@@ -7,6 +7,8 @@ import { OUTBOUND_USER_AGENT } from '@/config/user-agent';
 import { fetchWithTimeout, OUTBOUND_FETCH_TIMEOUT_MS } from '@/lib/fetch-with-timeout';
 import { SDE_JSONL_NAMES, type SdeJsonlName } from './sde-tables';
 
+// Bump when unchanged CCP input should produce different stored rows.
+const IMPORT_FORMAT = 'f1';
 const ROOT = 'https://sde.evetech.net/tranquility/';
 const releaseSchema = z.object({
   release: z.string().regex(/^\d{8}T\d{6}Z$/),
@@ -25,7 +27,7 @@ export interface SdeManifest {
   tables: Record<SdeJsonlName, { version: string; url: string }>;
 }
 
-/** Only the tables consumed by LGI affect data identity. Neither release
+/** The importer format and required table versions identify the data. Neither release
  * timestamps nor build numbers are unique identifiers for that content. */
 export function parseSdeManifest(input: unknown): SdeManifest {
   const { release, buildNumber, tables: entries } = releaseSchema.parse(input);
@@ -40,7 +42,7 @@ export function parseSdeManifest(input: unknown): SdeManifest {
     tables[name] = { version, url };
     return [name, version];
   });
-  const fingerprint = createHash('sha256').update(JSON.stringify(versions)).digest('hex');
+  const fingerprint = createHash('sha256').update(JSON.stringify([IMPORT_FORMAT, versions])).digest('hex');
   return { release, build: String(buildNumber), tables, fingerprint };
 }
 

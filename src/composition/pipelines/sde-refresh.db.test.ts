@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION } from '@/data/eve-data/constants';
+import { SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION } from '@/data/eve-data/constants';
 import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
 import { parseSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-data/http-manifest';
 import { eveDataMeta } from '@/data/eve-data/schema';
@@ -221,6 +222,16 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect(await readSdeState(harness.db)).toMatchObject({
       status: 'current', published: initial.release, installed: initial.release,
     });
+  });
+
+  it('replaces a pre-format fingerprint once even when the release has not changed', async () => {
+    await seedInstalled();
+    const versions = [...SDE_JSONL_NAMES].sort().map(name => [name, initial.tables[name].version]);
+    const legacy = createHash('sha256').update(JSON.stringify(versions)).digest('hex');
+    await recordSdeState(harness.db, { [SDE_META_KEY_FINGERPRINT]: legacy });
+    expect((await refresh()).status).toBe('reingested');
+    expect((await refresh()).status).toBe('up-to-date');
+    expect(mocks.runSdePipeline).toHaveBeenCalledOnce();
   });
 
   it('forces a full import on demand even when every table matches', async () => {
