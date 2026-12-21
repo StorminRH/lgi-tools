@@ -27,9 +27,17 @@ function incompleteTransfer(node: unknown) {
     || asRecord(node)?.code === 'ERR_STREAM_PREMATURE_CLOSE';
 }
 
-/** Only fixed summaries reach persisted state. Driver messages can include SQL,
+// Only pass application-defined check names, blueprint IDs and draw seeds.
+export class InvalidSdeCandidate extends Error {
+  constructor(check: string, options?: ErrorOptions) {
+    super('Invalid SDE candidate: ' + check, options);
+  }
+}
+
+/** Only safe summaries reach persisted state. Driver messages can include SQL,
  * parameters and connection details, even when nested below a generic error. */
 export function classifySdeFailure(error: unknown): { retryable: boolean; reason: string } {
+  if (error instanceof InvalidSdeCandidate) return { retryable: false, reason: error.message };
   if (isTimeoutError(error)) return { retryable: true, reason: 'SDE operation timed out' };
   if (errorChainSome(error, node => node instanceof SdeUnavailable)) {
     return { retryable: true, reason: 'CCP SDE manifest unavailable' };

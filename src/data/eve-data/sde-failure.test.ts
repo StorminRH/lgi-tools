@@ -2,7 +2,7 @@ import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { expect, it } from 'vitest';
 import { ExpiredSdeRelease } from './http-download';
 import { SdeUnavailable } from './http-manifest';
-import { classifySdeFailure } from './sde-failure';
+import { classifySdeFailure, InvalidSdeCandidate } from './sde-failure';
 
 const sensitive = 'sensitive SQL, parameters, URL or payload';
 const dbFailure = (cause: Error) => new DrizzleQueryError('select $1', [sensitive], cause);
@@ -58,4 +58,10 @@ it.each([
   expect(classifySdeFailure(error)).toEqual({
     retryable: false, reason: 'SDE data validation or application failure',
   });
+});
+
+it('preserves safe validation diagnostics and excludes nested driver details', () => {
+  const check = 'manufacturing calculation for blueprint 300 (seed replay)';
+  const failure = new InvalidSdeCandidate(check, { cause: new Error(sensitive) });
+  expect(classifySdeFailure(failure)).toEqual({ retryable: false, reason: 'Invalid SDE candidate: ' + check });
 });
