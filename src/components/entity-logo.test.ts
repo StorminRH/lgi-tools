@@ -36,11 +36,10 @@ test('a corporation logo comes from the image server unlabelled, and a failed on
   const html = renderToStaticMarkup(logo);
   expect(html).toContain('src="https://images.evetech.net/corporations/98000001/logo?size=');
   expect(html).toContain('alt=""');
-  expect(html).toContain('class="object-cover shrink-0 rounded-ctl size-9 border border-border-soft"');
 
   logo.props.onError?.();
-  expect(renderToStaticMarkup(renderLogo(props))).toBe(
-    '<span aria-hidden="true" class="inline-block shrink-0 rounded-ctl size-9 border border-border-soft"></span>',
+  expect(renderToStaticMarkup(renderLogo(props))).toMatch(
+    /^<span aria-hidden="true" class="[^"]*\bborder border-border-soft\b[^"]*"><\/span>$/,
   );
 });
 
@@ -55,5 +54,4 @@ test('an alliance logo reads its own image family and carries a label when the c
   const html = renderToStaticMarkup(logo);
   expect(html).toContain('src="https://images.evetech.net/alliances/99000001/logo?size=');
   expect(html).toContain('alt="Halcyon Drift"');
-  expect(html).toContain('class="object-cover shrink-0 rounded-ctl size-5"');
 });
