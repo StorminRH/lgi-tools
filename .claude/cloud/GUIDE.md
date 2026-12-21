@@ -101,7 +101,7 @@ its cookie jar to `e2e/auth-storage.json`, which `curl -b` can reuse for
 authenticated route checks.
 
 Real EVE SSO uses `EVE_CLIENT_ID` and `EVE_CLIENT_SECRET` from the
-environment. The callback is `http://localhost:3000/api/auth/oauth2/callback/eve`,
+environment. The callback is `http://localhost:3000/api/auth/callback/eve`,
 which only a browser inside this container can complete.
 
 ## Hosted services

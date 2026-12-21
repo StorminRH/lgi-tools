@@ -186,13 +186,18 @@ export function notLinkedFailure(): AppFailure {
   return validationFailure('not_linked', 'Character not linked to your account');
 }
 
-export async function accountBelongsToUser(userId: string, characterId: number): Promise<boolean> {
+/** The Better Auth account row id for `characterId` on `userId`, or null when the user does not hold it. */
+export async function linkedAccountRowId(userId: string, characterId: number): Promise<string | null> {
   const [row] = await db
     .select({ id: account.id })
     .from(account)
     .where(userAccountMatch(userId, characterId))
     .limit(1);
-  return row != null;
+  return row?.id ?? null;
+}
+
+export async function accountBelongsToUser(userId: string, characterId: number): Promise<boolean> {
+  return (await linkedAccountRowId(userId, characterId)) !== null;
 }
 
 /**

@@ -145,7 +145,7 @@ async function post(
 
 async function callback(auth: Harness['auth'], state: string, cookie?: string): Promise<Response> {
   return auth.handler(
-    new Request(`${BASE}/oauth2/callback/eve?code=fake-code&state=${state}`, {
+    new Request(`${BASE}/callback/eve?code=fake-code&state=${state}`, {
       method: 'GET',
       headers: cookie ? { cookie } : {},
     }),
@@ -179,8 +179,8 @@ async function startLink(
 ): Promise<{ state: string; stateCookie: string }> {
   const res = await post(
     auth,
-    '/oauth2/link',
-    { providerId: 'eve', callbackURL: '/settings/characters', errorCallbackURL: '/settings/characters' },
+    '/link-social',
+    { provider: 'eve', callbackURL: '/settings/characters', errorCallbackURL: '/settings/characters' },
     sessionCookie,
   );
   expect(res.status).toBe(200);
@@ -196,7 +196,7 @@ async function startSignIn(
   auth: Harness['auth'],
   body: Record<string, unknown>,
 ): Promise<{ state: string; stateCookie: string }> {
-  const res = await post(auth, '/sign-in/oauth2', { providerId: 'eve', callbackURL: '/', ...body });
+  const res = await post(auth, '/sign-in/social', { provider: 'eve', callbackURL: '/', ...body });
   expect(res.status).toBe(200);
   const { url } = (await res.json()) as { url: string };
   const state = new URL(url).searchParams.get('state');
@@ -212,7 +212,7 @@ function accountRow(db: Harness['db'], accountId: string): AccountRow {
   return row as AccountRow;
 }
 
-describe('link-target rebind (Better Auth 1.6.x pipeline)', () => {
+describe('link-target rebind (Better Auth 1.7.x pipeline)', () => {
   it('(a) baseline: linking a character owned by another user is refused and writes no tokens', async () => {
     const { auth, db } = makeHarness({ rebindTo: null });
     const { sessionCookie } = await signUpUserB(auth);
