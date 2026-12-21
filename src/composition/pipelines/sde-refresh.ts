@@ -97,7 +97,7 @@ async function evaluateRelease(
   const force = rawOnly ? options.force : options.policy === 'force';
   const action = force ? 'import' : decide(state, manifest, complete);
   const result = { storedVersion: state.build, remoteVersion: manifest.build, manifest };
-  if (!force && state.blocked === manifest.fingerprint) {
+  if (complete && !force && state.blocked === manifest.fingerprint) {
     if (state.published !== manifest.release || state.status !== 'held') {
       await recordSdeState(db, publication(manifest, 'held'));
       options.onPublishedChange?.();

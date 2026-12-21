@@ -228,6 +228,19 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect((await refresh()).status).toBe('up-to-date');
   });
 
+  it('repairs an incomplete installation even when the available fingerprint is held', async () => {
+    await seedInstalled();
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    await refresh();
+    await rollbackSde(harness.db as PostgresJsDb);
+    expect((await refresh()).status).toBe('held');
+
+    mocks.hasSdeData.mockResolvedValueOnce(false);
+    expect((await refresh({ policy: 'if-incomplete' })).status).toBe('reingested');
+    expect(await readSdeState(harness.db)).toMatchObject({ blocked: '', installed: changed.release });
+    expect((await refresh()).status).toBe('up-to-date');
+  });
+
   it('resumes automatic updates on different content after rollback', async () => {
     await seedInstalled();
     mocks.getSdeManifest.mockResolvedValue(changed);
