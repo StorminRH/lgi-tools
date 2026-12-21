@@ -65,7 +65,7 @@ test('isIsoCalendarDate accepts only real YYYY-MM-DD calendar days', () => {
   expect(isIsoCalendarDate('2026-07-13T00:00:00Z')).toBe(false);
 });
 
-test('the UTC day helpers ignore the host time zone', () => {
+test('the UTC day helpers ignore the host time zone, ahead of UTC and behind it', () => {
   vi.stubEnv('TZ', 'Pacific/Kiritimati');
   try {
     const lateEvening = new Date('2026-07-11T23:00:00Z');
@@ -75,15 +75,9 @@ test('the UTC day helpers ignore the host time zone', () => {
     expect(isoDayNumber('2026-07-13')).toBe(20_647);
     expect(isUtcWeekend('2026-07-12')).toBe(true);
     expect(isUtcWeekend('2026-07-13')).toBe(false);
-  } finally {
-    vi.unstubAllEnvs();
-  }
-});
 
-test('weekends follow the UTC day behind UTC as well', () => {
-  // West of UTC, a UTC midnight is still the previous local day.
-  vi.stubEnv('TZ', 'Pacific/Honolulu');
-  try {
+    // West of UTC, a UTC midnight is still the previous local day.
+    vi.stubEnv('TZ', 'Pacific/Honolulu');
     expect(new Date('2026-07-13T00:00:00Z').getDay()).toBe(0);
     expect(isUtcWeekend('2026-07-13')).toBe(false);
     expect(isUtcWeekend('2026-07-11')).toBe(true);

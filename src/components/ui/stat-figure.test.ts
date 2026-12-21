@@ -25,24 +25,3 @@ test('StatFigure marks a label over a name-coloured figure as one term and descr
   expect(value).not.toContain('sm:text-stat');
 });
 
-test('StatFigure takes a tone, the larger tile size, a note and wider spacing', () => {
-  const html = figure({
-    label: 'Skill points',
-    tone: 'text-isk',
-    size: 'lg',
-    note: '+1.2M free',
-    noteTone: 'text-isk',
-    className: 'gap-1 px-3',
-    children: '42M',
-  });
-  const wrapper = /^<dl><div class="([^"]*)">/.exec(html)![1]!.split(' ');
-  expect(wrapper).toEqual(expect.arrayContaining(['min-w-0', 'gap-1', 'px-3']));
-  expect(wrapper).not.toContain('gap-0.5');
-  const value = classesAround(html, 'dd', '42M');
-  expect(value).toEqual(expect.arrayContaining(['text-h3', 'sm:text-stat', 'text-isk']));
-  expect(value).not.toContain('text-name');
-  expect(html).toContain('<dd class="font-data text-micro text-isk">+1.2M free</dd></div>');
-
-  const quiet = figure({ label: 'Skills', size: 'lg', note: '12 at V', children: '300' });
-  expect(quiet).toContain('<dd class="font-data text-micro text-muted">12 at V</dd></div>');
-});

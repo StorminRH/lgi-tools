@@ -101,7 +101,13 @@ function makeHarness({
             getUserInfo: async () => {
               if (rebindTo !== null) {
                 const state = (await getOAuthState()) as { link?: { userId: string } } | null;
-                if (state?.link) state.link.userId = rebindTo;
+                if (state?.link) {
+                  // The real merge rekeys the linker's sessions to the survivor before the
+                  // rebind (purge.ts merge rule), which Better Auth 1.7's live-session check needs.
+                  const linker = state.link.userId;
+                  for (const row of db.session) if (row.userId === linker) row.userId = rebindTo;
+                  state.link.userId = rebindTo;
+                }
               }
               return {
                 id: provenCharacter,
@@ -145,7 +151,7 @@ async function post(
 
 async function callback(auth: Harness['auth'], state: string, cookie?: string): Promise<Response> {
   return auth.handler(
-    new Request(`${BASE}/oauth2/callback/eve?code=fake-code&state=${state}`, {
+    new Request(`${BASE}/callback/eve?code=fake-code&state=${state}`, {
       method: 'GET',
       headers: cookie ? { cookie } : {},
     }),
@@ -179,8 +185,8 @@ async function startLink(
 ): Promise<{ state: string; stateCookie: string }> {
   const res = await post(
     auth,
-    '/oauth2/link',
-    { providerId: 'eve', callbackURL: '/settings/characters', errorCallbackURL: '/settings/characters' },
+    '/link-social',
+    { provider: 'eve', callbackURL: '/settings/characters', errorCallbackURL: '/settings/characters' },
     sessionCookie,
   );
   expect(res.status).toBe(200);
@@ -196,7 +202,7 @@ async function startSignIn(
   auth: Harness['auth'],
   body: Record<string, unknown>,
 ): Promise<{ state: string; stateCookie: string }> {
-  const res = await post(auth, '/sign-in/oauth2', { providerId: 'eve', callbackURL: '/', ...body });
+  const res = await post(auth, '/sign-in/social', { provider: 'eve', callbackURL: '/', ...body });
   expect(res.status).toBe(200);
   const { url } = (await res.json()) as { url: string };
   const state = new URL(url).searchParams.get('state');
@@ -212,7 +218,7 @@ function accountRow(db: Harness['db'], accountId: string): AccountRow {
   return row as AccountRow;
 }
 
-describe('link-target rebind (Better Auth 1.6.x pipeline)', () => {
+describe('link-target rebind (Better Auth 1.7.x pipeline)', () => {
   it('(a) baseline: linking a character owned by another user is refused and writes no tokens', async () => {
     const { auth, db } = makeHarness({ rebindTo: null });
     const { sessionCookie } = await signUpUserB(auth);
@@ -240,7 +246,8 @@ describe('link-target rebind (Better Auth 1.6.x pipeline)', () => {
       userId: 'user-a',
       accessToken: 'new-at',
       refreshToken: 'new-rt',
-      scope: 'scope-a',
+      // 1.7 unions the stored and newly granted scopes on a same-user relink.
+      scope: 'old-scope,scope-a',
     });
     expect(db.account.filter((a) => a.providerId === 'eve')).toHaveLength(1);
     expect(db.user.find((u) => u.id === 'user-a')?.name, 'updateUserInfoOnLink stays unset').toBe(

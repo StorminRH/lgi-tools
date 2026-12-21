@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { directClient, getDeletionClient } from '@/db';
 import {
+  countSessionsWaitingOn,
   createDbTestHarness,
   seedAccount,
   seedEveAccount as insertEveAccount,
@@ -302,6 +303,29 @@ describe.skipIf(!harness.reachable)('admin-user queries (real Postgres)', () => 
     if (survivor) expect(await getStoredActiveCharacterId(SOURCE_ID)).toBe(SURVIVOR_CHAR);
     else expect(await getUserById(SOURCE_ID)).toBeNull();
     expect(runners.runAfterCharacterLinkChanged).toHaveBeenCalledWith({ userId: SOURCE_ID, characterId: MOVED_CHAR });
+  });
+
+  it('waits for the merge user lock before touching either session during logout everywhere', async () => {
+    const expires = new Date(Date.now() + 60_000);
+    await seedSession('older', SOURCE_ID, expires);
+    await seedSession('linking', SOURCE_ID, expires);
+    let logout: Promise<number> | undefined;
+    try {
+      await harness.sql.begin(async (tx) => {
+        const [holder] = await tx<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid FROM "user" WHERE id = ${SOURCE_ID} FOR UPDATE
+        `;
+        logout = revokeUserSessions(SOURCE_ID);
+        await expect.poll(() => countSessionsWaitingOn(harness.sql, holder!.pid)).toBe(1);
+        // The merge can still take its initiating session first, then the other one.
+        await tx`SELECT id FROM session WHERE id = 'linking' FOR UPDATE NOWAIT`;
+        await tx`SELECT id FROM session WHERE id = 'older' FOR UPDATE NOWAIT`;
+      });
+    } finally {
+      await logout;
+    }
+    await expect(logout).resolves.toBe(2);
+    expect(await getActiveSessionCount(SOURCE_ID)).toBe(0);
   });
 
   it('counts only unexpired sessions and revokes the exact stored row count', async () => {

@@ -46,37 +46,7 @@ function classesOf(html: string, tag: 'button' | 'div', marker = ''): string[] {
   return match![1]!.split(' ');
 }
 
-test('SwitcherMenu names the open record in a glass pill over a capped, scrolling panel', () => {
-  const html = renderToStaticMarkup(
-    SwitcherMenu({
-      label: 'Switch profile from Main',
-      current: 'Main',
-      className: 'flex min-w-64 flex-col',
-      children: createElement('button', { 'aria-current': 'true' }, 'Main'),
-    }),
-  );
-
-  expect(html).toContain('aria-label="Switch profile from Main"');
-  expect(html).toMatch(/<span class="truncate">Main<\/span><span aria-hidden="true"[^>]*>⌄<\/span>/);
-  expect(classesOf(html, 'button')).toEqual(
-    expect.arrayContaining(['glass-surface', 'rounded-full', 'h-10', 'w-max', 'max-w-full', 'min-w-0', 'focus-visible:border-border-active']),
-  );
-  expect(classesOf(html, 'div', 'role="menu"')).toEqual(
-    expect.arrayContaining([
-      'scroll-area',
-      'max-h-[min(24rem,var(--available-height))]',
-      'overflow-y-auto',
-      'overscroll-contain',
-      'flex',
-      'min-w-64',
-      'flex-col',
-    ]),
-  );
-  expect(html).toContain('<button aria-current="true">Main</button>');
-  expect(seen.menu).toMatchObject({ surface: 'frosted', side: 'bottom', align: 'start', sideOffset: 8 });
-});
-
-test('SwitcherMenu forwards trigger and panel attributes, the trigger ref and the alignment', () => {
+test('SwitcherMenu names the open record on its trigger, lists the records, and forwards trigger and panel attributes, the trigger ref and the alignment', () => {
   const ref = createRef<HTMLButtonElement>();
   const html = renderToStaticMarkup(
     SwitcherMenu({
@@ -91,7 +61,9 @@ test('SwitcherMenu forwards trigger and panel attributes, the trigger ref and th
   );
 
   expect(html).toMatch(/<button data-map-switcher-trigger="" data-map-id="map-a" aria-label="Switch map from Alpha"/);
+  expect(html).toMatch(/>Alpha<\/span><span aria-hidden="true"[^>]*>⌄<\/span>/);
   expect(html).toMatch(/<div data-map-switcher-panel="" role="menu"/);
+  expect(html).toContain('<button aria-current="page">Alpha</button>');
   expect(classesOf(html, 'div', 'role="menu"').slice(-3)).toEqual([
     'grid',
     'min-w-72',

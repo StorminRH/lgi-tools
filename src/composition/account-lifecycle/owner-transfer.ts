@@ -46,15 +46,18 @@ async function mergeProvenCharacter(
   decision: Extract<ProofDecision, { kind: 'merge' }>,
   observed: ObservedAccount,
 ): Promise<ProofOutcome> {
+  if (!proof.linkingSessionId) return { kind: 'invalid-link' };
   if (decision.backfill && !await backfillOwnerHash(observed, proof.ownerHash)) return NONE;
   try {
     const result = await mergeUsers({
       linkingUserId: decision.linkingUserId,
+      linkingSessionId: proof.linkingSessionId,
       otherUserId: decision.otherUserId,
       provenCharacterId: proof.characterId,
       jwtOwnerHash: proof.ownerHash,
     });
     if (result.kind === 'noop') {
+      if (result.reason === 'invalid-link') return { kind: 'invalid-link' };
       console.warn('[auth] account merge converged without changes', result.reason);
       return NONE;
     }

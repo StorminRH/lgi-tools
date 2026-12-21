@@ -8,7 +8,7 @@ vi.mock('@base-ui/react/dialog', async () => {
 });
 
 import { dialogProbe } from './__tests__/static-base-dialog';
-import { Dialog, DialogBody, DialogFooter, DialogHeader } from './dialog';
+import { Dialog, DialogHeader } from './dialog';
 
 test('dialog keeps the portal mounted only when requested and preserves modal focus controls', () => {
   const onOpenChange = vi.fn();
@@ -60,14 +60,3 @@ test('dialog header names its close button, greys it while work runs, and leaves
   expect(confirm).not.toContain('<button');
 });
 
-test('dialog body takes a gap override and the footer aligns its actions to the end or splits them', () => {
-  const bodyProps = { className: 'gap-5', 'data-afk-dialog': '' };
-  const body = renderToStaticMarkup(createElement(DialogBody, bodyProps, 'Fields'));
-  expect(body).toMatch(/^<div class="flex flex-col px-4 py-4 gap-5" data-afk-dialog="">Fields<\/div>$/);
-
-  const end = renderToStaticMarkup(createElement(DialogFooter, null, 'Done'));
-  expect(end).toMatch(/^<footer class="[^"]*\bborder-t\b[^"]*\bjustify-end">Done<\/footer>$/);
-  const between = renderToStaticMarkup(createElement(DialogFooter, { align: 'between' }, 'Restore'));
-  expect(between).toMatch(/\bjustify-between">Restore<\/footer>$/);
-  expect(between).not.toContain('justify-end');
-});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readOwnerHashClaim, withOwnerHashFromToken } from './owner-hash-claim';
+import { readOwnerHashClaim, withCurrentEveGrant, withOwnerHashFromToken } from './owner-hash-claim';
 
 const jwtWith = (payload: unknown): string =>
   `eyJhbGciOiJSUzI1NiJ9.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.sig`;
@@ -19,6 +19,16 @@ describe('readOwnerHashClaim', () => {
     expect(readOwnerHashClaim(null)).toBeNull();
     expect(readOwnerHashClaim(undefined)).toBeNull();
   });
+});
+
+it('replaces stale scopes only when writing fresh EVE credentials', () => {
+  const acct = { providerId: 'eve', scope: 'retired' };
+  const accessToken = jwtWith({ scp: 'one two one' });
+  expect(withCurrentEveGrant({ ...acct, accessToken }).scope).toBe('one,two');
+  expect(withCurrentEveGrant({ ...acct, accessToken: jwtWith({}) }).scope).toBe('');
+  expect(withCurrentEveGrant(acct)).toBe(acct);
+  expect(withCurrentEveGrant({ ...acct, accessToken: 'v1:iv:tag:ciphertext' }).scope).toBe('retired');
+  expect(withCurrentEveGrant({ ...acct, accessToken, providerId: 'other' }).scope).toBe('retired');
 });
 
 describe('withOwnerHashFromToken', () => {

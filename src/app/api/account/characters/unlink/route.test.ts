@@ -12,6 +12,7 @@ const SESSION = sessionFixture();
 const getSessionMock = vi.fn<() => Promise<BetterAuthSession | null>>();
 const unlinkAccountMock = vi.fn();
 const listLinkedCharactersMock = vi.fn();
+const linkedAccountRowIdMock = vi.fn<(userId: string, characterId: number) => Promise<string | null>>();
 const reconcileAfterCharacterRemovalMock = vi.fn();
 const emitUsageEventMock = vi.fn();
 const enqueueAffectedMapAccessChangesMock = vi.fn();
@@ -37,6 +38,7 @@ vi.mock('@/composition/auth', () => ({
 vi.mock('@/platform/auth/linked-characters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/platform/auth/linked-characters')>()),
   listLinkedCharacters: (u: string) => listLinkedCharactersMock(u),
+  linkedAccountRowId: (u: string, c: number) => linkedAccountRowIdMock(u, c),
 }));
 
 vi.mock('@/platform/auth/account-purge', () => ({
@@ -95,6 +97,7 @@ describe('POST /api/account/characters/unlink', () => {
     getSessionMock.mockReset();
     unlinkAccountMock.mockReset();
     listLinkedCharactersMock.mockReset();
+    linkedAccountRowIdMock.mockReset().mockImplementation(async (_u, c) => `account-row-${c}`);
     reconcileAfterCharacterRemovalMock.mockReset().mockResolvedValue({ accountEmptied: false });
     emitUsageEventMock.mockReset();
     emitCostMetricMock.mockReset();
@@ -146,7 +149,7 @@ describe('POST /api/account/characters/unlink', () => {
     expect(eraseNetWorthHistoryMock).toHaveBeenCalledWith('eve-user-1', 100);
     expect(locationOf(res)).toBe('http://localhost:3000/settings/characters');
     expect(unlinkAccountMock).toHaveBeenCalledWith({
-      body: { providerId: 'eve', accountId: '100' },
+      body: { accountId: 'account-row-100' },
       headers: expect.any(Headers),
     });
     expect(revokeUserMapClaimsMock).toHaveBeenCalledWith('eve-user-1', []);
@@ -175,6 +178,19 @@ describe('POST /api/account/characters/unlink', () => {
       metadata: { userId: 'eve-user-1', unlinkedCharacterId: 100 },
     });
     expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([{ outcome: 'succeeded', code: 'ok' }]);
+  });
+
+  it('skips the Better Auth unlink and its usage event when the account row is already gone', async () => {
+    getSessionMock.mockResolvedValue(SESSION);
+    listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
+    linkedAccountRowIdMock.mockResolvedValue(null);
+
+    const res = await POST(postForm(ROUTE, { characterId: '100' }));
+    expect(res.status).toBe(303);
+    expect(locationOf(res)).toBe('http://localhost:3000/settings/characters');
+    expect(linkedAccountRowIdMock).toHaveBeenCalledWith('eve-user-1', 100);
+    expect(unlinkAccountMock).not.toHaveBeenCalled();
+    expect(emitUsageEventMock).not.toHaveBeenCalled();
   });
 
   it('finishes identity and location cleanup before reporting a history-erasure failure', async () => {

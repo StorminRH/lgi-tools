@@ -62,7 +62,7 @@ describe('POST /api/auth/[...all]', () => {
     });
 
     const response = await POST(
-      new Request('http://localhost:3000/api/auth/sign-in/oauth2', {
+      new Request('http://localhost:3000/api/auth/sign-in/social', {
         method: 'POST',
       }),
     );
@@ -130,7 +130,7 @@ describe('GET /api/auth/[...all]', () => {
   it('returns the Better Auth response untouched when the callback merged nothing', async () => {
     const response = new Response(null, { status: 302, headers: { location: '/settings/characters' } });
     betterAuthGetMock.mockResolvedValue(response);
-    await expect(GET(new Request('http://localhost:3000/api/auth/oauth2/callback/eve'))).resolves.toBe(response);
+    await expect(GET(new Request('http://localhost:3000/api/auth/callback/eve'))).resolves.toBe(response);
     expect(afterMock).not.toHaveBeenCalled();
   });
 
@@ -141,7 +141,7 @@ describe('GET /api/auth/[...all]', () => {
     betterAuthGetMock.mockResolvedValue(new Response(null, { status: 302, headers }));
 
     const response = await GET(
-      new Request('http://localhost:3000/api/auth/oauth2/callback/eve', {
+      new Request('http://localhost:3000/api/auth/callback/eve', {
         headers: { cookie: 'better-auth.session_data.0=x; better-auth.session_token=t' },
       }),
     );

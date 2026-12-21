@@ -59,6 +59,7 @@ const fakeDatabase = chain as unknown as PostgresJsDb;
 
 const request: MergeRequest = {
   linkingUserId: 'linker',
+  linkingSessionId: 'link-session',
   otherUserId: 'other',
   provenCharacterId: 100,
   jwtOwnerHash: 'owner-one',
@@ -109,6 +110,7 @@ describe('mergeUsers', () => {
     state.results = [
       [linker, { ...other, role: 'USER' as const }],
       [{ userId: 'other', ownerHash: 'owner-one' }],
+      [{ expiresAt: new Date(Date.now() + 60_000) }],
       [],
       undefined,
       undefined,
@@ -122,6 +124,7 @@ describe('mergeUsers', () => {
     state.results = [
       [{ ...linker, role: 'ADMIN' as const }, { ...other, role: 'USER' as const }],
       [{ userId: 'other', ownerHash: 'owner-one' }],
+      [{ expiresAt: new Date(Date.now() + 60_000) }],
       [],
       undefined,
       undefined,

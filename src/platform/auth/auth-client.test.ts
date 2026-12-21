@@ -33,8 +33,8 @@ describe('authClient OAuth failures', () => {
     );
 
     const { authClient } = await import('./auth-client');
-    const result = await authClient.signIn.oauth2({
-      providerId: 'eve',
+    const result = await authClient.signIn.social({
+      provider: 'eve',
       callbackURL: '/',
     });
 

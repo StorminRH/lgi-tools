@@ -14,8 +14,8 @@ const stayOnPage = (): void => {};
  * (`?error=account_not_linked`).
  */
 export function startEveSignIn(callbackURL = '/'): void {
-  void authClient.signIn.oauth2({
-    providerId: EVE_PROVIDER_ID,
+  void authClient.signIn.social({
+    provider: EVE_PROVIDER_ID,
     callbackURL,
     errorCallbackURL: '/',
   }).catch(stayOnPage);
@@ -23,8 +23,8 @@ export function startEveSignIn(callbackURL = '/'): void {
 
 /** Link another EVE character, returning to `callbackURL` whether or not it succeeds. */
 export function startCharacterLink(callbackURL = '/settings/characters'): void {
-  void authClient.oauth2.link({
-    providerId: EVE_PROVIDER_ID,
+  void authClient.linkSocial({
+    provider: EVE_PROVIDER_ID,
     callbackURL,
     errorCallbackURL: callbackURL,
   }).catch(stayOnPage);
