@@ -110,6 +110,21 @@ describe.skipIf(!harness.reachable)('cron reads agree with the per-figure querie
     expect(runs).toHaveLength(4);
   });
 
+  it('does not count a manual cache expiry as a new SDE check', async () => {
+    const lastSde = async () => (await getLastCronRuns()).find(run => run.action === 'cron_sde');
+    const previous = await lastSde();
+    const outcomes = await getCronOutcomes(RANGE);
+    const [expiry] = await harness.db.insert(usageLogs).values({
+      action: 'cron_sde', timestamp: at(160), metadata: { outcome: 'cache-only' },
+    }).returning({ id: usageLogs.id });
+    try {
+      expect(await lastSde()).toEqual(previous);
+      expect((await getCronOutcomes(RANGE)).cron_sde).toEqual(outcomes.cron_sde);
+    } finally {
+      await harness.sql`DELETE FROM usage_logs WHERE id = ${expiry!.id}`;
+    }
+  });
+
   it('matches the fallback rate and refresh volume', async () => {
     const days = await getPriceRefreshDays(RANGE);
     const range = [RANGE.from.toISOString(), RANGE.to.toISOString()];
