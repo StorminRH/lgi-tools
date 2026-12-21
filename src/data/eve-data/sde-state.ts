@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { AnyPgDb } from '@/lib/db-types';
 import {
-  SDE_EVALUATED_RELEASE, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
+  SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
   SDE_META_KEY_LATEST_PUBLISHED, SDE_META_KEY_VERSION, SDE_PUBLISHED_RELEASE, SDE_STATUS,
 } from './constants';
 import type { SdeManifest } from './http-manifest';
@@ -42,7 +42,6 @@ export async function readSdeState(db: AnyPgDb) {
     build: meta.get(SDE_META_KEY_VERSION) ?? null,
     installed: meta.get(SDE_INSTALLED_RELEASE),
     fingerprint: meta.get(SDE_META_KEY_FINGERPRINT),
-    evaluated: meta.get(SDE_EVALUATED_RELEASE),
     published: meta.get(SDE_PUBLISHED_RELEASE),
     latest: meta.get(SDE_META_KEY_LATEST_PUBLISHED),
     status: meta.get(SDE_STATUS),

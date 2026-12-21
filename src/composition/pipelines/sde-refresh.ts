@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises';
 import type { SdePipelineSummary } from '@/data/eve-data/api-contract';
 import {
-  SDE_EVALUATED_RELEASE, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
+  SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
   SDE_META_KEY_VERSION, SDE_STATUS,
 } from '@/data/eve-data/constants';
 import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
@@ -36,8 +36,7 @@ type State = Awaited<ReturnType<typeof readSdeState>>;
 function decide(state: State, manifest: SdeManifest, complete: boolean, options: RefreshOptions) {
   if (options.force || !complete || !state.build || !state.installed || !state.fingerprint) return 'import';
   if (state.fingerprint !== manifest.fingerprint) return options.bootstrap ? 'deferred' : 'import';
-  if (state.evaluated !== manifest.release || state.status !== 'current' ||
-      state.published !== manifest.release || state.latest !== manifest.build) return 'acknowledged';
+  if (state.status !== 'current' || state.published !== manifest.release) return 'acknowledged';
   return 'up-to-date';
 }
 
@@ -58,7 +57,7 @@ async function install(
         [SDE_INSTALLED_RELEASE]: manifest?.release ?? 'zip',
         [SDE_META_KEY_FINGERPRINT]: manifest?.fingerprint ?? '',
         ...(manifest
-          ? { ...publication(manifest, 'current'), [SDE_EVALUATED_RELEASE]: manifest.release }
+          ? publication(manifest, 'current')
           : { [SDE_STATUS]: 'unverified' }),
       });
       return { summary, ingest, remoteVersion: files.build };
@@ -81,10 +80,7 @@ async function evaluateRelease(
   const result = { storedVersion: state.build, remoteVersion: manifest.build, manifest };
   if (status === 'up-to-date') return { ...result, status };
   if (status === 'acknowledged') {
-    await recordSdeState(db, {
-      ...publication(manifest, 'current'),
-      [SDE_EVALUATED_RELEASE]: manifest.release,
-    });
+    await recordSdeState(db, publication(manifest, 'current'));
     // A withdrawal can clear an earlier pending/failed announcement.
     if (state.status !== 'current') options.onPublishedChange?.();
     return { ...result, status };

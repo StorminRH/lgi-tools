@@ -267,7 +267,7 @@ describe.skipIf(!harness.reachable)('universe asset database reads', () => {
 it.skipIf(!harness.reachable)('versions immutable assets by installed release even when the build repeats', async () => {
   await harness.db.insert(eveDataMeta).values([
     { key: 'sde_installed_release', value: '20261217T111834Z' },
-    { key: 'sde_evaluated_release', value: '20261218T111834Z' },
+    { key: 'sde_published_release', value: '20261218T111834Z' },
   ]);
   const version = '3444265+20261217T111834Z+u5';
   expect((await readSystemDirectory(harness.db)).version).toBe(version);

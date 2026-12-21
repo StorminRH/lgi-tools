@@ -34,7 +34,7 @@ ORDER BY key;
 
 - `sde_version` and its timestamp describe the installed build and last successful import.
 - `sde_installed_release` and `sde_table_fingerprint` describe the actual table set. Immutable universe URLs incorporate the installed release and format suffix. Legacy installations keep their build-only URLs until import.
-- `sde_evaluated_release` tracks successful imports and acknowledgments. `sde_published_release` and `sde_latest_published` track the latest observed release and build. `sde_status` distinguishes current, pending, failed and unverified data.
+- `sde_published_release` identifies the last observed release. A `current` status means that release was imported or acknowledged. Pending and failed attempts leave the installed identity intact. ZIP recovery sets `unverified`. The accompanying `sde_latest_published` build is for display only.
 
 ## Recovery and verification
 

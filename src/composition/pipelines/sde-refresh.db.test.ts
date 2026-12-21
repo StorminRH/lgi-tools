@@ -98,7 +98,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     await recordSdeState(harness.db, { [SDE_META_KEY_VERSION]: initial.build });
     expect((await refresh({ bootstrap: true })).status).toBe('reingested');
     expect(await readSdeState(harness.db)).toMatchObject({
-      build: initial.build, installed: initial.release, evaluated: initial.release,
+      build: initial.build, installed: initial.release,
       fingerprint: initial.fingerprint, status: 'current',
     });
     expect(mocks.downloadSdeJsonl).toHaveBeenCalledWith(initial);
@@ -112,7 +112,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect((await refresh()).status).toBe('up-to-date');
     expect(await meta(SDE_META_KEY_VERSION)).toEqual(before);
     expect(await readSdeState(harness.db)).toMatchObject({
-      installed: initial.release, evaluated: equivalent.release, latest: equivalent.build,
+      installed: initial.release, latest: equivalent.build,
       published: equivalent.release, status: 'current',
     });
     expect(mocks.downloadSdeJsonl).not.toHaveBeenCalled();
@@ -125,14 +125,14 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect((await refresh({ bootstrap: true })).status).toBe('deferred');
     expect(mocks.downloadSdeJsonl).not.toHaveBeenCalled();
     expect(await readSdeState(harness.db)).toMatchObject({
-      installed: initial.release, evaluated: initial.release, status: 'pending', published: changed.release,
+      installed: initial.release, status: 'pending', published: changed.release,
     });
 
     expect((await refresh()).status).toBe('reingested');
     expect(mocks.runSdePipeline).toHaveBeenCalledOnce();
     expect(Object.keys(mocks.runSdePipeline.mock.calls[0]![1])).toEqual(SDE_JSONL_NAMES);
     expect(await readSdeState(harness.db)).toMatchObject({
-      installed: changed.release, fingerprint: changed.fingerprint, evaluated: changed.release, status: 'current',
+      installed: changed.release, fingerprint: changed.fingerprint, status: 'current',
     });
   });
 
@@ -148,7 +148,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     await expect(refresh()).rejects.toThrow('tree rebuild failed');
     expect((await meta(SDE_META_KEY_TREE_HASH))?.value).toBe('old');
     expect(await readSdeState(harness.db)).toMatchObject({
-      installed: initial.release, fingerprint: initial.fingerprint, evaluated: initial.release,
+      installed: initial.release, fingerprint: initial.fingerprint,
       status: 'failed', published: changed.release,
     });
     expect((await refresh()).status).toBe('reingested');
@@ -166,7 +166,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect(mocks.onPublishedChange).toHaveBeenCalledOnce();
     expect(mocks.downloadSdeJsonl).not.toHaveBeenCalled();
     expect(await readSdeState(harness.db)).toMatchObject({
-      status: 'current', published: initial.release, installed: initial.release, evaluated: initial.release,
+      status: 'current', published: initial.release, installed: initial.release,
     });
   });
 
@@ -196,7 +196,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect(mocks.downloadSdeJsonl.mock.calls).toEqual([[initial], [changed]]);
     expect(mocks.runSdePipeline).toHaveBeenCalledOnce();
     expect(mocks.runSdePipeline.mock.calls[0]![1].types).toBe(changed.tables.types.url);
-    expect(await readSdeState(harness.db)).toMatchObject({ evaluated: changed.release, installed: changed.release });
+    expect(await readSdeState(harness.db)).toMatchObject({ published: changed.release, installed: changed.release });
   });
 
   it('stops after a second expiry and leaves the previous installation intact', async () => {
