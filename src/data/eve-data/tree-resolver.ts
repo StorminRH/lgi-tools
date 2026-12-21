@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
+import type { AnyPgDb } from '@/lib/db-types';
 import { readEnv } from '@/lib/env';
 import {
   INDUSTRY_ACTIVITY_NAMES,
@@ -331,7 +331,7 @@ type ResolvePlan = {
  * frame so they can be collected before the long insert loop runs.
  */
 async function planResolve(
-  db: PostgresJsDb,
+  db: AnyPgDb,
   gate: { forceRebuild: boolean; hashBefore: string | null },
 ): Promise<ResolvePlan> {
   const rows = await readResolverInputs(db);
@@ -348,7 +348,7 @@ async function planResolve(
   };
 }
 
-async function hasResolvedTrees(db: PostgresJsDb): Promise<boolean> {
+async function hasResolvedTrees(db: AnyPgDb): Promise<boolean> {
   const [row] = await db.execute<{ exists: boolean }>(
     sql`SELECT EXISTS (SELECT 1 FROM ${blueprintTrees}) AS exists`,
   );
@@ -391,7 +391,7 @@ export function assertNoResolverCycles(stats: { cycleWarnings: string[] }): void
   }
 }
 
-export async function resolveAllTrees(db: PostgresJsDb): Promise<ResolveSummary> {
+export async function resolveAllTrees(db: AnyPgDb): Promise<ResolveSummary> {
   const start = Date.now();
   const forceRebuild = readEnv('LGI_FORCE_TREE_REBUILD') === '1';
 

@@ -9,10 +9,8 @@ import {
   parseSdeSeedArgs,
   parseSdeSeedPgTarget,
   prepareSdeSeedRun,
-  resolveSdeSeedAction,
   sdeSeedAnalyzeSql,
   sdeSeedDumpFileName,
-  sdeSeedDumpPath,
 } from './sde-seed-cache';
 
 const CONTENTS = Object.fromEntries(
@@ -98,83 +96,32 @@ describe('hashSdeSeedSources', () => {
   });
 });
 
-describe('sdeSeedDumpPath', () => {
-  it('names the dump by CCP version and source hash', () => {
-    expect(sdeSeedDumpFileName('3473160', 'abc123def456')).toBe(
-      'sde-3473160-abc123def456.dump',
-    );
-    expect(sdeSeedDumpPath('/mnt/sde-cache', '3473160', 'abc123def456')).toBe(
-      '/mnt/sde-cache/sde-3473160-abc123def456.dump',
-    );
-  });
-});
-
-describe('resolveSdeSeedAction', () => {
-  const hit = {
-    cacheDir: '/mnt/sde-cache',
-    remoteVersion: '3473160',
-    dumpExists: true,
-    forceIngest: false,
+describe('prepareSdeSeedRun', () => {
+  const sourceHash = hashSdeSeedSources(CONTENTS);
+  const fingerprint = 'c'.repeat(64);
+  const cacheDir = '/mnt/sde-cache';
+  const dumpPath = `${cacheDir}/sde-${fingerprint}-${sourceHash}.dump`;
+  const input = {
+    argv: ['--cache-dir', cacheDir],
+    cacheDirEnv: undefined,
+    sourceContents: CONTENTS,
+    fingerprint,
+    dumpExists: (path: string) => path === dumpPath,
   };
 
-  it('restores only when a versioned dump is present', () => {
-    expect(resolveSdeSeedAction(hit)).toBe('restore');
+  it('restores only the dump of the same required tables and import code', () => {
+    expect(sdeSeedDumpFileName(fingerprint, sourceHash)).toBe(`sde-${fingerprint}-${sourceHash}.dump`);
+    expect(prepareSdeSeedRun(input)).toEqual({ action: 'restore', cacheDir, sourceHash });
   });
 
   it.each([
-    { name: 'no cache dir', patch: { cacheDir: null } },
-    { name: 'unreachable manifest', patch: { remoteVersion: null } },
-    { name: 'cache miss', patch: { dumpExists: false } },
-    { name: 'forced ingest', patch: { forceIngest: true } },
+    { name: 'new required tables under the same CCP build', patch: { fingerprint: 'a'.repeat(64) } },
+    { name: 'new parser', patch: { sourceContents: { ...CONTENTS, 'src/data/eve-data/http-normalize.ts': 'v2' } } },
+    { name: 'no cache dir', patch: { argv: [] } },
+    { name: 'cache miss', patch: { dumpExists: () => false } },
+    { name: 'forced ingest', patch: { argv: [...input.argv, '--force'] } },
   ])('ingests on $name', ({ patch }) => {
-    expect(resolveSdeSeedAction({ ...hit, ...patch })).toBe('ingest');
-  });
-});
-
-describe('prepareSdeSeedRun', () => {
-  const sourceHash = hashSdeSeedSources(CONTENTS);
-  const dumpPath = sdeSeedDumpPath('/mnt/sde-cache', '3473160', sourceHash);
-
-  it('restores when the versioned dump exists', () => {
-    const seen: string[] = [];
-    const prepared = prepareSdeSeedRun({
-      argv: ['--cache-dir', '/mnt/sde-cache'],
-      cacheDirEnv: undefined,
-      sourceContents: CONTENTS,
-      remoteVersion: '3473160',
-      dumpExists: (path) => {
-        seen.push(path);
-        return path === dumpPath;
-      },
-    });
-    expect(seen).toEqual([dumpPath]);
-    expect(prepared).toEqual({
-      action: 'restore',
-      cacheDir: '/mnt/sde-cache',
-      remoteVersion: '3473160',
-      sourceHash,
-    });
-  });
-
-  it('ingests on a cache miss or when --force is set', () => {
-    expect(
-      prepareSdeSeedRun({
-        argv: ['--cache-dir', '/mnt/sde-cache'],
-        cacheDirEnv: undefined,
-        sourceContents: CONTENTS,
-        remoteVersion: '3473160',
-        dumpExists: () => false,
-      }).action,
-    ).toBe('ingest');
-    expect(
-      prepareSdeSeedRun({
-        argv: ['--cache-dir', '/mnt/sde-cache', '--force'],
-        cacheDirEnv: undefined,
-        sourceContents: CONTENTS,
-        remoteVersion: '3473160',
-        dumpExists: () => true,
-      }).action,
-    ).toBe('ingest');
+    expect(prepareSdeSeedRun({ ...input, ...patch }).action).toBe('ingest');
   });
 });
 

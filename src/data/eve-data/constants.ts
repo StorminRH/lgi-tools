@@ -119,3 +119,10 @@ export const SDE_CAPITAL_SHIPYARD_TYPE_ID = 35881;
 export const SDE_CACHE_TAG = 'sde';
 /** The cached SDE version read alone; the cron revalidates it when it sees a newer build. */
 export const SDE_VERSION_CACHE_TAG = 'sde-version';
+
+// sde_version and its updated_at remain the installed build and last import time.
+export const SDE_META_KEY_FINGERPRINT = 'sde_table_fingerprint';
+export const SDE_INSTALLED_RELEASE = 'sde_installed_release';
+export const SDE_EVALUATED_RELEASE = 'sde_evaluated_release';
+export const SDE_PUBLISHED_RELEASE = 'sde_published_release';
+export const SDE_STATUS = 'sde_status';

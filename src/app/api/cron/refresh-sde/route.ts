@@ -2,25 +2,13 @@ import type { CronRefreshSdeResponse } from '@/data/eve-data/api-contract';
 import { defineCronRoute } from '@/composition/pipelines/cron-gate';
 import { refreshSdeDeclaration } from './declaration';
 
-type SdePreLockState = Parameters<typeof refreshSdeDeclaration.work>[1];
-
 /**
- * Scheduled at the end of CCP's daily downtime, six minutes before the
- * daily batch so types a new build seeds get priced the same day.
- * Vercel dispatches GET with
- * `Authorization: Bearer ${CRON_SECRET}`.
- *
- * On drift (stored sde_version != CCP's current build number),
- * acquires the SDE advisory lock and runs the full pipeline inline:
- * JSONL ingest → tree resolver → tracked-types seeding.
- *
- * No-drift path returns in \<2s — just a GET of CCP's SDE manifest and
- * a meta lookup.
+ * Runs at the end of CCP's daily downtime, six minutes before the daily
+ * batch. Evaluate the current manifest under the SDE advisory lock so a
+ * concurrent import cannot make the decision stale.
  */
 export const maxDuration = 300;
 
 // authz: cron
 // input: none
-export const GET = defineCronRoute<CronRefreshSdeResponse, SdePreLockState>(
-  refreshSdeDeclaration,
-);
+export const GET = defineCronRoute<CronRefreshSdeResponse>(refreshSdeDeclaration);

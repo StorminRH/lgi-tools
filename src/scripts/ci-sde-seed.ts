@@ -7,13 +7,11 @@ import { promisify } from 'node:util';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { readEnv, requireEnv } from '@/lib/env';
-import { SDE_META_KEY_VERSION } from '../data/eve-data/constants';
-import { getSdeMetaValue } from '../data/eve-data/meta';
-import { getRemoteSdeVersion } from '../data/eve-data/source';
+import { refreshSde } from '@/composition/pipelines/sde-refresh';
+import { getSdeManifest } from '@/data/eve-data/http-manifest';
 import type { PostgresJsDb } from '@/lib/db-types';
 import { createScriptClient, runScript } from './script-runtime';
-import { hasCompleteSdeData } from './sde-bootstrap';
-import { ingestAndStampSdeVersion, readSdeSentinelCounts } from './sde-ingest-io';
+import { seedMatchesManifest } from './sde-ingest-io';
 import {
   SDE_SEED_SOURCE_FILES,
   type DockerPgCommand,
@@ -46,34 +44,13 @@ async function runDockerPg(command: DockerPgCommand): Promise<void> {
   });
 }
 
-async function seedLooksComplete(
-  db: PostgresJsDb,
-  expectedVersion: string | null,
-): Promise<boolean> {
-  const counts = await readSdeSentinelCounts(db);
-  if (!hasCompleteSdeData(counts)) return false;
-  if (expectedVersion === null) return true;
-  const stored = await getSdeMetaValue(db, SDE_META_KEY_VERSION);
-  return stored === expectedVersion;
-}
-
-async function ingestFromCcp(
-  db: PostgresJsDb,
-  remoteVersion: string | null,
-): Promise<string> {
-  const { summary, sdeVersion } = await ingestAndStampSdeVersion(db, { remoteVersion });
-  console.log('SDE ingest complete.');
-  console.log(JSON.stringify({ ...summary, sdeVersion }, null, 2));
-  return sdeVersion;
-}
-
 async function writeDump(
   cacheDir: string,
-  version: string,
+  fingerprint: string,
   sourceHash: string,
   target: SdeSeedPgTarget,
 ): Promise<void> {
-  const fileName = sdeSeedDumpFileName(version, sourceHash);
+  const fileName = sdeSeedDumpFileName(fingerprint, sourceHash);
   const tmpName = `${fileName}.tmp`;
   const finalPath = join(cacheDir, fileName);
   const tmpHostPath = join(cacheDir, tmpName);
@@ -88,82 +65,51 @@ async function writeDump(
   }
 }
 
-async function restoreDump(
-  cacheDir: string,
-  dumpFileName: string,
-  target: SdeSeedPgTarget,
-  db: PostgresJsDb,
-): Promise<void> {
-  await runDockerPg(buildSdeRestoreDockerCommand(cacheDir, dumpFileName, target));
-  await db.execute(sql.raw(sdeSeedAnalyzeSql()));
-}
-
-async function restoreOrIngest(
+async function tryRestore(
   db: PostgresJsDb,
   cacheDir: string,
-  remoteVersion: string,
+  fingerprint: string,
   sourceHash: string,
   target: SdeSeedPgTarget,
-): Promise<void> {
-  const dumpFileName = sdeSeedDumpFileName(remoteVersion, sourceHash);
+): Promise<boolean> {
+  const fileName = sdeSeedDumpFileName(fingerprint, sourceHash);
   try {
-    await restoreDump(cacheDir, dumpFileName, target, db);
-    if (await seedLooksComplete(db, remoteVersion)) {
-      console.log(`SDE seed restored (${dumpFileName}).`);
-      return;
+    await runDockerPg(buildSdeRestoreDockerCommand(cacheDir, fileName, target));
+    await db.execute(sql.raw(sdeSeedAnalyzeSql()));
+    if (await seedMatchesManifest(db, fingerprint)) {
+      console.log(`SDE seed restored (${fileName}).`);
+      return true;
     }
-    console.warn('SDE seed restore was incomplete; ingesting from CCP.');
+    console.warn('Incomplete or mismatched SDE seed. Ingesting from CCP.');
   } catch (err) {
-    console.warn('SDE seed restore failed; ingesting from CCP:', err);
+    console.warn('SDE seed restore failed. Ingesting from CCP.', err);
   }
-  const version = await ingestFromCcp(db, remoteVersion);
-  await writeDump(cacheDir, version, sourceHash, target);
-}
-
-async function ingestAndMaybeDump(
-  db: PostgresJsDb,
-  cacheDir: string | null,
-  remoteVersion: string | null,
-  sourceHash: string,
-  target: SdeSeedPgTarget,
-): Promise<void> {
-  const version = await ingestFromCcp(db, remoteVersion);
-  if (cacheDir) await writeDump(cacheDir, version, sourceHash, target);
+  return false;
 }
 
 async function main(): Promise<void> {
-  const prepared = prepareSdeSeedRun({
+  const manifest = await getSdeManifest();
+  const { action, cacheDir, sourceHash } = prepareSdeSeedRun({
     argv: process.argv.slice(2),
     cacheDirEnv: readEnv('SDE_SEED_CACHE_DIR'),
     sourceContents: await readSeedSourceContents(),
-    remoteVersion: await getRemoteSdeVersion(),
+    fingerprint: manifest.fingerprint,
     dumpExists: existsSync,
   });
   const db = drizzle(client);
   const target = parseSdeSeedPgTarget(databaseUrl);
-  switch (prepared.action) {
-    case 'restore':
-      await restoreOrIngest(
-        db,
-        prepared.cacheDir,
-        prepared.remoteVersion,
-        prepared.sourceHash,
-        target,
-      );
-      return;
-    case 'ingest':
-      await ingestAndMaybeDump(
-        db,
-        prepared.cacheDir,
-        prepared.remoteVersion,
-        prepared.sourceHash,
-        target,
-      );
-      return;
-    default: {
-      const exhaustive: never = prepared;
-      throw new Error(`Unhandled SDE seed action: ${String(exhaustive)}`);
-    }
+  const restored = action === 'restore' && await tryRestore(db, cacheDir, manifest.fingerprint, sourceHash, target);
+  // Even a matching dump may need to acknowledge a newer release of the same tables.
+  const result = await refreshSde(db, { manifest, force: !restored, rawOnly: true });
+  if (!result.manifest || result.status === 'remote-unreachable') {
+    throw new Error('Could not install the CCP SDE seed.');
+  }
+  const { release, fingerprint } = result.manifest;
+  console.log(JSON.stringify({ status: result.status, release, ingest: result.ingest }, null, 2));
+
+  // An expired release may have restarted with a different manifest.
+  if (cacheDir && result.status === 'reingested') {
+    await writeDump(cacheDir, fingerprint, sourceHash, target);
   }
 }
 

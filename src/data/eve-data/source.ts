@@ -1,5 +1,5 @@
-import { createWriteStream, existsSync } from 'node:fs';
-import { mkdir, rename, unlink } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { mkdtemp, readFile, rename, rm, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -14,44 +14,15 @@ import {
   SDE_DOWNLOAD_TIMEOUT_MS,
 } from '@/lib/fetch-with-timeout';
 
+s/buildNumber: z.number()/buildNumber: z.int().positive()/
+import { downloadHttpTables } from './http-download';
+import type { SdeManifest } from './http-manifest';
+import { SDE_JSONL_NAMES, type SdeJsonlPaths } from './sde-tables';
+export type { SdeJsonlPaths } from './sde-tables';
+
 const CCP_SDE_BASE = 'https://developers.eveonline.com/static-data';
 
 const CCP_SDE_LATEST_ZIP_URL = `${CCP_SDE_BASE}/eve-online-static-data-latest-jsonl.zip`;
-
-const CCP_SDE_LATEST_MANIFEST_URL = `${CCP_SDE_BASE}/tranquility/latest.jsonl`;
-
-const SDE_JSONL_NAMES = [
-  'categories',
-  'groups',
-  'types',
-  'dogmaAttributes',
-  'typeDogma',
-  'blueprints',
-  'mapRegions',
-  'mapConstellations',
-  'mapSolarSystems',
-  'mapStargates',
-  'mapSecondarySuns',
-  'npcStations',
-  'stationOperations',
-  'stationServices',
-  'dogmaEffects',
-  'industryTargetFilters',
-  'industryModifierSources',
-  'industryAssemblyLines',
-  'industryInstallationTypes',
-] as const;
-
-/** One SDE JSONL file the ingest extracts; derived from the extract list, so a name is never declared without its file. */
-export type SdeJsonlName = (typeof SDE_JSONL_NAMES)[number];
-
-export type SdeJsonlPaths = Record<SdeJsonlName, string>;
-
-const JSONL_CACHE_DIR = join(tmpdir(), 'lgi-sde-jsonl');
-
-function localJsonlPathFor(name: SdeJsonlName): string {
-  return join(JSONL_CACHE_DIR, `${name}.jsonl`);
-}
 
 /** Pipes `source` into a `.tmp` sibling and renames it onto `dest`, removing the partial file and rethrowing when the pipe fails. */
 async function pipeToFileAtomic(source: Readable, dest: string): Promise<void> {
@@ -66,9 +37,10 @@ async function pipeToFileAtomic(source: Readable, dest: string): Promise<void> {
 }
 
 async function downloadZipTo(dest: string): Promise<void> {
+  const signal = AbortSignal.timeout(SDE_DOWNLOAD_TIMEOUT_MS);
   const res = await fetchWithTimeout(
     CCP_SDE_LATEST_ZIP_URL,
-    { headers: { 'User-Agent': OUTBOUND_USER_AGENT } },
+    { cache: 'no-store', signal, headers: { 'User-Agent': OUTBOUND_USER_AGENT } },
     SDE_DOWNLOAD_TIMEOUT_MS,
   );
   if (!res.ok || !res.body) {
@@ -77,7 +49,7 @@ async function downloadZipTo(dest: string): Promise<void> {
     );
   }
   await pipeToFileAtomic(
-    Readable.fromWeb(res.body as unknown as NodeWebReadableStream<Uint8Array>),
+    Readable.fromWeb(res.body as unknown as NodeWebReadableStream<Uint8Array>, { signal }),
     dest,
   );
 }
@@ -85,11 +57,13 @@ async function downloadZipTo(dest: string): Promise<void> {
 async function extractEntries(
   zipPath: string,
   paths: SdeJsonlPaths,
+  metadata: string,
 ): Promise<void> {
   const remaining = new Map<string, string>(
     SDE_JSONL_NAMES.map((name) => [`${name}.jsonl`, paths[name]]),
   );
 
+  remaining.set('_sde.jsonl', metadata);
   await new Promise<void>((resolve, reject) => {
     yauzl.open(zipPath, { lazyEntries: true }, (openErr, zipfile) => {
       if (openErr || !zipfile) {
@@ -147,30 +121,6 @@ async function extractEntries(
   });
 }
 
-export async function downloadSdeJsonl(): Promise<SdeJsonlPaths> {
-  await mkdir(JSONL_CACHE_DIR, { recursive: true });
-  const paths = Object.fromEntries(
-    SDE_JSONL_NAMES.map((name) => [name, localJsonlPathFor(name)]),
-  ) as SdeJsonlPaths;
-
-  if (SDE_JSONL_NAMES.every((name) => existsSync(paths[name]))) return paths;
-
-  const zipPath = join(JSONL_CACHE_DIR, 'sde-jsonl.zip');
-  await downloadZipTo(zipPath);
-  try {
-    await extractEntries(zipPath, paths);
-  } finally {
-    await unlink(zipPath).catch(() => undefined);
-  }
-  return paths;
-}
-
-export async function cleanupSdeJsonl(paths: SdeJsonlPaths): Promise<void> {
-  await Promise.all(
-    Object.values(paths).map((p) => unlink(p).catch(() => undefined)),
-  );
-}
-
 const sdeBuildRecord = z.object({
   _key: z.literal('sde'),
   buildNumber: z.number(),
@@ -192,15 +142,30 @@ export function parseSdeBuildNumber(body: string): string | null {
   return null;
 }
 
-export async function getRemoteSdeVersion(): Promise<string | null> {
-  try {
-    const res = await fetchWithTimeout(CCP_SDE_LATEST_MANIFEST_URL, {
-      headers: { 'User-Agent': OUTBOUND_USER_AGENT },
-    });
-    if (!res.ok) return null;
-    return parseSdeBuildNumber(await res.text());
-  } catch {
-    return null;
-  }
+/** A ZIP recovery is deliberately unverified. Never associate a mutable
+ * latest ZIP with a fingerprint fetched separately from the HTTP API. */
+async function readLegacyZip(directory: string, paths: SdeJsonlPaths) {
+  const zip = join(directory, 'sde-jsonl.zip');
+  const metadata = join(directory, '_sde.jsonl');
+  await downloadZipTo(zip);
+  await extractEntries(zip, paths, metadata);
+  await unlink(zip);
+  const build = parseSdeBuildNumber(await readFile(metadata, 'utf8'));
+  if (!build) throw new Error('Invalid SDE archive metadata');
+  return build;
 }
 
+export async function downloadSdeJsonl(manifest: SdeManifest | null) {
+  const directory = await mkdtemp(join(tmpdir(), `lgi-sde-${manifest?.release ?? 'zip'}-`));
+  const paths = Object.fromEntries(
+    SDE_JSONL_NAMES.map(name => [name, join(directory, `${name}.jsonl`)]),
+  ) as SdeJsonlPaths;
+  try {
+    if (manifest) await downloadHttpTables(manifest, paths);
+    const build = manifest?.build ?? await readLegacyZip(directory, paths);
+    return { directory, paths, build };
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true });
+    throw error;
+  }
+}

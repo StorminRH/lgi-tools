@@ -80,3 +80,11 @@ test('eveStatusSections flags what needs attention and admits what it cannot rea
     'Static data': ['Build: Unknown (neutral)'],
   });
 });
+
+test('release status supersedes build ordering after the HTTP migration', () => {
+  const build = (current: boolean, latestPublished: string) => values(eveStatusSections({
+    status: ONLINE, esi: HEALTHY, sde: { ...SDE, current, latestPublished },
+  }))['Static data']?.[0];
+  expect(build(true, '3570100')).toBe('Build: 3569502 (green)');
+  expect(build(false, '3569502')).toBe('Build: 3569502 · behind (amber)');
+});

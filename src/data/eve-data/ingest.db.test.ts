@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { asc } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
-import type { PostgresJsDb } from '@/lib/db-types';
 import type { SdeJsonlPaths } from './source';
 import type { IndustryRules } from './industry-rules';
 import type { UniverseDataset } from './universe';
@@ -18,17 +17,10 @@ import {
 } from './schema';
 
 const mocks = vi.hoisted(() => ({
-  cleanupSdeJsonl: vi.fn(),
-  downloadSdeJsonl: vi.fn(),
   emitUniverseNeon: vi.fn(),
   parseUniverse: vi.fn(),
   emitIndustryRules: vi.fn(),
   parseIndustryRules: vi.fn(),
-}));
-
-vi.mock('./source', () => ({
-  cleanupSdeJsonl: mocks.cleanupSdeJsonl,
-  downloadSdeJsonl: mocks.downloadSdeJsonl,
 }));
 
 vi.mock('./universe', () => ({
@@ -210,17 +202,15 @@ afterAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.downloadSdeJsonl.mockResolvedValue(fixturePaths);
   mocks.parseUniverse.mockResolvedValue(EMPTY_UNIVERSE);
   mocks.emitUniverseNeon.mockResolvedValue(EMPTY_UNIVERSE_SUMMARY);
   mocks.parseIndustryRules.mockResolvedValue(EMPTY_INDUSTRY_RULES);
   mocks.emitIndustryRules.mockResolvedValue(EMPTY_INDUSTRY_SUMMARY);
-  mocks.cleanupSdeJsonl.mockResolvedValue(undefined);
 });
 
 describe.skipIf(!harness.reachable)('runIngest executes against Postgres', () => {
   it('streams batched JSONL, persists the flagged dogma and blueprint mappings, and skips malformed activities', async () => {
-    const result = await runIngest(harness.db as unknown as PostgresJsDb);
+    const result = await runIngest(harness.db, fixturePaths);
 
     expect(result).toEqual({
       categoriesWritten: 501,
@@ -240,7 +230,6 @@ describe.skipIf(!harness.reachable)('runIngest executes against Postgres', () =>
     expect(mocks.emitUniverseNeon).toHaveBeenCalledWith(expect.anything(), EMPTY_UNIVERSE);
     expect(mocks.parseIndustryRules).toHaveBeenCalledWith(fixturePaths);
     expect(mocks.emitIndustryRules).toHaveBeenCalledWith(expect.anything(), EMPTY_INDUSTRY_RULES);
-    expect(mocks.cleanupSdeJsonl).toHaveBeenCalledWith(fixturePaths);
 
     const categories = await harness.db
       .select()

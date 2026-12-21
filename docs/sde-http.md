@@ -1,0 +1,49 @@
+# HTTP SDE ingestion
+
+PR 2 of #735 changes the source for the 19 tables in [sde-tables.ts](../src/data/eve-data/sde-tables.ts). Features continue reading PostgreSQL. The [CCP announcement](https://developers.eveonline.com/blog/the-sde-over-http-static-data-dynamically) describes the release and table model.
+
+## Daily refresh
+
+The 11:30 UTC cron and manual refresh take the same advisory lock. They resolve the [latest Tranquility manifest](https://sde.evetech.net/tranquility/latest/) once and compare the installed fingerprint with the sorted pairs of table names and opaque versions. A build number is a display value. A release can change without the build increasing.
+
+| Observation | Action |
+| --- | --- |
+| Verified, complete and already evaluated | Skip downloads and writes |
+| New release, same required versions | Record the evaluation. Preserve the installed build, import time, asset URLs and caches |
+| Missing data, no verified fingerprint or changed required version | Download all 19 tables and run the full pipeline |
+| CCP withdraws a release | Reconcile against the current manifest in either direction. Clear a superseded pending or failed status when the installed data matches |
+| Release URL returns 404 or 410 | Cancel outstanding work, discard the directory, resolve a new manifest and reconsider the entire release once |
+| Download or import fails | Preserve installed data. The next check compares with the installed fingerprint again |
+
+Four workers share a 60-second transfer deadline. Each streams a pinned URL through UTF-8 decoding, JSONL validation and normalization into a fresh directory. Node decodes compressed HTTP responses. Table versions identify content for change detection. CCP does not document them as checksums of the JSONL bytes.
+
+For a targeted inspection, use the manifest's `tables.<table>.record.urlTemplate` with a numeric key. For example, [Rifter type 587 for the baseline release](https://sde.evetech.net/tranquility/20261217T111834Z/types/587.json) expires when CCP retires that release. Use the current manifest to get a fresh URL. Rendering a feature never depends on this lookup.
+
+## Operational checks
+
+On a local stack, run `pnpm db:refresh-sde` twice. The second result should be `up-to-date` if CCP has published no changes. Use `pnpm db:refresh-sde --force` or `pnpm db:ingest:sde` to rebuild all data. Both commands take the lock. `--keep-cache` prints and retains the attempt directory for inspection. Future runs never reuse it.
+
+The Vercel bootstrap fills empty or incomplete installations and verifies legacy build-only installations with a full import. A complete, fingerprinted installation defers changed data to the daily job and still checks the tree algorithm. CI seeds a private database without derived trees. It checks both the table fingerprint and input code identity for dump reuse, then verifies restored data. The local cloud startup also checks derived tables.
+
+```sql
+SELECT key, value, updated_at
+FROM eve_data_meta
+WHERE key LIKE 'sde_%'
+ORDER BY key;
+```
+
+- `sde_version` and its timestamp describe the installed build and last successful import.
+- `sde_installed_release` and `sde_table_fingerprint` describe the actual table set. Immutable universe URLs incorporate the installed release and format suffix. Legacy installations keep their build-only URLs until import.
+- `sde_evaluated_release` tracks successful imports and acknowledgments. `sde_published_release` and `sde_latest_published` track the latest observed release and build. `sde_status` distinguishes current, pending, failed and unverified data.
+
+## Recovery and verification
+
+Use `pnpm db:refresh-sde --zip` only for controlled recovery or comparison. This imports the latest legacy archive and reads its embedded build. The fingerprint is cleared and status becomes unverified. The next HTTP check imports all required tables. A ZIP download cannot select an arbitrary historical release.
+
+The import and its metadata share a transaction. A thrown error rolls back the data writes. The current replacement strategy can block readers while rebuilding. Previous-release retention, isolated preparation, cache recovery after interruption and operator rollback belong to PR 3. Keep this branch stacked until the series is ready for hosted testing. Reverting PR 2 restores the legacy importer. Its build-only check cannot detect same-build changes, so force a refresh if the data identity is uncertain.
+
+### Baseline comparison
+
+On release `20261217T111834Z`, build 3857798, all 125,434 normalized records across 19 tables matched the legacy ZIP by key and value. A disposable PostgreSQL database received each full import with identical synthetic station-name responses. All 22 comparisons matched across the 16 reference tables, blueprint trees and flat materials, the three Atlas payloads and sorted tracked market type IDs. Comparisons excluded timestamps and asset version strings. The second run registered no duplicate market rows. Both paths produced 54,147 types, 27,386 Dogma records, 8,089 systems, 5,164 trees and 64,562 flat materials.
+
+Follow [the PR 1 replay guide](ccp-regression.md) on the same build. Hosted execution time and production lock behaviour require separate staging checks.
