@@ -115,10 +115,11 @@ test('loading, unavailable and retry with a populated board', async ({ page }) =
   await expect(page.getByRole('region', { name: 'Pilot overview' })).toContainText('7.75B');
 });
 
-test('guest isolation and empty inventory for the tokenless pilot', async ({ page, playwright }) => {
-  const guest = await playwright.request.newContext({ storageState: { cookies: [], origins: [] } });
+test('guest isolation and empty inventory for the tokenless pilot', async ({ page, playwright, baseURL }) => {
+  if (!baseURL) throw new Error('Configure a local baseURL for the pilot suite.');
+  const guest = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
   try {
-    const response = await guest.get('http://localhost:3000/api/account/board');
+    const response = await guest.get('/api/account/board');
     expect(response.status()).toBe(200);
     expect(await response.json()).toEqual({ characters: [], history: [], skillCatalog: [], refreshing: false });
   } finally {
@@ -133,7 +134,7 @@ test('guest isolation and empty inventory for the tokenless pilot', async ({ pag
       status: { state: 'reconnect' }, industry: { state: 'reconnect' },
     }],
   });
-  const headers = { Origin: 'http://localhost:3000' };
+  const headers = { Origin: new URL(baseURL).origin };
   const assets = await page.request.post('/api/industry/owned-assets', { headers, data: { typeIds: [34, 587] } });
   const prints = await page.request.post('/api/industry/owned-blueprints', { headers, data: { blueprintTypeIds: [691] } });
   expect(assets.status()).toBe(200);
