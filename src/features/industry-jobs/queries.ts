@@ -44,17 +44,6 @@ const characterSyncStateColumns = {
   lastRefreshedAt: characterIndustryJobSyncs.lastRefreshedAt,
 };
 
-export async function readCharacterJobSyncState(
-  characterId: number,
-): Promise<CharacterJobsSyncState | null> {
-  const rows = await db
-    .select(characterSyncStateColumns)
-    .from(characterIndustryJobSyncs)
-    .where(eq(characterIndustryJobSyncs.characterId, characterId))
-    .limit(1);
-  return rows[0] ?? null;
-}
-
 /** Uncached, in one query: each listed character's sync state; a character with no row is absent. */
 export async function listCharacterJobSyncStates(
   characterIds: number[],
@@ -135,23 +124,6 @@ export async function listCorpJobSyncStates(
     .from(corpIndustryJobSyncs)
     .where(eq(corpIndustryJobSyncs.userId, userId))
     .orderBy(corpIndustryJobSyncs.corporationId);
-}
-
-export async function readCorpJobSyncState(
-  userId: string,
-  corporationId: number,
-): Promise<CorpJobsSyncState | null> {
-  const rows = await db
-    .select({
-      lastRefreshedAt: corpIndustryJobSyncs.lastRefreshedAt,
-      syncError: corpIndustryJobSyncs.syncError,
-    })
-    .from(corpIndustryJobSyncs)
-    .where(
-      and(eq(corpIndustryJobSyncs.userId, userId), eq(corpIndustryJobSyncs.corporationId, corporationId)),
-    )
-    .limit(1);
-  return rows[0] ?? null;
 }
 
 /** One user's view of a corporation's jobs, as statements guarded like `saveCharacterJobs`. */

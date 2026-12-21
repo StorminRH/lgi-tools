@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 
-const configFile = fileURLToPath(new URL('../eslint.config.mjs', import.meta.url));
+const configFile = fileURLToPath(new URL('../../eslint.config.mjs', import.meta.url));
 const rule = 'ui-reference/listed';
 const primitive = 'src/components/ui/widget.tsx';
 const primitiveCode = [

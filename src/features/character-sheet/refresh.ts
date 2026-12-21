@@ -102,8 +102,11 @@ function hiddenRetryDue(previous: SectionEnvelope<'structures'> | null, now: Dat
   return hidden && isExpired(expiryFor(null, STRUCTURE_LOOKUP_CACHE_SECONDS, Date.parse(previous.refreshedAt)), now.getTime());
 }
 
-/** The structures section has no stored answer of its own: it is due for a reference it has never resolved, or a hidden name it may retry. */
-function structuresDue(sheet: SheetSections | null, now: Date): boolean {
+/**
+ * The structures section has no stored answer of its own: it is due for a reference it has never resolved, or a hidden name it may retry.
+ * The board reads it too, since fresh section answers alone would never schedule this pass.
+ */
+export function structuresDue(sheet: SheetSections | null, now: Date): boolean {
   return unresolvedStructureIds(sheet).length > 0 || hiddenRetryDue(sheet?.structures ?? null, now);
 }
 

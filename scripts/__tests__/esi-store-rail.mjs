@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createEslintRail } from './__tests__/eslint-rail.mjs';
+import { rail } from './eslint-rail.mjs';
 
-const rail = createEslintRail(import.meta.url);
 const boundary = 'esi-store/boundary';
 const syntax = 'no-restricted-syntax';
 

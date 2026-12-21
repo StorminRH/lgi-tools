@@ -378,6 +378,11 @@ export const TABLE_GROWTH_STORIES = [
   },
   {
     kind: 'bounded',
+    table: schema.siteAnnouncement,
+    reason: 'one current announcement, replaced in the same slot',
+  },
+  {
+    kind: 'bounded',
     table: schema.userPreferences,
     reason: 'one row per user and finite registered preference key',
   },

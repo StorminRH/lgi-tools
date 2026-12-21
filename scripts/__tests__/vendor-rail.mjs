@@ -1,12 +1,12 @@
 import { describe, it } from 'vitest';
-import { createEslintRail } from './__tests__/eslint-rail.mjs';
+import { rail } from './eslint-rail.mjs';
 
 const {
   expectSyntax,
   expectImportHas,
   expectImportEmpty,
   expectImportNonEmpty,
-} = createEslintRail(import.meta.url);
+} = rail;
 
 const PROBE = 'src/features/wormhole-sites/vendor-rail-probe.ts';
 const CONVEX_PROBE = 'convex/vendorRailProbe.ts';

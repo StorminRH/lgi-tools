@@ -97,7 +97,7 @@ async function syncOwner<TOwner, TState, TSave, TSession extends ReadSession>(
     }
     if (!(await descriptor.isDue(owner))) return { kind: 'succeeded', target };
 
-    const state = await descriptor.readState(owner);
+    const state = descriptor.readState ? await descriptor.readState(owner) : null;
     return await tryCredentials(descriptor, owner, state, credentials(), target);
   } catch (error) {
     if (!(error instanceof EsiBudgetExhaustedError)) throw error;

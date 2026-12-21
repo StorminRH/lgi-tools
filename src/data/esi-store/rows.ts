@@ -63,6 +63,25 @@ export async function readStoredRows(keys: readonly EsiStoreKey[]): Promise<(Sto
   return identities.map((identity) => byIdentity.get(identityText(identity)) ?? null);
 }
 
+/** Project just identities and expiry, preserving order and duplicate positions
+ * for callers pairing shared answers with per-user refusals. */
+export async function readExpiryRows(keys: readonly EsiStoreKey[]) {
+  if (keys.length === 0) return [];
+  const identities = keys.map(rowIdentity);
+  const unique = new Map(identities.map((id) => [identityText(id), id]));
+  const filter = or(...Array.from(unique.values(), identityWhere));
+  const rows = await withColdStartRetry(() => db.select({
+    route: esiResponses.route,
+    holderType: esiResponses.holderType,
+    holderId: esiResponses.holderId,
+    userId: esiResponses.userId,
+    params: esiResponses.params,
+    expiresAt: esiResponses.expiresAt,
+  }).from(esiResponses).where(filter));
+  const byKey = new Map(rows.map((row) => [identityText(row), { expiresAt: dateMs(row.expiresAt) }]));
+  return identities.map((id) => byKey.get(identityText(id)) ?? null);
+}
+
 /** Deletes the stored row of each key; a key with no row is nothing to delete. */
 export async function deleteStoredRows(keys: readonly EsiStoreKey[]): Promise<void> {
   if (keys.length === 0) return;

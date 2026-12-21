@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createEslintRail } from './__tests__/eslint-rail.mjs';
+import { rail } from './eslint-rail.mjs';
 
 describe('EVE image variant rail', () => {
-  const { expectSyntax, messagesFor } = createEslintRail(import.meta.url);
+  const { expectSyntax, messagesFor } = rail;
   const seededJsxVariant = 'const Probe = () => <span variant="render" />;';
   const seededPropertyVariant = "const descriptor = { typeId: 1, variant: 'render' };";
   const variantOwner = 'src/data/eve-data/type-images.ts';

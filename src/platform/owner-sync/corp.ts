@@ -47,7 +47,7 @@ export function makeCorpDescriptor<
       requiredRoles: spec.requiredRoles,
       readRoles: (characterId, accessToken) => base.readRoles(characterId, accessToken),
     },
-    readState: (owner) => spec.readState(owner),
+    ...(spec.readState && { readState: spec.readState }),
     fetchAndPlan: (owner, accessToken, state, session) => spec.fetchAndPlan(owner, accessToken, state, session),
     save: (owner, payload) => spec.save(owner, payload),
     stampFresh: (owner) => spec.stampFresh(owner),

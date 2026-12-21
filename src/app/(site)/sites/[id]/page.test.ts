@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { siteDetail } from '@/features/wormhole-sites/__tests__/site-fixtures';
 import SiteDetailPage, { generateMetadata, SiteDetailContent } from './page';
@@ -59,16 +59,12 @@ vi.mock('@/features/wormhole-sites/components/RelatedSites', () => ({
   RelatedSites: () => createElement('div', { 'data-related-sites': '' }),
 }));
 
-vi.mock('@/features/wormhole-sites/components/SiteMetaStrip', () => ({
-  SiteMetaStrip: () => createElement('div', { 'data-site-meta-strip': '' }),
-}));
-
 vi.mock('@/components/composition/JsonLd', () => ({
   JsonLd: () => null,
 }));
 
 vi.mock('@/data/market-prices/cache', () => ({
-  getCachedPricesFreshness: async () => ({ lastUpdatedAt: null }),
+  getCachedPricesFreshness: async () => ({ lastUpdatedAt: new Date('2026-10-13T12:00:00Z') }),
 }));
 
 const site = siteDetail({
@@ -108,6 +104,25 @@ test('site detail keeps params under Suspense then hosts the standalone card', a
   expect(html).toContain('Forgotten Perimeter Coronation Platform');
   expect(html).toContain('data-related-sites');
   expect(mocks.getPricedSiteDetail).toHaveBeenCalledWith(1);
+});
+
+test('a resolved site prefetch streams the real price strip without reading the server clock', async () => {
+  const tree = await SiteDetailContent({
+    params: Promise.resolve({ id: '1' }),
+    searchParams: Promise.resolve({ type: 'relic' }),
+  });
+  const clock = vi.spyOn(Date, 'now');
+  try {
+    const stream = await renderToReadableStream(tree);
+    await stream.allReady;
+    const html = await new Response(stream).text();
+    expect(html).toContain('/sites?type=relic');
+    expect(html).toContain('Last price update');
+    expect(html).not.toContain('Switched to client rendering');
+    expect(clock).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test('site detail metadata leaves the share image to the per-site card and 404s a miss', async () => {

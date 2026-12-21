@@ -43,7 +43,6 @@ describe('refreshOwnedBlueprintsForUser — character path', () => {
   it('fetches and saves a stale owner, retaining item_id in the projection', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1)]),
-      readSyncState: vi.fn(async () => null),
       read: vi.fn(
         async (): Promise<PagedOwnerReadResult> => ({
           kind: 'fresh',
@@ -77,7 +76,6 @@ describe('refreshOwnedBlueprintsForUser — character path', () => {
   it('only stamps freshness on an unchanged answer (no row rewrite)', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1)]),
-      readSyncState: vi.fn(async () => ({ lastRefreshedAt: null })),
       read: vi.fn(async (): Promise<PagedOwnerReadResult> => ({ kind: 'unchanged' })),
     });
 
@@ -91,7 +89,6 @@ describe('refreshOwnedBlueprintsForUser — character path', () => {
   it('refreshes several stale character owners (the parallel pass saves each one)', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1), ownerFixture(2), ownerFixture(3)]),
-      readSyncState: vi.fn(async () => null),
       read: vi.fn(
         async (): Promise<PagedOwnerReadResult> => ({
           kind: 'fresh',
@@ -119,7 +116,6 @@ describe('refreshOwnedBlueprintsForUser — character path', () => {
     await refreshOwnedBlueprintsForUser(port, 'u1');
 
     expect(port.isDue).not.toHaveBeenCalled();
-    expect(port.readSyncState).not.toHaveBeenCalled();
     expect(port.read).not.toHaveBeenCalled();
   });
 });
@@ -129,7 +125,6 @@ describe('refreshOwnedBlueprintsForUser — corporation path', () => {
     const members = [ownerFixture(1, { corporationId: 5000 }), ownerFixture(2, { corporationId: 5000 })];
     const port = makePort({
       listCharacters: vi.fn(async () => members),
-      readSyncState: vi.fn(async () => null),
       vendToken: vi.fn(async (id: number) => `token-${id}`),
       readRoles: vi.fn(async (id: number) => (id === 2 ? ['Director'] : ['Accountant'])),
       read: vi.fn(
@@ -154,7 +149,6 @@ describe('refreshOwnedBlueprintsForUser — corporation path', () => {
   it('skips a corp gracefully when no member holds the Director role', async () => {
     const port = makePort({
       listCharacters: vi.fn(async () => [ownerFixture(1, { corporationId: 5000 })]),
-      readSyncState: vi.fn(async () => null),
       readRoles: vi.fn(async () => ['Accountant']),
     });
 

@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { EVE_SCOPES } from '@/config/eve-scopes';
+import * as store from '@/data/esi-store';
 import { commitWithWrite } from '@/data/esi-store';
 import {
   createDbTestHarness,
@@ -20,8 +21,11 @@ import { adjustedPrices } from '@/data/industry-indices/schema';
 import { marketPrices } from '@/data/market-prices/schema';
 import { characterSheets } from '@/features/character-sheet/schema';
 import * as sheetQueries from '@/features/character-sheet/queries';
+import * as sheetRefresh from '@/features/character-sheet/refresh';
 import type { SheetSections } from '@/features/character-sheet/types';
+import * as netWorthQueries from '@/features/net-worth/queries';
 import { netWorthDays } from '@/features/net-worth/schema';
+import { ownedAssetsKey } from '@/features/owned-assets/keys';
 import { ownedAssets, ownedAssetSyncs } from '@/features/owned-assets/schema';
 import { characterSkills, characterSkillSyncs } from '@/features/skill-queue/schema';
 import { BOARD_GAPS, boardResponseSchema } from './api-contract';
@@ -40,7 +44,7 @@ vi.mock('@/composition/sync/industry-jobs-sync', () => ({ refreshJobsOnView: vi.
 vi.mock('@/composition/sync/character-sheet-sync', () => ({ refreshCharacterSheetsOnView: mocks.refreshSheets }));
 vi.mock('@/composition/sync/owned-assets-sync', () => ({ refreshCharacterAssetsOnView: vi.fn() }));
 
-import { getBoardForUserOnView, recordNetWorthSnapshot } from './board-view';
+import { type BoardMetrics, getBoardForUserOnView, recordNetWorthSnapshot } from './board-view';
 
 const harness = await createDbTestHarness({
   schema: 'test_board_view',
@@ -321,6 +325,13 @@ async function seedDatasets() {
 
 type Board = Awaited<ReturnType<typeof getBoardForUserOnView>>;
 
+/** Runs every after() callback, including those registered while earlier ones run. */
+async function drainAfter(): Promise<void> {
+  for (let i = 0; i < mocks.after.mock.calls.length; i += 1) {
+    await (mocks.after.mock.calls[i]![0] as () => unknown)();
+  }
+}
+
 function pilotAt(board: Board, index: number): Board['characters'][number] {
   const pilot = board.characters[index];
   if (pilot === undefined) throw new Error(`expected a pilot at index ${index}`);
@@ -346,6 +357,28 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     expect(board.characters.map((c) => c.characterId)).toEqual([AUREL, BRAM, ILYANA]);
     expect(mocks.after).toHaveBeenCalledTimes(1);
     expect(mocks.resolveEntityNames).toHaveBeenCalledWith([CALDARI_NAVY, 1000086, ALLIANCE, AMARR_ORIS], { interactive: true });
+  });
+
+  it('does no background work for fresh keys and schedules just the expired dataset', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries');
+    try {
+      for (const stale of [false, true]) {
+        mocks.after.mockClear();
+        const metrics = {};
+        expiry.mockImplementationOnce(async (keys) => keys.map((key) =>
+          stale && key.route === '/characters/{character_id}/skills/' ? null : Date.now() + 60_000));
+        const board = await getBoardForUserOnView(USER_ID, metrics);
+        expect(board.refreshing).toBe(stale);
+        expect(mocks.after).toHaveBeenCalledTimes(stale ? 1 : 0);
+        expect(metrics).toMatchObject({
+          dueDatasets: stale ? ['skills'] : [],
+          historyMs: expect.any(Number),
+          freshnessMs: expect.any(Number),
+        });
+      }
+    } finally {
+      expiry.mockRestore();
+    }
   });
 
   it('names every section of a fully synced character from the SDE, the sheet and the names resolver', async () => {
@@ -499,6 +532,147 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     const recorded = await getBoardForUserOnView(USER_ID);
     expect(recorded.history).toHaveLength(3);
     expect(pilotAt(recorded, 0).netWorth).toMatchObject({ data: { total: NET_WORTH, liquid: WALLET } });
+  });
+
+  it('still schedules the due refresh when a name read fails after planning', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementationOnce(async (keys) => keys.map((key) =>
+      key.route === '/characters/{character_id}/skills/' ? null : Date.now() + 60_000));
+    mocks.resolveEntityNames.mockRejectedValueOnce(new Error('names outage'));
+    mocks.after.mockClear();
+    try {
+      await expect(getBoardForUserOnView(USER_ID)).rejects.toThrow('names outage');
+      await drainAfter();
+      expect(mocks.after).toHaveBeenCalledTimes(2);
+    } finally {
+      expiry.mockRestore();
+    }
+  });
+
+  it('registers due work before a failed history read fails the board', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementationOnce(async (keys) => keys.map((key) =>
+      key.route.includes('/assets/') ? null : Date.now() + 60_000));
+    const history = vi.spyOn(netWorthQueries, 'getNetWorthHistory').mockRejectedValueOnce(new Error('history outage'));
+    mocks.after.mockClear();
+    try {
+      await expect(getBoardForUserOnView(USER_ID)).rejects.toThrow('history outage');
+      expect(mocks.after).toHaveBeenCalled();
+      await drainAfter();
+      expect(mocks.after).toHaveBeenCalledTimes(2);
+    } finally {
+      expiry.mockRestore();
+      history.mockRestore();
+    }
+  });
+
+  it('fails a broken rows read at once while the refresh plan is still pending', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementationOnce(() => new Promise(() => {}));
+    const sheets = vi.spyOn(sheetQueries, 'getCharacterSheets').mockRejectedValueOnce(new Error('rows outage'));
+    mocks.after.mockClear();
+    try {
+      await expect(getBoardForUserOnView(USER_ID)).rejects.toThrow('rows outage');
+      expect(mocks.after).toHaveBeenCalledTimes(1);
+    } finally {
+      expiry.mockRestore();
+      sheets.mockRestore();
+    }
+  });
+
+  it('falls back to refreshing every dataset when the refresh plan cannot be read', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries').mockRejectedValueOnce(new Error('expiry read failed'));
+    mocks.refreshSheets.mockClear();
+    mocks.after.mockClear();
+    try {
+      await expect(getBoardForUserOnView(USER_ID)).rejects.toThrow('expiry read failed');
+      expect(mocks.after).toHaveBeenCalled();
+      await drainAfter();
+      expect(mocks.refreshSheets).toHaveBeenCalled();
+    } finally {
+      expiry.mockRestore();
+    }
+  });
+
+  it('keeps the due refresh when the structure check fails on a malformed sheet while history loads', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementationOnce(async (keys) => keys.map((key) =>
+      key.route === '/characters/{character_id}/skills/' ? null : Date.now() + 60_000));
+    const structures = vi.spyOn(sheetRefresh, 'structuresDue').mockImplementation(() => {
+      throw new TypeError('malformed structures section');
+    });
+    const history = vi.spyOn(netWorthQueries, 'getNetWorthHistory').mockImplementationOnce(
+      () => new Promise((resolve) => setTimeout(() => resolve([]), 50)));
+    mocks.after.mockClear();
+    const metrics: BoardMetrics = {};
+    try {
+      await expect(getBoardForUserOnView(USER_ID, metrics)).resolves.toMatchObject({ refreshing: true });
+      expect(structures).toHaveBeenCalled();
+      expect(metrics.dueDatasets).toEqual(['skills']);
+      expect(mocks.after).toHaveBeenCalledTimes(1);
+    } finally {
+      expiry.mockRestore();
+      structures.mockRestore();
+      history.mockRestore();
+    }
+  });
+
+  it('stays idle while a fresh personal refusal stands in for the assets answer', async () => {
+    const userId = 'refusal-user';
+    const characterId = 90000401;
+    await seedUser(harness.db, userId);
+    await seedCharacter(harness.db, characterId);
+    await seedEveAccount(harness.db, { id: userId, characterId, userId }, { refreshToken: 'rt', scope: EVE_SCOPES.join(' ') });
+    const assets = ownedAssetsKey({ ownerType: 'character', ownerId: characterId });
+    const readExpiries = store.storedExpiries;
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementation(async (keys) => {
+      const stored = await readExpiries(keys);
+      return keys.map((key, i) => (key.route === assets.route ? (stored[i] ?? null) : Date.now() + 60_000));
+    });
+    try {
+      for (const refused of [false, true]) {
+        if (refused) await store.recordRefusalFor(userId, [assets], Date.now() + 60_000);
+        mocks.after.mockClear();
+        const metrics: BoardMetrics = {};
+        const board = await getBoardForUserOnView(userId, metrics);
+        expect(board.refreshing).toBe(!refused);
+        expect(metrics.dueDatasets).toEqual(refused ? [] : ['assets']);
+        expect(mocks.after).toHaveBeenCalledTimes(refused ? 0 : 1);
+        expect(await store.isDueFor(userId, [assets])).toBe(!refused);
+      }
+    } finally {
+      expiry.mockRestore();
+    }
+  });
+
+  it.each([
+    { label: 'a structure it never resolved', characterId: 90000301, names: null, stampedAt: STAMP, due: true },
+    { label: 'a hidden name past its retry time', characterId: 90000302, names: { [ANCHORAGE]: { kind: 'hidden' as const } }, stampedAt: STAMP, due: true },
+    { label: 'a hidden name inside its retry time', characterId: 90000303, names: { [ANCHORAGE]: { kind: 'hidden' as const } }, stampedAt: null, due: false },
+  ])('schedules the sheet for $label while every stored answer is fresh, without reporting refreshing', async ({ characterId, names, stampedAt, due }) => {
+    const userId = `structures-user-${characterId}`;
+    await seedUser(harness.db, userId);
+    await seedCharacter(harness.db, characterId);
+    await seedEveAccount(harness.db, { id: userId, characterId, userId }, { refreshToken: 'rt', scope: EVE_SCOPES.join(' ') });
+    const sections: SheetSections = {
+      status: envelope({
+        location: { solarSystemId: JITA, stationId: null, structureId: ANCHORAGE },
+        ship: { shipTypeId: TENGU, shipItemId: 2, shipName: 'Far Ledger' },
+        online: { online: false, lastLogin: null, lastLogout: null },
+      }),
+      ...(names === null ? {} : { structures: { data: { names }, refreshedAt: stampedAt ?? new Date().toISOString() } }),
+    };
+    await harness.db.insert(characterSheets).values({ characterId, sections, lastRefreshedAt: new Date(STAMP) });
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementation(async (keys) => keys.map(() => Date.now() + 60_000));
+    mocks.after.mockClear();
+    mocks.refreshSheets.mockClear();
+    try {
+      const metrics: BoardMetrics = {};
+      const board = await getBoardForUserOnView(userId, metrics);
+      expect(board.refreshing).toBe(false);
+      expect(metrics.dueDatasets).toEqual(due ? ['sheet'] : []);
+      expect(mocks.after).toHaveBeenCalledTimes(due ? 1 : 0);
+      if (due) await (mocks.after.mock.lastCall?.[0] as () => Promise<unknown>)();
+      expect(mocks.refreshSheets).toHaveBeenCalledTimes(due ? 1 : 0);
+    } finally {
+      expiry.mockRestore();
+    }
   });
 
   it('returns an empty roster for a user with no linked characters', async () => {

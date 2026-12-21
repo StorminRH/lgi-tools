@@ -16,8 +16,8 @@ export function Toaster() {
       visibleToasts={3}
       gap={8}
       theme="dark"
-      offset={{ top: 64 }}
-      mobileOffset={{ top: 64 }}
+      offset={{ top: 64, bottom: 80 }}
+      mobileOffset={{ top: 64, bottom: 80 }}
       toastOptions={{
         unstyled: true,
         classNames: {
@@ -25,7 +25,7 @@ export function Toaster() {
           // with sonner's own transform animation; toast.css keeps the same
           // fit on phones, where sonner's unlayered CSS would pin full width.
           toast:
-            'left-1/2 flex w-max max-w-[var(--width)] -translate-x-1/2 items-center gap-2.5 rounded-card ' +
+            'data-[x-position=center]:left-1/2 flex w-max max-w-[var(--width)] data-[x-position=center]:-translate-x-1/2 items-center gap-2.5 rounded-card ' +
             'border border-border glass-dense glass-lit px-3.5 py-2.5 font-ui text-ui tracking-copy ' +
             'text-name shadow-dd',
           icon: 'relative flex h-4 w-4 shrink-0 items-center justify-center',

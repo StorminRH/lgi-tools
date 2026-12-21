@@ -3,6 +3,7 @@
 import { flushSync } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import type { SiteDetail } from '../types';
+import { recordSiteExpanded } from './site-expanded';
 import { SiteDetailsBody } from './SiteDetailsBody';
 
 export function LazySiteDetails({
@@ -19,12 +20,16 @@ export function LazySiteDetails({
     if (open) return;
     const details = ref.current?.closest('details');
     if (!details) return;
+    // Opened before hydration: no card renders open, so the visitor did it.
     if (details.open) {
       setOpen(true);
+      recordSiteExpanded(details);
       return;
     }
     const onToggle = () => {
-      if (details.open) flushSync(() => setOpen(true));
+      if (!details.open) return;
+      flushSync(() => setOpen(true));
+      recordSiteExpanded(details);
     };
     details.addEventListener('toggle', onToggle);
     return () => details.removeEventListener('toggle', onToggle);

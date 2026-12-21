@@ -1,9 +1,9 @@
 import { ESLint } from 'eslint';
 import { fileURLToPath } from 'node:url';
-import { expect } from 'vitest';
+import { beforeAll, expect } from 'vitest';
 
-export function createEslintRail(metaUrl = import.meta.url) {
-  const repoRoot = fileURLToPath(new URL('..', metaUrl));
+function createEslintRail() {
+  const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
   const eslint = new ESLint({ cwd: repoRoot });
 
   async function messagesFor(filePath, code, ruleId) {
@@ -38,7 +38,6 @@ export function createEslintRail(metaUrl = import.meta.url) {
   }
 
   return {
-    repoRoot,
     eslint,
     messagesFor,
     expectSyntax,
@@ -47,3 +46,9 @@ export function createEslintRail(metaUrl = import.meta.url) {
     expectImportNonEmpty,
   };
 }
+
+export const rail = createEslintRail();
+
+beforeAll(async () => {
+  await rail.eslint.calculateConfigForFile('src/platform/esi/index.ts');
+});

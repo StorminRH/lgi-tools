@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import { createEslintRail } from './__tests__/eslint-rail.mjs';
+import { rail } from './eslint-rail.mjs';
 
-const { eslint } = createEslintRail(import.meta.url);
+const { eslint } = rail;
 
 // A later matching config block replaces no-restricted-syntax outright, so
 // each owner block must keep every canonical rail except its own exemptions.

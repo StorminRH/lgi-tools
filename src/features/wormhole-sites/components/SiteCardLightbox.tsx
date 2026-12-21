@@ -5,21 +5,16 @@ import { usePreference } from '@/components/PreferencesProvider';
 import { Dialog, DialogCloseButton } from '@/components/ui/dialog';
 import { sitesDetailMode } from '@/lib/preferences';
 import type { SiteDetail } from '../types';
+import { recordSiteExpanded } from './site-expanded';
 import { SiteCardHeader } from './SiteCardHeader';
 import { SiteDetailsBody } from './SiteDetailsBody';
 
-function collapseDetails(card: Element) {
-  const details = card.querySelector<HTMLDetailsElement>('details');
-  if (details?.open) details.open = false;
-}
-
-function findCardSummary(
+function findCardDisclosure(
   anchor: HTMLElement | null,
-): { card: Element; summary: HTMLElement } | null {
-  const card = anchor?.closest('[data-site-card]');
-  if (!card) return null;
-  const summary = card.querySelector<HTMLElement>('details > summary');
-  return summary ? { card, summary } : null;
+): { details: HTMLDetailsElement; summary: HTMLElement } | null {
+  const details = anchor?.closest('[data-site-card]')?.querySelector<HTMLDetailsElement>('details');
+  const summary = details?.querySelector<HTMLElement>(':scope > summary');
+  return details && summary ? { details, summary } : null;
 }
 
 export function SiteCardLightbox({ site }: { site: SiteDetail }) {
@@ -49,16 +44,19 @@ function LightboxDialog({
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    const found = findCardSummary(anchorRef.current);
+    const found = findCardDisclosure(anchorRef.current);
     if (!found) return;
-    summaryRef.current = found.summary;
-    collapseDetails(found.card);
+    const { details, summary } = found;
+    summaryRef.current = summary;
+    if (details.open) details.open = false;
+    // The details never open in this mode, so the expand listener never fires.
     const onClick = (e: Event) => {
       e.preventDefault();
       setOpen(true);
+      recordSiteExpanded(details);
     };
-    found.summary.addEventListener('click', onClick);
-    return () => found.summary.removeEventListener('click', onClick);
+    summary.addEventListener('click', onClick);
+    return () => summary.removeEventListener('click', onClick);
   }, [anchorRef]);
 
   return (

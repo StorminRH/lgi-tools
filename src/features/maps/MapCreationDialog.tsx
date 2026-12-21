@@ -1,5 +1,6 @@
 'use client';
 
+import { recordFeature } from '@/components/telemetry/client';
 import {
   useId,
   useRef,
@@ -166,6 +167,7 @@ function useMapCreationDialog({
           setPhase({ kind: 'error', message });
         },
         onCreated: (mapId) => {
+          recordFeature('atlas_map_created');
           handoffCreatedMap(mapId, {
             reset: resetForm,
             close: () => onOpenChange(false),
