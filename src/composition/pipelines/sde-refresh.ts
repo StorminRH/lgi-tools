@@ -12,6 +12,7 @@ import { resolveNpcStationNames } from '@/data/eve-data/station-names';
 import { prepareCandidate, publicationTimings, restoreCandidate } from '@/data/eve-data/sde-publication';
 import { parseUniverse } from '@/data/eve-data/universe';
 import { downloadSdeJsonl } from '@/data/eve-data/source';
+import { configureSdePublication } from '@/db/sde-session';
 import type { PostgresJsDb } from '@/lib/db-types';
 import { runSdePipeline, seedTrackedTypes } from './sde-pipeline';
 
@@ -72,6 +73,7 @@ async function install(
     // The stage must survive a killed publication transaction.
     await onStage?.('publish');
     return await db.transaction(async tx => {
+      await configureSdePublication(tx);
       const outputs = await prepareCandidate(tx, async () => {
         const prepared = await runSdePipeline(tx, files.paths, universe);
         await recordSdeState(tx, identity);
@@ -132,6 +134,7 @@ async function evaluateRelease(
 /** Invoked by the same locked manual path. Never fetch CCP during rollback. */
 export async function rollbackSde(db: PostgresJsDb) {
   return db.transaction(async tx => {
+    await configureSdePublication(tx);
     const phaseMs = await restoreCandidate(tx);
     const seed = await seedTrackedTypes(tx);
     const { build, installed, blocked } = await readSdeState(tx);

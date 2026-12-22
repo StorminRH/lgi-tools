@@ -20,8 +20,11 @@ const afterMock = vi.fn();
 
 let lockGot = true;
 const { reserved: reservedTag, reserve: reserveMock } = createReservedConnectionMock(
-  () => Promise.resolve([{ got: lockGot }]),
+  () => Promise.resolve([{ got: lockGot, defaults: '{}' }]),
 );
+
+const holder = { pid: 87, backend_start: '2026-12-20T11:30:00Z', state: 'idle', state_change: '2026-12-20T11:31:00Z' };
+Object.assign(reservedTag, { unsafe: async () => [{ holder }] });
 
 vi.mock('@/composition/pipelines/sde-refresh', () => ({
   refreshSde: (...args: unknown[]) => refreshSdeMock(...args),
@@ -226,6 +229,7 @@ describe('/api/cron/refresh-sde', () => {
     const response = await GET(cronRequest('/api/cron/recover-sde'));
     expect(await response.json()).toMatchObject({ status: 'busy' });
     expect(attempt).toBeNull();
+    expectTelemetry({ outcome: 'busy', lockHolder: holder });
     expect(refreshSdeMock).not.toHaveBeenCalled();
   });
 

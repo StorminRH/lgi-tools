@@ -75,6 +75,13 @@ export function SdeRecovery({ state, outcome }: { state: SdeOperations; outcome?
         />
       </MultiplesGrid>
       <ReadoutList>
+        {state.holder && (
+          <ReadoutRow
+            label={`Lock holder · PID ${state.holder.pid}`}
+            value={state.holder.state ?? 'Unknown'}
+            note={`Connected ${formatUtcMinute(state.holder.backend_start)} · State changed ${formatUtcMinute(state.holder.state_change)}`}
+          />
+        )}
         <ReadoutRow
           label="Recovery"
           note={`Attempts today · ${state.attempts}`}

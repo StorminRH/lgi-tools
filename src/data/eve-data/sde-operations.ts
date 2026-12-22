@@ -1,6 +1,8 @@
+import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { SDE_MAX_DURATION_SECONDS } from '@/config/sde';
 import { db } from '@/db';
+import { sdeLockHolder } from '@/db/sde-session';
 import type { AnyPgDb } from '@/lib/db-types';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import {
@@ -98,13 +100,17 @@ function installedData(values: Map<string, string>) {
 
 /** Admin-only, uncached and read in one HTTP statement. */
 export async function getSdeOperations() {
-  const rows = await withColdStartRetry(() => db.select().from(eveDataMeta));
-  const values = new Map(rows.map(row => [row.key, row.value]));
+  const [row] = await withColdStartRetry(() => db.select({
+    metadata: sql<Record<string, string> | null>`jsonb_object_agg(${eveDataMeta.key}, ${eveDataMeta.value})`,
+    holder: sdeLockHolder,
+  }).from(eveDataMeta));
+  const values = new Map(Object.entries(row?.metadata ?? {}));
   const attempt = parseAttempt(values.get(ATTEMPT));
   const plan = recoveryPlan(attempt, Date.now());
   const identity = installedData(values);
   return {
     ...identity,
+    holder: row?.holder ?? null,
     lastSuccess: attempt?.lastSuccess ?? null,
     startedAt: attempt?.startedAt ?? null,
     stage: attempt?.stage ?? null,

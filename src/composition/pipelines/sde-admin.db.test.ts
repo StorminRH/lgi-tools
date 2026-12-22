@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSdeOperations, readSdeAttempt } from '@/data/eve-data/sde-operations';
 import { recordSdeState } from '@/data/eve-data/sde-state';
+import { configureSdePublication } from '@/db/sde-session';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import { ADVISORY_LOCKS, withAdvisoryLock } from '@/db/advisory-lock';
 import { runAdminSde } from './sde-admin';
@@ -37,6 +38,59 @@ describe.skipIf(!harness.reachable)('SDE operator controls', () => {
     expect(await runAdminSde({ ...rollback, previous: '3857798' })).toBe('stale');
     expect(await readSdeAttempt(harness.db)).toBeNull();
     expect(mocks.rollbackSde).not.toHaveBeenCalled();
+  });
+
+  it('reports only the live holder and admits the next run after an abrupt disconnect', async () => {
+    const key = ADVISORY_LOCKS.sdeIngest;
+    await harness.withIsolatedSession(async client => {
+      // No finally/unlock on this session, as when the process is killed.
+      const [row] = await client`SELECT pg_advisory_lock(${key}), pg_backend_pid() AS pid`;
+      const busy = await withAdvisoryLock(harness.sql, key, async () => 'unexpected');
+      const { holder } = await getSdeOperations();
+      expect(holder).toEqual({
+        pid: row!.pid, backend_start: expect.any(String), state: 'idle', state_change: expect.any(String),
+      });
+      expect(busy).toEqual({ busy: true, holder });
+    });
+    await vi.waitFor(async () => expect((await getSdeOperations()).holder).toBeNull());
+    const next = await withAdvisoryLock(harness.sql, key, async session => {
+      const [row] = await session`
+        SELECT current_setting('idle_in_transaction_session_timeout') AS idle,
+          current_setting('idle_session_timeout') AS session,
+          current_setting('statement_timeout') AS statement, current_setting('tcp_keepalives_idle') AS tcp
+      `;
+      return row;
+    });
+    expect(next).toEqual({ busy: false, result: { idle: '1min', session: '330s', statement: '315s', tcp: '30' } });
+  });
+
+  it('restores session settings after failed work before reusing the connection', async () => {
+    await harness.withIsolatedSession(async client => {
+      await client`SET statement_timeout = '17s'`;
+      await expect(withAdvisoryLock(client, ADVISORY_LOCKS.sdeIngest, async () => {
+        throw new Error('failed import');
+      })).rejects.toThrow('failed import');
+      expect(await client`SHOW statement_timeout`).toMatchObject([{ statement_timeout: '17s' }]);
+    });
+  });
+
+  it('terminates an idle publication transaction and rolls back its writes', async () => {
+    // A single explicit transaction models a stalled worker. A transaction
+    // callback would try to send COMMIT after the server closed its socket.
+    await harness.withIsolatedSession(async (client, tx) => {
+      await client`BEGIN`;
+      await configureSdePublication(tx);
+      const [row] = await client`
+        SELECT pg_backend_pid() AS pid, current_setting('idle_in_transaction_session_timeout') AS idle
+      `;
+      expect(row?.idle).toBe('1min');
+      await recordSdeState(tx, { sde_generation: '999' });
+      await client`SET LOCAL idle_in_transaction_session_timeout = '100ms'`;
+      await vi.waitFor(async () => {
+        expect(await harness.sql`SELECT pid FROM pg_stat_activity WHERE pid = ${row!.pid}`).toHaveLength(0);
+      });
+      expect((await getSdeOperations()).generation).toBe('8');
+    });
   });
 
   it('respects a hold, records successful checks and preserves last success on a failed retry', async () => {

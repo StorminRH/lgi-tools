@@ -49,6 +49,7 @@ async function render(element: ReactNode): Promise<string> {
 }
 
 const operations: SdeOperations = {
+  holder: null,
   installed: '20261217T111834Z', build: '3857798', previous: 'zip',
   published: '20261218T113009Z', latest: '3857801',
   blocked: null, held: false, generation: '9', cachePending: false,
@@ -166,6 +167,17 @@ test('shows live SDE state and submits the generation and exact rollback target'
     { action: 'retry', generation: '9' },
     { action: 'rollback', generation: '9', previous: 'zip' },
   ]);
+});
+
+test('identifies the live SDE lock holder without displaying SQL', async () => {
+  stubReads();
+  m.operations.mockResolvedValue({ ...operations, holder: {
+    pid: 813, state: 'idle', backend_start: '2026-12-18T11:28:00Z', state_change: '2026-12-18T11:31:00Z',
+  } });
+  const html = await page('busy');
+  for (const field of ['PID 813', 'idle', 'Connected 2026-12-18 11:28 UTC', 'State changed 2026-12-18 11:31 UTC']) {
+    expect(html).toContain(field);
+  }
 });
 
 test('shows a blocked candidate check on the live recovery card', async () => {

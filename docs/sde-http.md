@@ -36,6 +36,14 @@ The current attempt is stored under the `sde_refresh_attempt` key in `eve_data_m
 - Only typed CCP manifest or row schema violations and invalid publication candidates stop same-day automatic checks. Unknown failures retry within the same four windows. Stored reasons exclude SQL, payloads and driver messages. Review the failed stage, validation checks or blueprint draw seed before retrying. The ordinary daily job still runs the following day.
 - Recovery never replays the daily batch, reprices existing holdings or rewrites historical valuations. The publication transaction seeds newly tracked types with immediately stale placeholders so they qualify for normal pricing. Net worth still depends on a successful price refresh.
 
+## SDE lock and transaction limits
+
+The unpooled SDE advisory session and the transaction that publishes or restores data set a 60-second idle-in-transaction timeout, a 315-second statement timeout and PostgreSQL TCP keepalives (30 seconds idle, 10 seconds between probes, three probes). Transaction-local settings expire at commit or rollback. Other jobs keep their own settings. The statement limit applies per statement. The route still has 300 seconds in total.
+
+The lock holder normally waits outside a transaction. A 330-second idle-session timeout releases an abandoned holder even if a proxy keeps TCP alive. A live worker sends a heartbeat every two minutes so long CLI jobs can finish. The session restores its previous settings before returning to the pool. Check effective limits and disconnect behaviour on hosted Neon during staging verification.
+
+On contention, SDE logs and cron telemetry identify the holder by PID, backend start, state and state change. The admin card shows the current holder while the lock is held. A disappearing holder or restricted PostgreSQL visibility can leave fields unavailable. Query text and connection strings are excluded.
+
 ## Admin controls
 
 Open **Admin → Health → SDE recovery** at `/admin/health#sde`. The card reads current release metadata independently of the selected historical range. It shows the latest cron or admin operation, last success, recovery state, next automatic opportunity, any blocked fingerprint and cache acknowledgement. The command-line tools and deployment bootstrap continue to own their existing paths. They can change the displayed installation without creating a scheduled check.
