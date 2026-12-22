@@ -31,6 +31,8 @@ export const RECONCILE_SCHEDULE: readonly number[] = [4_000, 8_000, 15_000, 30_0
  */
 const PAUSED_RECHECK_MS = 60_000;
 const PAUSED_RECHECK_SPREAD_MS = 30_000;
+/** The longest an open page waits between two checks. The pause has to outlast it, so a page always meets the status check first. */
+export const PAUSED_RECHECK_MAX_MS = PAUSED_RECHECK_MS + PAUSED_RECHECK_SPREAD_MS;
 
 export function pausedRecheckDelay(): number {
   return PAUSED_RECHECK_MS + Math.random() * PAUSED_RECHECK_SPREAD_MS;
