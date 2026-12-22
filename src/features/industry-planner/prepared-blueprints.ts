@@ -1,15 +1,12 @@
-import { and, eq, inArray, like, sql } from 'drizzle-orm';
+import { inArray } from 'drizzle-orm';
 import { db } from '@/db';
 import { chunk, dedupe } from '@/lib/array';
 import type { AnyPgDb } from '@/lib/db-types';
 import { unresolvedName } from '@/lib/format/names';
 import { pickBlueprintOutput } from '@/data/eve-data/blueprint-shaping';
-import { getSdeMetaValue } from '@/data/eve-data/meta';
-import { blueprintTrees, eveDataMeta, sdeUniverseAssets } from '@/data/eve-data/schema';
-import {
-  SDE_META_KEY_TREE_HASH,
-  DOGMA_ATTR_MANUFACTURE_TIME_PER_LEVEL,
-} from '@/data/eve-data/constants';
+import { beginPlannerAssets, readPlannerAsset } from '@/data/eve-data/planner-assets';
+import { blueprintTrees } from '@/data/eve-data/schema';
+import { DOGMA_ATTR_MANUFACTURE_TIME_PER_LEVEL } from '@/data/eve-data/constants';
 import {
   getBlueprintActivities,
   indexBlueprintActivities,
@@ -236,25 +233,15 @@ export async function buildBlueprintSearchIndex(database: AnyPgDb): Promise<Blue
 // These rows share the SDE publication transaction and never include user
 // choices, prices or owner data. Bump when the display projection changes.
 const FORMAT = '+p1';
-const PREFIX = 'planner:';
-const SEARCH = PREFIX + 'search';
 
 export function readPreparedBlueprint(key: number, database?: AnyPgDb): Promise<BlueprintStructure | undefined>;
 export function readPreparedBlueprint(key: 'search', database?: AnyPgDb): Promise<BlueprintIndexEntry[] | undefined>;
 export async function readPreparedBlueprint(key: number | 'search', database: AnyPgDb = db) {
-  const [asset] = await database.select({ payload: sdeUniverseAssets.payload })
-    .from(sdeUniverseAssets)
-    .innerJoin(eveDataMeta, eq(eveDataMeta.key, SDE_META_KEY_TREE_HASH))
-    .where(and(
-      eq(sdeUniverseAssets.name, PREFIX + key),
-      eq(sdeUniverseAssets.version, sql`${eveDataMeta.value} || ${FORMAT}`),
-    ));
-  return asset?.payload as BlueprintStructure | BlueprintIndexEntry[] | undefined;
+  return await readPlannerAsset(database, key, FORMAT) as BlueprintStructure | BlueprintIndexEntry[] | undefined;
 }
 
-async function storeBatch(
+async function buildBatch(
   tx: AnyPgDb,
-  version: string,
   inputs: Omit<Recipe, 'tree'>[],
   context: PlannerContext,
 ) {
@@ -263,22 +250,17 @@ async function storeBatch(
   const byId = new Map(trees.map(row => [row.id, row.tree]));
   const recipes = inputs.map(input => ({ ...input, tree: byId.get(input.blueprintId) ?? [] }));
   const labels = await recipeLabels(tx, recipes);
-  await tx.insert(sdeUniverseAssets).values(recipes.map(recipe => ({
-    name: PREFIX + recipe.blueprintId,
-    version,
+  return recipes.map(recipe => ({
+    key: recipe.blueprintId,
     payload: assembleStructure(recipe, labels, context),
-  })));
+  }));
 }
 
 /** Called under the ingest lock, on temporary candidate tables or during
  * bootstrap. The search row marks a complete batch in this transaction. */
 export async function prepareBlueprints(tx: AnyPgDb) {
-  const hash = await getSdeMetaValue(tx, SDE_META_KEY_TREE_HASH);
-  if (!hash) throw new Error('Cannot prepare planner without resolved blueprint trees');
-  const version = hash + FORMAT;
-  const [existing] = await tx.select({ version: sdeUniverseAssets.version })
-    .from(sdeUniverseAssets).where(eq(sdeUniverseAssets.name, SEARCH));
-  if (existing?.version === version) return false;
+  const store = await beginPlannerAssets(tx, FORMAT);
+  if (!store) return false;
 
   // Share the release's small lookup tables across every batch. Only the
   // large trees, labels and assembled structures need a bounded lifetime.
@@ -288,9 +270,7 @@ export async function prepareBlueprints(tx: AnyPgDb) {
     const chosen = row.published && pickBlueprintOutput(row.activities);
     return chosen ? [{ blueprintId: row.blueprintTypeId, chosen }] : [];
   });
-  await tx.delete(sdeUniverseAssets).where(like(sdeUniverseAssets.name, PREFIX + '%'));
-  for (const batch of chunk(inputs, 100)) await storeBatch(tx, version, batch, context);
-  const payload = await buildBlueprintSearchIndex(tx);
-  await tx.insert(sdeUniverseAssets).values({ name: SEARCH, version, payload });
+  for (const batch of chunk(inputs, 100)) await store(await buildBatch(tx, batch, context));
+  await store([{ key: 'search', payload: await buildBlueprintSearchIndex(tx) }]);
   return true;
 }
