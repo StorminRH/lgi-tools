@@ -241,7 +241,7 @@ export const TABLE_GROWTH_STORIES = [
   {
     kind: 'bounded',
     table: schema.sdeUniverseAssets,
-    reason: 'one prepared payload per Atlas asset in the active release',
+    reason: 'only active Atlas assets, two search indexes and one display per published producing blueprint',
   },
   {
     kind: 'bounded',

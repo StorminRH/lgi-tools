@@ -13,7 +13,7 @@ const HEALTHY: EsiHealth = {
   budget: { state: 'live', remaining: 84, ceiling: 100 },
 };
 
-const SDE = { build: '3569502', ingestedAt: new Date('2026-10-02T16:50:42Z'), latestPublished: '3569502' };
+const SDE = { current: true, build: '3569502', ingestedAt: new Date('2026-10-02T16:50:42Z'), latestPublished: '3569502' };
 
 const values = (sections: ReturnType<typeof eveStatusSections>) =>
   Object.fromEntries(
@@ -53,7 +53,7 @@ test('eveStatusSections reads Tranquility, ESI and the ingested SDE', () => {
 
 test('eveStatusSections flags what needs attention and admits what it cannot read', () => {
   const vipServer = { ...ONLINE, state: 'vip', startedAt: null } as const;
-  const newerPublished = { ...SDE, latestPublished: '3570100' };
+  const newerPublished = { ...SDE, current: false, latestPublished: '3570100' };
   const quiet: EsiHealth = { availability: { state: 'idle' }, budget: { state: 'paused', remaining: 3, ceiling: 100 } };
   expect(values(eveStatusSections({ status: vipServer, sde: newerPublished, esi: quiet }))).toEqual({
     Tranquility: ['Status: VIP only (amber)', 'Players: 13,459 (green)'],

@@ -11,7 +11,7 @@ import type {
   SystemDirectoryEntry,
   WormholeCodexEntry,
 } from './universe-assets';
-import { buildHubJumpIndex, type HubJumpTuple } from './trade-hubs';
+import { buildHubJumpIndex, preparedHubLookup, type HubJumpTuple } from './trade-hubs';
 import { indexWormholeCodex } from './wormhole-codex-index';
 import type { WormholeEffect } from './wormhole-contract';
 import type { WormholeEffectEntry } from './wormhole-effects';
@@ -62,8 +62,11 @@ async function fetchUniverseAssets(
   const systemById = new Map(
     systemsResult.data.systems.map((system) => [system.id, system]),
   );
-  const neighboursById = new Map(adjacencyResult.data.adjacency);
-  const hubJumpsOf = buildHubJumpIndex((id) => neighboursById.get(id) ?? []);
+  if (systemsResult.data.version !== version || adjacencyResult.data.version !== version) return null;
+  const { adjacency, hubDistances } = adjacencyResult.data;
+  const neighboursById = new Map(adjacency);
+  const hubJumpsOf = preparedHubLookup(adjacency, hubDistances ?? [])
+    ?? buildHubJumpIndex(id => neighboursById.get(id) ?? []);
   return {
     version,
     systemInfo(id) {
@@ -88,6 +91,7 @@ async function fetchWormholeCodex(
     if ('status' in result && result.status === 404) return null;
     throw new Error(`wormhole codex ${apiFailureLabel(result)}`);
   }
+  if (result.data.version !== version) return null;
   const codex = indexWormholeCodex(result.data.types);
   const effectByKey = new Map(
     (result.data.effects ?? []).map((entry) => [`${entry.effect}:${entry.wormholeClass}`, entry]),

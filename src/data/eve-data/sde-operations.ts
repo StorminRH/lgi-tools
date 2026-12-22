@@ -10,6 +10,7 @@ import {
   SDE_META_KEY_LATEST_PUBLISHED, SDE_META_KEY_VERSION, SDE_PREVIOUS_RELEASE, SDE_PUBLISHED_RELEASE, SDE_STATUS,
 } from './constants';
 import { getSdeMetaValue } from './meta';
+import { plannerPending } from './planner-assets';
 import { eveDataMeta } from './schema';
 import { recordSdeState } from './sde-state';
 
@@ -103,6 +104,7 @@ export async function getSdeOperations() {
   const [row] = await withColdStartRetry(() => db.select({
     metadata: sql<Record<string, string> | null>`jsonb_object_agg(${eveDataMeta.key}, ${eveDataMeta.value})`,
     holder: sdeLockHolder,
+    plannerPending,
   }).from(eveDataMeta));
   const values = new Map(Object.entries(row?.metadata ?? {}));
   const attempt = parseAttempt(values.get(ATTEMPT));
@@ -111,6 +113,7 @@ export async function getSdeOperations() {
   return {
     ...identity,
     holder: row?.holder ?? null,
+    plannerPending: row?.plannerPending ?? true,
     lastSuccess: attempt?.lastSuccess ?? null,
     startedAt: attempt?.startedAt ?? null,
     stage: attempt?.stage ?? null,

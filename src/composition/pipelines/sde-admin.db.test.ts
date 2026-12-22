@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSdeOperations, readSdeAttempt } from '@/data/eve-data/sde-operations';
+import { PLANNER_FORMAT } from '@/data/eve-data/planner-assets';
+import { sdeUniverseAssets } from '@/data/eve-data/schema';
 import { recordSdeState } from '@/data/eve-data/sde-state';
 import { configureSdePublication } from '@/db/sde-session';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
@@ -9,10 +11,11 @@ import { runAdminSde } from './sde-admin';
 const mocks = vi.hoisted(() => ({ refreshSde: vi.fn(), rollbackSde: vi.fn(), drainSdeInvalidation: vi.fn() }));
 vi.mock('./sde-refresh', () => mocks);
 vi.mock('./sde-invalidation', () => mocks);
+vi.mock('./sde-publication', () => ({ ensurePlannerAssets: async () => false }));
 
 const harness = await createDbTestHarness({
   schema: 'test_sde_admin',
-  tables: ['eve_data_meta'],
+  tables: ['eve_data_meta', 'sde_universe_assets'],
   steerDbProxy: true,
   resetBetweenTests: 'delete',
 });
@@ -132,6 +135,19 @@ describe.skipIf(!harness.reachable)('SDE operator controls', () => {
     expect(await runAdminSde(rollback)).toBe('failed');
     expect(await getSdeOperations()).toMatchObject({ retryState: 'Needs attention', stage: 'restore' });
     expect(mocks.drainSdeInvalidation).not.toHaveBeenCalled();
+  });
+
+  it('reports planner pages as pending until the installed trees have a complete current set', async () => {
+    const { db } = harness;
+    const pending = async () => (await getSdeOperations()).plannerPending;
+    expect(await pending()).toBe(true);
+    await recordSdeState(db, { tree_resolver_hash: 'tree' });
+    await db.insert(sdeUniverseAssets).values({ name: 'planner:42', version: 'tree' + PLANNER_FORMAT, payload: {} });
+    expect(await pending()).toBe(true);
+    await db.insert(sdeUniverseAssets).values({ name: 'planner:search', version: 'tree' + PLANNER_FORMAT, payload: [] });
+    expect(await pending()).toBe(false);
+    await recordSdeState(db, { tree_resolver_hash: 'other' });
+    expect(await pending()).toBe(true);
   });
 
   it('treats an unreadable record as missing, not a completed check', async () => {

@@ -101,7 +101,7 @@ describe.skipIf(!harness.reachable)('getBlueprintActivities executes against Pos
     const map = await getBlueprintActivities([681, 683, 46175]);
     expect(map.size).toBe(3);
 
-    const inv = map.get(683)?.find((a) => a.name === 'invention');
+    const inv = map.get(683)?.activities.find((a) => a.name === 'invention');
     expect(inv?.activityId).toBe(8);
     expect(inv?.time).toBe(63900);
     expect(inv?.products).toEqual([{ typeId: 39581, quantity: 1, probability: 0.3 }]);
@@ -119,13 +119,13 @@ describe.skipIf(!harness.reachable)('getBlueprintActivities executes against Pos
   it('leaves probability absent on non-invention products', async () => {
     const map = await getBlueprintActivities([681, 683, 46175]);
 
-    const rxn = map.get(46175)?.find((a) => a.name === 'reaction');
+    const rxn = map.get(46175)?.activities.find((a) => a.name === 'reaction');
     expect(rxn?.activityId).toBe(11);
     expect(rxn?.products[0]?.probability).toBeUndefined();
 
-    const mfg681 = map.get(681)?.find((a) => a.name === 'manufacturing');
+    const mfg681 = map.get(681)?.activities.find((a) => a.name === 'manufacturing');
     expect(mfg681?.products[0]?.probability).toBeUndefined();
-    expect(map.get(681)?.find((a) => a.name === 'invention')).toBeUndefined();
+    expect(map.get(681)?.activities.find((a) => a.name === 'invention')).toBeUndefined();
   });
 
   it('returns an empty map for no ids', async () => {

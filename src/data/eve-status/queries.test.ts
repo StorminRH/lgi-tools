@@ -58,6 +58,16 @@ describe('getNavServerStatus', () => {
 });
 
 describe('getIngestedSdeBuild', () => {
+  it.each([
+    ['3586130', true, true],
+    ['3569502', false, false],
+    ['3569400', undefined, true],
+    [null, undefined, true],
+  ] as const)('prefers release status for published build %s', async (latestPublished, current, expected) => {
+    h.sdeVersion.mockResolvedValueOnce({ version: '3569502', ingestedAt: new Date(), latestPublished, current });
+    expect((await getIngestedSdeBuild())?.current).toBe(expected);
+  });
+
   it('gives the recorded build, or none when nothing is recorded or the read fails', async () => {
     const ingestedAt = new Date('2026-10-02T16:50:42Z');
     h.sdeVersion.mockResolvedValueOnce({ version: '3569502', ingestedAt, latestPublished: '3586130' });
@@ -65,6 +75,7 @@ describe('getIngestedSdeBuild', () => {
       build: '3569502',
       ingestedAt,
       latestPublished: '3586130',
+      current: false,
     });
 
     h.sdeVersion.mockResolvedValueOnce({ version: null, ingestedAt: null, latestPublished: null });

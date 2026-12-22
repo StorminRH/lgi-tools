@@ -55,6 +55,39 @@ function SdeActions({ state }: { state: SdeOperations }) {
   );
 }
 
+function PendingRow({ pending, label, note, waiting, done }: {
+  pending: boolean; label: string; note?: string; waiting: string; done: string;
+}) {
+  return (
+    <ReadoutRow
+      label={label}
+      note={pending ? note : undefined}
+      value={pending ? waiting : done}
+      valueTone={pending ? 'orange' : 'default'}
+    />
+  );
+}
+
+function PendingWork({ state }: { state: SdeOperations }) {
+  return (
+    <>
+      <PendingRow
+        pending={state.cachePending}
+        label={`Cache generation ${state.generation}`}
+        waiting="Expiry pending"
+        done="Current"
+      />
+      <PendingRow
+        pending={state.plannerPending}
+        label="Planner pages"
+        note="Pages still work, but load slower. The next scheduled run retries."
+        waiting="Preparation pending"
+        done="Prepared"
+      />
+    </>
+  );
+}
+
 export function SdeRecovery({ state, outcome }: { state: SdeOperations; outcome?: string | string[] }) {
   const notice = resolveNotice(outcome, NOTICES);
   return (
@@ -95,11 +128,7 @@ export function SdeRecovery({ state, outcome }: { state: SdeOperations; outcome?
         {state.reason && <ReadoutRow label="Failure" value={state.reason} valueTone="red" />}
         <ReadoutRow label="Last success" value={formatUtcMinute(state.lastSuccess, { empty: 'None recorded' })} />
         <ReadoutRow label="Next opportunity" value={formatUtcMinute(state.nextOpportunity)} />
-        <ReadoutRow
-          label={`Cache generation ${state.generation}`}
-          value={state.cachePending ? 'Expiry pending' : 'Current'}
-          valueTone={state.cachePending ? 'orange' : 'default'}
-        />
+        <PendingWork state={state} />
       </ReadoutList>
       <SdeActions state={state} />
     </>

@@ -1,5 +1,5 @@
 import { systemsEndpoint } from '@/data/eve-data/api-contract';
-import { getSystemSearchIndex } from '@/data/eve-data/queries';
+import { getSystemSearchIndex } from '@/data/eve-data/universe-assets';
 import { apiResponse } from '@/transport/api-response';
 
 // authz: public

@@ -9,7 +9,7 @@ import { getSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-dat
 import { runIngest, type IngestSummary } from '@/data/eve-data/ingest';
 import { decide, hasSdeData, publication, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
 import { resolveNpcStationNames } from '@/data/eve-data/station-names';
-import { prepareCandidate, publicationTimings, restoreCandidate } from '@/data/eve-data/sde-publication';
+import { ensurePlannerAssets, prepareCandidate, publicationTimings, restoreCandidate } from './sde-publication';
 import { parseUniverse } from '@/data/eve-data/universe';
 import { downloadSdeJsonl } from '@/data/eve-data/source';
 import { configureSdePublication } from '@/db/sde-session';
@@ -36,6 +36,13 @@ export interface RefreshResult {
 }
 
 type State = Awaited<ReturnType<typeof readSdeState>>;
+
+// Outside the publication transaction: the release is already live.
+async function preparePlanner(db: PostgresJsDb, phaseMs: SdePipelineSummary['phaseMs']) {
+  const start = performance.now();
+  await ensurePlannerAssets(db);
+  phaseMs.planner = Math.round(performance.now() - start);
+}
 
 async function install(
   db: PostgresJsDb,
@@ -72,7 +79,7 @@ async function install(
     const stationNames = await resolveNpcStationNames(universe.stations);
     // The stage must survive a killed publication transaction.
     await onStage?.('publish');
-    return await db.transaction(async tx => {
+    const installed = await db.transaction(async tx => {
       await configureSdePublication(tx);
       const outputs = await prepareCandidate(tx, async () => {
         const prepared = await runSdePipeline(tx, files.paths, universe);
@@ -84,9 +91,11 @@ async function install(
       if (manifest && (await readSdeState(tx)).blocked === manifest.fingerprint) {
         await recordSdeState(tx, { [SDE_BLOCKED_FINGERPRINT]: '' });
       }
-      const summary = { ...outputs, seed, stationNames, phaseMs: timer.phaseMs, durationMs: Date.now() - start };
-      return { summary, ingest: summary.ingest, remoteVersion: files.build };
+      return { ...outputs, seed, stationNames };
     });
+    await preparePlanner(db, timer.phaseMs);
+    const summary = { ...installed, phaseMs: timer.phaseMs, durationMs: Date.now() - start };
+    return { summary, ingest: summary.ingest, remoteVersion: files.build };
   } finally {
     if (keepCache) console.log('SDE extracts retained at', files.directory);
     else await rm(files.directory, { recursive: true, force: true }).catch(error =>
@@ -133,13 +142,15 @@ async function evaluateRelease(
 
 /** Invoked by the same locked manual path. Never fetch CCP during rollback. */
 export async function rollbackSde(db: PostgresJsDb) {
-  return db.transaction(async tx => {
+  const restored = await db.transaction(async tx => {
     await configureSdePublication(tx);
     const phaseMs = await restoreCandidate(tx);
     const seed = await seedTrackedTypes(tx);
     const { build, installed, blocked } = await readSdeState(tx);
     return { status: 'rolled-back', build, installed, blocked, seed, phaseMs };
   });
+  await preparePlanner(db, restored.phaseMs);
+  return restored;
 }
 
 export async function installFromZip(db: PostgresJsDb, keepCache = false): Promise<RefreshResult> {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION } from '@/data/eve-data/constants';
+import { SDE_GENERATION, SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION } from '@/data/eve-data/constants';
 import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
 import { parseSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-data/http-manifest';
 import { InvalidSdeCandidate } from '@/data/eve-data/sde-failure';
@@ -13,6 +13,7 @@ import { eveDataMeta } from '@/data/eve-data/schema';
 import { decide, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
 import { SDE_JSONL_NAMES, SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
+import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
 import { runSdeCheck } from './sde-recovery';
 import { installFromZip, refreshSde, rollbackSde, type RefreshOptions, type RefreshResult } from './sde-refresh';
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   seed: vi.fn(),
   validate: vi.fn(),
   assets: vi.fn(),
+  planner: vi.fn(),
   runIngest: vi.fn(),
   onPublishedChange: vi.fn(),
 }));
@@ -43,6 +45,7 @@ vi.mock('@/data/eve-data/ingest', () => ({ runIngest: mocks.runIngest }));
 vi.mock('@/data/eve-data/station-names', () => ({ resolveNpcStationNames: mocks.stationNames }));
 vi.mock('@/data/eve-data/universe', () => ({ parseUniverse: async () => ({ stations: [] }) }));
 vi.mock('@/data/eve-data/sde-validation', () => ({ validateSde: mocks.validate }));
+vi.mock('@/features/industry-planner/prepared-blueprints', () => ({ prepareBlueprints: mocks.planner }));
 vi.mock('@/data/eve-data/universe-assets', () => ({ prepareUniverseAssets: mocks.assets }));
 vi.mock('./sde-invalidation', () => ({ drainSdeInvalidation: vi.fn() }));
 vi.mock('@/lib/cache-expiry', () => ({ expireNow: vi.fn() }));
@@ -182,9 +185,11 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     const phases = {
       download: expect.any(Number), prepare: expect.any(Number), validate: expect.any(Number),
       assets: expect.any(Number), retain: expect.any(Number), replace: expect.any(Number),
+      planner: expect.any(Number),
     };
     expect(summary?.phaseMs).toEqual(phases);
     const restored = await rollbackSde(harness.db as PostgresJsDb);
+    expect(mocks.planner).toHaveBeenCalledTimes(2);
     expect(restored.phaseMs).toEqual({ ...phases, download: 0, retain: 0 });
   });
 
@@ -256,6 +261,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect(mocks.stationNames).toHaveBeenCalledBefore(mocks.runSdePipeline);
     expect(mocks.validate).toHaveBeenCalledBefore(mocks.assets);
     expect(mocks.assets).toHaveBeenCalledBefore(mocks.seed);
+    expect(mocks.seed).toHaveBeenCalledBefore(mocks.planner);
   });
 
   it.each(['validate', 'assets', 'seed'] as const)('keeps the installed release when %s fails', async stage => {
@@ -267,6 +273,27 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect(await meta(SDE_META_KEY_VERSION)).toEqual(before);
     expect((await readSdeState(harness.db)).installed).toBe(initial.release);
     expect((await refresh()).status).toBe('reingested');
+  });
+
+  it('publishes and rolls back when planner pages fail, then repairs them on a run with no check due', async () => {
+    const db = harness.db as PostgresJsDb;
+    await seedInstalled();
+    const error = silenceConsolePrefixes('error', ['[sde] planner preparation failed']);
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    mocks.planner.mockRejectedValue(new Error('unusual blueprint'));
+    vi.setSystemTime('2026-12-20T11:30:00Z');
+    expect(await runSdeCheck(db, 'primary')).toMatchObject({ outcome: 'reingested' });
+    expect(await readSdeState(db)).toMatchObject({ installed: changed.release, status: 'current' });
+    expect((await rollbackSde(db)).installed).toBe(initial.release);
+    error.mockRestore();
+
+    mocks.planner.mockResolvedValueOnce(true).mockResolvedValue(false);
+    const before = Number((await meta(SDE_GENERATION))?.value);
+    vi.setSystemTime('2026-12-20T11:45:00Z');
+    expect(await runSdeCheck(db, 'recovery')).toMatchObject({ outcome: 'skipped', workDone: true });
+    expect(Number((await meta(SDE_GENERATION))?.value)).toBe(before + 1);
+    expect(await runSdeCheck(db, 'recovery')).toMatchObject({ outcome: 'skipped', workDone: false });
+    expect(Number((await meta(SDE_GENERATION))?.value)).toBe(before + 1);
   });
 
   it('rolls back without CCP and holds the rejected content even if republished', async () => {
