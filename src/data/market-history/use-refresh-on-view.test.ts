@@ -89,10 +89,12 @@ test('replays fresh history on return and requests only due IDs, including at ex
   try {
     const now = Date.now();
     const emit = vi.fn();
-    const warm = { ...inputsFor(601), expiresAt: now + 5000 };
+    // This browser's clock is ten minutes behind the server.
+    const serverNow = now + 600_000;
+    const warm = { ...inputsFor(601), expiresAt: serverNow + 5000 };
     const due = { ...inputsFor(602), expiresAt: null };
     freshMount();
-    h.apiFetch.mockResolvedValueOnce({ ok: true, data: { inputs: [warm, due] } });
+    h.apiFetch.mockResolvedValueOnce({ ok: true, data: { serverNow, inputs: [warm, due] } });
     view([601, 602], true, emit);
     await settle();
 

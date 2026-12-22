@@ -249,7 +249,11 @@ async function deferReport(sb: EsiScoreboard, report: EsiReport): Promise<void> 
  */
 async function reportAnswer(sb: EsiScoreboard, report: EsiReport): Promise<void> {
   const lowEcho = report.errorLimitRemain !== null && report.errorLimitRemain < DEFERRED_ECHO_MIN_REMAIN;
-  if (report.status >= 400 || lowEcho) {
+  // Even a successful 304 can put a group at its background cutoff.
+  // Other workers need that balance before this request finishes.
+  const lowGroup = report.rlRemaining !== null && report.rlLimit !== null
+    && report.rlRemaining <= report.rlLimit * GROUP_FLOOR_SHARE;
+  if (report.status >= 400 || lowEcho || lowGroup) {
     await safeReport(sb, report);
     return;
   }

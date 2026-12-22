@@ -676,6 +676,22 @@ describe('esiFetch', () => {
       expect(fetchSpy).toHaveBeenCalledOnce();
     });
 
+    it('publishes a low group balance before returning even for a 304 with no error-limit header', async () => {
+      const fake = fakeScoreboard();
+      __setScoreboardForTests(fake);
+      const defer = vi.fn(() => true);
+      setWorkDeferrer(defer);
+      fetchSpy.mockResolvedValueOnce(mockResponse(304, {
+        'X-Ratelimit-Group': 'market-order',
+        'X-Ratelimit-Limit': '12000/15m',
+        'X-Ratelimit-Remaining': '1199',
+      }));
+      await esiFetch(TEST_URL);
+      expect(fake.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 304, rlRemaining: 1199 }));
+      expect(defer).not.toHaveBeenCalled();
+      await expect(esiFetch(TEST_URL)).rejects.toMatchObject({ reason: 'group_budget' });
+    });
+
     it('writes the echo before returning once ESI reports the budget running low', async () => {
       const fake = fakeScoreboard();
       __setScoreboardForTests(fake);

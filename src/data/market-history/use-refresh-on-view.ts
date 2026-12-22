@@ -8,14 +8,17 @@ import type { MarketHistoryInputs } from './types';
 
 // Public Forge history is shared by all views of a product in this document.
 // The server's expiry applies to the series, independently of its latest day.
-const historyByType = new Map<number, { inputs: MarketHistoryInputs; expiresAt: number }>();
+const historyByType = new Map<number, { inputs: MarketHistoryInputs; deadline: number; wallDeadline: number }>();
 
-function freshHistory(ids: number[], now: number): Map<number, MarketHistoryInputs> {
+function freshHistory(ids: number[], now: number, wallNow: number): Map<number, MarketHistoryInputs> {
+  // Sweep every product on access, including those a long-lived tab never revisits.
+  for (const [id, entry] of historyByType) {
+    if (entry.deadline <= now || entry.wallDeadline <= wallNow) historyByType.delete(id);
+  }
   const fresh = new Map<number, MarketHistoryInputs>();
   for (const id of ids) {
     const entry = historyByType.get(id);
-    if (entry && entry.expiresAt > now) fresh.set(id, entry.inputs);
-    else historyByType.delete(id);
+    if (entry) fresh.set(id, entry.inputs);
   }
   return fresh;
 }
@@ -35,7 +38,9 @@ export function useRefreshHistoryOnView(
   useEffect(() => {
     if (!enabled) return;
     const ids = readIds();
-    const cached = freshHistory(ids, Date.now());
+    const start = performance.now();
+    const wallStart = Date.now();
+    const cached = freshHistory(ids, start, wallStart);
     if (cached.size > 0) emitResult(cached);
     const due = ids.filter(id => !cached.has(id));
     if (!due.length) return;
@@ -49,10 +54,16 @@ export function useRefreshHistoryOnView(
       });
       if (!result.ok || controller.signal.aborted) return;
       const map = new Map(cached);
+      const { serverNow } = result.data;
       for (const { expiresAt, ...inputs } of result.data.inputs) {
         map.set(inputs.typeId, inputs);
-        if (expiresAt != null && expiresAt > Date.now()) {
-          historyByType.set(inputs.typeId, { inputs, expiresAt });
+        // Measure remaining life on the server's clock, then count from
+        // request start to err early. Wall time also covers a sleeping tab.
+        if (expiresAt == null || serverNow === undefined) continue;
+        const remaining = expiresAt - serverNow;
+        const deadline = start + remaining;
+        if (deadline > performance.now()) {
+          historyByType.set(inputs.typeId, { inputs, deadline, wallDeadline: wallStart + remaining });
         }
       }
       emitResult(map);

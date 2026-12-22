@@ -23,6 +23,7 @@ export const wireHistoryInputsSchema = z.object({
 }) satisfies z.ZodType<MarketHistoryInputs>;
 
 const refreshHistoryResponseSchema = z.object({
+  serverNow: z.number().optional(),
   inputs: z.array(wireHistoryInputsSchema.extend({
     expiresAt: z.number().nullable().optional(),
   })),
