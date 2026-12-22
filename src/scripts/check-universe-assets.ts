@@ -1,5 +1,5 @@
 import './load-env';
-import { deepStrictEqual, strictEqual } from 'node:assert';
+import { deepStrictEqual, ok, strictEqual } from 'node:assert';
 import { gzipSync } from 'node:zlib';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { resolveLockConnectionUrl } from '@/db';
@@ -169,7 +169,7 @@ function buildReport(
   const gates = new Map(adjacency.adjacency);
   const walked = buildHubJumpIndex(id => gates.get(id) ?? []);
   const prepared = preparedHubLookup(adjacency.adjacency, adjacency.hubDistances ?? []);
-  if (!prepared) throw new Error('Hub distances do not match the gate graph.');
+  ok(prepared, 'Hub distances do not match the gate graph.');
   for (const system of directory.systems) {
     deepStrictEqual(prepared(system.id), walked(system.id), `Hub distances for ${system.id}`);
   }
