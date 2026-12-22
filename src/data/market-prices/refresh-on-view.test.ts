@@ -192,7 +192,8 @@ describe('getLivePrices', () => {
   });
 
   it('uses the row read after revalidation with its renewed expiry, without writing a new price', async () => {
-    const newer = { ...seed(34), bestBuy: 55, source: 'esi' as const };
+    const newer = { ...seed(34), bestBuy: 55, source: 'esi' as const,
+      updatedAt: new Date(NOW - 1000), staleAfter: new Date(EXPIRES) };
     getPricesMock.mockResolvedValueOnce(new Map([[34, seed(34)], [35, seed(35)]]))
       .mockResolvedValueOnce(new Map([[34, newer]]));
     expiries({ 34: NOW - 1, 35: NOW - 2 });
@@ -207,6 +208,21 @@ describe('getLivePrices', () => {
     expect(prices.get(35)?.staleAfter?.getTime()).toBe(NOW - 2);
     expect(degraded.fetched).toBe(0);
     expect(afterMock).not.toHaveBeenCalled();
+  });
+
+  it('renews an unchanged row but leaves a late replacement due even if its request started earlier', async () => {
+    const original = { ...seed(34), source: 'esi' as const };
+    const other = { ...original, typeId: 35 };
+    const late = { ...other, bestBuy: 55, updatedAt: new Date(NOW - 2000) };
+    getPricesMock.mockResolvedValueOnce(new Map([[34, original], [35, other]]))
+      .mockResolvedValueOnce(new Map([[34, { ...original }], [35, late]]));
+    storedRowsMock.mockResolvedValue([meta(34), meta(35)]);
+    fetchPricesPerTypeMock.mockResolvedValue({
+      prices: [], budgetExhausted: false, metaByType: new Map(), renewed: new Map([[34, EXPIRES], [35, EXPIRES]]),
+    });
+    const { prices } = await getLivePrices([34, 35]);
+    expect(prices.get(34)?.staleAfter?.getTime()).toBe(EXPIRES);
+    expect(prices.get(35)).toEqual({ ...late, staleAfter: late.updatedAt });
   });
 
   it('uses the shorter expiry committed by a newer worker when the store rejects a late 304', async () => {

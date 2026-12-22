@@ -364,7 +364,8 @@ function useMarketRefresh(
   runs: number,
   toRefresh: number[],
 ) {
-  const [marketHistory, setMarketHistory] = useState<Map<number, MarketHistoryInputs>>(
+  const [historySeed, seedHistory] = useState<MarketHistoryInputs[]>([]);
+  const [liveHistory, setLiveHistory] = useState<Map<number, MarketHistoryInputs>>(
     () => new Map(),
   );
   const onBatch = useCallback(
@@ -379,19 +380,15 @@ function useMarketRefresh(
     onBatch,
   });
   useLoadingToast(refreshing);
-  // The streamed snapshot can land after the refresh. Live entries win
-  // in either order, even when both include the same last market day.
-  const seedHistory = useCallback((items: MarketHistoryInputs[]) => {
-    setMarketHistory(prev => {
-      const missing = items.filter(item => !prev.has(item.typeId));
-      if (missing.length === 0) return prev;
-      const next = new Map(prev);
-      for (const item of missing) next.set(item.typeId, item);
-      return next;
-    });
-  }, []);
+  // A same-route refresh replaces the streamed snapshot. Live results
+  // still take precedence for the products they actually returned.
+  const marketHistory = useMemo(() => {
+    const combined = new Map(historySeed.map(item => [item.typeId, item]));
+    for (const [id, item] of liveHistory) combined.set(id, item);
+    return combined;
+  }, [historySeed, liveHistory]);
   const onHistoryResult = useCallback((map: Map<number, MarketHistoryInputs>) => {
-    setMarketHistory(prev => new Map([...prev, ...map]));
+    setLiveHistory(prev => new Map([...prev, ...map]));
   }, []);
   useRefreshHistoryOnView([structure.product.typeId], {
     enabled: seeded,

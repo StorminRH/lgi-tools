@@ -171,6 +171,14 @@ test.each(['live', 'seed'])('keeps the latest history when %s arrives first', as
   const { marketHistory } = (await renderSettled(props)).props.marketData;
   expect(marketHistory.get(999)).toEqual(live);
   expect(marketHistory.get(500)).toEqual({ ...seed, typeId: 500 });
+
+  // A same-route refresh can replace the promise without remounting.
+  const replacement = { ...seed, typeId: 500, daysCovered: 4 };
+  const historyPromise = Promise.resolve([seed, replacement]);
+  h.resolved.set(historyPromise, await historyPromise);
+  const refreshed = (await renderSettled({ ...props, historyPromise })).props.marketData.marketHistory;
+  expect(refreshed.get(500)).toEqual(replacement);
+  expect(refreshed.get(999)).toEqual(live);
 });
 
 test('the build is charged on the seeded adjusted prices before any system cost index is read', async () => {

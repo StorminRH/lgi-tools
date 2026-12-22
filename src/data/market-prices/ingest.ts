@@ -36,6 +36,9 @@ export async function refreshPrices(
   const summary = await persistPrices(db, raw, {
     requested: typeIds.length,
     budgetExhausted,
+    // Use the same observation time as the validator, as on-view writes do.
+    // A long sweep can finish after a newer interactive read.
+    fetchedAtByType: new Map([...metaByType].map(([id, meta]) => [id, new Date(meta.checkedAt)])),
     staleAfterByType: staleAfterFromMetas(metaByType),
   });
   // Outside a request, so the cron clears its own tag once it has run.
