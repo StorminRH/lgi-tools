@@ -5,9 +5,8 @@ import { getSdeMetaValue } from './meta';
 import { eveDataMeta, sdeUniverseAssets } from './schema';
 
 const PREFIX = 'planner:';
-type Key = number | 'search';
 
-export async function readPlannerAsset(database: AnyPgDb, key: Key, format: string) {
+export async function readPlannerAsset(database: AnyPgDb, key: number | 'search', format: string) {
   const [asset] = await database.select({ payload: sdeUniverseAssets.payload })
     .from(sdeUniverseAssets)
     .innerJoin(eveDataMeta, eq(eveDataMeta.key, SDE_META_KEY_TREE_HASH))
@@ -29,7 +28,7 @@ export async function beginPlannerAssets(tx: AnyPgDb, format: string) {
   if (existing?.version === version) return null;
 
   await tx.delete(sdeUniverseAssets).where(like(sdeUniverseAssets.name, PREFIX + '%'));
-  return (entries: { key: Key; payload: unknown }[]) => tx.insert(sdeUniverseAssets).values(
+  return (entries: { key: number | 'search'; payload: unknown }[]) => tx.insert(sdeUniverseAssets).values(
     entries.map(({ key, payload }) => ({ name: PREFIX + key, version, payload })),
   );
 }
