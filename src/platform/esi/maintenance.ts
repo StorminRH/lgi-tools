@@ -16,6 +16,8 @@ export async function setEsiPause(seconds: number | null): Promise<void> {
   noteLocalPause(seconds);
   try {
     await getScoreboard()?.setPause?.(seconds);
+    // A read that began during the write saw the state before it, so take the pause again ahead of that read.
+    noteLocalPause(seconds);
   } catch (error) {
     console.warn('[esi] scoreboard pause write failed', error);
   }

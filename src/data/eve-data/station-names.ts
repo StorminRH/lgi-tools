@@ -1,61 +1,92 @@
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { chunk } from '@/lib/array';
 import type { AnyPgDb } from '@/lib/db-types';
-import { isTimeoutError } from '@/lib/error-chain';
+import { isNoAnswerError } from '@/lib/error-chain';
 import { EsiBudgetExhaustedError, EsiServerError } from '@/platform/esi';
 import { SDE_INSTALLED_RELEASE, SDE_STATION_NAMES_CHECKED } from './constants';
 import { getSdeMetaValue } from './meta';
 import { eveNpcStations } from './schema';
 import { recordSdeState } from './sde-state';
 import type { UniverseDataset } from './universe';
-import { postUniverseNames } from './universe-names';
+import { postUniverseNames, SPLIT_POST_LIMIT } from './universe-names';
 
 const ESI_UNIVERSE_NAMES_POST_MAX = 1000;
-/** No batch starts later than this after the first, so names never hold an import up for long. */
+/** All the calls of one run together, so names never hold an import, or the lock around it, up for long. */
 const NAMES_BUDGET_MS = 20_000;
 /** How often names already held are read again, to catch a station CCP renamed. */
 const RECHECK_NAMES_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface NameAnswers {
   readonly names: ReadonlyMap<number, string>;
-  /** Batches answered, failed, and never sent because an earlier one said to stop. */
+  /** Stations ESI answered 404 for on their own: it does not know them. */
+  readonly unknown: ReadonlySet<number>;
+  /** Batches answered, failed, and never sent because an earlier one said to stop. A batch split over a 404 counts as its parts. */
   readonly batches: { readonly answered: number; readonly failed: number; readonly skipped: number };
 }
 
 /** The next batch would meet the same answer: ESI is down, not answering, or refusing us. */
 function stopsBatches(error: unknown): boolean {
-  return error instanceof EsiServerError || error instanceof EsiBudgetExhaustedError || isTimeoutError(error);
+  return error instanceof EsiServerError || error instanceof EsiBudgetExhaustedError || isNoAnswerError(error);
 }
 
-async function askBatch(ids: readonly number[], names: Map<number, string>): Promise<void> {
-  const requested = new Set(ids);
-  const posted = await postUniverseNames(ids);
-  if (!posted.ok) throw new Error(`ESI /universe/names/ ${posted.status}`);
-  for (const row of posted.data) {
-    if (row.category !== 'station' || !row.name.trim() || !requested.delete(row.id)) continue;
-    names.set(row.id, row.name);
+/** Rejects once `budget` runs out. The request's own timeout ends when the headers arrive, and a body can stall after that. */
+async function withinBudget<T>(work: Promise<T>, budget: AbortSignal): Promise<T> {
+  const cut = Promise.withResolvers<never>();
+  const stop = () => cut.reject(budget.reason);
+  budget.addEventListener('abort', stop, { once: true });
+  try {
+    return await Promise.race([work, cut.promise]);
+  } finally {
+    budget.removeEventListener('abort', stop);
   }
+}
+
+interface Asking {
+  readonly names: Map<number, string>;
+  readonly unknown: Set<number>;
+  splitPostsLeft: number;
+}
+
+/** One batch. Returns its halves, to be asked instead, when ESI refused it over an id it does not know. */
+async function askBatch(ids: readonly number[], asking: Asking, budget: AbortSignal): Promise<number[][]> {
+  const posted = await withinBudget(postUniverseNames(ids), budget);
+  if (posted.ok) {
+    const requested = new Set(ids);
+    for (const row of posted.data) {
+      if (row.category !== 'station' || !row.name.trim() || !requested.delete(row.id)) continue;
+      asking.names.set(row.id, row.name);
+    }
+    return [];
+  }
+  if (posted.status === 404 && ids.length === 1) {
+    asking.unknown.add(ids[0]!);
+    return [];
+  }
+  if (posted.status !== 404 || asking.splitPostsLeft < 2) throw new Error(`ESI /universe/names/ ${posted.status}`);
+  asking.splitPostsLeft -= 2;
+  return chunk([...ids], Math.ceil(ids.length / 2));
 }
 
 /** Asks for each group's ids in order, never mixing groups in one call. Every answered batch counts, whatever fails after it. */
 async function askStationNames(groups: readonly (readonly number[])[]): Promise<NameAnswers> {
-  const batches = groups.flatMap(ids => chunk([...ids], ESI_UNIVERSE_NAMES_POST_MAX));
-  const names = new Map<number, string>();
-  const deadline = performance.now() + NAMES_BUDGET_MS;
+  const queue = groups.flatMap(ids => chunk([...ids], ESI_UNIVERSE_NAMES_POST_MAX));
+  const asking: Asking = { names: new Map(), unknown: new Set(), splitPostsLeft: SPLIT_POST_LIMIT };
+  const budget = AbortSignal.timeout(NAMES_BUDGET_MS);
   let answered = 0;
   let failed = 0;
-  for (const batch of batches) {
-    if (performance.now() >= deadline) break;
+  while (queue.length > 0 && !budget.aborted) {
+    const batch = queue.shift()!;
     try {
-      await askBatch(batch, names);
-      answered++;
+      const halves = await askBatch(batch, asking, budget);
+      queue.unshift(...halves);
+      if (halves.length === 0) answered++;
     } catch (error) {
       failed++;
       console.warn(`Station-name resolution skipped a batch of ${batch.length}: ${String(error)}`);
       if (stopsBatches(error)) break;
     }
   }
-  return { names, batches: { answered, failed, skipped: batches.length - answered - failed } };
+  return { names: asking.names, unknown: asking.unknown, batches: { answered, failed, skipped: queue.length } };
 }
 
 type Station = UniverseDataset['stations'][number];
@@ -132,7 +163,7 @@ export function askPlannedNames(plan: StationNamePlan): Promise<NameAnswers> {
 export async function applyStationNames(
   tx: AnyPgDb,
   plan: StationNamePlan,
-  { names, batches }: NameAnswers,
+  { names, unknown }: NameAnswers,
   now: number,
 ): Promise<number> {
   const changes = [...plan.missing, ...plan.held].flatMap(station => {
@@ -149,7 +180,8 @@ export async function applyStationNames(
       AND EXISTS (SELECT FROM eve_data_meta WHERE key = ${SDE_INSTALLED_RELEASE} AND value = ${plan.release})
     RETURNING s.id
   `);
-  if (plan.held.length > 0 && batches.failed + batches.skipped === 0) {
+  // Settled only once ESI has said something about every held station.
+  if (plan.held.length > 0 && plan.held.every(({ id }) => names.has(id) || unknown.has(id))) {
     await recordSdeState(tx, { [SDE_STATION_NAMES_CHECKED]: new Date(now).toISOString() });
   }
   return [...written].length;

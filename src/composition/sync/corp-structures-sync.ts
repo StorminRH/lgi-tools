@@ -123,7 +123,7 @@ async function buildCorpStructuresPage(
     getCorpStructures(corporationIds),
     loadFreshness(corporationIds),
     getCorpStructureRigs(corporationIds),
-    resolveEntityNames(corporationIds),
+    resolveEntityNames(corporationIds, { interactive: true }),
     refresh(),
   ]);
 

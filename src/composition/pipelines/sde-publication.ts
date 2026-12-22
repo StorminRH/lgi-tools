@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
 import type { SdePipelineSummary } from '@/data/eve-data/api-contract';
-import { SDE_BLOCKED_FINGERPRINT, SDE_PREVIOUS_RELEASE, SDE_STATUS } from '@/data/eve-data/constants';
+import { SDE_BLOCKED_FINGERPRINT, SDE_PREVIOUS_RELEASE, SDE_STATION_NAMES_CHECKED, SDE_STATUS } from '@/data/eve-data/constants';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
 import {
   activateCandidate, beginCandidate, clearBackup, keepStationNames, restoreRows, retainActive,
@@ -83,6 +83,8 @@ export async function restoreCandidate(tx: AnyPgDb) {
   await clearBackup(tx);
   await recordSdeState(tx, {
     [SDE_STATUS]: 'held', [SDE_BLOCKED_FINGERPRINT]: active.fingerprint ?? '',
+    // The restored names are older than the last weekly check, so it is due again.
+    [SDE_STATION_NAMES_CHECKED]: '',
   });
   await activateCandidate(tx);
   timer.finish('replace');

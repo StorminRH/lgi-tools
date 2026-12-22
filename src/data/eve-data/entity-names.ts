@@ -7,7 +7,7 @@ import {
   type EntityNameRow,
   type StoredEntityName,
 } from './entity-names-store';
-import { postUniverseNames, type UniverseNameRow } from './universe-names';
+import { postUniverseNames, SPLIT_POST_LIMIT, type UniverseNameRow } from './universe-names';
 
 /** How long a stored name is reused before ESI is asked again; pilots and corporations can be renamed. */
 const FOUND_NAME_REUSE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -16,14 +16,6 @@ const MISSING_NAME_REUSE_MS = 6 * 60 * 60 * 1000;
 
 /** ESI allows 1000 unique ids per POST, and rejects the whole POST (400) for any id outside int32. */
 const NAMES_PER_POST = 1000;
-
-/**
- * One unresolvable id makes ESI answer 404 for its whole batch, and every 4xx
- * spends the shared error budget. A 404 batch is split in halves until its
- * unresolvable ids are found (one bad id among 200 costs about 8 more 404s),
- * and a single resolution may spend at most this many POSTs doing so.
- */
-const SPLIT_POST_LIMIT = 25;
 
 type FoundName = EntityNameRow & { name: string };
 

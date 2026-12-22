@@ -31,6 +31,7 @@ vi.mock('@/data/esi-store', async () => ({
 }));
 
 import { __resetEsiGateForTests, EsiBudgetExhaustedError, EsiServerError } from '@/platform/esi';
+import { esiPausedFor } from '@/platform/esi/maintenance';
 import { refreshServerStatusOnView } from './refresh';
 
 const STATUS_KEY: EsiStoreKey = { route: '/status/', holder: { kind: 'global' } };
@@ -84,6 +85,18 @@ describe('refreshServerStatusOnView', () => {
     );
     expect(h.recordMetas).toHaveBeenCalledTimes(1);
     expect(h.revalidateTag).not.toHaveBeenCalled();
+  });
+
+  it('starts no pause when the outage could not be recorded, so a recovery that answers 304 leaves none behind', async () => {
+    h.fetchStored.mockRejectedValue(new EsiServerError(503, 'ESI is currently in maintenance mode.'));
+    h.recordMetas.mockRejectedValueOnce(new Error('database unavailable'));
+    await expect(refreshServerStatusOnView()).rejects.toThrow('database unavailable');
+    expect(await esiPausedFor()).toBeNull();
+
+    vi.advanceTimersByTime(31_000);
+    await refreshServerStatusOnView();
+    expect(await esiPausedFor()).not.toBeNull();
+    expect(h.recordMetas.mock.lastCall![0][0].expiresAt).toBe(NOON + 31_000 + 60_000);
   });
 
   it('counts a 503 inside the window toward the halt and halts on the second one 25 s later', async () => {

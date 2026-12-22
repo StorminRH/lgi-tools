@@ -97,15 +97,56 @@ describe.skipIf(!harness.reachable)('an unscheduled ESI outage', () => {
     expect((await storedRow(STATUS_KEY))?.body).toMatchObject({ status: { state: 'online' } });
   });
 
-  it('checks for recovery as soon as the stored answer is due, not a whole cooldown after a check that asked nothing', async () => {
+  it('checks for recovery a minute after the check that paused, not a whole cooldown after one that asked nothing', async () => {
     fetchMock.mockImplementation(async () => maintenance());
     await tabs(1);
-    wait(20);
-    await tabs(1);
-    expect(calls('/status')).toBe(1);
-    wait(11);
+    for (const seconds of [31, 20]) {
+      wait(seconds);
+      await tabs(1);
+      expect(calls('/status')).toBe(1);
+    }
+    wait(10);
     await tabs(1);
     expect(calls('/status')).toBe(2);
+  });
+
+  it('confirms an outage whose bare 503s expire within seconds, however busy the site', async () => {
+    fetchMock.mockImplementation(async () => new Response('', { status: 503, headers: { 'Cache-Control': 'max-age=5' } }));
+    for (let second = 0; second <= 35; second += 5) {
+      await tabs(5);
+      wait(5);
+    }
+    expect(calls('/status')).toBe(2);
+    expect(await esiPausedFor()).not.toBeNull();
+  });
+
+  it('stays paused until the next check when ESI gives its 503 a long life', async () => {
+    fetchMock.mockImplementation(async () => new Response('{"error":"maintenance mode"}', { status: 503, headers: { 'Cache-Control': 'max-age=900' } }));
+    await tabs(1);
+    wait(899);
+    await tabs(1);
+    expect(calls('/status')).toBe(1);
+    expect(await esiPausedFor()).not.toBeNull();
+
+    fetchMock.mockImplementation(async () => online());
+    wait(2);
+    await tabs(1);
+    expect(await esiPausedFor()).toBeNull();
+  });
+
+  it('leaves the daily window to its own halt, and pauses only when the outage runs past it', async () => {
+    fetchMock.mockImplementation(async () => maintenance());
+    vi.setSystemTime(Date.parse('2026-12-22T10:55:00Z'));
+    await tabs(1);
+    expect(await esiPausedFor()).toBeNull();
+    wait(31);
+    await tabs(1);
+    expect(await esiPausedFor()).toBeNull();
+    expect((await storedRow(STATUS_KEY))?.body).toMatchObject({ halt: { haltUntil: Date.parse('2026-12-22T11:30:00Z') } });
+
+    vi.setSystemTime(Date.parse('2026-12-22T11:30:01Z'));
+    await tabs(1);
+    expect(await esiPausedFor()).not.toBeNull();
   });
 
   it('still sends a call a user waits on, and passes ESI\'s own answer back', async () => {

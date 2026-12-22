@@ -203,9 +203,42 @@ describe.skipIf(!harness.reachable)('station names persisted from the enriched u
     expect(JSON.parse(String(fetchMock.mock.calls[0]![1].body))).toEqual([60_000_007, 60_015_266]);
   });
 
+  it('finds the one station ESI does not know in a refused batch and names every other', async () => {
+    const stations = Array.from({ length: 1000 }, (_unused, index) => station(61_000_000 + index));
+    const unknown = 61_000_637;
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      const ids = JSON.parse(String(init.body)) as number[];
+      if (ids.includes(unknown)) return new Response(null, { status: 404 });
+      return Response.json(ids.map(id => ({ category: 'station', id, name: `Station ${id}` })));
+    });
+
+    await expect(resolveNpcStationNames(harness.db, stations)).resolves.toMatchObject({
+      resolved: 999, unresolved: 1, batches: { failed: 0, skipped: 0 },
+    });
+    expect(stations.filter(({ name }) => name === null).map(({ id }) => id)).toEqual([unknown]);
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(26);
+  });
+
+  it('gives up on an answer whose body stalls once the time for names is spent', async () => {
+    const budget = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(budget.signal);
+    const stations = Array.from({ length: 1001 }, (_unused, index) => station(61_000_000 + index));
+    fetchMock.mockImplementation(async () => {
+      setTimeout(() => budget.abort(new DOMException('timed out', 'TimeoutError')));
+      return new Response(new ReadableStream());
+    });
+
+    await expect(resolveNpcStationNames(harness.db, stations)).resolves.toMatchObject({
+      resolved: 0, batches: { answered: 0, failed: 1, skipped: 1 },
+    });
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(20_000);
+    timeout.mockRestore();
+  });
+
   it.each([
     ['maintenance', async () => new Response('{"error":"ESI is currently in maintenance mode."}', { status: 503 })],
     ['a timeout', async () => { throw new DOMException('timed out', 'TimeoutError'); }],
+    ['an unreachable ESI', async () => { throw new TypeError('fetch failed'); }],
   ])('keeps the names already answered and stops asking on %s', async (_, fail) => {
     const stations = Array.from({ length: 2306 }, (_unused, index) => station(61_000_000 + index));
     fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) =>

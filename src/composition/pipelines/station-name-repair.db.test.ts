@@ -117,4 +117,22 @@ describe.skipIf(!harness.reachable)('station name repair on an unchanged release
     expect(await ensureStationNames(db)).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
+
+  it('keeps the weekly check due until ESI has answered for every held station', async () => {
+    const due = new Date(NOW - 8 * 86_400_000).toISOString();
+    await recordSdeState(db, { [SDE_STATION_NAMES_CHECKED]: due });
+    await db.update(eveNpcStations).set({ name: 'Starkman Station' }).where(eq(eveNpcStations.id, STARKMAN));
+    const checked = () => getSdeMetaValue(db, SDE_STATION_NAMES_CHECKED);
+
+    fetchMock.mockImplementationOnce(async () => Response.json([]));
+    await ensureStationNames(db);
+    expect(await checked()).toBe(due);
+
+    // One station is gone from ESI, which refuses the pair and then that one alone: an answer for both.
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) =>
+      String(init.body) === `[${JITA}]` ? Response.json([named(JITA, 'Jita')]) : new Response(null, { status: 404 }));
+    await ensureStationNames(db);
+    expect(await checked()).toBe(new Date(NOW).toISOString());
+    expect(await nameOf(STARKMAN)).toBe('Starkman Station');
+  });
 });

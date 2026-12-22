@@ -169,6 +169,8 @@ describe('corp structure reads', () => {
 
     const pages = await getCorpStructuresPageData('user-1');
 
+    // The viewer waits on these names, so a maintenance pause must not hold them back.
+    expect(mocks.resolveEntityNames).toHaveBeenCalledWith([SHARED_CORP, MANAGED_CORP, PRIVATE_CORP], { interactive: true });
     expect(pages.refreshing).toBe(false);
     expect(pages.corporations.map(({ corporationId, corporationName, structureAccess, canManageSharing, sharing, structures }) => ({
       corporationId,

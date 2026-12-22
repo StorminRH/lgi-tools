@@ -1,5 +1,6 @@
 import {
   fetchStored,
+  inDowntimeWindow,
   isDue,
   noteStatusOutcome,
   recordMetas,
@@ -20,21 +21,21 @@ const DOWN_STATUSES = new Set([503, 504]);
 const OFFLINE: ServerStatus = { state: 'offline' };
 const MAINTENANCE = /\bmaintenance mode\b/i;
 
-/** One status check at a time across every instance: longer than a call can take to time out. */
-const CHECK_SECONDS = 15;
+/** One status check at a time across every instance. Longer than CONFIRM_MIN_MS, so any second check in a row can confirm an outage. */
+const CHECK_SECONDS = 30;
 /** The cooldown between recovery checks while ESI is paused. */
 const PAUSED_CHECK_SECONDS = 60;
-/** How long a pause outlasts the last check that found ESI down, so it survives a quiet minute and never sticks. */
+/** How long a pause outlasts the last check that found ESI down, so it survives a quiet minute and never sticks. Longer only when ESI's own expiry puts the next check later. */
 const PAUSE_SECONDS = 5 * 60;
 /** Two bare 503s or 504s this far apart confirm an outage. Further apart they are two separate failures. */
 const CONFIRM_MIN_MS = 25_000;
 const CONFIRM_MAX_MS = PAUSE_SECONDS * 1000;
 
-type Answer =
-  | { readonly kind: 'unchanged' }
+type Settled =
   | { readonly kind: 'answered'; readonly status: ServerStatus; readonly meta: EsiResponseMeta }
   | { readonly kind: 'down'; readonly meta: EsiResponseMeta; readonly maintenance: boolean }
   | { readonly kind: 'failed' };
+type Answer = Settled | { readonly kind: 'unchanged' };
 
 /**
  * One status read through the store, with no retries: a 503 or 504 is an
@@ -56,7 +57,7 @@ async function askEsi(checkedAt: number): Promise<Answer> {
 }
 
 /** The row to write for an answer: the new document with the halt moved on, under the answer's expiry. */
-function answeredRecord(answer: Exclude<Answer, { kind: 'unchanged' | 'failed' }>, held: StatusRecord, checkedAt: number): EsiResponseMeta {
+function answeredRecord(answer: Exclude<Settled, { kind: 'failed' }>, held: StatusRecord, checkedAt: number): EsiResponseMeta {
   const status = answer.kind === 'answered' ? answer.status : OFFLINE;
   const record: StatusRecord = { status, halt: noteStatusOutcome(held.halt, answer.kind, checkedAt) };
   return { ...answer.meta, body: record };
@@ -70,13 +71,30 @@ function downBefore(row: StoredRow | null, held: StatusRecord, checkedAt: number
 }
 
 /**
- * Pauses background ESI calls while the outage is confirmed: ESI said it is
- * in maintenance, or answered 503 or 504 twice. An answer ends the pause at
- * once, and a check that settles nothing leaves it to run out.
+ * The pause a down answer calls for, once the outage is confirmed: ESI said
+ * it is in maintenance, or answered 503 or 504 twice. The next check is due a
+ * minute on, or at ESI's own expiry when that is later, and the pause lasts
+ * past it. The daily window has its own rule and its own end: the halt.
  */
-async function settlePause(answer: Answer, paused: boolean, confirmed: () => boolean): Promise<void> {
-  if (answer.kind === 'answered' && paused) await setEsiPause(null);
-  if (answer.kind === 'down' && (paused || answer.maintenance || confirmed())) await setEsiPause(PAUSE_SECONDS);
+function pauseFor(answer: Settled, confirmed: boolean, checkedAt: number): { expiresAt: number; seconds: number } | null {
+  if (answer.kind !== 'down' || inDowntimeWindow(checkedAt)) return null;
+  if (!answer.maintenance && !confirmed) return null;
+  const expiresAt = Math.max(answer.meta.expiresAt ?? 0, checkedAt + PAUSED_CHECK_SECONDS * 1000);
+  const untilNextCheck = Math.ceil((expiresAt - checkedAt) / 1000);
+  return { expiresAt, seconds: Math.max(PAUSE_SECONDS, untilNextCheck + PAUSED_CHECK_SECONDS) };
+}
+
+/**
+ * Records an answer, then sets or ends the pause. In that order: a pause set
+ * beside an older online row would outlast a recovery that ESI answers with
+ * a 304 to that row's ETag.
+ */
+async function settle(answer: Exclude<Settled, { kind: 'failed' }>, held: StatusRecord, paused: boolean, confirmed: boolean, checkedAt: number): Promise<void> {
+  const pause = pauseFor(answer, confirmed, checkedAt);
+  const record = answeredRecord(answer, held, checkedAt);
+  await recordMetas([pause === null ? record : { ...record, expiresAt: pause.expiresAt }]);
+  if (pause !== null) await setEsiPause(pause.seconds);
+  else if (answer.kind === 'answered' && paused) await setEsiPause(null);
 }
 
 /**
@@ -102,11 +120,7 @@ export async function refreshServerStatusOnView(): Promise<void> {
   if (answer.kind === 'unchanged') return;
   const row = await storedRow(STATUS_KEY);
   const held = statusRecordOf(row?.body);
-  await settlePause(answer, paused, () => downBefore(row, held, checkedAt));
-  if (answer.kind !== 'failed') {
-    await recordMetas([answeredRecord(answer, held, checkedAt)]);
-    return;
-  }
+  if (answer.kind !== 'failed') return settle(answer, held, paused, paused || downBefore(row, held, checkedAt), checkedAt);
   if (row === null || held.halt.failures.length === 0) return;
   const record: StatusRecord = { status: held.status, halt: noteStatusOutcome(held.halt, 'failed', checkedAt) };
   await recordMetas([{ key: STATUS_KEY, ...row, body: record }]);

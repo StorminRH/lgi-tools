@@ -60,6 +60,6 @@ export async function getOwnedBlueprintDetailOnView(
   const map = await getOwnedBlueprintMap(viewer.scope, evidence);
   if (refreshing !== 'paused') after(() => refreshOwnedBlueprintsOnView(userId));
   const contexts = contextsByCorp(viewer.scope);
-  const names = await resolveEntityNames(collectDetailNameIds(map, requestedTypeIds, contexts));
+  const names = await resolveEntityNames(collectDetailNameIds(map, requestedTypeIds, contexts), { interactive: true });
   return { blueprints: buildOwnedDetail(map, requestedTypeIds, names, formatStationName, contexts), refreshing };
 }
