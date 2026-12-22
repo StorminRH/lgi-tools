@@ -1,44 +1,29 @@
-export interface SdeRowCounts {
-  typeDogma: number;
-  npcStations: number;
-  systemJumps: number;
-  industryTargetFilters: number;
-  industryModifiers: number;
-  industryAssemblyLines: number;
-  industryInstallationTypes: number;
-}
+import { ensureSdeAssets } from '@/composition/pipelines/sde-publication';
+import { refreshSde } from '@/composition/pipelines/sde-refresh';
+import { classifySdeFailure } from '@/data/eve-data/sde-failure';
+import { hasSdeData } from '@/data/eve-data/sde-state';
+import { resolveAllTrees } from '@/data/eve-data/tree-resolver';
+import type { PostgresJsDb } from '@/lib/db-types';
 
-export function hasCompleteSdeData(counts: SdeRowCounts): boolean {
-  return Object.values(counts).every((count) => count > 0);
-}
-
-export function describeSdeStandDown(
-  storedVersion: string | null,
-  remoteVersion: string | null,
-  attributeRows: string,
-): string {
-  const drifted = remoteVersion !== null && storedVersion !== remoteVersion;
-  if (drifted) {
-    return `SDE re-ingest deferred to the daily cron (drift: stored=${storedVersion ?? '<none>'} remote=${remoteVersion}; ${attributeRows} attribute rows present).`;
+// A complete installation never imports here, so only the release check can
+// fail. A malformed manifest must not skip the tree and asset checks.
+async function checkRelease(db: PostgresJsDb) {
+  try {
+    return await refreshSde(db, { policy: 'if-incomplete' });
+  } catch (error) {
+    if (!await hasSdeData(db)) throw error;
+    console.warn('[sde] release check failed:', classifySdeFailure(error).reason);
+    return { status: 'check-failed' as const, storedVersion: null, remoteVersion: null, summary: undefined };
   }
-  if (remoteVersion === null) {
-    return `SDE ingest skipped (CCP SDE manifest unreachable; staying on stored version "${storedVersion ?? '<none>'}", ${attributeRows} attribute rows present).`;
+}
+
+/** A deployment may update the tree algorithm independently of SDE drift. */
+export async function bootstrapSde(db: PostgresJsDb) {
+  const { status, storedVersion, remoteVersion, summary } = await checkRelease(db);
+  if (status === 'remote-unreachable' && !await hasSdeData(db)) {
+    throw new Error('CCP SDE manifest unavailable for an incomplete database.');
   }
-  return `SDE ingest skipped (already at SDE version "${storedVersion}", ${attributeRows} attribute rows present).`;
-}
-
-export function formatSdeVersions(
-  storedVersion: string | null,
-  remoteVersion: string | null,
-): string {
-  return `SDE version stored=${storedVersion ?? '<none>'} remote=${remoteVersion ?? '<unreachable>'}`;
-}
-
-export function shouldReingestSde(
-  storedVersion: string | null,
-  remoteVersion: string | null,
-  force: boolean,
-): boolean {
-  if (force) return true;
-  return !(remoteVersion !== null && storedVersion === remoteVersion);
+  const resolve = status === 'reingested' ? undefined : await resolveAllTrees(db);
+  const assets = status === 'reingested' ? undefined : await ensureSdeAssets(db);
+  return { status, storedVersion, remoteVersion, summary, resolve, assets };
 }

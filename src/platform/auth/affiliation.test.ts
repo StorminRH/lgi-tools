@@ -34,7 +34,7 @@ test('returns database-confirmed counts, preserving partial source failure and c
   mocks.fetchAffiliations.mockResolvedValue({ rows, transientFailure: true, answers: [{ characterIds: [101, 102], stamp }] });
   mocks.updateAffiliations.mockResolvedValue({ refreshed: 2, accessChanged: true });
   await expect(refreshAffiliationsWithOutcome([101, 102, 103])).resolves.toEqual({
-    refreshed: 2, accessChanged: true, transientFailure: true,
+    refreshed: 2, accessChanged: true, transientFailure: true, verifiedIds: new Set([101, 102]),
   });
   expect(mocks.captureAffiliationObservedAt.mock.invocationCallOrder[0]).toBeLessThan(
     mocks.fetchAffiliations.mock.invocationCallOrder[0]!,
@@ -51,13 +51,13 @@ test('returns database-confirmed counts, preserving partial source failure and c
 });
 
 test('does no work for empty input and fails closed when persistence fails', async () => {
-  await expect(refreshAffiliationsWithOutcome([])).resolves.toEqual({ refreshed: 0, accessChanged: false, transientFailure: false });
+  await expect(refreshAffiliationsWithOutcome([])).resolves.toEqual({ refreshed: 0, accessChanged: false, transientFailure: false, verifiedIds: new Set() });
   expect(mocks.captureAffiliationObservedAt).not.toHaveBeenCalled();
   expect(mocks.fetchAffiliations).not.toHaveBeenCalled();
   expect(mocks.updateAffiliations).not.toHaveBeenCalled();
   mocks.fetchAffiliations.mockResolvedValue({ rows: [{ characterId: 101 }], transientFailure: false, answers: [{ characterIds: [101], stamp: { expiresAt: 1, lastModified: null, checkedAt: 0 } }] });
   mocks.updateAffiliations.mockRejectedValue(new Error('database unavailable'));
   silenceConsolePrefixes('error', ['[auth/affiliation] refresh failed']);
-  await expect(refreshAffiliationsWithOutcome([101])).resolves.toEqual({ refreshed: 0, accessChanged: false, transientFailure: true });
+  await expect(refreshAffiliationsWithOutcome([101])).resolves.toEqual({ refreshed: 0, accessChanged: false, transientFailure: true, verifiedIds: new Set() });
   expect(mocks.recordExpiryFor).not.toHaveBeenCalled();
 });

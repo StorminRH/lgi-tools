@@ -1,164 +1,97 @@
-import { existsSync } from 'node:fs';
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { readdir, rm, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OUTBOUND_USER_AGENT } from '@/config/user-agent';
-import {
-  cleanupSdeJsonl,
-  downloadSdeJsonl,
-  getRemoteSdeVersion,
-  parseSdeBuildNumber,
-  type SdeJsonlPaths,
-} from './source';
+import { getSdeManifest, parseSdeManifest, SdeUnavailable } from './http-manifest';
+import { SDE_JSONL_NAMES } from './sde-tables';
+import { downloadSdeJsonl, parseSdeBuildNumber } from './source';
 
-const CACHE_DIR = join(tmpdir(), 'lgi-sde');
-const JSONL_CACHE_DIR = join(tmpdir(), 'lgi-sde-jsonl');
-
-function streamingResponse(): Response {
-  return new Response(new Blob([Uint8Array.of(0x42)]).stream(), { status: 200 });
+const release = '20261217T111834Z';
+function manifest(id = release, buildNumber = 3857798) {
+  const tables = Object.fromEntries(SDE_JSONL_NAMES.map(name => [name, {
+    version: name + '-v1',
+    jsonl: { url: `https://sde.evetech.net/tranquility/${id}/${name}.jsonl` },
+  }]));
+  return { release: id, buildNumber, tables };
 }
 
-function extractPaths(): SdeJsonlPaths {
-  const file = (name: string) => join(JSONL_CACHE_DIR, `${name}.jsonl`);
-  return {
-    categories: file('categories'),
-    groups: file('groups'),
-    types: file('types'),
-    dogmaAttributes: file('dogmaAttributes'),
-    typeDogma: file('typeDogma'),
-    blueprints: file('blueprints'),
-    mapRegions: file('mapRegions'),
-    mapConstellations: file('mapConstellations'),
-    mapSolarSystems: file('mapSolarSystems'),
-    mapStargates: file('mapStargates'),
-    mapSecondarySuns: file('mapSecondarySuns'),
-    npcStations: file('npcStations'),
-    stationOperations: file('stationOperations'),
-    stationServices: file('stationServices'),
-    dogmaEffects: file('dogmaEffects'),
-    industryTargetFilters: file('industryTargetFilters'),
-    industryModifierSources: file('industryModifierSources'),
-    industryAssemblyLines: file('industryAssemblyLines'),
-    industryInstallationTypes: file('industryInstallationTypes'),
-  };
-}
-
-describe('eve-data source outbound headers', () => {
-  let fetchSpy: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(async () => {
-    await rm(CACHE_DIR, { recursive: true, force: true });
-    await rm(JSONL_CACHE_DIR, { recursive: true, force: true });
-    fetchSpy = vi.spyOn(globalThis, 'fetch');
-  });
-
-  afterEach(async () => {
-    fetchSpy.mockRestore();
-    await rm(CACHE_DIR, { recursive: true, force: true });
-    await rm(JSONL_CACHE_DIR, { recursive: true, force: true });
-  });
-
-  it('sends the outbound User-Agent on the CCP SDE JSONL zip download', async () => {
-    fetchSpy.mockImplementation(async () => streamingResponse());
-
-    await expect(downloadSdeJsonl()).rejects.toThrow();
-
-    expect(fetchSpy).toHaveBeenCalled();
-    const [input, init] = fetchSpy.mock.calls[0];
-    expect(String(input)).toContain('eve-online-static-data-latest-jsonl.zip');
-    expect(new Headers(init?.headers).get('User-Agent')).toBe(
-      OUTBOUND_USER_AGENT,
-    );
-  });
-
-  it('reads CCP’s build number from the JSONL manifest probe (GET)', async () => {
-    fetchSpy.mockResolvedValueOnce(
-      new Response(
-        '{"_key": "sde", "buildNumber": 3374020, "releaseDate": "2026-06-03T12:42:22Z"}',
-        { status: 200 },
-      ),
-    );
-
-    const version = await getRemoteSdeVersion();
-
-    expect(version).toBe('3374020');
-    const [input, init] = fetchSpy.mock.calls[0];
-    expect(String(input)).toContain('tranquility/latest.jsonl');
-    expect(init?.method ?? 'GET').toBe('GET');
-    expect(new Headers(init?.headers).get('User-Agent')).toBe(
-      OUTBOUND_USER_AGENT,
-    );
-  });
-
-  it('returns null when the manifest probe request fails', async () => {
-    fetchSpy.mockResolvedValueOnce(new Response(null, { status: 503 }));
-    expect(await getRemoteSdeVersion()).toBeNull();
-  });
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
-test('a zip download that fails mid-body leaves no partial file in the SDE cache', async () => {
-  await rm(JSONL_CACHE_DIR, { recursive: true, force: true });
-  const failure = new Error('connection reset mid-body');
-  let sentFirstChunk = false;
-  const body = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      if (sentFirstChunk) {
-        controller.error(failure);
-        return;
-      }
-      sentFirstChunk = true;
-      controller.enqueue(Uint8Array.of(0x50, 0x4b, 0x03, 0x04));
-    },
-  });
-  const fetchSpy = vi
-    .spyOn(globalThis, 'fetch')
-    .mockResolvedValueOnce(new Response(body, { status: 200 }));
-  try {
-    await expect(downloadSdeJsonl()).rejects.toBe(failure);
-    await expect(readdir(JSONL_CACHE_DIR)).resolves.toEqual([]);
-  } finally {
-    fetchSpy.mockRestore();
-    await rm(JSONL_CACHE_DIR, { recursive: true, force: true });
+it('reads a fresh manifest for all 19 release-specific tables', async () => {
+  const fetch = vi.fn(async () => Response.json(manifest()));
+  vi.stubGlobal('fetch', fetch);
+  const result = await getSdeManifest();
+  expect(fetch).toHaveBeenCalledWith('https://sde.evetech.net/tranquility/latest/', expect.objectContaining({
+    headers: { 'User-Agent': OUTBOUND_USER_AGENT }, cache: 'no-store',
+  }));
+  expect(result.build).toBe('3857798');
+  expect(Object.keys(result.tables)).toHaveLength(19);
+});
+
+it('identifies required table names and versions independently of order, build and unrelated changes', () => {
+  const a = parseSdeManifest(manifest());
+  const b = manifest('20261218T111834Z', 3857800);
+  b.tables = Object.fromEntries(Object.entries(b.tables).reverse());
+  b.tables.other = { ...b.tables.types!, version: 'other' };
+  expect(parseSdeManifest(b).fingerprint).toBe(a.fingerprint);
+  for (const name of SDE_JSONL_NAMES) {
+    const changed = manifest();
+    changed.tables[name]!.version += '-new';
+    expect(parseSdeManifest(changed).fingerprint).not.toBe(a.fingerprint);
   }
 });
 
-describe('cleanupSdeJsonl', () => {
-  beforeEach(async () => {
-    await rm(CACHE_DIR, { recursive: true, force: true });
-    await rm(JSONL_CACHE_DIR, { recursive: true, force: true });
-    await mkdir(CACHE_DIR, { recursive: true });
-    await mkdir(JSONL_CACHE_DIR, { recursive: true });
+it('rejects incomplete, mixed-release and untrusted download locations before fetching any data', () => {
+  const input = manifest();
+  for (const url of ['https://example.org/types.jsonl', manifest('20261218T111834Z').tables.types!.jsonl.url]) {
+    input.tables.types!.jsonl.url = url;
+    expect(() => parseSdeManifest(input)).toThrow('types');
+  }
+  delete input.tables.types;
+  expect(() => parseSdeManifest(input)).toThrow('types');
+});
+
+it('distinguishes an outage from invalid data', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({})));
+  await expect(getSdeManifest()).rejects.toBeInstanceOf(SdeUnavailable);
+  await expect(getSdeManifest()).rejects.not.toBeInstanceOf(SdeUnavailable);
+});
+
+it('isolates concurrent attempts for the same release and removes a failed workspace', async () => {
+  const input = parseSdeManifest(manifest('20251201T000000Z'));
+  const download = await import('./http-download');
+  const mock = vi.spyOn(download, 'downloadHttpTables').mockImplementation(async (_, paths) => {
+    await writeFile(paths.types, 'row');
   });
+  const [a, b] = await Promise.all([downloadSdeJsonl(input), downloadSdeJsonl(input)]);
+  try {
+    expect(a.paths.types).not.toBe(b.paths.types);
+    mock.mockRejectedValueOnce(new Error('partial'));
+    await expect(downloadSdeJsonl(input)).rejects.toThrow('partial');
+    const failed = mock.mock.calls[2]![1];
+    await expect(readdir(dirname(failed.types))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readdir(a.directory)).toContain('types.jsonl');
+  } finally {
+    await Promise.all([a, b].map(({ directory }) => rm(directory, { recursive: true, force: true })));
+  }
+});
 
-  afterEach(async () => {
-    await rm(CACHE_DIR, { recursive: true, force: true });
-    await rm(JSONL_CACHE_DIR, { recursive: true, force: true });
-  });
-
-  it('unlinks given JSONL extracts and swallows a missing path', async () => {
-    const paths = extractPaths();
-    const present = [paths.categories, paths.groups, paths.types] as const;
-    await Promise.all(present.map((path) => writeFile(path, 'row\n')));
-
-    await expect(cleanupSdeJsonl(paths)).resolves.toBeUndefined();
-
-    for (const path of present) {
-      expect(existsSync(path)).toBe(false);
-    }
-  });
-
-  it('does not unlink a file under a dump-cache dir', async () => {
-    const paths = extractPaths();
-    await writeFile(paths.categories, 'row\n');
-    const leftover = join(CACHE_DIR, 'invTypes.csv.bz2');
-    await writeFile(leftover, 'dump\n');
-
-    await expect(cleanupSdeJsonl(paths)).resolves.toBeUndefined();
-
-    expect(existsSync(paths.categories)).toBe(false);
-    expect(existsSync(leftover)).toBe(true);
-  });
+it('keeps the controlled ZIP recovery request bounded and cleans up mid-body failures', async () => {
+  const failure = new Error('connection reset mid-body');
+  const stream = new ReadableStream<Uint8Array>({ start: controller => controller.error(failure) });
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(stream));
+  const zipDirs = async () => (await readdir(tmpdir())).filter(name => name.startsWith('lgi-sde-zip-'));
+  const before = await zipDirs();
+  await expect(downloadSdeJsonl(null)).rejects.toThrow('connection reset');
+  expect(await zipDirs()).toEqual(before);
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('latest-jsonl.zip'), expect.objectContaining({
+    headers: { 'User-Agent': OUTBOUND_USER_AGENT }, signal: expect.any(AbortSignal),
+  }));
 });
 
 describe('parseSdeBuildNumber', () => {

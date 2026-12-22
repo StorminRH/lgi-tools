@@ -154,6 +154,7 @@ export async function getCorpStructuresPageData(userId: string): Promise<CorpStr
  * (useCorpStructuresLive) reaches the route handler on mount, which does.
  */
 export async function getCorpStructuresFirstDraw(userId: string): Promise<CorpStructuresPageResult> {
-  await connection();
+  // Both callers already await getFullSession() (directly or through the page
+  // guard). An interrupted prefetch may resume here during Next's after phase.
   return buildCorpStructuresPage(await readCorpViewer(userId), NO_REFRESH);
 }

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
+import type { AnyPgDb } from '@/lib/db-types';
 import { readEnv } from '@/lib/env';
 import {
   INDUSTRY_ACTIVITY_NAMES,
@@ -15,6 +15,7 @@ import {
   eveTypes,
   industryBlueprints,
 } from './schema';
+import { bumpSdeGeneration } from './sde-state';
 import { makeBatchInserter } from './sde-io';
 import type { BlueprintActivities, TreeNode } from './types';
 
@@ -297,19 +298,13 @@ export function hashResolverInputs(
     .digest('hex');
 }
 
-type ResolverInputRow = {
-  blueprintTypeId: number;
-  activities: BlueprintActivities;
-  published: boolean | null;
-};
-
 /**
  * The resolver's one read: every blueprint's activities, left-joined to its
  * own type for the published flag (null when the type row is missing). The
  * input hash, the indexes and the blueprint id list all come from these rows,
  * so the stored hash describes exactly the rows the trees were built from.
  */
-async function readResolverInputs(db: AnyPgDb): Promise<ResolverInputRow[]> {
+export async function readResolverInputs(db: AnyPgDb) {
   return db
     .select({
       blueprintTypeId: industryBlueprints.blueprintTypeId,
@@ -331,7 +326,7 @@ type ResolvePlan = {
  * frame so they can be collected before the long insert loop runs.
  */
 async function planResolve(
-  db: PostgresJsDb,
+  db: AnyPgDb,
   gate: { forceRebuild: boolean; hashBefore: string | null },
 ): Promise<ResolvePlan> {
   const rows = await readResolverInputs(db);
@@ -348,7 +343,7 @@ async function planResolve(
   };
 }
 
-async function hasResolvedTrees(db: PostgresJsDb): Promise<boolean> {
+async function hasResolvedTrees(db: AnyPgDb): Promise<boolean> {
   const [row] = await db.execute<{ exists: boolean }>(
     sql`SELECT EXISTS (SELECT 1 FROM ${blueprintTrees}) AS exists`,
   );
@@ -391,7 +386,7 @@ export function assertNoResolverCycles(stats: { cycleWarnings: string[] }): void
   }
 }
 
-export async function resolveAllTrees(db: PostgresJsDb): Promise<ResolveSummary> {
+export async function resolveAllTrees(db: AnyPgDb): Promise<ResolveSummary> {
   const start = Date.now();
   const forceRebuild = readEnv('LGI_FORCE_TREE_REBUILD') === '1';
 
@@ -418,9 +413,9 @@ export async function resolveAllTrees(db: PostgresJsDb): Promise<ResolveSummary>
   const computedAt = new Date();
 
   const { flatWritten, treeWritten } = await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`TRUNCATE TABLE ${blueprintFlatMaterials}, ${blueprintTrees}`,
-    );
+    // Deployment can rebuild these directly when the algorithm changes.
+    await tx.delete(blueprintFlatMaterials);
+    await tx.delete(blueprintTrees);
 
     const flat = makeBatchInserter<FlatMaterialRow>(FLAT_BATCH_SIZE, async (batch) => {
       await tx.insert(blueprintFlatMaterials).values(batch);
@@ -441,6 +436,7 @@ export async function resolveAllTrees(db: PostgresJsDb): Promise<ResolveSummary>
 
     assertNoResolverCycles(resolver.stats());
     await setSdeMetaValue(tx, SDE_META_KEY_TREE_HASH, hashAfter);
+    await bumpSdeGeneration(tx);
     return { flatWritten: flat.written(), treeWritten: tree.written() };
   });
 

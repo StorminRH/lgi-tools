@@ -23,18 +23,19 @@ export function requireSoftFailLockClient(
   }
 }
 
+/** `softFail` exits 0 on a failure, or on those it accepts, so the build chain goes on. */
 export function runScript(
   main: () => Promise<void>,
-  options: { client?: Sql; softFail?: boolean } = {},
+  { client, softFail = false }: { client?: Sql; softFail?: boolean | ((error: unknown) => boolean) } = {},
 ): void {
   main()
     .then(async () => {
-      await options.client?.end();
+      await client?.end();
       process.exit(0);
     })
     .catch(async (err: unknown) => {
       console.error(err);
-      await options.client?.end().catch(() => undefined);
-      process.exit(options.softFail ? 0 : 1);
+      await client?.end().catch(() => undefined);
+      process.exit((typeof softFail === 'function' ? softFail(err) : softFail) ? 0 : 1);
     });
 }

@@ -5,7 +5,7 @@ import { getUserAffiliations } from '@/platform/auth/affiliation-store';
 import { createCorpAccessSnapshot, type UserCorpAccess } from '@/platform/auth/corp-access';
 import { reconcileAffiliationAccess } from './map-affiliation-access';
 
-/** The user's corp membership from stored affiliations, refreshing first the ones CCP's expiry no longer covers. */
+/** The user's corp membership from stored affiliations, refreshing first the ones CCP's expiry no longer covers. An answer that arrives already expired counts for this request alone. */
 export async function resolveUserCorpAccess(userId: string): Promise<UserCorpAccess> {
   const affiliations = await getUserAffiliations(userId);
   const now = Date.now();
@@ -18,6 +18,6 @@ export async function resolveUserCorpAccess(userId: string): Promise<UserCorpAcc
   return createCorpAccessSnapshot(
     userId,
     await getUserAffiliations(userId),
-    refreshed.transientFailure,
+    refreshed,
   );
 }

@@ -1,44 +1,33 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
 
-export const SDE_SEED_TABLES = [
-  'eve_categories',
-  'eve_groups',
-  'eve_types',
-  'dgm_attribute_types',
-  'type_dogma',
-  'industry_blueprints',
-  'industry_target_filters',
-  'industry_modifiers',
-  'industry_assembly_lines',
-  'industry_installation_types',
-  'eve_regions',
-  'eve_constellations',
-  'eve_solar_systems',
-  'eve_station_operations',
-  'eve_npc_stations',
-  'eve_system_jumps',
-  'eve_data_meta',
-] as const;
+export const SDE_SEED_TABLES = [...SDE_REFERENCE_TABLES, 'eve_data_meta'] as const;
 
 export const SDE_SEED_SOURCE_FILES = [
+  'src/composition/pipelines/sde-pipeline.ts',
+  'src/composition/pipelines/sde-refresh.ts',
+  'src/data/eve-data/activities.ts',
   'src/data/eve-data/coerce.ts',
   'src/data/eve-data/constants.ts',
+  'src/data/eve-data/http-download.ts',
+  'src/data/eve-data/http-manifest.ts',
+  'src/data/eve-data/http-normalize.ts',
   'src/data/eve-data/industry-rules.ts',
   'src/data/eve-data/ingest.ts',
   'src/data/eve-data/meta.ts',
   'src/data/eve-data/schema.ts',
   'src/data/eve-data/sde-io.ts',
+  'src/data/eve-data/sde-state.ts',
+  'src/data/eve-data/sde-tables.ts',
   'src/data/eve-data/source.ts',
   'src/data/eve-data/universe.ts',
 ] as const;
 
-export const SDE_SEED_DUMP_FORMAT = 'pg-dump-Fc-data-only-v1';
+export const SDE_SEED_DUMP_FORMAT = 'pg-dump-Fc-data-only-v2';
 
 const DUMP_PREFIX = 'sde-';
 const DUMP_SUFFIX = '.dump';
-
-export type SdeSeedAction = 'restore' | 'ingest';
 
 export type SdeSeedArgs = {
   cacheDir: string | null;
@@ -115,81 +104,31 @@ export function hashSdeSeedSources(
   return hash.digest('hex').slice(0, 12);
 }
 
-export function sdeSeedDumpFileName(version: string, sourceHash: string): string {
-  return `${DUMP_PREFIX}${version}-${sourceHash}${DUMP_SUFFIX}`;
-}
-
-export function sdeSeedDumpPath(
-  cacheDir: string,
-  version: string,
-  sourceHash: string,
-): string {
-  return join(cacheDir, sdeSeedDumpFileName(version, sourceHash));
-}
-
-export function resolveSdeSeedAction(input: {
-  cacheDir: string | null;
-  remoteVersion: string | null;
-  dumpExists: boolean;
-  forceIngest: boolean;
-}): SdeSeedAction {
-  if (input.forceIngest) return 'ingest';
-  if (input.cacheDir === null) return 'ingest';
-  if (input.remoteVersion === null) return 'ingest';
-  if (!input.dumpExists) return 'ingest';
-  return 'restore';
+export function sdeSeedDumpFileName(fingerprint: string, sourceHash: string): string {
+  return `${DUMP_PREFIX}${fingerprint}-${sourceHash}${DUMP_SUFFIX}`;
 }
 
 export type PreparedSdeSeed =
-  | {
-      action: 'restore';
-      cacheDir: string;
-      remoteVersion: string;
-      sourceHash: string;
-    }
-  | {
-      action: 'ingest';
-      cacheDir: string | null;
-      remoteVersion: string | null;
-      sourceHash: string;
-    };
+  | { action: 'restore'; cacheDir: string; sourceHash: string; fingerprint: string }
+  | { action: 'ingest'; cacheDir: string | null; sourceHash: string };
 
 export function prepareSdeSeedRun(input: {
   argv: readonly string[];
   cacheDirEnv: string | undefined;
   sourceContents: Readonly<Record<string, string>>;
-  remoteVersion: string | null;
+  fingerprint: string | undefined;
+  cachedFingerprint: (directory: string, sourceHash: string) => string | undefined;
   dumpExists: (path: string) => boolean;
 }): PreparedSdeSeed {
-  const args = parseSdeSeedArgs(input.argv, input.cacheDirEnv);
+  const { cacheDir, forceIngest } = parseSdeSeedArgs(input.argv, input.cacheDirEnv);
   const sourceHash = hashSdeSeedSources(input.sourceContents);
-  const dumpPath =
-    args.cacheDir !== null && input.remoteVersion !== null
-      ? sdeSeedDumpPath(args.cacheDir, input.remoteVersion, sourceHash)
-      : null;
-  const action = resolveSdeSeedAction({
-    cacheDir: args.cacheDir,
-    remoteVersion: input.remoteVersion,
-    dumpExists: dumpPath !== null && input.dumpExists(dumpPath),
-    forceIngest: args.forceIngest,
-  });
-  if (action === 'restore') {
-    if (args.cacheDir === null || input.remoteVersion === null) {
-      throw new Error('SDE restore plan is missing a cache directory or remote version');
+  if (!forceIngest && cacheDir) {
+    const fingerprint = input.fingerprint ?? input.cachedFingerprint(cacheDir, sourceHash);
+    if (fingerprint && input.dumpExists(join(cacheDir, sdeSeedDumpFileName(fingerprint, sourceHash)))) {
+      return { action: 'restore', cacheDir, sourceHash, fingerprint };
     }
-    return {
-      action,
-      cacheDir: args.cacheDir,
-      remoteVersion: input.remoteVersion,
-      sourceHash,
-    };
   }
-  return {
-    action,
-    cacheDir: args.cacheDir,
-    remoteVersion: input.remoteVersion,
-    sourceHash,
-  };
+  return { action: 'ingest', cacheDir, sourceHash };
 }
 
 export function parseSdeSeedPgTarget(databaseUrl: string): SdeSeedPgTarget {

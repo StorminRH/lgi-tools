@@ -17,4 +17,5 @@ export interface SdeBuild {
   build: string;
   ingestedAt: Date;
   latestPublished: string | null;
+  current: boolean;
 }

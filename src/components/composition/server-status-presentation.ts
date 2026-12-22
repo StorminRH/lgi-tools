@@ -75,7 +75,7 @@ function esiRows(esi: EsiHealth): EveStatusRow[] {
 /** The SDE build LGI runs on, flagged when CCP has published a newer one. */
 function sdeRows(sde: SdeBuild | null): EveStatusRow[] {
   if (sde === null) return [{ label: 'Build', value: 'Unknown', level: 'neutral' }];
-  const behind = sde.latestPublished !== null && Number(sde.build) < Number(sde.latestPublished);
+  const behind = !sde.current;
   return [
     { label: 'Build', value: behind ? `${sde.build} · behind` : sde.build, level: behind ? 'amber' : 'green' },
     { label: 'Ingested', value: formatUtcDate(sde.ingestedAt), level: 'green' },

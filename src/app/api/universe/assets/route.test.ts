@@ -22,8 +22,8 @@ vi.mock('@/data/eve-data/meta', () => ({
   getCachedSdeVersion: getCachedSdeVersionMock,
 }));
 
-vi.mock('@/data/eve-data/universe-assets', () => ({
-  composeUniverseAssetVersion: (version: string) => `${version}+u3`,
+vi.mock('@/data/eve-data/universe-assets', async importOriginal => ({
+  ...await importOriginal<typeof import('@/data/eve-data/universe-assets')>(),
   getSystemDirectory: getSystemDirectoryMock,
   getAdjacencyGraph: getAdjacencyGraphMock,
   getWormholeCodex: getWormholeCodexMock,
@@ -45,6 +45,7 @@ describe('GET /api/universe/assets', () => {
   it('returns the current version with no-store caching', async () => {
     getCachedSdeVersionMock.mockResolvedValue({
       version: VERSION,
+      installedRelease: '20261217T111834Z',
       ingestedAt: new Date(),
       latestPublished: VERSION,
     });
@@ -54,7 +55,7 @@ describe('GET /api/universe/assets', () => {
     expect(connectionMock).toHaveBeenCalledOnce();
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe('no-store');
-    await expect(response.json()).resolves.toEqual({ version: '3444265+u3' });
+    await expect(response.json()).resolves.toEqual({ version: '3444265+20261217T111834Z+u6' });
   });
 
   it('returns a no-store 503 problem when no SDE version is present', async () => {

@@ -460,11 +460,13 @@ export async function reserveHistoryCall(sb: EsiScoreboard | null, url: string):
   if (place > HISTORY_CALLS_PER_MINUTE) throwBudgetExhausted(0, 'history_cap', null, resource);
 }
 
-/** Every `x-esi-*` header on an answer, and its Expires, by lower-case name. */
+const FRESHNESS_HEADERS = new Set(['age', 'cache-control', 'date', 'expires']);
+
+/** Every `x-esi-*` header on an answer, and those that say how long it stays fresh, by lower-case name. */
 function esiHeaders(headers: Headers): Record<string, string> {
   const picked: Record<string, string> = {};
   headers.forEach((value, name) => {
-    if (name.startsWith('x-esi-') || name === 'expires') picked[name] = value;
+    if (name.startsWith('x-esi-') || FRESHNESS_HEADERS.has(name)) picked[name] = value;
   });
   return picked;
 }

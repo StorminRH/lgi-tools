@@ -3,6 +3,8 @@ import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import { __resetEsiGateForTests, __setScoreboardForTests } from '@/platform/esi';
 import { resolveNpcStationNames } from './station-names';
 import { eveNpcStations } from './schema';
+import { insertChunked } from './sde-io';
+import type { UniverseNpcStation } from './universe';
 
 const harness = await createDbTestHarness({
   schema: 'test_station_name_resolution',
@@ -32,7 +34,7 @@ const permissiveScoreboard = {
   async report() {},
 };
 
-function station(id: number, overrides: Partial<typeof eveNpcStations.$inferInsert> = {}) {
+function station(id: number, overrides: Partial<UniverseNpcStation> = {}): UniverseNpcStation {
   return {
     id,
     solarSystemId: 30_000_142,
@@ -63,23 +65,26 @@ afterEach(() => {
   __resetEsiGateForTests();
 });
 
-describe.skipIf(!harness.reachable)('resolveNpcStationNames executes against Postgres', () => {
+describe.skipIf(!harness.reachable)('station names persisted from the enriched universe', () => {
   it('resolves only unnamed industry stations and keeps non-station responses out', async () => {
-    await harness.db.insert(eveNpcStations).values([
+    const stations = [
       station(60_000_001, { manufacturingCapable: true }),
       station(60_000_002, { researchCapable: true }),
       station(60_000_003, { industryCapable: false }),
       station(60_000_004, { name: 'Already named' }),
-    ]);
+    ];
     fetchMock.mockResolvedValue(
       Response.json([
         { category: 'station', id: 60_000_001, name: 'Manufacturing Station' },
         { category: 'station', id: 60_000_002, name: 'Research Station' },
         { category: 'constellation', id: 60_000_002, name: 'Wrong category' },
+        { category: 'station', id: 60_000_003, name: 'Not requested' },
+        { category: 'station', id: 60_000_004, name: 'Unexpected rename' },
       ]),
     );
 
-    const result = await resolveNpcStationNames(harness.db);
+    const result = await resolveNpcStationNames(stations);
+    await insertChunked(harness.db, eveNpcStations, stations);
 
     expect(result).toEqual({ resolved: 2 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -101,48 +106,48 @@ describe.skipIf(!harness.reachable)('resolveNpcStationNames executes against Pos
   });
 
   it('returns zero without dispatch when no station needs a name', async () => {
-    await harness.db.insert(eveNpcStations).values([
+    const stations = [
       station(60_000_001, { industryCapable: false }),
       station(60_000_002, { name: 'Already named' }),
-    ]);
+    ];
 
-    await expect(resolveNpcStationNames(harness.db)).resolves.toEqual({ resolved: 0 });
+    await expect(resolveNpcStationNames(stations)).resolves.toEqual({ resolved: 0 });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('keeps a station unresolved, warning per skipped batch, when ESI rejects, errors, or sends a malformed or empty answer', async () => {
-    await harness.db.insert(eveNpcStations).values(station(60_000_001));
+    const stations = [station(60_000_001)];
     const skipped = () =>
       warnSpy.mock.calls
         .map(([message]: unknown[]) => String(message))
         .filter((message: string) => message.startsWith('Station-name resolution skipped a batch of 1:'));
 
     fetchMock.mockRejectedValueOnce(new Error('offline'));
-    await expect(resolveNpcStationNames(harness.db)).resolves.toEqual({ resolved: 0 });
+    await expect(resolveNpcStationNames(stations)).resolves.toEqual({ resolved: 0 });
     expect(skipped()).toEqual([expect.stringContaining('offline')]);
 
     warnSpy.mockClear();
     fetchMock.mockResolvedValueOnce(new Response('unavailable', { status: 503 }));
-    await expect(resolveNpcStationNames(harness.db)).resolves.toEqual({ resolved: 0 });
+    await expect(resolveNpcStationNames(stations)).resolves.toEqual({ resolved: 0 });
     expect(skipped()).toEqual([expect.stringContaining('503')]);
 
     warnSpy.mockClear();
     fetchMock.mockResolvedValueOnce(Response.json({ names: [] }));
-    await expect(resolveNpcStationNames(harness.db)).resolves.toEqual({ resolved: 0 });
+    await expect(resolveNpcStationNames(stations)).resolves.toEqual({ resolved: 0 });
     expect(skipped()).toEqual([expect.stringContaining('malformed')]);
 
     warnSpy.mockClear();
     fetchMock.mockResolvedValueOnce(Response.json([]));
-    await expect(resolveNpcStationNames(harness.db)).resolves.toEqual({ resolved: 0 });
+    await expect(resolveNpcStationNames(stations)).resolves.toEqual({ resolved: 0 });
     expect(warnSpy).not.toHaveBeenCalled();
 
+    await insertChunked(harness.db, eveNpcStations, stations);
     const [row] = await harness.db.select().from(eveNpcStations);
     expect(row?.name).toBeNull();
   });
 
   it('continues with the second batch when the first observed batch fails', async () => {
-    const rows = Array.from({ length: 1001 }, (_, index) => station(61_000_000 + index));
-    await harness.db.insert(eveNpcStations).values(rows);
+    const stations = Array.from({ length: 1001 }, (_, index) => station(61_000_000 + index));
 
     const requestedBatches: number[][] = [];
     fetchMock.mockImplementation((_url: string, init: RequestInit) => {
@@ -150,11 +155,15 @@ describe.skipIf(!harness.reachable)('resolveNpcStationNames executes against Pos
       requestedBatches.push(ids);
       if (requestedBatches.length === 1) return Promise.reject(new Error('first batch failed'));
       return Promise.resolve(
-        Response.json(ids.map((id) => ({ category: 'station', id, name: `Station ${id}` }))),
+        Response.json([
+          { category: 'station', id: 61_000_000, name: 'Unrelated batch' },
+          ...ids.map((id) => ({ category: 'station', id, name: `Station ${id}` })),
+        ]),
       );
     });
 
-    const result = await resolveNpcStationNames(harness.db);
+    const result = await resolveNpcStationNames(stations);
+    await insertChunked(harness.db, eveNpcStations, stations);
 
     expect(requestedBatches.map((batch) => batch.length)).toEqual([1000, 1]);
     expect(result).toEqual({ resolved: requestedBatches[1]!.length });

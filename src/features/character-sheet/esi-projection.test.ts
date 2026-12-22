@@ -24,7 +24,8 @@ test('projects a character birthday and security status, or null when the body i
       gender: 'male',
     }),
   ).toEqual({ birthday: '2014-03-11T09:42:00Z', securityStatus: 2.3125 });
-  expect(parseCharacterBody({ birthday: '2014-03-11T09:42:00Z' })).toEqual({
+  // The 2026-06-09 body adds these; the sheet keeps none of them.
+  expect(parseCharacterBody({ birthday: '2014-03-11T09:42:00Z', achievement_score: 40, corporation_title: 'CEO' })).toEqual({
     birthday: '2014-03-11T09:42:00Z',
     securityStatus: null,
   });

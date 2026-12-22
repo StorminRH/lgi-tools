@@ -22,7 +22,14 @@ LGI_AUTH_STATUS="${LGI_AUTH_STATUS:-/tmp/lgi-convex-auth.status}"
 LGI_ANONYMOUS_DEPLOYMENT="anonymous:anonymous-agent"
 LGI_CONVEX_PORT=3210
 LGI_SDE_COUNT_TABLES=(
+  eve_categories
+  eve_groups
+  dgm_attribute_types
   type_dogma
+  eve_regions
+  eve_constellations
+  eve_solar_systems
+  eve_station_operations
   eve_npc_stations
   eve_system_jumps
   eve_types
@@ -32,6 +39,7 @@ LGI_SDE_COUNT_TABLES=(
   industry_assembly_lines
   industry_installation_types
   blueprint_trees
+  blueprint_flat_materials
   market_prices
   sites
 )
@@ -220,7 +228,7 @@ lgi_sde_ready_sql() {
   EXISTS (SELECT 1 FROM eve_data_meta WHERE key = 'sde_version' AND value <> '')"
   for t in "${LGI_SDE_COUNT_TABLES[@]}"; do
     sql="$sql
-  AND (SELECT count(*) FROM ${t}) > 0"
+  AND EXISTS (SELECT 1 FROM ${t})"
   done
   printf '%s\n' "$sql
 THEN 1 ELSE 0 END;"

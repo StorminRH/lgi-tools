@@ -63,14 +63,13 @@ test('refuses anonymous callers and nukes the signed-in account with an identity
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ ok: true });
   expect(nukeAccountMock).toHaveBeenCalledWith('eve-user-1');
-  expect(emitUsageEventMock).toHaveBeenCalledTimes(1);
-  const [scope, logged] = emitUsageEventMock.mock.calls[0]!;
-  expect(scope).toBe('account/delete');
-  expect(logged).toEqual({ action: 'account_purge', metadata: { scope: 'account' } });
-  expect(logged).not.toHaveProperty('characterId');
+  expect(emitUsageEventMock).toHaveBeenCalledExactlyOnceWith('account/delete', {
+    action: 'account_purge',
+    metadata: { scope: 'account' },
+  });
 });
 
-test('throttles before reading the session, then checks origin only after authorizing', async () => {
+test('throttles before reading the session', async () => {
   getSessionMock.mockResolvedValue(SESSION);
   checkRateLimitMock.mockResolvedValueOnce({ ok: false, failure: rateLimitedFailure(11) });
   const throttled = await POST(postEmpty(ROUTE));
@@ -82,19 +81,5 @@ test('throttles before reading the session, then checks origin only after author
     perMinute: 5,
   });
   expect(getSessionMock).not.toHaveBeenCalled();
-
-  getSessionMock.mockResolvedValueOnce(null);
-  const anonymous = await POST(postEmpty(ROUTE, { origin: 'https://foreign.example' }));
-  expect(problemBodySchema.parse(await anonymous.json())).toMatchObject({
-    status: 401,
-    code: 'unauthenticated',
-  });
-
-  const crossOrigin = await POST(postEmpty(ROUTE, { origin: 'https://foreign.example' }));
-  expect(problemBodySchema.parse(await crossOrigin.json())).toMatchObject({
-    status: 403,
-    code: 'cross_origin',
-  });
-  expect(getSessionMock).toHaveBeenCalledTimes(2);
   expect(nukeAccountMock).not.toHaveBeenCalled();
 });

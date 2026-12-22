@@ -25,7 +25,7 @@ export interface EsiStoreKey {
  */
 export interface EsiResponseMeta {
   readonly key: EsiStoreKey;
-  /** Epoch ms; already falls back to the route's spec cache time when ESI sent no Expires. */
+  /** Epoch ms; already falls back to the route's spec cache time when the answer named no lifetime. */
   readonly expiresAt: number | null;
   readonly etags: readonly string[];
   readonly lastModified: number | null;

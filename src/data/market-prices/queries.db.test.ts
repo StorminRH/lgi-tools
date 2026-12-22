@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import { BATCH_REFRESH_INTERVAL_MS, BATCH_REFRESH_LEAD_MS } from './constants';
 import { getPrices, listStaleTypeIds } from './queries';
-import { persistPrices } from './ingest';
+import { persistPrices, seedPlaceholderPrices } from './ingest';
 import type { RawMarketPrice } from './types';
 import { marketPrices } from './schema';
 
@@ -30,6 +30,17 @@ describe.skipIf(!harness.reachable)('listStaleTypeIds executes against Postgres'
     ]);
 
     expect((await listStaleTypeIds(harness.db)).sort()).toEqual([34, 35, 37]);
+  });
+
+  it('makes late SDE placeholders eligible without invalidating an existing price', async () => {
+    const updatedAt = new Date();
+    await harness.db.insert(marketPrices).values({
+      typeId: 34, bestBuy: 10, updatedAt, staleAfter: new Date(updatedAt.getTime() + 300_000), source: 'esi',
+    });
+    expect(await seedPlaceholderPrices(harness.db, [34, 35])).toBe(1);
+    expect(await seedPlaceholderPrices(harness.db, [35])).toBe(0);
+    expect(await listStaleTypeIds(harness.db)).toEqual([35]);
+    expect((await getPrices([34])).get(34)).toMatchObject({ bestBuy: 10, updatedAt });
   });
 
   it('preserves fetch timestamps and rejects a delayed write older than the current price', async () => {

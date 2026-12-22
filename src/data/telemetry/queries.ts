@@ -202,6 +202,11 @@ export async function getPriceSourceDegradation(range: DateRange): Promise<Price
   return priceSourceDegradation(rows);
 }
 
+// A recovery run that only repaired planner pages shares the SDE log action,
+// but says nothing about whether we checked CCP. Keep the previous check's
+// health and age.
+const cronHealthRun = sql`(${usageLogs.action} <> 'cron_sde' or ${metadataOutcome} is distinct from 'skipped')`;
+
 /** Runs of every tracked cron by outcome, most frequent first within each. */
 export async function getCronOutcomes(range: DateRange): Promise<CronOutcomes> {
   // isNotNull below drops runs with no outcome, so every grouped one is a string.
@@ -210,16 +215,15 @@ export async function getCronOutcomes(range: DateRange): Promise<CronOutcomes> {
   const rows = await db
     .select({ action: usageLogs.action, outcome, count: count(), avgDurationMs })
     .from(usageLogs)
-    .where(and(inRange(range), inArray(usageLogs.action, [...CRON_ACTIONS]), isNotNull(outcome)))
+    .where(and(inRange(range), inArray(usageLogs.action, [...CRON_ACTIONS]), isNotNull(outcome), cronHealthRun))
     .groupBy(usageLogs.action, outcome)
     .orderBy(usageLogs.action, desc(count()), outcome);
   return splitCronOutcomes(rows);
 }
 
 /**
- * The latest run of each tracked cron, at any time. Each is one step down
- * the action and timestamp index, so the read stays a few rows however
- * long the log grows.
+ * The latest health-relevant run of each tracked cron, at any time. Scan
+ * the action and timestamp index past any intervening repairs.
  */
 export async function getLastCronRuns(): Promise<CronLastRun[]> {
   const lastRun = db
@@ -228,7 +232,7 @@ export async function getLastCronRuns(): Promise<CronLastRun[]> {
       outcome: metadataOutcome.as('outcome'),
     })
     .from(usageLogs)
-    .where(eq(usageLogs.action, sql`cron.action`))
+    .where(and(eq(usageLogs.action, sql`cron.action`), cronHealthRun))
     // Matches the index's `desc nulls last`, so the limit stops at one row.
     .orderBy(sql`${usageLogs.timestamp} desc nulls last`)
     .limit(1)

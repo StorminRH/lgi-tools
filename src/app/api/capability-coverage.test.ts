@@ -40,6 +40,7 @@ function isInstrumented(source: string): boolean {
     source.includes('runMutationRoute')
     || (source.includes("from '@/app/api/maps/lifecycle-route'") && source.includes('runMapLifecycleRoute'))
     || (source.includes("from '@/app/api/market-refresh-route'") && source.includes('marketRefreshRoute'))
+    || (source.includes("from '@/composition/pipelines/cron-gate'") && source.includes('export const POST = defineCronRoute'))
     || source.includes('capabilityRoute')
     || source.includes('recordCapabilityOutcome')
   );

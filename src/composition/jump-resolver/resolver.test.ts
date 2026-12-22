@@ -35,6 +35,12 @@ const systems = {
   ],
 };
 
+const snapshot = {
+  systems,
+  adjacency: { version: 'test', adjacency: [] },
+  codex: { version: 'test', types: [C247] },
+};
+
 const emission = {
   connectionId: 'connection-1',
   fromSystemId: ORIGIN,
@@ -53,6 +59,7 @@ const h = {
   getSystemDirectory: vi.fn(),
   getAdjacencyGraph: vi.fn(),
   getWormholeCodex: vi.fn(),
+  readUniverseSnapshot: vi.fn(),
   readSystemStaticsForSystem: vi.fn(),
   readShipMassByType: vi.fn(),
   insertWhObservation: vi.fn(),
@@ -325,6 +332,42 @@ describe('jump resolver composition', () => {
         decision: expect.objectContaining({ provenance: 'assumed' }),
       }),
     );
+  });
+
+  it.each(['getAdjacencyGraph', 'getWormholeCodex'] as const)(
+    'reads one snapshot if %s is cached from a different release', async reader => {
+      h[reader].mockResolvedValueOnce({ version: 'another-release' });
+      h.readUniverseSnapshot.mockResolvedValueOnce(snapshot);
+      await expect(resolveJumpRequest(
+        database, USER, { kind: 'doorbell', mapId: MAP, characterId: CHARACTER }, dependencies,
+      )).resolves.toMatchObject({ status: 'processed', outcome: 'authored' });
+      expect(h.readUniverseSnapshot).toHaveBeenCalledOnce();
+
+      h.authorJump.mockClear();
+      h[reader].mockResolvedValueOnce({ version: 'another-release' });
+      h.readUniverseSnapshot.mockRejectedValueOnce(new Error('neon down'));
+      await expect(resolveJumpRequest(
+        database, USER, { kind: 'doorbell', mapId: MAP, characterId: CHARACTER }, dependencies,
+      )).resolves.toEqual({ status: 'retry', reason: 'neon-geography' });
+      expect(h.authorJump).not.toHaveBeenCalled();
+    },
+  );
+
+  it('observes from one snapshot when asset versions disagree and preserves the row if that read fails', async () => {
+    h.getWormholeCodex.mockResolvedValue({ version: 'another-release', types: [] });
+    h.readUniverseSnapshot.mockResolvedValueOnce(snapshot);
+    await expect(resolveJumpRequest(
+      database, USER, { kind: 'typed-hole', mapId: MAP, connectionId: 'connection-1' }, dependencies,
+    )).resolves.toMatchObject({ status: 'processed' });
+    expect(h.insertWhObservation).toHaveBeenCalledOnce();
+
+    h.insertWhObservation.mockClear();
+    h.readUniverseSnapshot.mockRejectedValueOnce(new Error('neon down'));
+    await expect(resolveJumpRequest(
+      database, USER, { kind: 'typed-hole', mapId: MAP, connectionId: 'connection-1' }, dependencies,
+    )).resolves.toEqual({ status: 'retry', reason: 'neon-emission' });
+    expect(h.insertWhObservation).not.toHaveBeenCalled();
+    expect(h.deleteWhObservation).not.toHaveBeenCalled();
   });
 
   it('returns retry before any Convex write when a required Neon read fails', async () => {

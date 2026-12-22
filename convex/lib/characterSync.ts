@@ -53,11 +53,7 @@ export async function vendCharacterToken(
   return { kind: 'unavailable' };
 }
 
-export function resolveExpiresAt(
-  windows: Array<number | null>,
-  fallbackTtlMs: number,
-  now: number,
-): number {
-  const present = windows.filter((w): w is number => w !== null);
-  return present.length > 0 ? Math.min(...present) : now + fallbackTtlMs;
+/** When a read is next due: its own expiry while that is ahead, else the read's fallback pace. An answer with no life left never speeds the tracker up. */
+export function resolveExpiresAt(expiresAt: number | null, fallbackTtlMs: number, now: number): number {
+  return expiresAt !== null && expiresAt > now ? expiresAt : now + fallbackTtlMs;
 }

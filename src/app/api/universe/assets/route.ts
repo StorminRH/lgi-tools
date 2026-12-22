@@ -12,7 +12,7 @@ import {
 // input: none
 export async function GET(): Promise<Response> {
   await connection();
-  const { version } = await getCachedSdeVersion();
+  const { version, installedRelease } = await getCachedSdeVersion();
   const response = version === null
     ? apiResponse(
         universeAssetManifestEndpoint,
@@ -23,6 +23,6 @@ export async function GET(): Promise<Response> {
           { detail: 'Universe assets are unavailable until the SDE is ingested.' },
         ),
       )
-    : apiResponse(universeAssetManifestEndpoint, 200, { version: composeUniverseAssetVersion(version) });
+    : apiResponse(universeAssetManifestEndpoint, 200, { version: composeUniverseAssetVersion(version, installedRelease) });
   return withCacheControl(response, 'no-store');
 }

@@ -48,6 +48,23 @@ describe('parseCorporationBody', () => {
     expect(parseCorporationBody('nope')).toBeNull();
   });
 
+  it('reads the same home station from the body before and after the 2026-07-21 reshape', () => {
+    const common = { name: 'Corp', ticker: 'CORP', member_count: 1, home_station_id: STATION };
+    const before = { ...common, ceo_id: 1, creator_id: 1, faction_id: 500001, tax_rate: 0.1 };
+    const after = {
+      ...common,
+      state: 'active',
+      type: 'npc_owned',
+      enlisted_faction_id: 500001,
+      tax_rates: { isk: 0.1, loyalty_point: 0 },
+      friendly_fire: 'illegal',
+    };
+    expect(parseCorporationBody(before)).toEqual({ hqStationId: STATION });
+    expect(parseCorporationBody(after)).toEqual(parseCorporationBody(before));
+    // Optional before, required since.
+    expect(parseCorporationBody({ ...before, home_station_id: undefined })).toEqual({ hqStationId: null });
+  });
+
   it('reads a malformed home station as an unknown HQ instead of failing the corp', () => {
     expect(parseCorporationBody({ name: 'Corp', home_station_id: 0 })).toEqual({ hqStationId: null });
     expect(parseCorporationBody({ name: 'Corp', home_station_id: -5 })).toEqual({ hqStationId: null });

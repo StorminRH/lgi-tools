@@ -63,6 +63,21 @@ describe('lookupSystem', () => {
   });
 });
 
+describe('systemsResource', () => {
+  it('retries an empty index, so a tab opened before the SDE is installed picks it up', async () => {
+    vi.useFakeTimers();
+    const m = await freshModule();
+    apiFetchMock.mockResolvedValueOnce({ ok: true, data: { systems: [] } }).mockResolvedValue({ ok: true, data: { systems: SYSTEMS } });
+    const unsubscribe = m.systemsResource.subscribe(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(m.systemsResource.get()).toEqual({ value: null, failed: true });
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(m.systemsResource.get().value?.systems).toEqual(SYSTEMS);
+    unsubscribe();
+    vi.useRealTimers();
+  });
+});
+
 describe('systemsSource', () => {
   it('returns nothing on an empty query without fetching the index', async () => {
     const m = await freshModule();

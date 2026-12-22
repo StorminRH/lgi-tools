@@ -38,6 +38,7 @@ vi.mock('./live-prices', async () => ({
 
 import {
   getPricedSiteDetail,
+  getScannerSiteIndex,
   listPricedSiteDetails,
   listSiteDetails,
 } from './queries';
@@ -122,7 +123,7 @@ function fresh(): void {
   );
 }
 
-test('caches the price-overlaid catalogue under the prices tag until a price write clears it, over the SDE-tagged catalogue', async () => {
+test('tags the price-overlaid catalogue for both price writes and SDE publication', async () => {
   fresh();
   const site = siteRow(1);
   const resource = { id: 501, siteId: 1, orderInSite: 1, resourceKind: 'gas', resourceName: 'A', units: 1, volumeM3: 1, iskPerM3: 1, totalIsk: 1, typeId: 1_001 };
@@ -134,10 +135,17 @@ test('caches the price-overlaid catalogue under the prices tag until a price wri
   expect(priced).toHaveLength(1);
   expect(h.overlayLivePrices).toHaveBeenCalledWith(priced);
   expect(h.cacheTag.mock.calls).toEqual([
-    ['eve:market_prices'],
+    ['eve:market_prices', SDE_CACHE_TAG],
     [SDE_CACHE_TAG],
   ]);
   expect(h.cacheLife.mock.calls).toEqual([['max'], ['max']]);
+});
+
+test('tags the scanner index for both price writes and SDE publication', async () => {
+  fresh();
+  state.results = [[]];
+  await expect(getScannerSiteIndex()).resolves.toEqual([]);
+  expect(h.cacheTag.mock.calls[0]).toEqual(['eve:market_prices', SDE_CACHE_TAG]);
 });
 
 test('overlays prices on a site detail cached under the SDE tag, and returns null for a missing site', async () => {
@@ -156,7 +164,7 @@ test('overlays prices on a site detail cached under the SDE tag, and returns nul
     { ...site, waves: [], resources: [] },
   ]);
   expect(h.cacheTag.mock.calls).toEqual([
-    ['eve:market_prices'],
+    ['eve:market_prices', SDE_CACHE_TAG],
     [SDE_CACHE_TAG],
   ]);
   expect(h.cacheLife.mock.calls).toEqual([['max'], ['max']]);

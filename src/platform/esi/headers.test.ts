@@ -22,6 +22,11 @@ test('httpDateMs reads an HTTP-date as epoch ms and is null for garbage or a mis
   expect(httpDateMs('Thu, 01 Jan 1970 00:00:00 GMT')).toBe(0);
   expect(httpDateMs('Mon, 15 Jun 2026 11:05:00 GMT')).toBe(Date.UTC(2026, 5, 15, 11, 5));
   expect(httpDateMs('not a date')).toBeNull();
+  expect(httpDateMs('0')).toBeNull();
+  expect(httpDateMs('Sun, 31 Feb 2026 00:00:00 GMT')).toBeNull();
+  expect(httpDateMs('Sun, 29 Feb 2026 00:00:00 GMT')).toBeNull();
+  expect(httpDateMs('Tue, 29 Feb 2028 00:00:00 GMT')).toBe(Date.UTC(2028, 1, 29));
+  expect(httpDateMs('2026-06-15T11:05:00Z')).toBeNull();
   expect(httpDateMs(null)).toBeNull();
 });
 

@@ -30,6 +30,7 @@ const PIPELINE_MUTATIONS = [
   'admin/characters/reassign/route.ts',
   'admin/characters/unlink/route.ts',
   'admin/role/route.ts',
+  'admin/sde/route.ts',
   'admin/sessions/revoke/route.ts',
   'admin/wh-statics/route.ts',
   'announcements/route.ts',
@@ -45,6 +46,8 @@ const PIPELINE_MUTATIONS = [
   'preferences/route.ts',
   'sync-leave/route.ts',
 ] as const;
+
+const CRON_MUTATIONS = ['cron/refresh-sde/route.ts'] as const;
 
 const LOCAL_SYNTHETIC_MUTATIONS = ['dev/synthetic-pilot/route.ts'] as const;
 
@@ -109,6 +112,7 @@ describe('same-origin mutation coverage', () => {
       .sort();
     const classifiedRoutes = [
       ...PIPELINE_MUTATIONS,
+      ...CRON_MUTATIONS,
       ...LOCAL_SYNTHETIC_MUTATIONS,
       ...Object.keys(EXEMPT_MUTATIONS),
     ];
@@ -125,6 +129,12 @@ describe('same-origin mutation coverage', () => {
       source.includes("from '@/app/api/maps/lifecycle-route';") &&
       source.includes('runMapLifecycleRoute(request');
     expect(usesMutationRoute || usesLifecycleRoute).toBe(true);
+  });
+
+  it.each(CRON_MUTATIONS)('%s requires cron bearer authentication', (route) => {
+    const source = readFileSync(join(API_DIR, route), 'utf8');
+    expect(source).toContain("from '@/composition/pipelines/cron-gate'");
+    expect(source).toContain('export const POST = defineCronRoute');
   });
 
   it.each(LOCAL_SYNTHETIC_MUTATIONS)('%s requires matching localhost origin before reset', (route) => {
