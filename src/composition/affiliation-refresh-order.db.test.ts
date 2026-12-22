@@ -153,7 +153,7 @@ describe.skipIf(!harness.reachable)('affiliation refresh ordering (real Postgres
       vi.setSystemTime(at);
       observe.mockResolvedValueOnce(new Date(at).toISOString().replace('T', ' ').replace('Z', ''));
       // What postStoredBatch stamps on an affiliation answer with no life left.
-      const stamp = { expiresAt: at, lastModified: null, checkedAt: at };
+      const stamp = { expiresAt: 0, lastModified: null, checkedAt: at };
       mocks.fetch.mockResolvedValueOnce(corporationId === null
         ? { rows: [], transientFailure: true, answers: [] }
         : { ...response(corporationId), answers: [{ characterIds: [CHARACTER_ID], stamp }] });

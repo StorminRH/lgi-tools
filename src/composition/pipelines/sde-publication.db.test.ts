@@ -8,7 +8,7 @@ import {
   SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_PREVIOUS_RELEASE,
 } from '@/data/eve-data/constants';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
-import { ensurePlannerAssets, ensureSdeAssets, prepareCandidate, restoreCandidate } from './sde-publication';
+import { AtlasPreparationError, ensurePlannerAssets, ensureSdeAssets, prepareCandidate, restoreCandidate } from './sde-publication';
 import { recordSdeState } from '@/data/eve-data/sde-state';
 import { SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
 import { validateSde } from '@/data/eve-data/sde-validation';
@@ -135,8 +135,11 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');
 
     vi.mocked(prepareBlueprints).mockResolvedValue(false);
-    vi.mocked(ensureUniverseAssets).mockRejectedValueOnce(new Error('geography'));
-    await expect(ensureSdeAssets(db)).rejects.toThrow('geography');
+    const geography = new Error('geography');
+    vi.mocked(ensureUniverseAssets).mockRejectedValueOnce(new Error('payload', { cause: geography }));
+    const failure = await ensureSdeAssets(db).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AtlasPreparationError);
+    expect(failure).toMatchObject({ message: 'Atlas preparation failed', cause: geography });
     vi.mocked(ensureUniverseAssets).mockResolvedValue(false);
     await expect(ensureSdeAssets(db)).resolves.toEqual({ universe: false, planner: false });
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');
@@ -162,6 +165,30 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
     expect(await ensurePlannerAssets(db)).toBe(true);
     expect(await snapshot(db)).toMatchObject({ planner: second });
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('2');
+  });
+
+  it('stops planner preparation at its deadline, between steps or inside a slow statement', async () => {
+    const { db } = harness;
+    const before = await snapshot(db);
+    const reasons: unknown[] = [];
+    const error = vi.spyOn(console, 'error').mockImplementation((_tag, reason) => { reasons.push(reason); });
+    vi.mocked(prepareBlueprints).mockImplementation(async (tx, checkpoint) => {
+      await tx.execute(sql`DELETE FROM sde_universe_assets WHERE name LIKE 'planner:%'`);
+      await checkpoint?.();
+      await tx.execute(sql`SELECT pg_sleep(5)`);
+      return true;
+    });
+    expect(await ensurePlannerAssets(db, performance.now() - 1)).toBe(false);
+    const start = performance.now();
+    expect(await ensurePlannerAssets(db, start + 200)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(4_000);
+    error.mockRestore();
+    expect(reasons).toEqual([
+      expect.objectContaining({ message: 'Planner preparation ran out of time' }),
+      expect.objectContaining({ code: '57014' }),
+    ]);
+    expect(await snapshot(db)).toEqual(before);
+    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBeNull();
   });
 
   it('isolates preparation and drops the temporary relation at commit', async () => {

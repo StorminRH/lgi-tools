@@ -97,12 +97,26 @@ function refreshAssets(db: PostgresJsDb, prepare: (tx: AnyPgDb) => Promise<boole
   });
 }
 
+const PLANNER_STATEMENT_MS = 15_000;
+
+// The publication's statement timeout outlasts the route, so it cannot stop a
+// slow rebuild. Check the time before each step and cap its statements.
+function plannerCheckpoint(tx: AnyPgDb, deadline: number) {
+  return async () => {
+    const left = Math.ceil(deadline - performance.now());
+    if (left <= 0) throw new Error('Planner preparation ran out of time');
+    await tx.execute(sql`SELECT set_config('statement_timeout', ${String(Math.min(left, PLANNER_STATEMENT_MS))}, true)`);
+  };
+}
+
 /** Runs under sdeIngest, after a publication or rollback has committed. The
  * planner can always build a page from the installed release, so a failure here
- * never fails the caller. The next scheduled run tries again. */
-export async function ensurePlannerAssets(db: PostgresJsDb): Promise<boolean> {
+ * never fails the caller. The next scheduled run tries again. `deadline` is a
+ * performance.now() time. Command-line runs and deployments pass none. */
+export async function ensurePlannerAssets(db: PostgresJsDb, deadline?: number): Promise<boolean> {
   try {
-    return await refreshAssets(db, prepareBlueprints);
+    return await refreshAssets(db, tx =>
+      prepareBlueprints(tx, deadline === undefined ? undefined : plannerCheckpoint(tx, deadline)));
   } catch (error) {
     // Drizzle's own message repeats the statement and every payload in it.
     console.error('[sde] planner preparation failed', error instanceof Error ? error.cause ?? error : error);
@@ -110,9 +124,17 @@ export async function ensurePlannerAssets(db: PostgresJsDb): Promise<boolean> {
   }
 }
 
+/** Scheduled runs never rebuild Atlas payloads for an installed release, so a
+ * deployment that cannot prepare them must not go live. */
+export class AtlasPreparationError extends Error {}
+
 /** Deployment already owns sdeIngest. Keep the active release, its timestamp
  * and the retained rollback copy intact when only a projection changes. */
 export async function ensureSdeAssets(db: PostgresJsDb) {
-  const universe = await refreshAssets(db, ensureUniverseAssets);
+  const universe = await refreshAssets(db, ensureUniverseAssets).catch((error: unknown) => {
+    // As above, keep the payloads in Drizzle's message out of the build log.
+    const cause = error instanceof Error ? error.cause ?? error : error;
+    throw new AtlasPreparationError('Atlas preparation failed', { cause });
+  });
   return { universe, planner: await ensurePlannerAssets(db) };
 }

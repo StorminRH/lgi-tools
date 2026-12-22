@@ -598,11 +598,11 @@ describe('pass-through authed reads', () => {
 });
 
 describe('postStoredBatch', () => {
-  it('stamps an affiliation answer that may not be cached as due at once, so no later request is let in on it', async () => {
+  it('stamps an affiliation answer that may not be cached as never current, so no other request is let in on it', async () => {
     for (const cacheControl of ['no-cache', 'max-age=0']) {
       esiFetchMock.mockResolvedValueOnce(response(200, { 'Cache-Control': cacheControl }, []));
       const { stamp } = await postStoredBatch('/characters/affiliation/', [91]);
-      expect(stamp).toMatchObject({ checkedAt: NOW, expiresAt: NOW });
+      expect(stamp).toMatchObject({ checkedAt: NOW, expiresAt: 0 });
     }
   });
 

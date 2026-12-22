@@ -47,9 +47,9 @@ describe('expiryFor', () => {
     expect(expiryFor(NOW + 10_000, rule(3600), slow)).toBe(NOW + 10_000);
   });
 
-  it('leaves an already expired answer due at once on a route that grants access, and any other to its lifetime', () => {
+  it('stores an already expired answer as never current on a route that grants access, and any other to its lifetime', () => {
     const access = { specCacheSeconds: 3600, grantsAccess: true } as const;
-    expect(expiryFor(0, access, { checkedAt: NOW, receivedAt: NOW + 6_000 })).toBe(NOW);
+    expect(expiryFor(0, access, { checkedAt: NOW, receivedAt: NOW + 6_000 })).toBe(0);
     expect(expiryFor(NOW + 30_000, access, AT)).toBe(NOW + 30_000);
     expect(expiryFor(null, access, AT)).toBe(NOW + 3_600_000);
     const granting = ESI_DATASET_ENTRIES.flatMap((entry): readonly EsiRouteDeclaration[] => entry.routes).filter((route) => route.grantsAccess === true);
@@ -85,7 +85,7 @@ describe('unchangedExpiry', () => {
     for (const lifetime of [0, -5]) {
       expect(unchangedExpiry(null, rule(3600), held(lifetime), AT)).toBe(NOW + 60_000);
       expect(unchangedExpiry(null, rule(5), held(lifetime), AT)).toBe(NOW + 5_000);
-      expect(unchangedExpiry(null, { specCacheSeconds: 3600, grantsAccess: true }, held(lifetime), AT)).toBe(NOW);
+      expect(unchangedExpiry(null, { specCacheSeconds: 3600, grantsAccess: true }, held(lifetime), AT)).toBe(0);
     }
   });
 

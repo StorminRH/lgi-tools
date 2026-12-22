@@ -1,6 +1,7 @@
 import './load-env';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { AtlasPreparationError } from '@/composition/pipelines/sde-publication';
 import { bootstrapSde } from './sde-bootstrap';
 import { ADVISORY_LOCKS, withAdvisoryLock } from '@/db/advisory-lock';
 import { requireSoftFailLockClient, runScript } from './script-runtime';
@@ -33,4 +34,4 @@ async function main() {
   }
 }
 
-runScript(main, { client, softFail: true });
+runScript(main, { client, softFail: error => !(error instanceof AtlasPreparationError) });

@@ -1,3 +1,4 @@
+import { SDE_PLANNER_CUTOFF_SECONDS } from '@/config/sde';
 import type { CronRefreshSdeResponse } from '@/data/eve-data/api-contract';
 import { SDE_VERSION_CACHE_TAG } from '@/data/eve-data/constants';
 import { classifySdeFailure } from '@/data/eve-data/sde-failure';
@@ -37,8 +38,13 @@ async function describeCheck(db: PostgresJsDb, result: RefreshResult): Promise<C
   };
 }
 
-async function checkRelease(db: PostgresJsDb, attempt: SdeAttempt): Promise<CronRunOutcome<CronRefreshSdeResponse>> {
+async function checkRelease(
+  db: PostgresJsDb,
+  attempt: SdeAttempt,
+  plannerDeadline: number,
+): Promise<CronRunOutcome<CronRefreshSdeResponse>> {
   const result = await refreshSde(db, {
+    plannerDeadline,
     onPublishedChange: () => expireNow(SDE_VERSION_CACHE_TAG),
     onStage: async stage => {
       attempt.stage = stage;
@@ -66,32 +72,14 @@ async function checkRelease(db: PostgresJsDb, attempt: SdeAttempt): Promise<Cron
   };
 }
 
-/** The caller already holds sdeIngest. Recovery always re-evaluates the live
- * manifest and installation. Never replay the batch or restore a backup here. */
-export async function runSdeCheck(
+async function attemptCheck(
   db: PostgresJsDb,
-  trigger: Exclude<SdeAttempt['trigger'], 'rollback'>,
+  attempt: SdeAttempt,
+  plannerDeadline: number,
 ): Promise<CronRunOutcome<CronRefreshSdeResponse>> {
-  const previous = await readSdeAttempt(db);
-  const now = Date.now();
-  const plan = recoveryPlan(previous, now);
-  // Repair planner pages that an earlier run failed or never reached, even when
-  // no check is due. A complete set costs one small lookup.
-  const repaired = await ensurePlannerAssets(db);
-  // A completed check can still have lost its after() acknowledgement.
-  await drainSdeInvalidation(db);
-  if (trigger === 'recovery' && !plan.due) {
-    return { outcome: 'skipped', workDone: repaired, body: { status: 'skipped' } };
-  }
-
-  const attempt: SdeAttempt = {
-    trigger, stage: 'manifest', startedAt: new Date(now).toISOString(),
-    lastSuccess: previous?.lastSuccess ?? null, attempts: plan.attempts + 1,
-    result: 'running', reason: null, releaseStatus: null,
-  };
   await saveSdeAttempt(db, attempt);
   try {
-    return await checkRelease(db, attempt);
+    return await checkRelease(db, attempt, plannerDeadline);
   } catch (error) {
     const { reason, retryable } = classifySdeFailure(error);
     attempt.result = retryable ? 'retryable' : 'blocked';
@@ -102,4 +90,39 @@ export async function runSdeCheck(
       telemetry: telemetry(attempt), body: { status: 'failed' },
     };
   }
+}
+
+// Repair planner pages that an earlier run failed or never reached, even when
+// no check is due. A complete set costs one small lookup.
+async function repairPlanner(db: PostgresJsDb, deadline: number): Promise<boolean> {
+  const repaired = await ensurePlannerAssets(db, deadline);
+  if (repaired) await drainSdeInvalidation(db);
+  return repaired;
+}
+
+/** The caller already holds sdeIngest. Recovery always re-evaluates the live
+ * manifest and installation. Never replay the batch or restore a backup here. */
+export async function runSdeCheck(
+  db: PostgresJsDb,
+  trigger: Exclude<SdeAttempt['trigger'], 'rollback'>,
+): Promise<CronRunOutcome<CronRefreshSdeResponse>> {
+  const plannerDeadline = performance.now() + SDE_PLANNER_CUTOFF_SECONDS * 1000;
+  const previous = await readSdeAttempt(db);
+  const now = Date.now();
+  const plan = recoveryPlan(previous, now);
+  // A completed check can still have lost its after() acknowledgement. Expiry
+  // and the release check come first, so a slow rebuild cannot hold them up.
+  await drainSdeInvalidation(db);
+  if (trigger === 'recovery' && !plan.due) {
+    return { outcome: 'skipped', workDone: await repairPlanner(db, plannerDeadline), body: { status: 'skipped' } };
+  }
+
+  const outcome = await attemptCheck(db, {
+    trigger, stage: 'manifest', startedAt: new Date(now).toISOString(),
+    lastSuccess: previous?.lastSuccess ?? null, attempts: plan.attempts + 1,
+    result: 'running', reason: null, releaseStatus: null,
+  }, plannerDeadline);
+  // An import has just made its own attempt.
+  if (outcome.outcome !== 'reingested') await repairPlanner(db, plannerDeadline);
+  return outcome;
 }

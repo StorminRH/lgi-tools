@@ -20,6 +20,8 @@ export type RefreshOptions = {
   onPublishedChange?: () => void;
   onStage?: (stage: 'download' | 'prepare' | 'publish') => Promise<void>;
   keepCache?: boolean;
+  /** When to give up on planner pages, as a performance.now() time. */
+  plannerDeadline?: number;
 } & (
   | { policy?: 'automatic' | 'force' }
   | { policy: 'if-incomplete' }
@@ -38,9 +40,9 @@ export interface RefreshResult {
 type State = Awaited<ReturnType<typeof readSdeState>>;
 
 // Outside the publication transaction: the release is already live.
-async function preparePlanner(db: PostgresJsDb, phaseMs: SdePipelineSummary['phaseMs']) {
+async function preparePlanner(db: PostgresJsDb, phaseMs: SdePipelineSummary['phaseMs'], deadline?: number) {
   const start = performance.now();
-  await ensurePlannerAssets(db);
+  await ensurePlannerAssets(db, deadline);
   phaseMs.planner = Math.round(performance.now() - start);
 }
 
@@ -48,8 +50,7 @@ async function install(
   db: PostgresJsDb,
   manifest: SdeManifest | null,
   rawOnly: boolean,
-  keepCache = false,
-  onStage?: RefreshOptions['onStage'],
+  { keepCache = false, onStage, plannerDeadline }: Pick<RefreshOptions, 'keepCache' | 'onStage' | 'plannerDeadline'>,
 ) {
   // Network and validation finish before any destructive database operation.
   await onStage?.('download');
@@ -93,7 +94,7 @@ async function install(
       }
       return { ...outputs, seed, stationNames };
     });
-    await preparePlanner(db, timer.phaseMs);
+    await preparePlanner(db, timer.phaseMs, plannerDeadline);
     const summary = { ...installed, phaseMs: timer.phaseMs, durationMs: Date.now() - start };
     return { summary, ingest: summary.ingest, remoteVersion: files.build };
   } finally {
@@ -132,7 +133,7 @@ async function evaluateRelease(
   options.onPublishedChange?.();
   if (options.policy === 'if-incomplete' && complete) return { ...result, status: 'deferred' };
   try {
-    const installed = await install(db, manifest, rawOnly, options.keepCache, options.onStage);
+    const installed = await install(db, manifest, rawOnly, options);
     return { ...result, ...installed, status: 'reingested' };
   } catch (error) {
     await recordSdeState(db, publication(manifest, 'failed'));
@@ -141,7 +142,7 @@ async function evaluateRelease(
 }
 
 /** Invoked by the same locked manual path. Never fetch CCP during rollback. */
-export async function rollbackSde(db: PostgresJsDb) {
+export async function rollbackSde(db: PostgresJsDb, plannerDeadline?: number) {
   const restored = await db.transaction(async tx => {
     await configureSdePublication(tx);
     const phaseMs = await restoreCandidate(tx);
@@ -149,13 +150,13 @@ export async function rollbackSde(db: PostgresJsDb) {
     const { build, installed, blocked } = await readSdeState(tx);
     return { status: 'rolled-back', build, installed, blocked, seed, phaseMs };
   });
-  await preparePlanner(db, restored.phaseMs);
+  await preparePlanner(db, restored.phaseMs, plannerDeadline);
   return restored;
 }
 
 export async function installFromZip(db: PostgresJsDb, keepCache = false): Promise<RefreshResult> {
   const { build } = await readSdeState(db);
-  const result = await install(db, null, false, keepCache);
+  const result = await install(db, null, false, { keepCache });
   return { ...result, manifest: null, storedVersion: build, status: 'reingested' };
 }
 

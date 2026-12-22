@@ -254,10 +254,12 @@ async function buildBatch(
 }
 
 /** Called under the ingest lock, on the installed release. The search row
- * marks a complete batch in this transaction. */
-export async function prepareBlueprints(tx: AnyPgDb) {
+ * marks a complete batch in this transaction. `checkpoint` runs before each
+ * step and throws once the caller is out of time. */
+export async function prepareBlueprints(tx: AnyPgDb, checkpoint: () => Promise<void> = async () => {}) {
   const store = await beginPlannerAssets(tx);
   if (!store) return false;
+  await checkpoint();
 
   // Share the release's small lookup tables across every batch. Only the
   // large trees, labels and assembled structures need a bounded lifetime.
@@ -267,7 +269,11 @@ export async function prepareBlueprints(tx: AnyPgDb) {
     const chosen = row.published && pickBlueprintOutput(row.activities);
     return chosen ? [{ blueprintId: row.blueprintTypeId, chosen }] : [];
   });
-  for (const batch of chunk(inputs, 100)) await store(await buildBatch(tx, batch, context));
+  for (const batch of chunk(inputs, 100)) {
+    await checkpoint();
+    await store(await buildBatch(tx, batch, context));
+  }
+  await checkpoint();
   await store([{ key: 'search', payload: await buildBlueprintSearchIndex(tx) }]);
   return true;
 }

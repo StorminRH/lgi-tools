@@ -1,4 +1,5 @@
 import type { SdeAdminCommand } from '@/data/eve-data/api-contract';
+import { SDE_PLANNER_CUTOFF_SECONDS } from '@/config/sde';
 import { SDE_GENERATION, SDE_PREVIOUS_RELEASE } from '@/data/eve-data/constants';
 import { classifySdeFailure } from '@/data/eve-data/sde-failure';
 import { readSdeAttempt, recoveryPlan, releaseCheck, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
@@ -14,6 +15,7 @@ import { rollbackSde } from './sde-refresh';
 // Rollback is never automatically repeated. If the process dies after the
 // commit, recovery can only expire caches and check the manifest under hold.
 async function restore(db: PostgresJsDb) {
+  const plannerDeadline = performance.now() + SDE_PLANNER_CUTOFF_SECONDS * 1000;
   const last = await readSdeAttempt(db);
   const now = Date.now();
   const attempt: SdeAttempt = {
@@ -23,7 +25,7 @@ async function restore(db: PostgresJsDb) {
   };
   await saveSdeAttempt(db, attempt);
   try {
-    await rollbackSde(db);
+    await rollbackSde(db, plannerDeadline);
   } catch (error) {
     await saveSdeAttempt(db, { ...attempt, result: 'blocked', reason: classifySdeFailure(error).reason });
     return 'failed' as const;

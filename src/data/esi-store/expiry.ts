@@ -1,4 +1,4 @@
-import { RECHECK_SECONDS } from '@/platform/esi/freshness';
+import { ALREADY_EXPIRED, RECHECK_SECONDS } from '@/platform/esi/freshness';
 import type { EsiRouteDeclaration } from '@/lib/esi-datasets/types';
 import type { CacheLifeUntilExpires, StoredRow } from './types';
 
@@ -18,10 +18,12 @@ export interface AnswerTimes {
  * When an answer that arrived already expired is next asked for: after
  * RECHECK_SECONDS, or the published time when that is shorter. On a route
  * that grants access the same column says who may still be let in, so there
- * it is due at once: only the request that fetched the answer may use it.
+ * it is stored as never having been current: only the request that fetched
+ * the answer may use it. The check time would not do. A request that read its
+ * clock before that check would find the answer still ahead of it.
  */
-function recheckAt({ specCacheSeconds, grantsAccess }: ExpiryRule, { checkedAt, receivedAt }: AnswerTimes): number {
-  if (grantsAccess === true) return checkedAt;
+function recheckAt({ specCacheSeconds, grantsAccess }: ExpiryRule, { receivedAt }: AnswerTimes): number {
+  if (grantsAccess === true) return ALREADY_EXPIRED;
   return receivedAt + Math.min(specCacheSeconds ?? RECHECK_SECONDS, RECHECK_SECONDS) * 1000;
 }
 

@@ -326,6 +326,11 @@ test.skipIf(!harness.reachable)('prepares independent structures and search, and
   const read = () => Promise.all([getBlueprintStructure(1000), getBlueprintStructure(1100), getBlueprintSearchIndex()]);
   const expected = await read();
   await setSdeMetaValue(db, SDE_META_KEY_TREE_HASH, 'tree-v1');
+  // Out of time after the batches, with only the search row left to write.
+  const checkpoint = vi.fn(async () => {}).mockImplementationOnce(async () => {}).mockImplementationOnce(async () => {})
+    .mockRejectedValueOnce(new Error('out of time'));
+  await expect(db.transaction(tx => prepareBlueprints(tx, checkpoint))).rejects.toThrow('out of time');
+  expect(await db.execute(sql`SELECT FROM sde_universe_assets WHERE name LIKE 'planner:%'`)).toHaveLength(0);
   expect(await db.transaction(prepareBlueprints)).toBe(true);
   expect(await db.transaction(prepareBlueprints)).toBe(false);
   const output = vi.spyOn(sde, 'getBlueprintOutput');

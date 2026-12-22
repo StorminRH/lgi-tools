@@ -46,7 +46,7 @@ Freshness counts from when the answer came back, however long the call waited. T
 
 The 60 seconds apply only to answers CCP gave no life. Without them the page's own check-backs would start the refresh again each time. The cost is that a second view within the minute shows stored data without asking.
 
-Affiliation and corporation roles are the exception (`grantsAccess` in `entries.ts`), because the same expiry says who may still be let in. An answer that arrives already expired counts for the request that fetched it and no other. The next request asks CCP again, and a failed check grants nothing.
+Affiliation and corporation roles are the exception (`grantsAccess` in `entries.ts`), because the same expiry says who may still be let in. An answer that arrives already expired counts for the request that fetched it and no other. It is stored with an expiry of zero, so an overlapping request that read its clock before the check cannot reuse it. The next request asks CCP again, and a failed check grants nothing.
 
 When several answers are taken together, such as the pages of one read or the refusals of several members, the soonest due one decides.
 

@@ -22,7 +22,7 @@ export function isEventCached(path: string): boolean {
  * is already spent. Zero is before any check time, so a caller can always tell
  * it from a real expiry and decide for itself when to ask again.
  */
-const ALREADY_EXPIRED = 0;
+export const ALREADY_EXPIRED = 0;
 
 /**
  * How long an answer with no life left stands before it is asked for again,

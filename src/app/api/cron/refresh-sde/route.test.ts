@@ -32,7 +32,7 @@ vi.mock('@/composition/pipelines/sde-refresh', () => ({
 
 const ensurePlannerMock = vi.fn();
 vi.mock('@/composition/pipelines/sde-publication', () => ({
-  ensurePlannerAssets: () => ensurePlannerMock(),
+  ensurePlannerAssets: (...args: unknown[]) => ensurePlannerMock(...args),
 }));
 
 vi.mock('@/composition/pipelines/sde-pipeline', () => ({
@@ -165,17 +165,42 @@ describe('/api/cron/refresh-sde', () => {
   });
 
   it.each(['remote-unreachable', 'held', 'up-to-date'])('recovers an interrupted invalidation before %s', async status => {
-    ensurePlannerMock.mockImplementationOnce(async () => {
-      // Repaired pages advance the generation, so expiry must read it afterwards.
-      readGenerations.mockResolvedValueOnce({ generation: '2' });
-      return true;
-    });
+    readGenerations.mockResolvedValueOnce({ generation: '2' });
     refreshSdeMock.mockResolvedValue({ ...CURRENT, status });
     await run();
     expect(reservedTag).toHaveBeenCalledBefore(readGenerations);
     expect(revalidateTagMock).toHaveBeenCalledExactlyOnceWith(SDE_CACHE_TAG, { expire: 0 });
     expect(revalidateTagMock).toHaveBeenCalledBefore(refreshSdeMock);
     expect(afterMock).toHaveBeenCalledOnce();
+  });
+
+  it('leaves planner repair until the check is recorded, then expires the repaired pages', async () => {
+    refreshSdeMock.mockResolvedValue({ ...CURRENT, status: 'up-to-date' });
+    ensurePlannerMock.mockImplementationOnce(async () => {
+      expect(attempt).toMatchObject({ result: 'complete' });
+      expect(revalidateTagMock).not.toHaveBeenCalled();
+      // Repaired pages advance the generation, so expiry must read it afterwards.
+      readGenerations.mockResolvedValueOnce({ generation: '2' });
+      return true;
+    });
+    const started = performance.now();
+    expect((await run()).status).toBe(200);
+    expect(revalidateTagMock).toHaveBeenCalledExactlyOnceWith(SDE_CACHE_TAG, { expire: 0 });
+
+    // Both rebuilds share one cutoff, a minute inside the function limit.
+    const deadline = ensurePlannerMock.mock.calls[0]?.[1];
+    expect(refreshSdeMock.mock.calls[0]?.[1].plannerDeadline).toBe(deadline);
+    expect(deadline).toBeGreaterThanOrEqual(started + 240_000);
+    expect(deadline).toBeLessThanOrEqual(performance.now() + 240_000);
+  });
+
+  it('still repairs planner pages after a failed check but not twice after an import', async () => {
+    refreshSdeMock.mockRejectedValueOnce(new Error('download'));
+    expect((await run()).status).toBe(500);
+    expect(ensurePlannerMock).toHaveBeenCalledOnce();
+    refreshSdeMock.mockResolvedValueOnce({ ...CURRENT, status: 'reingested', summary: PIPELINE_SUMMARY });
+    expect((await run()).status).toBe(200);
+    expect(ensurePlannerMock).toHaveBeenCalledOnce();
   });
 
   it('reports an unreachable manifest without invalidating the installed data', async () => {
