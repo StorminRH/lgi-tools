@@ -14,7 +14,7 @@ vi.mock('next/cache', () => ({
   revalidateTag: mocks.revalidateTag,
 }));
 
-import { listCharacterSkillSyncStates, readCharacterSkillRow, saveCharacterSkills } from './queries';
+import { getSkillRowsForCharacters, listCharacterSkillSyncStates, saveCharacterSkills } from './queries';
 
 const harness = await createDbTestHarness({
   schema: 'test_skill_queue_save',
@@ -183,9 +183,9 @@ describe.skipIf(!harness.reachable)('saveCharacterSkills executes against Postgr
   });
 });
 
-describe.skipIf(!harness.reachable)('readCharacterSkillRow executes against Postgres', () => {
+describe.skipIf(!harness.reachable)('getSkillRowsForCharacters executes against Postgres', () => {
   it('reads the queue, SP figures and levels from one row and keeps nullable columns apart', async () => {
-    expect(await readCharacterSkillRow(404)).toBeNull();
+    expect(await getSkillRowsForCharacters([404])).toEqual(new Map());
 
     await harness.db.insert(characterSkills).values([
       {
@@ -204,7 +204,7 @@ describe.skipIf(!harness.reachable)('readCharacterSkillRow executes against Post
       },
     ]);
 
-    expect(await readCharacterSkillRow(404)).toStrictEqual({
+    expect((await getSkillRowsForCharacters([404])).get(404)).toStrictEqual({
       data: {
         entries: [{ skill_id: 3300, queue_position: 0, finished_level: 5 }],
         totalSp: 5_000_000,
@@ -212,7 +212,7 @@ describe.skipIf(!harness.reachable)('readCharacterSkillRow executes against Post
       },
       levels: { '3300': 4, '3327': 5 },
     });
-    expect(await readCharacterSkillRow(505)).toStrictEqual({
+    expect((await getSkillRowsForCharacters([505])).get(505)).toStrictEqual({
       data: { entries: [], totalSp: 1_500_000 },
       levels: null,
     });

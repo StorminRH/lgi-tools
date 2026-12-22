@@ -1,3 +1,4 @@
+import type { RefreshState } from '@/lib/live-dataset';
 import type { SecurityClass } from '@/data/eve-data/security';
 import type { SharingState, StructuresAccess } from '@/platform/auth/corp-visibility';
 import type { EsiReadSession } from '@/data/esi-store/session';
@@ -31,7 +32,7 @@ export interface CorpStructurePageView {
 /** What the structures drawer and the corporation settings page are served: every member corp, and whether a refresh is under way. */
 export interface CorpStructuresPageResult {
   corporations: CorpStructurePageView[];
-  refreshing: boolean;
+  refreshing: RefreshState;
 }
 
 export interface CorpOwner {

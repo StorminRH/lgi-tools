@@ -1,3 +1,4 @@
+import { refreshStateSchema } from '@/lib/live-dataset';
 import { z } from 'zod';
 import { enteredBonusesSchema } from '@/data/industry-math/entered-bonuses';
 import { SECURITY_CLASSES } from '@/data/eve-data/security';
@@ -85,7 +86,7 @@ const ownedBlueprintMeEntrySchema = z.object({
 
 const ownedBlueprintsResponseSchema = z.object({
   blueprints: z.array(ownedBlueprintMeEntrySchema),
-  refreshing: z.boolean(),
+  refreshing: refreshStateSchema,
 }) satisfies z.ZodType<OwnedBlueprintsResponse>;
 
 export const ownedBlueprintsEndpoint = defineEndpoint({
@@ -119,7 +120,7 @@ const ownedAssetEntrySchema = z.object({
 
 const ownedAssetsResponseSchema = z.object({
   assets: z.array(ownedAssetEntrySchema),
-  refreshing: z.boolean(),
+  refreshing: refreshStateSchema,
 }) satisfies z.ZodType<OwnedAssetsResponse>;
 
 export const ownedAssetsEndpoint = defineEndpoint({
@@ -156,7 +157,7 @@ const teamSkillLevelsResponseSchema = z.object({
       levels: z.record(z.string(), z.number()).nullable(),
     }),
   ),
-  refreshing: z.boolean(),
+  refreshing: refreshStateSchema,
 });
 export const teamSkillLevelsEndpoint = defineEndpoint({
   method: 'GET',
@@ -192,7 +193,7 @@ export const availableStructureSchema = z.object({
 
 export const availableStructuresResponseSchema = z.object({
   structures: z.array(availableStructureSchema),
-  refreshing: z.boolean(),
+  refreshing: refreshStateSchema,
 });
 
 export type AvailableStructure = z.infer<typeof availableStructureSchema>;

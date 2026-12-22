@@ -336,7 +336,9 @@ test.skipIf(!harness.reachable)('prepares independent structures and search, and
   const output = vi.spyOn(sde, 'getBlueprintOutput');
   const search = vi.spyOn(sde, 'getBlueprintSearchRows');
   try {
-    expect(await read()).toEqual(expected);
+    const prepared = await read();
+    expect(prepared).toEqual(expected);
+    expect(JSON.stringify(prepared[2])).toBe(JSON.stringify(expected[2]));
     expect(output).not.toHaveBeenCalled();
     expect(search).not.toHaveBeenCalled();
     await setSdeMetaValue(db, SDE_META_KEY_TREE_HASH, 'tree-v2');

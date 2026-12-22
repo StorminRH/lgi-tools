@@ -172,7 +172,8 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
       setFailure(null);
       const delay = reconcileDelay(attempt, result.data, coldKey as TKey, isCold, reconcileSchedule);
       if (delay !== null) {
-        attempt += 1;
+        // A paused check spends no step: the schedule starts once ESI is back.
+        if (result.data.refreshing !== 'paused') attempt += 1;
         schedule(delay);
       }
     };

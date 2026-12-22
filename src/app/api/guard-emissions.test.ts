@@ -32,6 +32,7 @@ const PROTECTED_RESPONSE_EXPORTS = new Set([
   'src/transport/api-response.ts:apiResponse',
   'src/transport/api-response.ts:apiFailure',
   'src/transport/api-response.ts:withCacheControl',
+  'src/transport/content-etag.ts:withContentEtag',
 ]);
 
 const REVERSE_SWEEP_ROOTS = [

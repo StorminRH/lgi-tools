@@ -31,7 +31,7 @@ describe.skipIf(!harness.reachable)('committed SDE invalidation', () => {
     await cache.after.mock.calls[1]![0]();
     expect(await getSdeMetaValue(db, SDE_INVALIDATED_GENERATION)).toBe('1');
     await drainSdeInvalidation(db);
-    expect(cache.revalidate).toHaveBeenCalledTimes(2);
+    expect(cache.revalidate).toHaveBeenCalledTimes(3);
     expect(cache.revalidate).toHaveBeenCalledWith(SDE_CACHE_TAG, { expire: 0 });
   });
 
@@ -45,6 +45,15 @@ describe.skipIf(!harness.reachable)('committed SDE invalidation', () => {
     await cache.after.mock.calls[1]![0]();
     await cache.after.mock.calls[0]![0]();
     expect(await getSdeMetaValue(db, SDE_INVALIDATED_GENERATION)).toBe('2');
+  });
+
+  it('expires again before acknowledging, since a handler that throws drops its queued expiry', async () => {
+    const { db } = harness;
+    await drainSdeInvalidation(db);
+    cache.revalidate.mockClear();
+    await cache.after.mock.calls[0]![0]();
+    expect(cache.revalidate).toHaveBeenCalledExactlyOnceWith(SDE_CACHE_TAG, { expire: 0 });
+    expect(await getSdeMetaValue(db, SDE_INVALIDATED_GENERATION)).toBe('1');
   });
 
   it('leaves the generation retryable if expiry fails', async () => {

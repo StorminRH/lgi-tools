@@ -60,16 +60,17 @@ vi.mock('@/platform/auth/read-identity', () => ({
 }));
 
 import type { z } from 'zod';
+import type { RefreshState } from '@/lib/live-dataset';
 import type { EndpointContract, JsonCodec } from '@/transport/endpoint';
 import { type LivePost, useLiveDataset } from './use-live-dataset';
 
-type Rows = { rows: number; refreshing: boolean };
+type Rows = { rows: number; refreshing: RefreshState };
 const endpoint = { method: 'GET', path: '/api/test' } as unknown as EndpointContract<null, { 200: JsonCodec<Rows> }> & {
   method: 'GET';
 };
 const postEndpoint = { method: 'POST', path: '/api/test-post' } as unknown as LivePost<z.ZodTypeAny, Rows>['endpoint'];
 const neverCold = () => false;
-const ok = (rows: number, refreshing = false) => ({ ok: true, data: { rows, refreshing } });
+const ok = (rows: number, refreshing: RefreshState = false) => ({ ok: true, data: { rows, refreshing } });
 const serverError = { ok: false, kind: 'http', status: 500 };
 
 // useState call order inside the hook: failed, attempts, now.
@@ -100,6 +101,22 @@ afterEach(() => {
 });
 
 describe('useLiveDataset', () => {
+  it('asks at most once a minute while ESI is paused, and starts the schedule afresh once it is back', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    h.apiFetch.mockResolvedValue(ok(0, 'paused'));
+    useLiveDataset(endpoint, 'k', () => true, [4_000]);
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    expect(h.apiFetch).toHaveBeenCalledTimes(10);
+
+    h.apiFetch.mockResolvedValue(ok(0, true));
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(h.apiFetch).toHaveBeenCalledTimes(12);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(h.apiFetch).toHaveBeenCalledTimes(12);
+    vi.mocked(Math.random).mockRestore();
+  });
+
   it('is loading until the first response arrives, then stores it and clears any earlier failure', async () => {
     h.apiFetch.mockResolvedValue(ok(1));
     const result = useLiveDataset(endpoint, 'k', neverCold);

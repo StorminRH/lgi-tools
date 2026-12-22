@@ -1,3 +1,4 @@
+import type { RefreshState } from '@/lib/live-dataset';
 import { after } from 'next/server';
 import { getCorpAssetEvidence } from '@/features/owned-assets/queries';
 import { resolveCorpViewer } from '@/composition/corp-viewer';
@@ -47,7 +48,7 @@ export function refreshOwnedBlueprintsOnView(userId: string) {
 export async function getOwnedBlueprintDetailOnView(
   userId: string,
   requestedTypeIds: number[],
-): Promise<{ blueprints: OwnedBlueprintDetailEntry[]; refreshing: boolean }> {
+): Promise<{ blueprints: OwnedBlueprintDetailEntry[]; refreshing: RefreshState }> {
   const viewer = await resolveCorpViewer(userId);
   const [evidence, refreshing] = await Promise.all([
     mapByIdDroppingNulls(
@@ -57,7 +58,7 @@ export async function getOwnedBlueprintDetailOnView(
     refreshDue(userId, withCorpContextDueKeys(ownedBlueprintsDueKeys)),
   ]);
   const map = await getOwnedBlueprintMap(viewer.scope, evidence);
-  after(() => refreshOwnedBlueprintsOnView(userId));
+  if (refreshing !== 'paused') after(() => refreshOwnedBlueprintsOnView(userId));
   const contexts = contextsByCorp(viewer.scope);
   const names = await resolveEntityNames(collectDetailNameIds(map, requestedTypeIds, contexts));
   return { blueprints: buildOwnedDetail(map, requestedTypeIds, names, formatStationName, contexts), refreshing };

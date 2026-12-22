@@ -74,6 +74,9 @@ const localBlocks = new Map<string, LocalPath>();
 /** ESI's newest count of errors left, which already includes every error up to that answer. */
 let latestRemain: { value: number; seq: number } | null = null;
 
+/** The maintenance pause as this process last read or set it, by the same newest-wins order. */
+let localPause: { until: number | null; seq: number } = { until: null, seq: 0 };
+
 let scoreboardOverride: EsiScoreboard | 'unavailable' | null = null;
 
 /**
@@ -94,6 +97,7 @@ export function __resetEsiGateForTests(): void {
   localBlocks.clear();
   localSeq = 0;
   latestRemain = null;
+  localPause = { until: null, seq: 0 };
   pendingReports = null;
   scoreboardOverride = null;
   __resetScoreboardForTests();
@@ -265,12 +269,27 @@ function pathState(path: LocalPath, now: number): Omit<PreDispatchState, 'effect
   return state;
 }
 
+/** Takes a pause this process has just set or cleared, ahead of any read already under way. */
+export function noteLocalPause(seconds: number | null): void {
+  localPause = { until: seconds === null ? null : Date.now() + seconds * 1000, seq: ++localSeq };
+}
+
+function rememberPause(pre: PreDispatchState, readSeq: number, now: number): void {
+  if (localPause.seq > readSeq) return;
+  localPause = { until: pre.pausedFor === undefined ? null : now + pre.pausedFor * 1000, seq: readSeq };
+}
+
+function pauseState(now: number): Pick<PreDispatchState, 'pausedFor'> {
+  const { until } = localPause;
+  return until !== null && until > now ? { pausedFor: Math.ceil((until - now) / 1000) } : {};
+}
+
 /** The shared state from this process's recent reading, when both budget and path are fresh. */
 function localPreDispatch(url: string, now: number): PreDispatchState | null {
   if (localBudget === null || now - localBudget.readAt >= LOCAL_BUDGET_REUSE_MS) return null;
   const path = localBlocks.get(normalizeEsiPath(url));
   if (path === undefined || now - path.readAt >= LOCAL_BUDGET_REUSE_MS) return null;
-  return { effectiveRemaining: localBudget.remaining - localBudget.errorsSince, ...pathState(path, now) };
+  return { effectiveRemaining: localBudget.remaining - localBudget.errorsSince, ...pathState(path, now), ...pauseState(now) };
 }
 
 /**
@@ -307,7 +326,8 @@ function rememberPath(url: string, pre: PreDispatchState, readSeq: number, now: 
 
 /** Keeps a shared reading for reuse and returns what this call should obey. */
 function rememberPreDispatch(url: string, pre: PreDispatchState, readSeq: number, now: number): PreDispatchState {
-  return { effectiveRemaining: rememberBudget(pre, readSeq, now), ...rememberPath(url, pre, readSeq, now) };
+  rememberPause(pre, readSeq, now);
+  return { effectiveRemaining: rememberBudget(pre, readSeq, now), ...rememberPath(url, pre, readSeq, now), ...pauseState(now) };
 }
 
 /**
@@ -418,7 +438,21 @@ export function enforceBudget(
       resource,
     );
   }
+  enforcePause(pre, resource, opts?.interactive === true);
   enforceGroupBudget(pre, resource, opts?.interactive === true);
+}
+
+const STATUS_PATH = '/status';
+
+/**
+ * While ESI says it is in maintenance, background calls wait. A call a user
+ * is waiting on still goes, live access checks included: routes come back
+ * one by one, and such a call must see ESI's own answer. The status route
+ * always goes, since its answer is what ends the pause.
+ */
+function enforcePause(pre: PreDispatchState, resource: string, interactive: boolean): void {
+  if (pre.pausedFor === undefined || interactive || resource === STATUS_PATH) return;
+  throwBudgetExhausted(pre.effectiveRemaining, 'maintenance', pre.pausedFor, resource);
 }
 
 /**

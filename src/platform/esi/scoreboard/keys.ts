@@ -35,6 +35,9 @@ export function keyCallCount(minute: number): string {
 export function keyFailureCount(minute: number): string {
   return `${KEY_PREFIX}:fail:count:${minute}`;
 }
+/** The epoch second the maintenance pause ends. */
+export const KEY_PAUSE = `${KEY_PREFIX}:pause`;
+export const KEY_STATUS_CHECK = `${KEY_PREFIX}:status-check`;
 export const KEY_ERROR_ECHO = `${KEY_PREFIX}:err:echo`;
 export function keyBlock(path: string): string {
   return `${KEY_PREFIX}:rl:block:${path}`;

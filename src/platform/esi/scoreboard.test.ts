@@ -119,6 +119,16 @@ const h = vi.hoisted(() => {
       return p;
     }
 
+    async set(key: string, value: string, opts?: { ex?: number; nx?: boolean }): Promise<string | null> {
+      if (opts?.nx === true && getVal(key) !== null) return null;
+      setVal(key, value, opts?.ex ?? null);
+      return 'OK';
+    }
+
+    async del(key: string): Promise<number> {
+      return store.delete(key) ? 1 : 0;
+    }
+
     async mget(...keys: string[]): Promise<(string | null)[]> {
       return keys.map(getVal);
     }
@@ -139,6 +149,7 @@ import {
   type EsiReport,
   type EsiScoreboard,
 } from './scoreboard';
+import { createMemoryScoreboard } from './scoreboard/memory';
 import { ESI_ERROR_CEILING } from './scoreboard/types';
 
 const TEST_URL = 'https://esi.evetech.net/markets/10000002/orders/?type_id=34';
@@ -454,6 +465,26 @@ describe('RedisScoreboard', () => {
     expect(h.store.get(GROUP_OF_ORDERS)?.value).toBe('market-order');
     expect((await sb.preDispatch(TEST_URL)).groupBudget).toEqual({ group: 'market-order', remaining: 400, limit: 12000 });
     expect((await sb.preDispatch(FACILITIES_URL)).blockedRetryAfter).toBe(90);
+  });
+
+  it('shares the maintenance pause and the one status check, in Redis and in process', async () => {
+    const redis = redisScoreboard();
+    vi.unstubAllEnvs();
+    for (const sb of [redis, createMemoryScoreboard()]) {
+      expect((await sb.preDispatch(TEST_URL)).pausedFor).toBeUndefined();
+      await sb.setPause!(300);
+      vi.advanceTimersByTime(100_000);
+      expect((await sb.preDispatch(TEST_URL)).pausedFor).toBe(200);
+      await sb.setPause!(null);
+      expect((await sb.preDispatch(TEST_URL)).pausedFor).toBeUndefined();
+      await sb.setPause!(300);
+      vi.advanceTimersByTime(300_000);
+      expect((await sb.preDispatch(TEST_URL)).pausedFor).toBeUndefined();
+
+      expect(await Promise.all([1, 2, 3].map(() => sb.claimStatusCheck!(60)))).toEqual([true, false, false]);
+      vi.advanceTimersByTime(60_000);
+      expect(await sb.claimStatusCheck!(60)).toBe(true);
+    }
   });
 
   it('takes a 420 in a batch as an echo of zero, and writes nothing for an empty batch', async () => {

@@ -3,7 +3,7 @@ import { eveTag, type EsiRoute } from '@/lib/esi-datasets/routes';
 import type { EnumeratedOwner } from '@/platform/owner-sync';
 import { SHEET_SECTION_KEYS, SHEET_SECTIONS, TIER_ENTRY } from './sections';
 import { canSyncSection } from './sync-eligibility';
-import type { DirectSectionKey, DirectSectionSpec, SheetEndpoint, SheetPart, SheetSections } from './types';
+import type { DirectSectionKey, DirectSectionSpec, SheetEndpoint, SheetPart } from './types';
 
 /** The declared route each sheet endpoint reads, spelled once so the registry test can check every one. */
 export const SHEET_ROUTES = {
@@ -43,20 +43,6 @@ export function sectionKeys(characterId: number, key: DirectSectionKey): EsiStor
 /** The cache tags one character's sheet is served under: one per tier, since each tier's refresh clears its own. */
 export function sheetTags(characterId: number): string[] {
   return Object.values(TIER_ENTRY).map((dataset) => eveTag(dataset, { kind: 'character', id: characterId }));
-}
-
-/**
- * The stored answers behind the sections a sheet holds data for. A denied
- * section made no read and the structures section is built from pass-through
- * lookups, so neither has an answer to expire; the sheet lives until the
- * earliest of the rest.
- */
-export function heldSectionKeys(characterId: number, sections: SheetSections): EsiStoreKey[] {
-  return SHEET_SECTION_KEYS.flatMap((key) => {
-    if (key === 'structures') return [];
-    const envelope = sections[key];
-    return envelope === undefined || envelope.denied === true ? [] : sectionKeys(characterId, key);
-  });
 }
 
 /**

@@ -7,7 +7,7 @@ import type { AnyPgDb } from '@/lib/db-types';
 import type { OwnerWrite } from '@/platform/owner-sync';
 import { industryJob } from './__tests__/job-fixture';
 import { characterJobsKey } from './keys';
-import { readCharacterJobs, saveCharacterJobs } from './queries';
+import { getJobsForCharacters, saveCharacterJobs } from './queries';
 import { characterIndustryJobs, characterIndustryJobSyncs } from './schema';
 
 vi.mock('next/cache', () => ({
@@ -42,7 +42,7 @@ function writeJobs(jobId: number, etag: string): OwnerWrite {
 
 async function storedPair() {
   const [jobs, row, sync] = await Promise.all([
-    readCharacterJobs(CHARACTER),
+    getJobsForCharacters([CHARACTER]).then((jobs) => jobs.get(CHARACTER)),
     storedRow(KEY),
     harness.db
       .select({ jobsEtag: characterIndustryJobSyncs.jobsEtag })

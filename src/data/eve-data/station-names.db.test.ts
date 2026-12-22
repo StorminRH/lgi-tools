@@ -83,10 +83,10 @@ describe.skipIf(!harness.reachable)('station names persisted from the enriched u
       ]),
     );
 
-    const result = await resolveNpcStationNames(stations);
+    const result = await resolveNpcStationNames(harness.db, stations);
     await insertChunked(harness.db, eveNpcStations, stations);
 
-    expect(result).toEqual({ resolved: 2 });
+    expect(result).toEqual({ carried: 0, resolved: 2, unresolved: 0, batches: { answered: 1, failed: 0, skipped: 0 } });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(String(url)).toContain('/universe/names/');
@@ -111,7 +111,7 @@ describe.skipIf(!harness.reachable)('station names persisted from the enriched u
       station(60_000_002, { name: 'Already named' }),
     ];
 
-    await expect(resolveNpcStationNames(stations)).resolves.toEqual({ resolved: 0 });
+    await expect(resolveNpcStationNames(harness.db, stations)).resolves.toMatchObject({ resolved: 0 });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -123,22 +123,22 @@ describe.skipIf(!harness.reachable)('station names persisted from the enriched u
         .filter((message: string) => message.startsWith('Station-name resolution skipped a batch of 1:'));
 
     fetchMock.mockRejectedValueOnce(new Error('offline'));
-    await expect(resolveNpcStationNames(stations)).resolves.toEqual({ resolved: 0 });
+    await expect(resolveNpcStationNames(harness.db, stations)).resolves.toMatchObject({ resolved: 0 });
     expect(skipped()).toEqual([expect.stringContaining('offline')]);
 
     warnSpy.mockClear();
     fetchMock.mockResolvedValueOnce(new Response('unavailable', { status: 503 }));
-    await expect(resolveNpcStationNames(stations)).resolves.toEqual({ resolved: 0 });
+    await expect(resolveNpcStationNames(harness.db, stations)).resolves.toMatchObject({ resolved: 0 });
     expect(skipped()).toEqual([expect.stringContaining('503')]);
 
     warnSpy.mockClear();
     fetchMock.mockResolvedValueOnce(Response.json({ names: [] }));
-    await expect(resolveNpcStationNames(stations)).resolves.toEqual({ resolved: 0 });
+    await expect(resolveNpcStationNames(harness.db, stations)).resolves.toMatchObject({ resolved: 0 });
     expect(skipped()).toEqual([expect.stringContaining('malformed')]);
 
     warnSpy.mockClear();
     fetchMock.mockResolvedValueOnce(Response.json([]));
-    await expect(resolveNpcStationNames(stations)).resolves.toEqual({ resolved: 0 });
+    await expect(resolveNpcStationNames(harness.db, stations)).resolves.toMatchObject({ resolved: 0 });
     expect(warnSpy).not.toHaveBeenCalled();
 
     await insertChunked(harness.db, eveNpcStations, stations);
@@ -162,16 +162,59 @@ describe.skipIf(!harness.reachable)('station names persisted from the enriched u
       );
     });
 
-    const result = await resolveNpcStationNames(stations);
+    const result = await resolveNpcStationNames(harness.db, stations);
     await insertChunked(harness.db, eveNpcStations, stations);
 
     expect(requestedBatches.map((batch) => batch.length)).toEqual([1000, 1]);
-    expect(result).toEqual({ resolved: requestedBatches[1]!.length });
+    expect(result).toEqual({ carried: 0, resolved: 1, unresolved: 1000, batches: { answered: 1, failed: 1, skipped: 0 } });
     const storedNames = new Map(
       (await harness.db.select().from(eveNpcStations)).map((row) => [row.id, row.name]),
     );
     for (const id of requestedBatches[0]!) expect(storedNames.get(id)).toBeNull();
     for (const id of requestedBatches[1]!) expect(storedNames.get(id)).toBe(`Station ${id}`);
     expect(warnSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the first valid name for each station it asked for', async () => {
+    const stations = [station(60_000_001), station(60_000_002)];
+    fetchMock.mockResolvedValue(Response.json([
+      { category: 'station', id: 60_000_001, name: 'First Station' },
+      { category: 'station', id: 60_000_001, name: 'Duplicate' },
+      { category: 'station', id: 60_000_002, name: ' ' },
+      { category: 'station', id: 60_000_003, name: 'Wrong ID' },
+    ]));
+
+    await expect(resolveNpcStationNames(harness.db, stations)).resolves.toMatchObject({ resolved: 1, unresolved: 1 });
+    expect(stations.map(({ name }) => name)).toEqual(['First Station', null]);
+  });
+
+  it('asks only for new and changed stations, since the import carries unchanged names over', async () => {
+    const held = Array.from({ length: 2305 }, (_, index) => station(60_000_000 + index, { name: `Held ${index}` }));
+    await insertChunked(harness.db, eveNpcStations, held);
+    const candidate = held.map(({ id }) => station(id));
+    candidate[7]!.ownerId = 1_000_999;
+    candidate.push(station(60_015_266));
+    fetchMock.mockResolvedValue(Response.json([{ category: 'station', id: 60_015_266, name: 'New Station' }]));
+
+    await expect(resolveNpcStationNames(harness.db, candidate)).resolves.toEqual({
+      carried: 2304, resolved: 1, unresolved: 1, batches: { answered: 1, failed: 0, skipped: 0 },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1].body))).toEqual([60_000_007, 60_015_266]);
+  });
+
+  it.each([
+    ['maintenance', async () => new Response('{"error":"ESI is currently in maintenance mode."}', { status: 503 })],
+    ['a timeout', async () => { throw new DOMException('timed out', 'TimeoutError'); }],
+  ])('keeps the names already answered and stops asking on %s', async (_, fail) => {
+    const stations = Array.from({ length: 2306 }, (_unused, index) => station(61_000_000 + index));
+    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) =>
+      Response.json((JSON.parse(String(init.body)) as number[]).map(id => ({ category: 'station', id, name: `Station ${id}` }))));
+    fetchMock.mockImplementation(fail);
+
+    await expect(resolveNpcStationNames(harness.db, stations)).resolves.toEqual({
+      carried: 0, resolved: 1000, unresolved: 1306, batches: { answered: 1, failed: 1, skipped: 1 },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

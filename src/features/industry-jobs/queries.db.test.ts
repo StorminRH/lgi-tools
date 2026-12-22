@@ -8,7 +8,7 @@ import { corpJobsKey } from './keys';
 import {
   listCharacterJobSyncStates,
   listCorpJobSyncStates,
-  readCharacterJobs,
+  getJobsForCharacters,
   saveCharacterJobs,
   saveCorpJobs,
   saveCorpNeedsRole,
@@ -72,7 +72,7 @@ test.skipIf(!harness.reachable)(
   async () => {
     vi.mocked(revalidateTag).mockClear();
     await commitWithWrite([], saveCharacterJobs(90_000_010, [industryJob({ job_id: 7 })], '"char"'));
-    expect(await readCharacterJobs(90_000_010)).toEqual({ jobs: [industryJob({ job_id: 7 })] });
+    expect((await getJobsForCharacters([90_000_010])).get(90_000_010)).toEqual({ jobs: [industryJob({ job_id: 7 })] });
     expect(revalidateTag).not.toHaveBeenCalled();
 
     const corpJobs = () => harness.db

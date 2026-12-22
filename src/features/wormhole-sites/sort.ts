@@ -62,7 +62,7 @@ export function sortSitesForTable(
     if (av === null) return 1;
     if (bv === null) return -1;
     if (typeof av === 'string' && typeof bv === 'string') {
-      return av.localeCompare(bv) * mult;
+      return av.localeCompare(bv, 'en') * mult;
     }
     return ((av as number) - (bv as number)) * mult;
   });

@@ -26,7 +26,7 @@ const harness = await createDbTestHarness({
 });
 
 const { getSkillLevelsForUserOnView } = await import('./skills-sync');
-const { readCharacterSkillRow } = await import('@/features/skill-queue/queries');
+const { getSkillRowsForCharacters } = await import('@/features/skill-queue/queries');
 const start = Date.parse('2026-06-01T14:00:00Z');
 /** Fresh until `seconds` into the run. Both reads are event-cached, so the Expires sent beside it is deliberately wrong. */
 const freshUntil = (seconds: number) => ({
@@ -99,7 +99,7 @@ describe.skipIf(!harness.reachable)('skills from ESI through Postgres to the nex
     expect(await viewAt(45_001)).toEqual({ refreshing: false, characters: [{ characterId: 101, levels: { '3380': 4, '3385': 4 } }] });
     expect(fetch).toHaveBeenCalledTimes(4);
     expect(auth.vendTokenFor).toHaveBeenCalledTimes(3);
-    expect(await readCharacterSkillRow(101)).toEqual({ data: { entries: [entry], totalSp: 90_510 }, levels: { '3380': 4, '3385': 4 } });
+    expect((await getSkillRowsForCharacters([101])).get(101)).toEqual({ data: { entries: [entry], totalSp: 90_510 }, levels: { '3380': 4, '3385': 4 } });
 
     // The queue's renewed window runs out at 90 s and the skills' at 120 s, each asked for alone.
     expect((await viewAt(89_999)).refreshing).toBe(false);

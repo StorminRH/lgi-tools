@@ -1,13 +1,13 @@
 'use client';
 
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/components/ui/cn';
 import { EmptyState } from '@/components/ui/empty-state';
 import { nodeImage } from '@/data/eve-data/type-images';
-import { isEfficiencyEligible, tierColumnView, unitPriceMap, type TierRowView } from '../build-plan-view';
+import { isEfficiencyEligible, tierColumnView, unitPriceMap } from '../build-plan-view';
 import { consolidateBuild, scaleTiersToBatched, type ConsolidatedTier } from '../build-consolidate';
-import { nodeFrameState } from '../efficiency';
+import { nodeFrameState, type EfficiencyState } from '../efficiency';
 import type { BlueprintStructure, OwnedAssetEntry, OwnedComponentDetail } from '../types';
 import { LedgerColumnHead } from './ledger-parts';
 import { NodeAdjusters } from './MeAdjuster';
@@ -34,37 +34,63 @@ const COLS_DESKTOP = [
 ];
 
 interface RowHandlers {
-  iconFor: (typeId: number) => ReturnType<typeof nodeImage>;
-  efficiencyFor?: (typeId: number, name: string) => NodeEfficiency | undefined;
+  blueprintOf: (typeId: number) => number | undefined;
+  /** The research frame of an item whose blueprint can be researched, else undefined. */
+  frameFor: (typeId: number) => EfficiencyState | undefined;
   detailFor: (typeId: number) => OwnedComponentDetail | undefined;
   ownedAssetFor: (typeId: number) => OwnedAssetEntry | undefined;
   onOpen: (typeId: number) => void;
   onHover: (typeId: number, entering: boolean) => void;
 }
 
-function TierRowSlot({ row, handlers }: { row: TierRowView; handlers: RowHandlers }) {
-  const { iconFor, efficiencyFor, detailFor, ownedAssetFor, onOpen, onHover } = handlers;
-  const { item } = row;
-  const { ownedQty, heldBy } = ownedAssetFor(item.typeId) ?? {};
+/**
+ * One item's card. A deep build shows about two hundred, and every price
+ * batch, fee and hover reaches the plan, so a card takes only what it shows
+ * and renders again only when that changes.
+ */
+const PlanCard = memo(function PlanCard({
+  typeId,
+  name,
+  blueprintTypeId,
+  frame,
+  opens,
+  ownedAsset,
+  onOpen,
+  onHover,
+  ...shown
+}: {
+  typeId: number;
+  name: string;
+  label: string;
+  qty: number;
+  value: number | null;
+  lit: boolean;
+  blueprintTypeId: number | undefined;
+  frame: EfficiencyState | undefined;
+  detail: OwnedComponentDetail | undefined;
+  opens: boolean;
+  ownedAsset: OwnedAssetEntry | undefined;
+  onOpen: (typeId: number) => void;
+  onHover: (typeId: number, entering: boolean) => void;
+}) {
+  const efficiency: NodeEfficiency | undefined =
+    blueprintTypeId !== undefined && frame !== undefined
+      ? { state: frame, adjusters: <NodeAdjusters blueprintTypeId={blueprintTypeId} name={name} /> }
+      : undefined;
   return (
     <NodeCard
-      typeId={item.typeId}
-      icon={iconFor(item.typeId)}
-      name={item.name}
-      label={item.label}
-      qty={row.qty}
-      value={row.value}
-      efficiency={efficiencyFor?.(item.typeId, item.name)}
-      detail={detailFor(item.typeId)}
-      ownedQty={ownedQty}
-      heldBy={heldBy}
-      lit={row.lit}
-      dimmed={row.dimmed}
-      onOpen={item.hasChildren ? () => onOpen(item.typeId) : undefined}
-      onHover={(entering) => onHover(item.typeId, entering)}
+      {...shown}
+      typeId={typeId}
+      name={name}
+      icon={nodeImage(blueprintTypeId, typeId)}
+      efficiency={efficiency}
+      ownedQty={ownedAsset?.ownedQty}
+      heldBy={ownedAsset?.heldBy}
+      onOpen={opens ? () => onOpen(typeId) : undefined}
+      onHover={(entering) => onHover(typeId, entering)}
     />
   );
-}
+});
 
 function TierColumn({
   tier,
@@ -92,7 +118,22 @@ function TierColumn({
       />
       <div className="flex flex-col gap-2">
         {rows.map((row) => (
-          <TierRowSlot key={row.item.typeId} row={row} handlers={handlers} />
+          <PlanCard
+            key={row.item.typeId}
+            typeId={row.item.typeId}
+            name={row.item.name}
+            label={row.item.label}
+            opens={row.item.hasChildren}
+            qty={row.qty}
+            value={row.value}
+            lit={row.lit}
+            blueprintTypeId={handlers.blueprintOf(row.item.typeId)}
+            frame={handlers.frameFor(row.item.typeId)}
+            detail={handlers.detailFor(row.item.typeId)}
+            ownedAsset={handlers.ownedAssetFor(row.item.typeId)}
+            onOpen={handlers.onOpen}
+            onHover={handlers.onHover}
+          />
         ))}
       </div>
     </div>
@@ -108,6 +149,7 @@ export function CockpitBuildPlan({
   onOpen,
 }: {
   structure: BlueprintStructure;
+  /** Must keep its identity, or every card renders again with the plan. */
   onOpen: (typeId: number) => void;
 }) {
   const { pricing, refreshing } = useMarketData();
@@ -123,16 +165,10 @@ export function CockpitBuildPlan({
   const { tiers, descendants } = useMemo(() => consolidateBuild(structure), [structure]);
   const [hovered, onHover] = useSettledHover();
   const blueprintOf = (typeId: number) => ledger.builds.get(typeId)?.blueprintTypeId;
-  const iconFor = (typeId: number) => nodeImage(blueprintOf(typeId), typeId);
-  const efficiencyFor = (typeId: number, name: string): NodeEfficiency | undefined => {
+  const frameFor = (typeId: number): EfficiencyState | undefined => {
     const bp = blueprintOf(typeId);
-    if (!isEfficiencyEligible(bp, structure.buildNodeDisplay[typeId]?.label)) {
-      return undefined;
-    }
-    return {
-      state: nodeFrameState(bp, ownedMe, ownedTe, meOverrides, teOverrides),
-      adjusters: <NodeAdjusters blueprintTypeId={bp} name={name} />,
-    };
+    if (!isEfficiencyEligible(bp, structure.buildNodeDisplay[typeId]?.label)) return undefined;
+    return nodeFrameState(bp, ownedMe, ownedTe, meOverrides, teOverrides);
   };
   const detailFor = (typeId: number) => {
     const bp = blueprintOf(typeId);
@@ -146,8 +182,8 @@ export function CockpitBuildPlan({
     [hovered, descendants],
   );
   const handlers: RowHandlers = {
-    iconFor,
-    efficiencyFor,
+    blueprintOf,
+    frameFor,
     detailFor,
     ownedAssetFor,
     onOpen,
@@ -167,8 +203,9 @@ export function CockpitBuildPlan({
   return (
     <div className="reveal reveal-3">
       <div
+        data-chain-lit={lit === null ? undefined : ''}
         className={cn(
-          'grid grid-cols-1 items-start gap-4 cockpit:gap-3 cockpit:overflow-x-auto',
+          'group/plan grid grid-cols-1 items-start gap-4 cockpit:gap-3 cockpit:overflow-x-auto',
           COLS_TABLET[Math.min(batchedTiers.length, 2)],
           COLS_DESKTOP[Math.min(batchedTiers.length, 8)],
         )}

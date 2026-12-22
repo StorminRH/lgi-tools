@@ -343,6 +343,23 @@ describe('fetchStoredMany', () => {
     ]);
   });
 
+  it('stops a stalled batch after eight failures in a row, and keeps every answer that came back', async () => {
+    const keys = Array.from({ length: 139 }, (_, index) => priceKeyOf(34 + index));
+    rows(...keys.map(() => stored(NOW - 1)));
+    const timeout = new DOMException('timed out', 'TimeoutError');
+    esiFetchMock
+      .mockRejectedValueOnce(timeout)
+      .mockResolvedValueOnce(response(304, { Expires: EXPIRES }))
+      .mockRejectedValue(timeout);
+
+    const answers = await fetchStoredMany(keys, { concurrency: 1, ...AS_IS });
+
+    expect(esiFetchMock).toHaveBeenCalledTimes(10);
+    expect(answers[1]).toEqual({ kind: 'unchanged', expiresAt: Date.parse(EXPIRES) });
+    expect(answers.filter((answer) => answer.kind === 'failed')).toHaveLength(138);
+    expect(answers.at(-1)).toEqual({ kind: 'failed', error: timeout });
+  });
+
   it('parses each 200 inside its own call, so no answer waits unread for the rest of the batch', async () => {
     const keys = [priceKeyOf(34), priceKeyOf(35)];
     rows(stored(NOW - 1), stored(NOW - 1));
