@@ -362,7 +362,8 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     expect(JSON.stringify(board)).not.toContain('esi-');
     expect(board.characters.map((c) => c.characterId)).toEqual([AUREL, BRAM, ILYANA]);
     expect(mocks.after).toHaveBeenCalledTimes(1);
-    expect(mocks.resolveEntityNames).toHaveBeenCalledWith([CALDARI_NAVY, 1000086, ALLIANCE, AMARR_ORIS], { interactive: true });
+    expect(mocks.resolveEntityNames).toHaveBeenCalledWith([CALDARI_NAVY, 1000086, ALLIANCE], { interactive: true });
+    expect(mocks.resolveEntityNames).toHaveBeenCalledWith([AMARR_ORIS], { interactive: true });
   });
 
   it('does no background work for fresh keys and schedules just the expired dataset', async () => {
