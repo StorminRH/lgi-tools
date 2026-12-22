@@ -11,6 +11,7 @@ import {
 } from './errors';
 import { intHeader } from './headers';
 import {
+  GROUP_ECHO_TTL_SECONDS,
   GROUP_FLOOR_SHARE,
   GROUP_FLOOR_SHARE_INTERACTIVE,
   HISTORY_CALLS_PER_MINUTE,
@@ -71,6 +72,10 @@ interface LocalPath {
 
 /** Per normalized path: when the shared state was last read, what it said, and in what order. */
 const localBlocks = new Map<string, LocalPath>();
+// A slow or failed Redis write must not let a stale preflight lift a
+// restriction that CCP just reported. Keep the same window as Redis.
+const groupByPath = new Map<string, string>();
+const lowGroups = new Map<string, { budget: GroupBudget; until: number }>();
 /** ESI's newest count of errors left, which already includes every error up to that answer. */
 let latestRemain: { value: number; seq: number } | null = null;
 
@@ -95,6 +100,8 @@ export function __resetEsiGateForTests(): void {
   trickleCount = 0;
   localBudget = null;
   localBlocks.clear();
+  groupByPath.clear();
+  lowGroups.clear();
   wave.clear();
   localSeq = 0;
   latestRemain = null;
@@ -322,7 +329,10 @@ function rememberPath(url: string, pre: PreDispatchState, readSeq: number, now: 
     blockedUntil: pre.blockedRetryAfter === null ? null : now + pre.blockedRetryAfter * 1000,
     seq: readSeq,
   };
-  if (pre.groupBudget !== undefined) entry.groupBudget = pre.groupBudget;
+  if (pre.groupBudget !== undefined) {
+    entry.groupBudget = pre.groupBudget;
+    groupByPath.set(path, pre.groupBudget.group);
+  }
   localBlocks.set(path, entry);
   return pathState(entry, now);
 }
@@ -343,7 +353,17 @@ function noteLocalPath(path: string, res: Response): void {
   const group = res.headers.get('X-Ratelimit-Group');
   const remaining = intHeader(res.headers, 'X-Ratelimit-Remaining');
   const limit = intHeader(res.headers, 'X-Ratelimit-Limit');
-  if (group !== null && remaining !== null && limit !== null) entry.groupBudget = { group, remaining, limit };
+  if (group === null || remaining === null || limit === null) return;
+  entry.groupBudget = { group, remaining, limit };
+  groupByPath.set(path, group);
+  rememberLowGroup(entry.groupBudget, Date.now());
+}
+
+function rememberLowGroup(budget: GroupBudget, now: number): void {
+  if (budget.remaining >= budget.limit * GROUP_FLOOR_SHARE) return;
+  const held = lowGroups.get(budget.group);
+  if (held && held.until > now && held.budget.remaining <= budget.remaining) return;
+  lowGroups.set(budget.group, { budget, until: now + GROUP_ECHO_TTL_SECONDS * 1000 });
 }
 
 /**
@@ -482,9 +502,13 @@ function enforcePause(pre: PreDispatchState, resource: string, interactive: bool
  * instance's low bucket slows every other.
  */
 function enforceGroupBudget(pre: PreDispatchState, resource: string, interactive: boolean): void {
-  if (pre.groupBudget === undefined) return;
-  const floor = pre.groupBudget.limit * (interactive ? GROUP_FLOOR_SHARE_INTERACTIVE : GROUP_FLOOR_SHARE);
-  if (pre.groupBudget.remaining < floor) {
+  const group = pre.groupBudget?.group ?? groupByPath.get(resource);
+  const held = group === undefined ? undefined : lowGroups.get(group);
+  const share = interactive ? GROUP_FLOOR_SHARE_INTERACTIVE : GROUP_FLOOR_SHARE;
+  if (held && held.until > Date.now() && held.budget.remaining < held.budget.limit * share) {
+    throwBudgetExhausted(held.budget.remaining, 'group_budget', null, resource);
+  }
+  if (pre.groupBudget && pre.groupBudget.remaining < pre.groupBudget.limit * share) {
     throwBudgetExhausted(pre.groupBudget.remaining, 'group_budget', null, resource);
   }
 }
