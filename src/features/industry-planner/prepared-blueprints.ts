@@ -221,11 +221,13 @@ export async function buildBlueprintSearchIndex(database: AnyPgDb): Promise<Blue
       });
     }
   }
+  // The stored copy is jsonb, which orders keys by length. The same order here
+  // keeps the response bytes, and so its ETag, equal whichever one answers.
   return [...byBlueprint.entries()]
     .map(([blueprintTypeId, v]) => ({
-      blueprintTypeId,
-      productTypeId: v.productTypeId,
       name: v.name,
+      productTypeId: v.productTypeId,
+      blueprintTypeId,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
