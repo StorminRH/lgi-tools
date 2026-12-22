@@ -1,3 +1,4 @@
+import type { RefreshState } from '@/lib/live-dataset';
 import { after } from 'next/server';
 import { resolveCorpViewer } from '@/composition/corp-viewer';
 import { withCorpContextDueKeys } from '@/data/corp-holdings/context-sync';
@@ -57,13 +58,13 @@ export function refreshCharacterAssetsOnView(userId: string) {
 export async function getOwnedAssetDetailOnView(
   userId: string,
   requestedTypeIds: number[],
-): Promise<{ assets: OwnedAssetDetailEntry[]; refreshing: boolean }> {
+): Promise<{ assets: OwnedAssetDetailEntry[]; refreshing: RefreshState }> {
   const viewer = await resolveCorpViewer(userId);
   const [map, refreshing] = await Promise.all([
     getOwnedAssetMap(viewer.scope, requestedTypeIds),
     refreshDue(userId, withCorpContextDueKeys(ownedAssetsDueKeys)),
   ]);
-  after(() => refreshOwnedAssetsOnView(userId));
+  if (refreshing !== 'paused') after(() => refreshOwnedAssetsOnView(userId));
   const contexts = contextsByCorp(viewer.scope);
   const names = await resolveEntityNames(collectAssetNameIds(map, contexts));
   return { assets: buildOwnedAssetDetail(map, names, formatStationName, contexts), refreshing };

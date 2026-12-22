@@ -25,6 +25,7 @@ import {
 import { answerExpiry, heldValidator } from '@/platform/esi/freshness';
 import { httpDateMs } from '@/platform/esi/headers';
 import { esiJsonPostInit } from '@/platform/esi/request-init';
+import { isTimeoutError } from '@/lib/error-chain';
 import { mapConcurrent } from '@/lib/fan-out';
 import type { OwnerWrite, SaveOutcome } from '@/platform/owner-sync';
 import { earliestExpiry, expiryFor, isExpired, unchangedExpiry, type AnswerTimes } from './expiry';
@@ -226,20 +227,28 @@ async function callPublic<T>(call: PublicCall, init: StoredFetchInit<T>, checked
   return { answer: { kind: 'fresh', value, meta } };
 }
 
+const STALLED_BATCH_FAILURES = 8;
+
 /**
  * The ESI calls of a batch, at most `concurrency` in flight, each failure
- * kept to its own key. Once the gate refuses one call for budget, the keys
- * not yet started take that refusal without calling: the gate would refuse
- * them the same way.
+ * kept to its own key. Once the gate refuses one call, the keys not yet
+ * started take that refusal without calling: the gate would refuse them the
+ * same way. They also take the last error once ESI has failed or timed out
+ * on STALLED_BATCH_FAILURES calls in a row, so a stalled ESI costs one wave
+ * of timeouts, not one per wave. Any answer starts the count again.
  */
 async function fanOut<T>(calls: readonly PublicCall[], init: StoredManyInit<T>, checkedAt: number): Promise<PublicAnswer<T>[]> {
-  let refused: EsiBudgetExhaustedError | null = null;
+  let stopped: unknown = null;
+  let failures = 0;
   return mapConcurrent(calls, init.concurrency, async (call): Promise<PublicAnswer<T>> => {
-    if (refused !== null) return { answer: { kind: 'failed', error: refused } };
+    if (stopped !== null) return { answer: { kind: 'failed', error: stopped } };
     try {
-      return await callPublic(call, init, checkedAt);
+      const answer = await callPublic(call, init, checkedAt);
+      failures = 0;
+      return answer;
     } catch (error) {
-      if (error instanceof EsiBudgetExhaustedError) refused = error;
+      if (error instanceof EsiServerError || isTimeoutError(error)) failures += 1;
+      if (error instanceof EsiBudgetExhaustedError || failures >= STALLED_BATCH_FAILURES) stopped = error;
       return { answer: { kind: 'failed', error } };
     }
   });

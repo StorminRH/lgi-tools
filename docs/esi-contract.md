@@ -60,6 +60,17 @@ Skills, skill queue, location and online status are event-cached: CCP clears its
 
 `must-revalidate` and `stale-if-error` change nothing here. A page shows its stored copy while it refreshes, as before.
 
+## Maintenance pause
+
+CCP's daily downtime halt covers 10:55 to 11:30 UTC. Outside it, an unscheduled outage pauses background calls on every instance through a key in the ESI scoreboard.
+
+- Only the status route can confirm an outage: at once when its 503 says maintenance mode, or on two 503s or 504s between 25 seconds and five minutes apart. Other routes fail and recover one by one, so a 503 there pauses nothing. Neither does a timeout, a 420 or a 429.
+- While it lasts, the gate refuses calls no user is waiting on with the reason `maintenance`, before they leave. Interactive calls and live access checks still go and fail closed on ESI's own answer. Nothing is recorded, so an expired answer or grant stays expired.
+- One instance checks the status route each minute, and any success ends the pause. It also runs out five minutes after the last check that found ESI down. Outside a pause, overlapping views share one status check per 15 seconds.
+- A view with something due answers `refreshing: 'paused'` and starts no refresh. An open page then asks again every 60 to 90 seconds, spread at random, until ESI is back, and shows what it holds meanwhile.
+
+In any batch, eight failures or timeouts in a row stop the keys not yet started. Answers already received are kept.
+
 ## Rollout and rollback
 
 There is no migration, new table, scope, environment variable or cache flush. Expiries already stored stand until they pass. Deploy the site and Convex together, since the tracker bundles the same code.

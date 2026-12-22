@@ -1,3 +1,4 @@
+import type { RefreshState } from '@/lib/live-dataset';
 import { resolveUserCorpAccess } from '@/composition/corp-access';
 import { isDue, recordRefusal } from '@/data/esi-store';
 import { openReadSession } from '@/data/esi-store/session';
@@ -50,7 +51,7 @@ export interface ViewerCorpJobs {
 export interface ViewerCorpJobsResult {
   corporations: ViewerCorpJobs[];
   names: Record<string, string>;
-  refreshing: boolean;
+  refreshing: RefreshState;
 }
 
 export async function getCorpJobsForUserOnView(userId: string): Promise<ViewerCorpJobsResult> {

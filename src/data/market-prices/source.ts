@@ -12,6 +12,7 @@ import {
   EsiBudgetExhaustedError,
   EsiContractError,
   EsiServerError,
+  isBudgetRefusal,
 } from '@/platform/esi';
 import { esiPageCount } from '@/platform/esi/headers';
 import { dedupe, getOrInsertComputed } from '@/lib/array';
@@ -240,7 +241,7 @@ type TypeRead =
  */
 function readOneType(typeId: number, answer: StoredManyAnswer<EsiOrder[]>): TypeRead {
   if (answer.kind === 'unchanged') return { kind: 'unchanged' };
-  if (answer.kind === 'failed') return { kind: 'fallback', budgetExhausted: answer.error instanceof EsiBudgetExhaustedError };
+  if (answer.kind === 'failed') return { kind: 'fallback', budgetExhausted: isBudgetRefusal(answer.error) };
   if (answer.kind === 'error') return { kind: 'fallback', budgetExhausted: false };
   const buckets = new Map<number, OrderBucket>();
   absorbOrders(answer.value, new Set([typeId]), buckets);
@@ -344,7 +345,7 @@ async function fetchViaBulk(unique: number[]): Promise<SourcePrices> {
       err instanceof EsiContractError
     ) {
       const fb = await fallbackPrices(unique);
-      return { prices: fb.prices, budgetExhausted: err instanceof EsiBudgetExhaustedError, metaByType: new Map(fb.metas) };
+      return { prices: fb.prices, budgetExhausted: isBudgetRefusal(err), metaByType: new Map(fb.metas) };
     }
     throw err;
   }

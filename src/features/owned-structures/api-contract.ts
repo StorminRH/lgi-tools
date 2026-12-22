@@ -1,3 +1,4 @@
+import { refreshStateSchema } from '@/lib/live-dataset';
 import { z } from 'zod';
 import { SECURITY_CLASSES } from '@/data/eve-data/security';
 import { UPWELL_RIG_SLOTS } from '@/data/eve-data/structures';
@@ -32,7 +33,7 @@ const corpStructurePageViewSchema = z.object({
 
 const corpStructuresResponseSchema = z.object({
   corporations: z.array(corpStructurePageViewSchema),
-  refreshing: z.boolean(),
+  refreshing: refreshStateSchema,
 }) satisfies z.ZodType<CorpStructuresPageResult>;
 
 /** The structures drawer's and the corporation settings page's live read: what their server render was given, checked back for newer data. */

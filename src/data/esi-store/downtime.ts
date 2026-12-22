@@ -42,8 +42,13 @@ export function downtimeEndsAt(now: number): number {
   return Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate(), 11, 30);
 }
 
+/** 10:55 UTC on the day of `now`: a failure from an earlier day's window never counts toward today's. */
+function downtimeStartsAt(now: number): number {
+  return downtimeEndsAt(now) - (HALT_WINDOW_END_MINUTE - HALT_WINDOW_START_MINUTE) * 60_000;
+}
+
 function haltAfterFailure(failures: readonly number[], now: number): DowntimeHalt {
-  const first = failures[0];
+  const first = failures.find((at) => at >= downtimeStartsAt(now));
   if (first === undefined) return { failures: [now], haltUntil: null };
   const streak = [first, now];
   const haltUntil = now - first >= DOWNTIME_FAILURE_GAP_MS ? downtimeEndsAt(now) : null;
