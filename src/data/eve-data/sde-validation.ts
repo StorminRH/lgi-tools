@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { AnyPgDb } from '@/lib/db-types';
+import { InvalidSdeCandidate } from './sde-failure';
 import { validateManufacturing } from './manufacturing-validation';
 import { FAR_SIDE_WORMHOLE_CODE } from './wormhole-contract';
 
@@ -78,6 +79,6 @@ export async function validateSde(db: AnyPgDb): Promise<void> {
   `);
   if (!checks) throw new Error('Missing SDE validation result');
   const broken = Object.keys(checks).filter(key => !checks[key]);
-  if (broken.length) throw new Error(`Invalid SDE candidate: ${broken.join(', ')}`);
+  if (broken.length) throw new InvalidSdeCandidate(broken.join(', '));
   await validateManufacturing(db);
 }

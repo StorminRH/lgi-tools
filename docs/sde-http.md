@@ -9,7 +9,7 @@ The 11:30 UTC cron and manual refresh take the same advisory lock. They resolve 
 | Observation | Action |
 | --- | --- |
 | Fingerprint held after rollback | Keep serving restored data until the required inputs change or an operator forces the held import |
-| Verified, complete and already evaluated | Skip downloads and writes |
+| Verified, complete and already evaluated | Skip table downloads and publication. Record the check outcome |
 | New release, same required versions | Record the evaluation. Preserve the installed build, import time, asset URLs and caches |
 | Missing data, no verified fingerprint or changed required version | Download all 19 tables and run the full pipeline |
 | CCP withdraws a release | Reconcile against the current manifest in either direction. Clear a superseded pending or failed status when the installed data matches |
@@ -21,6 +21,38 @@ Bump `IMPORT_FORMAT` in `http-manifest.ts` when normalization or import rules ch
 Four workers share a 60-second transfer deadline (`SDE_HTTP_TABLES_TIMEOUT_MS`), independent of the ZIP budget. Measure the full 19-table transfer on staging before tuning it. Each streams a pinned URL through UTF-8 decoding, JSONL validation and normalization into a fresh directory. Node decodes compressed HTTP responses. Redirects may change path but must end on the original HTTPS origin with a matching version ETag. Table versions identify content for change detection. CCP does not document them as checksums of the JSONL bytes.
 
 For a targeted inspection, use the manifest's `tables.<table>.record.urlTemplate` with a numeric key. For example, [Rifter type 587 for the baseline release](https://sde.evetech.net/tranquility/20261217T111834Z/types/587.json) expires when CCP retires that release. Use the current manifest to get a fresh URL. Rendering a feature never depends on this lookup.
+
+## Scheduled recovery
+
+Production keeps the SDE check at 11:30 UTC, GSC at 11:32 and the daily batch at 11:36. Four independent daily entries in [vercel.json](../vercel.json) call the same authenticated `GET /api/cron/recover-sde` at **11:45, 12:15, 13:15 and 15:15 UTC**. Vercel [supports multiple schedules for one path](https://vercel.com/docs/schedules/cron-jobs/manage-cron-jobs). Staging needs manual cron requests.
+
+The connected project reports that rolling releases require an upgrade to Pro or Enterprise. That identifies Hobby by exclusion under [Vercel’s cron plan table](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing). Delivery precision is **one hour**. The 11:30 primary and 11:45 recovery may arrive in either order between 11:00 and 11:59 UTC. An early primary counts. These entries provide up to four retries, with no guarantee of four deliveries after their target minutes.
+
+Under the ingest lock, each recovery drains pending cache expiry and looks up the latest window at or before arrival. Before 11:45 UTC it skips release work. After that, a missing attempt today is due. Otherwise the latest attempt must predate that window and be neither complete nor blocked. For example, 12:05 can cover 11:45. A second delivery before 12:15 skips. Missed windows never stack and the last window remains open until midnight UTC. Busy runs leave the opportunity available. The cache-only POST leaves scheduled freshness unchanged.
+
+The current attempt is stored under the `sde_refresh_attempt` key in `eve_data_meta`. It records the start and stage before risky work, outside the publication transaction. A missing result covers a primary that never started or could not write to PostgreSQL. A running record after the route’s 300-second `maxDuration` indicates possible interruption. The next eligible run rechecks CCP and the actual installation under lock. If a commit succeeded before the process died, the fingerprint and completeness checks prevent duplicate publication.
+
+- Temporary network and database errors, transfer interruptions, timeouts and `remote-unreachable` outcomes are eligible for the next window. A missed window does not create extra retries. After an attempt in the final window, the next automatic opportunity is tomorrow at 11:30 UTC.
+- Only typed CCP manifest or row schema violations and invalid publication candidates stop same-day automatic checks. Unknown failures retry within the same four windows. Stored reasons exclude SQL, payloads and driver messages. Review the failed stage, validation checks or blueprint draw seed before retrying. The ordinary daily job still runs the following day.
+- Recovery never replays the daily batch, reprices existing holdings or rewrites historical valuations. The publication transaction seeds newly tracked types with immediately stale placeholders so they qualify for normal pricing. Net worth still depends on a successful price refresh.
+
+## SDE lock and transaction limits
+
+The unpooled SDE advisory session and the transaction that publishes or restores data set a 60-second idle-in-transaction timeout, a 315-second statement timeout and PostgreSQL TCP keepalives (30 seconds idle, 10 seconds between probes, three probes). Transaction-local settings expire at commit or rollback. Other jobs keep their own settings. The statement limit applies per statement. The route still has 300 seconds in total.
+
+The lock holder normally waits outside a transaction. A 330-second idle-session timeout releases an abandoned holder even if a proxy keeps TCP alive. A live worker sends a heartbeat every two minutes so long CLI jobs can finish. The session restores its previous settings before returning to the pool. Check effective limits and disconnect behaviour on hosted Neon during staging verification.
+
+On contention, SDE logs and cron telemetry identify the holder by PID, backend start, state and state change. The admin card shows the current holder while the lock is held. A disappearing holder or restricted PostgreSQL visibility can leave fields unavailable. Query text and connection strings are excluded.
+
+## Admin controls
+
+Open **Admin → Health → SDE recovery** at `/admin/health#sde`. The card reads current release metadata independently of the selected historical range. It shows the latest cron or admin operation, last success, recovery state, next automatic opportunity, any blocked fingerprint and cache acknowledgement. The command-line tools and deployment bootstrap continue to own their existing paths. They can change the displayed installation without creating a scheduled check.
+
+1. **Retry SDE check** runs the ordinary manifest and completeness decision now. It respects rollback holds. An unchanged, complete release requires no download.
+2. **Roll back SDE** requires confirmation and consumes the single retained copy. Both actions check the admin session, request origin and displayed generation. Rollback also verifies the retained identity under lock. If another writer changed the installation, review the refreshed card before trying again.
+3. A failed restore is never automatically repeated. If a restore succeeded but expiry is pending, the next scheduled run will expire caches automatically. Retry is optional and respects the hold. Confirm the generation matches before testing fresh navigation.
+
+Both admin actions and all scheduled checks use the same 300-second route budget. Never send the cron secret to a browser. For code rollback, revert the PR 4 schedule and handlers together. PR 3 ignores the attempt metadata and retains its existing daily job, hold and CLI recovery. No new migration is required.
 
 ## Operational checks
 
@@ -75,7 +107,7 @@ The command takes the existing advisory lock. It reconstructs the retained rows 
 
 **Manual cache expiry.** Set `SDE_DEPLOYMENT_URL` to the origin that serves this database and configure its matching `CRON_SECRET`. Supported origins are `https://lgi.tools`, `https://staging.lgi.tools` and HTTP or HTTPS loopback origins. Protected staging can also use `VERCEL_AUTOMATION_BYPASS_SECRET`. The CLI releases the lock and sends an authenticated `POST /api/cron/refresh-sde` after a publication or rollback. The POST only handles cache expiry under the same lock. It never checks CCP or replaces the selected data.
 
-The CLI reports `Expired.` only after the publishing database confirms the same generation. If configuration is missing, the route is busy or confirmation times out, the publication stands. Follow the pending reminder to retry the authenticated POST, or let the next scheduled GET process it. GET also evaluates the latest release and can supersede ZIP recovery.
+The CLI reports `Expired.` only after the publishing database confirms the same generation. If configuration is missing, the route is busy or confirmation times out, the publication stands. The next scheduled GET handles pending expiry automatically. The authenticated POST is optional. GET also evaluates the latest release and can supersede ZIP recovery.
 
 The scheduled route compares `sde_generation` with `sde_invalidated_generation` under the lock before contacting CCP and again after publication. When they differ it expires the SDE tag and acknowledges only the observed generation after the response. Failure before acknowledgment leaves expiry retryable. An old response cannot acknowledge a newer publication or overwrite its acknowledgment. Check that the two values match, then verify the status panel, Atlas manifest and a fresh Sites navigation. Next does not provide a durable acknowledgment from every serving instance. Already open tabs may need a fresh navigation.
 

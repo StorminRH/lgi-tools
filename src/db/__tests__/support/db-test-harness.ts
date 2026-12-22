@@ -37,6 +37,8 @@ export interface DbTestHarness {
   readonly reachable: boolean;
   readonly sql: Sql;
   readonly db: PostgresJsDatabase;
+  /** A single backend for disconnect and session-lifetime tests. */
+  withIsolatedSession(run: (client: Sql, database: PostgresJsDatabase) => Promise<void>): Promise<void>;
 }
 
 /**
@@ -103,6 +105,14 @@ export async function createDbTestHarness(
 
   return {
     reachable,
+    async withIsolatedSession(run) {
+      const client = postgres(schemaUrl(baseUrl, options.schema), { max: 1, onnotice: () => {} });
+      try {
+        await run(client, drizzlePg(client));
+      } finally {
+        await client.end({ timeout: 0 });
+      }
+    },
     get sql() {
       return requireSql(sql);
     },

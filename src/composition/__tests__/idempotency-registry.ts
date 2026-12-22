@@ -104,6 +104,16 @@ const CRON_ENTRIES: readonly IdempotencyEntry[] = [
       'The ADVISORY_LOCKS.sdeIngest session advisory lock covers the release check and full import. Repeated releases with the same installed table fingerprint skip ingestion.',
   },
   {
+    id: 'cron/recover-sde',
+    workKind: 'vercel-cron',
+    cronPath: '/api/cron/recover-sde',
+    module: 'src/app/api/cron/recover-sde/declaration.ts',
+    redeliverySource: 'Four scheduled recovery windows may overlap an earlier attempt or a manual operation.',
+    verdict: 'key-protected',
+    evidence:
+      'The shared SDE advisory lock serializes attempts. Recovery rechecks the saved attempt and current window before deciding whether another import is needed.',
+  },
+  {
     id: 'cron/refresh-sde-cache',
     workKind: 'http-route',
     route: 'src/app/api/cron/refresh-sde/route.ts',
@@ -597,6 +607,12 @@ const ROUTE_ENTRIES: readonly IdempotencyEntry[] = [
   savedPlansRenameRoute,
   savedPlansFavoriteRoute,
   adminRoleRoute,
+  mutationRoute({
+    route: 'src/app/api/admin/sde/route.ts',
+    verdict: 'key-protected',
+    evidence:
+      'Under the shared SDE advisory lock, retry rechecks the active generation and honors rollback holds. Rollback also requires the same retained release and consumes it atomically.',
+  }),
   adminWhStaticsRoute,
   mapsSignatureEliminationRoute,
   mapsJumpRoute,

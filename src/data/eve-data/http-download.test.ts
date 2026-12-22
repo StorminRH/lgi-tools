@@ -7,6 +7,7 @@ import { SDE_HTTP_TABLES_TIMEOUT_MS } from '@/lib/fetch-with-timeout';
 import { pairs } from './__fixtures__/http-rows';
 import { downloadHttpTables, ExpiredSdeRelease } from './http-download';
 import { parseSdeManifest } from './http-manifest';
+import { classifySdeFailure } from './sde-failure';
 import { SDE_JSONL_NAMES, type SdeJsonlName, type SdeJsonlPaths } from './sde-tables';
 
 const release = '20261217T111834Z';
@@ -97,6 +98,15 @@ it.each([404, 410])('signals an expired release on HTTP %i', async status => {
 });
 
 it.each([
+  ['missing field', () => new Response('{"categoryID":1}')],
+] as const)('requires inspection of %s', async (_, makeResponse) => {
+  mockTables(makeResponse);
+  const download = downloadHttpTables(manifest, paths);
+  await expect(download).rejects.toThrow(`SDE ${release} categories:`);
+  await expect(download.catch(classifySdeFailure)).resolves.toMatchObject({ retryable: false });
+});
+
+it.each([
   ['cross-origin redirect', () => blobResponse('categories', 'https://example.org/blob')],
   ['insecure redirect', () => blobResponse('categories', 'http://sde.evetech.net/blob')],
   ['unversioned redirect', () => {
@@ -106,20 +116,25 @@ it.each([
   }],
   ['wrong blob', () => blobResponse('groups')],
   ['different version', () => new Response(fixture('categories'), { headers: { ETag: '"old"' } })],
+  ['invalid UTF-8', () => new Response(Uint8Array.of(0xc3))],
+  ['access denied', () => new Response(null, { status: 403 })],
+  ['duplicate key', () => new Response([fixture('categories'), fixture('categories')].join('\n'))],
   ['partial response', () => new Response(fixture('categories'), { status: 206 })],
   ['service outage', () => new Response(null, { status: 503 })],
   ['missing body', () => new Response(null)],
   ['empty table', () => new Response('')],
-  ['invalid UTF-8', () => new Response(Uint8Array.of(0xc3))],
+  ['rate limit', () => new Response(null, { status: 429 })],
+  ['network outage', () => { throw new TypeError('fetch failed'); }],
   ['truncated row', () => new Response(fixture('categories') + '\n{')],
-  ['duplicate key', () => new Response([fixture('categories'), fixture('categories')].join('\n'))],
   ['broken stream', () => new Response(new ReadableStream({
     start(controller) { controller.enqueue(new TextEncoder().encode(fixture('categories'))); },
     pull(controller) { controller.error(new Error('connection lost')); },
   }))],
 ] as const)('rejects %s with release and table context', async (_, makeResponse) => {
   mockTables(makeResponse);
-  await expect(downloadHttpTables(manifest, paths)).rejects.toThrow(`SDE ${release} categories:`);
+  const download = downloadHttpTables(manifest, paths);
+  await expect(download).rejects.toThrow(`SDE ${release} categories:`);
+  await expect(download.catch(classifySdeFailure)).resolves.toMatchObject({ retryable: true });
 });
 
 it('cancels outstanding bodies and stops dequeuing tables when a release expires', async () => {

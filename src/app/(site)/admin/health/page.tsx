@@ -1,4 +1,5 @@
 import { listRecentDomainEvents } from '@/data/domain-events/queries';
+import { getSdeOperations } from '@/data/eve-data/sde-operations';
 import { parseRange, rangeFor } from '../period';
 import { SCHEDULED_TASKS_ANCHOR } from '../admin-sections';
 import { AdminPageFrame } from '../AdminFrame';
@@ -6,12 +7,16 @@ import { AdminSection } from '../AdminSection';
 import type { RangeSearchParams } from '../RangeControl';
 import { EventLog, loadServiceLevels } from './HealthCards';
 import { loadScheduledTasks, ScheduledTaskRows } from './ScheduledTasks';
+import { SdeRecovery } from './SdeRecovery';
 import { ServiceLevelRows } from './ServiceLevelRows';
+
+type HealthSearchParams = Promise<Awaited<RangeSearchParams> & { sde?: string | string[] }>;
 
 const EVENT_LOG_LENGTH = 30;
 
-async function HealthContent({ searchParams }: { searchParams: RangeSearchParams }) {
-  const range = rangeFor(parseRange((await searchParams).range));
+async function HealthContent({ searchParams }: { searchParams: HealthSearchParams }) {
+  const params = await searchParams;
+  const range = rangeFor(parseRange(params.range));
   return (
     <>
       <AdminSection
@@ -35,10 +40,21 @@ async function HealthContent({ searchParams }: { searchParams: RangeSearchParams
         {(tasks) => <ScheduledTaskRows tasks={tasks} />}
       </AdminSection>
       <AdminSection
+        title="SDE recovery"
+        name="sde-recovery"
+        anchor="sde"
+        hint="Live"
+        rows={6}
+        reveal={3}
+        load={getSdeOperations}
+      >
+        {(state) => <SdeRecovery state={state} outcome={params.sde} />}
+      </AdminSection>
+      <AdminSection
         title="Event log"
         name="event-log"
         rows={6}
-        reveal={3}
+        reveal={4}
         load={() => listRecentDomainEvents(EVENT_LOG_LENGTH)}
       >
         {(events) => <EventLog events={events} />}
@@ -47,7 +63,7 @@ async function HealthContent({ searchParams }: { searchParams: RangeSearchParams
   );
 }
 
-export default function AdminHealthPage({ searchParams }: { searchParams: RangeSearchParams }) {
+export default function AdminHealthPage({ searchParams }: { searchParams: HealthSearchParams }) {
   return (
     <AdminPageFrame section="health" fallbackLabel="Service levels">
       <HealthContent searchParams={searchParams} />

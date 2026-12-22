@@ -15,12 +15,18 @@ const DOWNLOAD_CONCURRENCY = 4;
 const MAX_LINE_LENGTH = 8 * 1024 * 1024;
 
 export class ExpiredSdeRelease extends Error {}
+export class IncompleteSdeTransfer extends Error {}
 
 function validateResponse(response: Response, table: SdeManifest['tables'][SdeJsonlName]): void {
   if (response.status === 404 || response.status === 410) {
     throw new ExpiredSdeRelease(`SDE release unavailable at ${table.url} (HTTP ${response.status})`);
   }
-  if (response.status !== 200) throw new Error(`HTTP ${response.status}`);
+  if (response.status !== 200) {
+    if (response.ok || [408, 425, 429].includes(response.status) || response.status >= 500) {
+      throw new IncompleteSdeTransfer(`HTTP ${response.status}`);
+    }
+    throw new Error(`HTTP ${response.status}`);
+  }
   // CCP can change the CDN path. A redirect must still prove table identity.
   const etag = entityTag(response.headers)?.replace(/^W\//, '');
   if (response.url && response.url !== table.url) {
@@ -53,19 +59,30 @@ async function* normalizedChunks(name: SdeJsonlName, chunks: AsyncIterable<Uint8
   }
   pending += decoder.decode();
   if (pending) yield normalizeLine(name, pending, keys);
-  if (!keys.size) throw new Error('Empty SDE table');
+  if (!keys.size) throw new IncompleteSdeTransfer('Empty SDE table');
+}
+
+// Preserve schema errors from normalization when the pipeline aborts.
+async function* tableBytes(body: ReadableStream<Uint8Array>, signal: AbortSignal) {
+  try {
+    yield* Readable.fromWeb(body as unknown as NodeReadableStream<Uint8Array>, { signal });
+  } catch (cause) {
+    throw new IncompleteSdeTransfer('SDE table stream interrupted', { cause });
+  }
 }
 
 async function downloadTable(manifest: SdeManifest, name: SdeJsonlName, path: string, signal: AbortSignal) {
   const table = manifest.tables[name];
   const response = await fetchWithTimeout(table.url, {
     cache: 'no-store', headers: { 'User-Agent': OUTBOUND_USER_AGENT }, signal,
-  }, SDE_HTTP_TABLES_TIMEOUT_MS);
+  }, SDE_HTTP_TABLES_TIMEOUT_MS).catch(cause => {
+    throw new IncompleteSdeTransfer('SDE table request failed', { cause });
+  });
   try {
     validateResponse(response, table);
-    if (!response.body) throw new Error('Missing SDE table body');
+    if (!response.body) throw new IncompleteSdeTransfer('Missing SDE table body');
     await pipeline(
-      Readable.fromWeb(response.body as unknown as NodeReadableStream<Uint8Array>),
+      tableBytes(response.body, signal),
       (chunks: AsyncIterable<Uint8Array>) => normalizedChunks(name, chunks),
       createWriteStream(path, { flags: 'wx' }),
       { signal },

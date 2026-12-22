@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { inArray, sql } from 'drizzle-orm';
 import { groupBy } from '@/lib/array';
 import type { AnyPgDb } from '@/lib/db-types';
+import { InvalidSdeCandidate } from './sde-failure';
 import { blueprintFlatMaterials, blueprintTrees } from './schema';
 import { buildIndexesFromActivities, readResolverInputs, type Indexes, type Material } from './tree-resolver';
 import type { TreeNode } from './types';
@@ -39,7 +40,7 @@ async function sampleRecipes(db: AnyPgDb, seed: string) {
     LIMIT ${SAMPLE_SIZE}
   `);
   if (sample.length !== SAMPLE_SIZE) {
-    throw new Error(`Invalid SDE candidate: only ${sample.length} eligible manufacturing blueprints`);
+    throw new InvalidSdeCandidate(`only ${sample.length} eligible manufacturing blueprints`);
   }
   const ids = Array.from(sample, (row: { id: number }) => row.id);
   return { indexes, ids };
@@ -98,7 +99,7 @@ export async function validateManufacturing(db: AnyPgDb, seed: string = randomUU
       }
       if (remaining.size) throw new Error('extra raw materials');
     } catch (error) {
-      throw new Error(`Invalid SDE candidate: manufacturing calculation for blueprint ${id} (seed ${seed})`, { cause: error });
+      throw new InvalidSdeCandidate(`manufacturing calculation for blueprint ${id} (seed ${seed})`, { cause: error });
     }
   }
   return ids;

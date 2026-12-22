@@ -14,6 +14,8 @@ cat test-results/migration/*/navigation.json
 
 The browser run uses Playwright 1.66, Debian 13 Chromium 156.0.8078.79, 1440 × 960, en-US, UTC and reduced motion. Use the same Chromium executable for pixel comparisons. The wrapper runs `pnpm e2e:seed` first, replacing **only the reserved E2E Pilot** and clearing its local sessions, maps and tracking. Leave remote URL, custom storage and skip-seed overrides unset. The suite checks the session before each test and creates a private map. Run it serially, outside other tests using that pilot.
 
+Capture the Next dev server log during repeat pilot navigation. A passing Industry scenario can still log a request API error during rendering. See [#743](https://github.com/StorminRH/lgi-tools/issues/743) for the observed `connection()` call inside `after()` and reproduction steps.
+
 Do not publish auth storage, traces, raw session responses or environment files. The [seven reference images](../e2e/migration-snapshots) exclude remote artwork, dev tools and grain. The planner crop excludes live market prices. The dashboard compares the wealth chart visually and verifies the industry figures as text. Compare without an update flag. Review actual and diff PNGs under `test-results/migration` before accepting any change. A skipped database test leaves the comparison incomplete.
 
 ## Where to review expectations
@@ -31,6 +33,8 @@ Record the branch, build, pass counts, visual differences, timings and limitatio
 ## Publication replay
 
 Use a separate disposable database for the [publication and rollback drill](sde-http.md#rollback-and-cache-recovery). Compare the stored build, installed release, original import timestamp, price rows, Atlas versions and hashes before and after rollback. Run `pnpm exec vitest run sde-publication.db sde-refresh.db sde-invalidation.db sde-validation.db` to exercise interruption, reader isolation, held updates and cache recovery. The database comparison below expects the same inputs on both branches.
+
+For PR 4 run `pnpm exec vitest run sde-operations sde-admin sde-failure sde-refresh.db src/app/api/cron/refresh-sde src/app/api/admin/sde src/app/api/cron/registry.test.ts src/app/api/cron/daily-batch src/data/market-prices/queries.db.test.ts`. These tests control the UTC clock and exercise missing runs, delayed recovery, lock contention and the daily pricing dependency. On a disposable clone, verify an ordinary pilot cannot submit the form. With an authorized test admin, confirm a rollback at `/admin/health#sde`, retry under hold, then compare cache generations and rerun the hashes. See [scheduled recovery](sde-http.md#scheduled-recovery) for hosted timing checks.
 
 ## Database comparison
 

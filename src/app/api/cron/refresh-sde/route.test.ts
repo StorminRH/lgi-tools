@@ -1,3 +1,4 @@
+import type { SdeAttempt } from '@/data/eve-data/sde-operations';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { SDE_CACHE_TAG, SDE_VERSION_CACHE_TAG } from '@/data/eve-data/constants';
@@ -9,12 +10,21 @@ const summarizeMarketPricesRowCountMock = vi.fn();
 const logUsageEventMock = vi.fn();
 const revalidateTagMock = vi.fn();
 const readGenerations = vi.fn();
+let attempt: SdeAttempt | null;
+vi.mock('@/data/eve-data/sde-operations', async importOriginal => ({
+  ...await importOriginal<typeof import('@/data/eve-data/sde-operations')>(),
+  readSdeAttempt: async () => attempt,
+  saveSdeAttempt: async (_db: unknown, value: SdeAttempt) => { attempt = { ...value }; },
+}));
 const afterMock = vi.fn();
 
 let lockGot = true;
 const { reserved: reservedTag, reserve: reserveMock } = createReservedConnectionMock(
-  () => Promise.resolve([{ got: lockGot }]),
+  () => Promise.resolve([{ got: lockGot, defaults: '{}' }]),
 );
+
+const holder = { pid: 87, backend_start: '2026-12-20T11:30:00Z', state: 'idle', state_change: '2026-12-20T11:31:00Z' };
+Object.assign(reservedTag, { unsafe: async () => [{ holder }] });
 
 vi.mock('@/composition/pipelines/sde-refresh', () => ({
   refreshSde: (...args: unknown[]) => refreshSdeMock(...args),
@@ -82,6 +92,7 @@ function expectTelemetry(fields: Record<string, unknown>) {
 describe('/api/cron/refresh-sde', () => {
   beforeEach(() => {
     vi.resetModules();
+    attempt = null;
     refreshSdeMock.mockReset();
     summarizeMarketPricesRowCountMock.mockReset();
     logUsageEventMock.mockReset();
@@ -99,6 +110,7 @@ describe('/api/cron/refresh-sde', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
@@ -196,15 +208,70 @@ describe('/api/cron/refresh-sde', () => {
   });
 
   it('leaves data cached after an import failure and releases the lock', async () => {
+    const { InvalidSdeCandidate } = await import('@/data/eve-data/sde-failure');
     refreshSdeMock.mockImplementation(async (_db, { onPublishedChange }) => {
       onPublishedChange();
-      throw new Error('Incomplete SDE');
+      throw new InvalidSdeCandidate('Incomplete SDE');
     });
-    await expect(run()).rejects.toThrow('Incomplete SDE');
+    expect((await run()).status).toBe(500);
+    expect(attempt).toMatchObject({ result: 'blocked', trigger: 'primary' });
     expectTelemetry({ outcome: 'failed' });
     expect(revalidateTagMock.mock.calls).toEqual([[SDE_VERSION_CACHE_TAG, { expire: 0 }]]);
     expect(afterMock).not.toHaveBeenCalled();
     expect(reservedTag.release).toHaveBeenCalledOnce();
+  });
+
+  it('requires the cron secret for recovery and skips work on lock contention', async () => {
+    const { GET } = await import('../recover-sde/route');
+    expect((await GET(new Request('http://localhost/api/cron/recover-sde'))).status).toBe(401);
+    expect(reserveMock).not.toHaveBeenCalled();
+    lockGot = false;
+    const response = await GET(cronRequest('/api/cron/recover-sde'));
+    expect(await response.json()).toMatchObject({ status: 'busy' });
+    expect(attempt).toBeNull();
+    expectTelemetry({ outcome: 'busy', lockHolder: holder });
+    expect(refreshSdeMock).not.toHaveBeenCalled();
+  });
+
+  it('recovers a missed primary once and leaves successful telemetry intact on later scans', async () => {
+    const { GET } = await import('../recover-sde/route');
+    const recover = () => GET(cronRequest('/api/cron/recover-sde'));
+    vi.setSystemTime('2026-12-20T11:45:01Z');
+    refreshSdeMock.mockResolvedValue({ ...CURRENT, status: 'up-to-date' });
+    expect((await (await recover()).json()).status).toBe('up-to-date');
+    expectTelemetry({ trigger: 'recovery', attempts: 1, stage: 'complete', result: 'complete' });
+    vi.setSystemTime('2026-12-20T12:15:04Z');
+    readGenerations.mockResolvedValueOnce({ generation: '9' });
+    expect(await (await recover()).json()).toEqual({ status: 'skipped' });
+    expect(revalidateTagMock).toHaveBeenCalledWith(SDE_CACHE_TAG, { expire: 0 });
+    expect(logUsageEventMock).toHaveBeenCalledOnce();
+    expect(refreshSdeMock).toHaveBeenCalledOnce();
+  });
+
+  it('recovers unreachable and failed downloads in later windows and reports a late publication', async () => {
+    const { GET } = await import('../recover-sde/route');
+    const recover = () => GET(cronRequest('/api/cron/recover-sde'));
+    vi.setSystemTime('2026-12-20T11:30:02Z');
+    refreshSdeMock.mockResolvedValueOnce({ ...CURRENT, status: 'remote-unreachable' });
+    await run();
+    expect(attempt).toMatchObject({ trigger: 'primary', result: 'retryable' });
+
+    vi.setSystemTime('2026-12-20T11:45:00Z');
+    refreshSdeMock.mockImplementationOnce(async (_db, options) => {
+      await options.onStage('download');
+      expect(attempt).toMatchObject({ stage: 'download', result: 'running' });
+      throw new DOMException('sensitive', 'TimeoutError');
+    });
+    expect((await recover()).status).toBe(500);
+    expectTelemetry({ trigger: 'recovery', stage: 'download', retryState: 'Retry pending', attempts: 2 });
+    expect(JSON.stringify(attempt)).not.toContain('sensitive');
+    expect(await (await recover()).json()).toEqual({ status: 'skipped' });
+
+    vi.setSystemTime('2026-12-20T12:15:03Z');
+    refreshSdeMock.mockResolvedValueOnce({ ...CURRENT, status: 'reingested', summary: PIPELINE_SUMMARY });
+    expect(await (await recover()).json()).toMatchObject({ status: 'reingested', summary: PIPELINE_SUMMARY });
+    expectTelemetry({ attempts: 3, nextOpportunity: '2026-12-21T11:30:00.000Z', retryState: 'Complete' });
+    expect(refreshSdeMock).toHaveBeenCalledTimes(3);
   });
 
   it('rejects a request without the cron bearer token before acquiring the lock', async () => {

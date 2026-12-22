@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isBlueprintActivitiesDocument } from './activities';
 import { asRecord } from './coerce';
+import { SdeContractError } from './sde-contract-error';
 import type { SdeJsonlName } from './sde-tables';
 
 const id = z.int32();
@@ -87,13 +88,13 @@ function omitEmptyLists(fields: Record<string, unknown>): Record<string, unknown
 export function normalizeSdeRow(name: SdeJsonlName, row: unknown): Record<string, unknown> {
   const [key, schema] = contracts[name];
   const record = asRecord(row);
-  if (!record || '_key' in record) throw new Error(`Invalid HTTP SDE ${name} record`);
+  if (!record || '_key' in record) throw new SdeContractError(`Invalid HTTP SDE ${name} record`);
   const { [key]: value, ...fields } = record;
-  if (!id.safeParse(value).success) throw new Error(`Invalid HTTP SDE ${name} key ${key}`);
+  if (!id.safeParse(value).success) throw new SdeContractError(`Invalid HTTP SDE ${name} key ${key}`);
   const parsed = schema.safeParse(fields);
   if (!parsed.success) {
     const path = parsed.error.issues[0]?.path.join('.');
-    throw new Error(`Invalid HTTP SDE ${name} ${value} field ${path}`);
+    throw new SdeContractError(`Invalid HTTP SDE ${name} ${value} field ${path}`);
   }
   return { _key: value, ...omitEmptyLists(parsed.data) };
 }
