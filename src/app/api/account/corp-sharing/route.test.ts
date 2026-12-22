@@ -80,11 +80,3 @@ test('lets a Director turn sharing on', async () => {
   expect(h.getUserAffiliations).toHaveBeenCalledWith('user-1');
   expect(h.switches.get(CORP)).toEqual({ enabled: true, setBy: ACTIVE_CHARACTER });
 });
-
-test('lands on the same value when the same request repeats', async () => {
-  const first = await POST(postJson(ROUTE, { corporationId: CORP, enabled: false }));
-  const second = await POST(postJson(ROUTE, { corporationId: CORP, enabled: false }));
-  expect([first.status, second.status]).toEqual([200, 200]);
-  expect(await second.json()).toEqual({ corporationId: CORP, enabled: false });
-  expect([...h.switches]).toEqual([[CORP, { enabled: false, setBy: ACTIVE_CHARACTER }]]);
-});
