@@ -120,14 +120,14 @@ test('needs_role is recorded when no member holds the role, without a read, and 
 
   const revoked = makeFakePort({
     members: [ownerFixture(1, { corporationId: 2000 })],
-    reads: { 2000: { kind: 'error', code: 'esi_403', expiresAt: 8_000 } },
+    reads: { 2000: { kind: 'error', code: 'esi_403', expiresAt: 2_540_000_008_000 } },
   });
   expect(await refreshCorpJobsForUser(revoked.port, 'user-1')).toEqual([
     { kind: 'failed_permanent', target: CORP, code: 'needs_role' },
   ]);
   expect(revoked.calls.saveNeedsRole).toEqual([2000]);
   expect(revoked.calls.saveJobs).toEqual([]);
-  expect(revoked.calls.recordRefusal).toEqual([{ corporationId: 2000, expiresAt: 8_000 }]);
+  expect(revoked.calls.recordRefusal).toEqual([{ corporationId: 2000, expiresAt: 2_540_000_008_000 }]);
 });
 
 test('skips (no stamp) when no member can be vended — transient, retry next view', async () => {
@@ -168,7 +168,7 @@ test("keeps the saved jobs and records no refusal when ESI refused the first mem
   for (const unavailable of [{ tokens: { 2: null } }, { roles: { 2: null } }]) {
     const { port, calls } = makeFakePort({
       members: [ownerFixture(1, { corporationId: 2000 }), ownerFixture(2, { corporationId: 2000 })],
-      reads: { 2000: { kind: 'error', code: 'esi_403', expiresAt: 8_000 } },
+      reads: { 2000: { kind: 'error', code: 'esi_403', expiresAt: 2_540_000_008_000 } },
       ...unavailable,
     });
     expect(await refreshCorpJobsForUser(port, 'user-1')).toEqual([

@@ -85,8 +85,9 @@ test('vendCharacterToken rethrows a transport rejection so the Action Retrier re
   );
 });
 
-test('resolveExpiresAt takes the earliest present window, else now + ttl', () => {
-  expect(resolveExpiresAt([NOW + 5000, NOW + 1000], FALLBACK, NOW)).toBe(NOW + 1000);
-  expect(resolveExpiresAt([null, NOW + 2000], FALLBACK, NOW)).toBe(NOW + 2000);
-  expect(resolveExpiresAt([null, null], FALLBACK, NOW)).toBe(NOW + FALLBACK);
+test('resolveExpiresAt takes an expiry still ahead, else now + ttl', () => {
+  expect(resolveExpiresAt(NOW + 1000, FALLBACK, NOW)).toBe(NOW + 1000);
+  expect(resolveExpiresAt(null, FALLBACK, NOW)).toBe(NOW + FALLBACK);
+  expect(resolveExpiresAt(NOW, FALLBACK, NOW)).toBe(NOW + FALLBACK);
+  expect(resolveExpiresAt(0, FALLBACK, NOW)).toBe(NOW + FALLBACK);
 });

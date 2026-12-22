@@ -1,17 +1,62 @@
+import { RECHECK_SECONDS } from '@/platform/esi/freshness';
+import type { EsiRouteDeclaration } from '@/lib/esi-datasets/types';
 import type { CacheLifeUntilExpires, StoredRow } from './types';
 
+export type ExpiryRule = Pick<EsiRouteDeclaration, 'specCacheSeconds' | 'grantsAccess'>;
+
 /**
- * When an answer expires: CCP's Expires when it sent one, else the route's
- * published cache time counted from when we asked (still CCP's number, not
- * a hand-picked window), else null, which means due at once.
+ * An answer's two clocks, in epoch ms. `checkedAt` is when we asked and
+ * orders the writes; `receivedAt` is when it came back, and freshness counts
+ * from there, however long the call waited its turn.
  */
-export function expiryFor(
+export interface AnswerTimes {
+  readonly checkedAt: number;
+  readonly receivedAt: number;
+}
+
+/**
+ * When an answer that arrived already expired is next asked for: after
+ * RECHECK_SECONDS, or the published time when that is shorter. On a route
+ * that grants access the same column says who may still be let in, so there
+ * it is due at once: only the request that fetched the answer may use it.
+ */
+function recheckAt({ specCacheSeconds, grantsAccess }: ExpiryRule, { checkedAt, receivedAt }: AnswerTimes): number {
+  if (grantsAccess === true) return checkedAt;
+  return receivedAt + Math.min(specCacheSeconds ?? RECHECK_SECONDS, RECHECK_SECONDS) * 1000;
+}
+
+/**
+ * When an answer is next asked for: at the expiry its own headers name, else
+ * after the route's published cache time (still CCP's number, not a
+ * hand-picked window), else null, which means due at once.
+ */
+export function expiryFor(headerExpiresAt: number | null, rule: ExpiryRule, times: AnswerTimes): number | null {
+  if (headerExpiresAt === null) {
+    return rule.specCacheSeconds === null ? null : times.receivedAt + rule.specCacheSeconds * 1000;
+  }
+  return headerExpiresAt > times.receivedAt ? headerExpiresAt : recheckAt(rule, times);
+}
+
+/**
+ * The same for a 304. One that names no lifetime leaves the stored answer's
+ * own standing, so a shorter time than the published one is not forgotten.
+ * That lifetime is read back as expiry less check time, so it runs over by
+ * however long the first call took. Counting it from this check keeps the
+ * excess from growing at each renewal. A stored lifetime with nothing left
+ * is an answer that arrived already expired.
+ */
+export function unchangedExpiry(
   headerExpiresAt: number | null,
-  specCacheSeconds: number | null,
-  checkedAt: number,
+  rule: ExpiryRule,
+  held: Pick<StoredRow, 'expiresAt' | 'checkedAt'> | null,
+  times: AnswerTimes,
 ): number | null {
-  if (headerExpiresAt !== null) return headerExpiresAt;
-  return specCacheSeconds === null ? null : checkedAt + specCacheSeconds * 1000;
+  const next = expiryFor(headerExpiresAt, rule, times);
+  if (headerExpiresAt !== null || held === null || held.expiresAt === null) return next;
+  const lifetime = held.expiresAt - held.checkedAt;
+  const again = times.checkedAt + lifetime;
+  if (lifetime <= 0 || again <= times.receivedAt) return recheckAt(rule, times);
+  return next === null ? again : Math.min(next, again);
 }
 
 /** A missing row, a row with no expiry, and a row whose expiry has passed are all due. */

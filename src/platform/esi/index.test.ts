@@ -138,7 +138,7 @@ describe('esiFetch', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(81);
   });
 
-  it('throws EsiServerError on 5xx, keeping and logging the body, the x-esi-* headers and Expires', async () => {
+  it('throws EsiServerError on 5xx, keeping and logging the body, the x-esi-* headers and the freshness headers', async () => {
     fetchSpy.mockResolvedValueOnce(
       mockResponse(
         503,
@@ -147,6 +147,7 @@ describe('esiFetch', () => {
           'X-ESI-Request-ID': 'req-1',
           'Content-Type': 'application/json',
           Expires: 'Mon, 12 Oct 2026 11:30:00 GMT',
+          'Cache-Control': 'public, max-age=30',
         },
         { error: 'Tranquility is down' },
       ),
@@ -154,7 +155,7 @@ describe('esiFetch', () => {
 
     const err = await esiFetch(TEST_URL).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(EsiServerError);
-    const kept = { 'x-esi-error-limit-remain': '88', 'x-esi-request-id': 'req-1', expires: 'Mon, 12 Oct 2026 11:30:00 GMT' };
+    const kept = { 'x-esi-error-limit-remain': '88', 'x-esi-request-id': 'req-1', expires: 'Mon, 12 Oct 2026 11:30:00 GMT', 'cache-control': 'public, max-age=30' };
     expect(err).toMatchObject({
       status: 503,
       body: '{"error":"Tranquility is down"}',

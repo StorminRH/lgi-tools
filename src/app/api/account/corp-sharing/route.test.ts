@@ -14,7 +14,7 @@ vi.mock('@/composition/route-guards', () => ({
 }));
 vi.mock('@/composition/map-affiliation-access', () => ({ reconcileAffiliationAccess: vi.fn() }));
 vi.mock('@/platform/auth/affiliation', () => ({
-  refreshAffiliationsWithOutcome: async () => ({ refreshed: 0, accessChanged: false, transientFailure: false }),
+  refreshAffiliationsWithOutcome: async () => ({ refreshed: 0, accessChanged: false, transientFailure: false, verifiedIds: new Set() }),
 }));
 vi.mock('@/platform/auth/affiliation-store', () => ({
   getUserAffiliations: (...args: unknown[]) => h.getUserAffiliations(...args),

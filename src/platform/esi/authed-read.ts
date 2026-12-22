@@ -1,5 +1,6 @@
 import { mapConcurrent } from '@/lib/fan-out';
-import { entityTag, esiPageCount, httpDateMs, intHeader } from './headers';
+import { answerExpiry, heldValidator, soonestExpiry } from './freshness';
+import { esiPageCount, intHeader } from './headers';
 import { esiFetch, esiUrl, type EsiFetchOptions } from './index';
 import { esiAuthInit, esiJsonPostInit } from './request-init';
 import type { EsiPageResponseHeaders, EsiResponseHeaders } from './response-metadata';
@@ -35,7 +36,7 @@ export type EsiAuthedRead =
 type EsiReadError = Extract<EsiAuthedRead, { kind: 'error' }>;
 
 /**
- * The error for `status`, with the answer's own Expires when it sent one: a
+ * The error for `status`, with the answer's own expiry when it named one: a
  * refusal (a 403) is settled until then, and the caller records it as the
  * key's answer.
  */
@@ -43,13 +44,13 @@ function readError(status: number, expiresAt: number | null): EsiReadError {
   return { kind: 'error', code: `esi_${status}`, ...(expiresAt === null ? {} : { expiresAt }) };
 }
 
-async function toAuthedRead(res: Response, rl?: RlSnapshot): Promise<EsiAuthedRead> {
+async function toAuthedRead(path: string, res: Response, rl?: RlSnapshot): Promise<EsiAuthedRead> {
   if (rl !== undefined) captureRl(res, rl);
-  const expiresAt = httpDateMs(res.headers.get('Expires'));
+  const expiresAt = answerExpiry(path, res.headers, Date.now());
   const cache = captureCacheHeaders(res);
   if (res.status === 304) return { kind: 'unchanged', expiresAt, ...cache };
   if (res.status === 200) {
-    return { kind: 'fresh', body: (await res.json()) as unknown, etag: entityTag(res.headers), expiresAt, ...cache };
+    return { kind: 'fresh', body: (await res.json()) as unknown, etag: heldValidator(res.headers), expiresAt, ...cache };
   }
   return readError(res.status, expiresAt);
 }
@@ -62,7 +63,7 @@ export async function readEsiAuthed(
   rl?: RlSnapshot,
   opts?: EsiFetchOptions,
 ): Promise<EsiAuthedRead> {
-  return toAuthedRead(await esiFetch(esiUrl(path), esiAuthInit(accessToken, { etag: heldEtag }), opts), rl);
+  return toAuthedRead(path, await esiFetch(esiUrl(path), esiAuthInit(accessToken, { etag: heldEtag }), opts), rl);
 }
 
 /**
@@ -71,7 +72,7 @@ export async function readEsiAuthed(
  * an error.
  */
 export async function readEsiAuthedPost(path: string, accessToken: string, body: unknown): Promise<EsiAuthedRead> {
-  return toAuthedRead(await esiFetch(esiUrl(path), esiJsonPostInit(body, accessToken)));
+  return toAuthedRead(path, await esiFetch(esiUrl(path), esiJsonPostInit(body, accessToken)));
 }
 
 /**
@@ -132,12 +133,12 @@ async function fetchPage(
 ): Promise<PageFetch> {
   const res = await esiFetch(esiUrl(pagedPath(basePath, page)), esiAuthInit(accessToken, { etag }));
   if (rl !== undefined) captureRl(res, rl);
-  const expiresAt = httpDateMs(res.headers.get('Expires'));
+  const expiresAt = answerExpiry(basePath, res.headers, Date.now());
   const xPages = esiPageCount(res.headers);
   const cache = captureCacheHeaders(res);
   if (res.status === 304) return { kind: 'unchanged', expiresAt, xPages, ...cache };
   if (res.status === 200) {
-    const etagValue = entityTag(res.headers);
+    const etagValue = heldValidator(res.headers);
     return {
       kind: 'fresh',
       body: (await res.json()) as unknown,
@@ -197,12 +198,11 @@ function finalizeFresh(pages: [PageFetch, ...PageFetch[]]): EsiPagedRead {
     responseHeaders.push(page.responseHeaders);
     windows.push(page.expiresAt);
   }
-  const present = windows.filter((w): w is number => w !== null);
   return {
     kind: 'fresh',
     items,
     etags: allEtags ? etags : [],
-    expiresAt: present.length > 0 ? Math.min(...present) : null,
+    expiresAt: soonestExpiry(windows, Date.now()),
     responseHeaders,
     ...pageCacheHeaders(pages[0]),
   };

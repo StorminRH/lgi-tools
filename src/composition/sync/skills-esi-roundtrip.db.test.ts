@@ -28,7 +28,12 @@ const harness = await createDbTestHarness({
 const { getSkillLevelsForUserOnView } = await import('./skills-sync');
 const { readCharacterSkillRow } = await import('@/features/skill-queue/queries');
 const start = Date.parse('2026-06-01T14:00:00Z');
-const expires = (seconds: number) => new Date(start + seconds * 1000).toUTCString();
+/** Fresh until `seconds` into the run. Both reads are event-cached, so the Expires sent beside it is deliberately wrong. */
+const freshUntil = (seconds: number) => ({
+  Date: new Date().toUTCString(),
+  'Cache-Control': `private, max-age=${seconds - Math.floor((Date.now() - start) / 1000)}`,
+  Expires: new Date(start + 86_400_000).toUTCString(),
+});
 const entry = {
   skill_id: 3385, queue_position: 0, finished_level: 5,
   start_date: '2026-06-01T14:00:00Z', finish_date: '2026-06-06T12:52:00Z',
@@ -40,8 +45,8 @@ function upstream(input: RequestInfo | URL, init?: RequestInit): Response {
   const path = new URL(String(input)).pathname;
   const etag = new Headers(init?.headers).get('If-None-Match');
   if (path === '/characters/101/skillqueue/') {
-    if (etag === '"queue"') return new Response(null, { status: 304, headers: { Expires: expires(90) } });
-    return Response.json([entry], { headers: { ETag: '"queue"', Expires: expires(15) } });
+    if (etag === '"queue"') return new Response(null, { status: 304, headers: freshUntil(90) });
+    return Response.json([entry], { headers: { ETag: '"queue"', ...freshUntil(15) } });
   }
   if (path !== '/characters/101/skills/') throw new Error(`Unexpected request: ${path}`);
   const level = etag === '"skills-1"' ? 4 : 3;
@@ -54,7 +59,7 @@ function upstream(input: RequestInfo | URL, init?: RequestInit): Response {
         { skill_id: 3385, active_skill_level: 4, trained_skill_level: 4, skillpoints_in_skill: 45_255 },
       ],
     },
-    { headers: { ETag: level === 3 ? '"skills-1"' : '"skills-2"', Expires: expires(level === 3 ? 45 : 120) } },
+    { headers: { ETag: level === 3 ? '"skills-1"' : '"skills-2"', ...freshUntil(level === 3 ? 45 : 120) } },
   );
 }
 
@@ -95,5 +100,45 @@ describe.skipIf(!harness.reachable)('skills from ESI through Postgres to the nex
     expect(fetch).toHaveBeenCalledTimes(4);
     expect(auth.vendTokenFor).toHaveBeenCalledTimes(3);
     expect(await readCharacterSkillRow(101)).toEqual({ data: { entries: [entry], totalSp: 90_510 }, levels: { '3380': 4, '3385': 4 } });
+
+    // The queue's renewed window runs out at 90 s and the skills' at 120 s, each asked for alone.
+    expect((await viewAt(89_999)).refreshing).toBe(false);
+    expect((await viewAt(90_000)).refreshing).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(new URL(String(fetch.mock.calls[4]?.[0])).pathname).toBe('/characters/101/skillqueue/');
+    expect((await viewAt(119_999)).refreshing).toBe(false);
+    expect((await viewAt(120_000)).refreshing).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(6);
+    expect(new URL(String(fetch.mock.calls[5]?.[0])).pathname).toBe('/characters/101/skills/');
+    expect(new Headers(fetch.mock.calls[5]?.[1]?.headers).get('If-None-Match')).toBe('"skills-2"');
+  });
+
+  it.each([
+    { name: 'both halves', uncacheable: ['skills', 'skillqueue'], perRound: 2 },
+    { name: 'the queue alone', uncacheable: ['skillqueue'], perRound: 1 },
+  ])('asks once per view when $name may not be cached, then revalidates on a later view', async ({ uncacheable, perRound }) => {
+    __resetEsiGateForTests();
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const read = new URL(String(input)).pathname.split('/')[3]!;
+      const headers = {
+        ETag: `"${read}"`,
+        'Cache-Control': uncacheable.includes(read) ? 'no-cache' : 'private, max-age=600',
+      };
+      if (new Headers(init?.headers).get('If-None-Match') !== null) return new Response(null, { status: 304, headers });
+      return Response.json(read === 'skillqueue' ? [entry] : { total_sp: 0, skills: [] }, { headers });
+    });
+    vi.stubGlobal('fetch', fetch);
+
+    // The page's own check-backs: 4, 12, 27 and 57 s after it opened.
+    expect((await viewAt(0)).refreshing).toBe(true);
+    for (const checkBack of [4_000, 12_000, 27_000, 57_000]) {
+      expect((await viewAt(checkBack)).refreshing).toBe(false);
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    expect((await viewAt(61_000)).refreshing).toBe(true);
+    expect((await viewAt(65_000)).refreshing).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(2 + perRound);
+    expect(new Headers(fetch.mock.calls.at(-1)?.[1]?.headers).get('If-None-Match')).not.toBeNull();
   });
 });

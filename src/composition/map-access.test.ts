@@ -63,7 +63,7 @@ beforeEach(() => {
   mocks.refreshAffiliationsWithOutcome.mockResolvedValue({
     accessChanged: false,
     refreshed: 0,
-    transientFailure: false,
+    transientFailure: false, verifiedIds: new Set(),
   });
   mocks.getUserAffiliations.mockResolvedValue([]);
   mocks.getAuthorizedMapGrantsForMaps.mockResolvedValue([]);

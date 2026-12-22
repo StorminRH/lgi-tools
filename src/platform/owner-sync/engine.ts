@@ -1,5 +1,6 @@
 import { mapConcurrent } from '@/lib/fan-out';
 import { EsiBudgetExhaustedError } from '@/platform/esi';
+import { soonestExpiry } from '@/platform/esi/freshness';
 import { corpCredentials } from './credential';
 import {
   hasToken,
@@ -113,12 +114,6 @@ interface RoleRefused {
 
 const isRefused = (outcome: OwnerSyncResult | RoleRefused): outcome is RoleRefused => 'refusedUntil' in outcome;
 
-/** The earlier of two refusal lifetimes, either of which may be unknown (null). */
-function earlierRefusal(held: number | null, next: number | null): number | null {
-  if (held === null) return next;
-  return next === null ? held : Math.min(held, next);
-}
-
 /**
  * Tries each credential in turn. A credential ESI refuses the role hands on
  * to the next; only once the roster is spent, every member judged, does the
@@ -144,7 +139,7 @@ async function tryCredentials<TOwner, TState, TSave, TSession extends ReadSessio
     tried = true;
     const outcome = await attempt(descriptor, owner, next.value, state, target);
     if (!isRefused(outcome)) return outcome;
-    refusedUntil = earlierRefusal(refusedUntil, outcome.refusedUntil);
+    refusedUntil = soonestExpiry([refusedUntil, outcome.refusedUntil], Date.now());
     next = await credentials.next();
   }
   if (!tried) return settleUntried(descriptor, owner, next.value, target);

@@ -1,4 +1,4 @@
-import { expiryFor, isExpired } from '@/data/esi-store';
+import { isExpired } from '@/data/esi-store';
 import type { EsiReadSession } from '@/data/esi-store/session';
 import { routeDeclaration } from '@/lib/esi-datasets/routes';
 import { mapByIdDroppingNulls } from '@/lib/fan-out';
@@ -99,7 +99,7 @@ interface StructuresSyncState extends SectionSyncState<'structures'> {
 function hiddenRetryDue(previous: SectionEnvelope<'structures'> | null, now: Date): boolean {
   if (previous?.data == null) return false;
   const hidden = Object.values(previous.data.names).some((name) => name.kind === 'hidden');
-  return hidden && isExpired(expiryFor(null, STRUCTURE_LOOKUP_CACHE_SECONDS, Date.parse(previous.refreshedAt)), now.getTime());
+  return hidden && isExpired(Date.parse(previous.refreshedAt) + (STRUCTURE_LOOKUP_CACHE_SECONDS ?? 0) * 1000, now.getTime());
 }
 
 /**
