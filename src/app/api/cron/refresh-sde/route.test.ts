@@ -33,6 +33,7 @@ vi.mock('@/composition/pipelines/sde-refresh', () => ({
 const ensurePlannerMock = vi.fn();
 vi.mock('@/composition/pipelines/sde-publication', () => ({
   ensurePlannerAssets: (...args: unknown[]) => ensurePlannerMock(...args),
+  ensureStationNames: async () => false,
 }));
 
 vi.mock('@/composition/pipelines/sde-pipeline', () => ({
@@ -77,8 +78,8 @@ const PIPELINE_SUMMARY = {
   ingest: { typesWritten: 5500, durationMs: 30000 },
   resolve: { blueprintsResolved: 4000, skipped: false, durationMs: 60000 },
   seed: { tracked: 5500, missing: 0, inserted: 0 },
-  stationNames: { resolved: 34 },
-  phaseMs: { download: 8000, prepare: 83000, validate: 2500, assets: 4500, retain: 11000, replace: 18000, planner: 11000 },
+  stationNames: { carried: 2305, resolved: 1, unresolved: 0, batches: { answered: 1, failed: 0, skipped: 0 } },
+  phaseMs: { download: 8000, names: 500, prepare: 83000, validate: 2500, assets: 4500, retain: 11000, replace: 18000, planner: 11000 },
   durationMs: 120000,
 };
 

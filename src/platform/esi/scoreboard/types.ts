@@ -41,6 +41,8 @@ export interface PreDispatchState {
   blockedRetryAfter: number | null;
   /** Present once the path's group and its echoed Remaining are known. */
   groupBudget?: GroupBudget;
+  /** Seconds left of the maintenance pause; absent while there is none. */
+  pausedFor?: number;
 }
 
 export interface EsiBudgetSnapshot {
@@ -91,4 +93,8 @@ export interface EsiScoreboard {
    * trip. A scoreboard without it has each answer reported alone.
    */
   reportMany?(reports: readonly EsiReport[]): Promise<void>;
+  /** Holds background calls back on every instance for `seconds`, or lets them go again. It runs out by itself. */
+  setPause?(seconds: number | null): Promise<void>;
+  /** Takes the one status check allowed in the next `seconds`: true for a single caller across every instance. */
+  claimStatusCheck?(seconds: number): Promise<boolean>;
 }

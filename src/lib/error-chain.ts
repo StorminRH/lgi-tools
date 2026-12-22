@@ -17,3 +17,8 @@ export function errorChainSome(err: unknown, matches: (node: unknown) => boolean
 export function isTimeoutError(err: unknown): boolean {
   return errorChainSome(err, (node) => (node as { name?: unknown }).name === 'TimeoutError');
 }
+
+/** The request got no answer: it timed out, or `fetch` rejected with the TypeError it throws when the host cannot be reached or the connection drops. */
+export function isNoAnswerError(err: unknown): boolean {
+  return err instanceof TypeError || isTimeoutError(err);
+}

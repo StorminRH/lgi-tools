@@ -8,13 +8,14 @@ const mocks = vi.hoisted(() => ({
   isDueFor: vi.fn<(userId: string, keys: readonly EsiStoreKey[]) => Promise<boolean>>(),
   listCharactersWithHealth: vi.fn(),
   resolveCorpViewer: vi.fn(),
+  resolveEntityNames: vi.fn(),
 }));
 
 vi.mock('next/server', () => ({ after: mocks.after }));
 vi.mock('@/composition/corp-viewer', () => ({ resolveCorpViewer: mocks.resolveCorpViewer }));
 vi.mock('@/data/esi-store', () => ({ isDueFor: mocks.isDueFor, recordRefusalFor: vi.fn() }));
 vi.mock('@/data/esi-store/session', () => ({ openReadSession: vi.fn() }));
-vi.mock('@/data/eve-data/entity-names', () => ({ resolveEntityNames: vi.fn(async () => new Map()) }));
+vi.mock('@/data/eve-data/entity-names', () => ({ resolveEntityNames: mocks.resolveEntityNames }));
 vi.mock('@/data/eve-data/queries', () => ({ getTypeNameRecord: vi.fn(async () => ({})) }));
 vi.mock('@/platform/auth/linked-characters', () => ({ listLinkedCharacters: vi.fn() }));
 vi.mock('./owner-sync-port', () => ({
@@ -39,6 +40,8 @@ vi.mock('@/features/owned-blueprints/queries', () => ({
 }));
 vi.mock('@/features/owned-blueprints/refresh', () => ({ refreshOwnedBlueprintsForUser: vi.fn() }));
 
+import { __resetEsiGateForTests } from '@/platform/esi';
+import { setEsiPause } from '@/platform/esi/maintenance';
 import { getOwnedAssetDetailOnView } from './owned-assets-sync';
 import { getOwnedBlueprintDetailOnView } from './owned-blueprints-sync';
 
@@ -51,6 +54,8 @@ const onlyDivisionsDue = async (_userId: string, keys: readonly EsiStoreKey[]) =
 
 beforeEach(() => {
   vi.clearAllMocks();
+  __resetEsiGateForTests();
+  mocks.resolveEntityNames.mockResolvedValue({});
   mocks.listCharactersWithHealth.mockResolvedValue([ownerFixture(1, { corporationId: CORP })]);
   mocks.resolveCorpViewer.mockResolvedValue({ scope: compileReadScope([1], []), corporations: [] });
 });
@@ -59,6 +64,19 @@ describe.each([
   ['owned assets', (userId: string) => getOwnedAssetDetailOnView(userId, [34])],
   ['owned blueprints', (userId: string) => getOwnedBlueprintDetailOnView(userId, [34])],
 ])('the %s detail reader', (_name, read) => {
+  it('serves what it holds while ESI is paused, still asks for names, and schedules only the status check', async () => {
+    mocks.isDueFor.mockResolvedValue(true);
+    await setEsiPause(60);
+    await expect(read('u1')).resolves.toMatchObject({ refreshing: 'paused' });
+    expect(mocks.resolveEntityNames).toHaveBeenCalledExactlyOnceWith(expect.any(Array), { interactive: true });
+    expect(mocks.after).toHaveBeenCalledTimes(1);
+
+    mocks.after.mockClear();
+    await setEsiPause(null);
+    await expect(read('u1')).resolves.toMatchObject({ refreshing: true });
+    expect(mocks.after).toHaveBeenCalledTimes(1);
+  });
+
   it('says refreshing while the corp context the viewer refreshes behind it is due, though the holdings are fresh', async () => {
     mocks.isDueFor.mockImplementation(onlyDivisionsDue);
 

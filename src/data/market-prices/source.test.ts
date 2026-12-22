@@ -641,7 +641,7 @@ describe('fetchPricesPerType — the page-view path', () => {
       return ordersResponse([{ type_id: id, is_buy_order: false, price: 2, volume_remain: 1 }]);
     });
 
-    const { prices, metaByType, budgetExhausted } = await fetchPricesPerType([...ids, ...ids]);
+    const { prices, metaByType, budgetExhausted } = await fetchPricesPerType([...ids, ...ids], new Set());
 
     expect(ids.length).toBeGreaterThan(BULK_THRESHOLD);
     expect(prices).toHaveLength(500);
@@ -665,7 +665,7 @@ describe('fetchPricesPerType — the page-view path', () => {
     vi.mocked(fetchPricesFromFuzzwork).mockRejectedValue(failure);
     const errors = silenceConsolePrefixes('error', ['[market-prices/source] ']);
 
-    const { prices, metaByType } = await fetchPricesPerType([34, 35, 36]);
+    const { prices, metaByType } = await fetchPricesPerType([34, 35, 36], new Set());
 
     expect(vi.mocked(fetchPricesFromFuzzwork)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(fetchPricesFromFuzzwork)).toHaveBeenCalledWith([35, 36]);
@@ -673,6 +673,16 @@ describe('fetchPricesPerType — the page-view path', () => {
     expect([...metaByType.keys()]).toEqual([34]);
     expect(errors.mock.calls).toEqual([['[market-prices/source] Fuzzwork fallback failed', failure]]);
     errors.mockRestore();
+  });
+
+  it('keeps stored prices during a maintenance pause, and asks Fuzzwork only for types with none', async () => {
+    vi.mocked(esiFetch).mockRejectedValue(new EsiBudgetExhaustedError(100, 'maintenance', 300));
+    vi.mocked(fetchPricesFromFuzzwork).mockResolvedValue([]);
+
+    const answer = await fetchPricesPerType([34, 35], new Set([34]));
+
+    expect(vi.mocked(fetchPricesFromFuzzwork)).toHaveBeenCalledExactlyOnceWith([35]);
+    expect(answer).toEqual({ prices: [], budgetExhausted: false, metaByType: new Map() });
   });
 
   it('still fails the cron\'s per-type read when the Fuzzwork fallback fails', async () => {
@@ -850,7 +860,7 @@ describe('fetchPricesFromSource — dispatch', () => {
     vi.mocked(esiFetch).mockRejectedValue(new EsiServerError(502));
     vi.mocked(fetchPricesFromFuzzwork).mockResolvedValue([fuzzworkRow(34)]);
 
-    const { prices: result, metaByType } = await fetchPricesPerType([34, 35]);
+    const { prices: result, metaByType } = await fetchPricesPerType([34, 35], new Set());
 
     expect(result.map((r) => r.typeId)).toEqual([34]);
     expect([...metaByType.keys()]).toEqual([34]);

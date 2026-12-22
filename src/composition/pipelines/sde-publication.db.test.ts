@@ -6,6 +6,7 @@ import type { AnyPgDb } from '@/lib/db-types';
 import {
   SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
   SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_PREVIOUS_RELEASE,
+  SDE_STATION_NAMES_CHECKED,
 } from '@/data/eve-data/constants';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
 import { AtlasPreparationError, ensurePlannerAssets, ensureSdeAssets, prepareCandidate, restoreCandidate } from './sde-publication';
@@ -245,8 +246,11 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
 
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');
     expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBe(first);
+    await recordSdeState(db, { [SDE_STATION_NAMES_CHECKED]: new Date().toISOString() });
     await db.transaction(restoreCandidate);
     expect(await snapshot(db)).toEqual({ ...original, planner: null });
+    // The restored names predate that check, so the next run reads them back.
+    expect(await getSdeMetaValue(db, SDE_STATION_NAMES_CHECKED)).toBe('');
     expect(await getSdeMetaValue(db, SDE_BLOCKED_FINGERPRINT)).toBe(fingerprint(second));
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('2');
     expect(await db.execute(sql`SELECT FROM sde_rollback_data`)).toHaveLength(0);

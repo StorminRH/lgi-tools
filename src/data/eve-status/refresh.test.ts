@@ -3,6 +3,7 @@ import type { EsiResponseMeta, EsiStoreKey } from '@/data/esi-store';
 
 const h = vi.hoisted(() => ({
   fetchStored: vi.fn(),
+  isDue: vi.fn(),
   storedRow: vi.fn(),
   recordMetas: vi.fn(),
   serverErrorMeta: vi.fn(),
@@ -23,12 +24,14 @@ async function fetchStored(key: unknown, init: Init): Promise<unknown> {
 vi.mock('@/data/esi-store', async () => ({
   ...(await vi.importActual<typeof import('@/data/esi-store/downtime')>('@/data/esi-store/downtime')),
   fetchStored,
+  isDue: h.isDue,
   storedRow: h.storedRow,
   recordMetas: h.recordMetas,
   serverErrorMeta: h.serverErrorMeta,
 }));
 
-import { EsiBudgetExhaustedError, EsiServerError } from '@/platform/esi';
+import { __resetEsiGateForTests, EsiBudgetExhaustedError, EsiServerError } from '@/platform/esi';
+import { esiPausedFor } from '@/platform/esi/maintenance';
 import { refreshServerStatusOnView } from './refresh';
 
 const STATUS_KEY: EsiStoreKey = { route: '/status/', holder: { kind: 'global' } };
@@ -47,7 +50,9 @@ function row(status: unknown, halt: unknown, expiresAt = NOON - 1) {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOON);
+  __resetEsiGateForTests();
   h.fetchStored.mockReset();
+  h.isDue.mockReset().mockResolvedValue(true);
   h.storedRow.mockReset().mockResolvedValue(null);
   h.recordMetas.mockReset().mockResolvedValue(undefined);
   h.revalidateTag.mockReset();
@@ -82,6 +87,18 @@ describe('refreshServerStatusOnView', () => {
     expect(h.revalidateTag).not.toHaveBeenCalled();
   });
 
+  it('starts no pause when the outage could not be recorded, so a recovery that answers 304 leaves none behind', async () => {
+    h.fetchStored.mockRejectedValue(new EsiServerError(503, 'ESI is currently in maintenance mode.'));
+    h.recordMetas.mockRejectedValueOnce(new Error('database unavailable'));
+    await expect(refreshServerStatusOnView()).rejects.toThrow('database unavailable');
+    expect(await esiPausedFor()).toBeNull();
+
+    vi.advanceTimersByTime(31_000);
+    await refreshServerStatusOnView();
+    expect(await esiPausedFor()).not.toBeNull();
+    expect(h.recordMetas.mock.lastCall![0][0].expiresAt).toBe(NOON + 31_000 + 60_000);
+  });
+
   it('counts a 503 inside the window toward the halt and halts on the second one 25 s later', async () => {
     vi.setSystemTime(DOWNTIME);
     h.fetchStored.mockRejectedValue(new EsiServerError(504));
@@ -106,13 +123,16 @@ describe('refreshServerStatusOnView', () => {
     ]) {
       h.fetchStored.mockRejectedValueOnce(failure);
       await refreshServerStatusOnView();
+      vi.advanceTimersByTime(20_000);
     }
     h.fetchStored.mockResolvedValueOnce({ kind: 'error', status: 404 });
     await refreshServerStatusOnView();
+    vi.advanceTimersByTime(20_000);
     h.fetchStored.mockResolvedValueOnce({ kind: 'fresh', res: Response.json({ players: 'many' }), meta: meta(NOON, { players: 'many' }) });
     await refreshServerStatusOnView();
     expect(h.recordMetas).not.toHaveBeenCalled();
 
+    __resetEsiGateForTests();
     vi.setSystemTime(DOWNTIME + 10_000);
     const held = row({ state: 'offline' }, { failures: [DOWNTIME], haltUntil: null });
     h.storedRow.mockResolvedValue(held);
@@ -129,5 +149,11 @@ describe('refreshServerStatusOnView', () => {
     await refreshServerStatusOnView();
     expect(h.storedRow).not.toHaveBeenCalled();
     expect(h.recordMetas).not.toHaveBeenCalled();
+  });
+
+  it('asks for nothing while the stored answer is unexpired', async () => {
+    h.isDue.mockResolvedValue(false);
+    await refreshServerStatusOnView();
+    expect(h.fetchStored).not.toHaveBeenCalled();
   });
 });

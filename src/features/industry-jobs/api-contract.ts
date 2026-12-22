@@ -1,3 +1,4 @@
+import { refreshStateSchema } from '@/lib/live-dataset';
 import { z } from 'zod';
 import { defineEndpoint, jsonBody } from '@/transport/endpoint';
 import { industryJobSchema } from './esi-projection';
@@ -15,7 +16,7 @@ const viewerJobsSchema = z.object({
 const jobsResponseSchema = z.object({
   characters: z.array(viewerJobsSchema),
   names: z.record(z.string(), z.string()),
-  refreshing: z.boolean(),
+  refreshing: refreshStateSchema,
 });
 
 export type JobsResponse = z.infer<typeof jobsResponseSchema>;
@@ -39,7 +40,7 @@ const viewerCorpJobsSchema = z.object({
 const corpJobsResponseSchema = z.object({
   corporations: z.array(viewerCorpJobsSchema),
   names: z.record(z.string(), z.string()),
-  refreshing: z.boolean(),
+  refreshing: refreshStateSchema,
 });
 
 export type CorpJobsResponse = z.infer<typeof corpJobsResponseSchema>;
@@ -69,7 +70,7 @@ const viewerSlotsSchema = z.object({
 
 const industrySlotsResponseSchema = z.object({
   characters: z.array(viewerSlotsSchema),
-  refreshing: z.boolean(),
+  refreshing: refreshStateSchema,
 });
 
 export type ViewerSlots = z.infer<typeof viewerSlotsSchema>;

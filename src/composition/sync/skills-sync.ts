@@ -1,3 +1,4 @@
+import type { RefreshState } from '@/lib/live-dataset';
 import { after } from 'next/server';
 import { isDue, recordRefusal } from '@/data/esi-store';
 import { openReadSession } from '@/data/esi-store/session';
@@ -14,6 +15,7 @@ import type { SkillsPort } from '@/features/skill-queue/types';
 import { singleFlight } from '@/lib/memoize';
 import { refreshDue } from './live-dataset-view';
 import { listCharactersWithHealth, vendTokenFor } from './owner-sync-port';
+import { refreshUnlessPaused } from './refresh-state';
 
 function makeSkillsPort(): SkillsPort {
   return {
@@ -52,14 +54,14 @@ export interface ViewerSkillLevels {
  */
 export async function getSkillLevelsForUserOnView(
   userId: string,
-): Promise<{ characters: ViewerSkillLevels[]; refreshing: boolean }> {
+): Promise<{ characters: ViewerSkillLevels[]; refreshing: RefreshState }> {
   const linked = await listLinkedCharacters(userId);
   const characterIds = linked.map((character) => character.characterId);
   const [levelsMap, refreshing] = await Promise.all([
     getSkillLevelsForCharacters(characterIds),
     refreshDue(userId, skillsDueKeys),
   ]);
-  if (refreshing) after(() => refreshSkillsOnView(userId));
+  if (refreshing === true) after(() => refreshSkillsOnView(userId));
   return {
     characters: characterIds.map((characterId) => ({
       characterId,
@@ -75,6 +77,6 @@ export async function getSkillLevelsForCharacterOnView(
 ): Promise<Record<string, number> | null> {
   if (!(await accountBelongsToUser(userId, characterId))) return null;
   const levels = await getCharacterSkillLevels(characterId);
-  after(() => refreshSkillsOnView(userId));
+  after(() => refreshUnlessPaused(() => refreshSkillsOnView(userId)));
   return levels;
 }

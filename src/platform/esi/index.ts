@@ -11,6 +11,8 @@ export {
   EsiBudgetExhaustedError,
   EsiServerError,
   EsiContractError,
+  isBudgetRefusal,
+  isMaintenanceRefusal,
   ESI_BUDGET_FLOOR,
 } from './errors';
 export { __resetEsiGateForTests, __setScoreboardForTests } from './dispatch';

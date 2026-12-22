@@ -318,7 +318,7 @@ describe('resolveCorpViewer', () => {
     await resolveCorpViewer('u1');
 
     expect(mocks.after).toHaveBeenCalledTimes(1);
-    expect(mocks.refreshCorpContextOnView).toHaveBeenCalledWith('u1');
+    await vi.waitFor(() => expect(mocks.refreshCorpContextOnView).toHaveBeenCalledWith('u1'));
   });
 });
 

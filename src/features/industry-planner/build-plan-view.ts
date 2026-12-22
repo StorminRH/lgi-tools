@@ -7,8 +7,6 @@ export interface TierRowView {
   value: number | null;
   /** In the chain of the buildable under the pointer. */
   lit: boolean;
-  /** Outside that chain while one is lit. */
-  dimmed: boolean;
 }
 
 export function tierColumnView(
@@ -17,13 +15,11 @@ export function tierColumnView(
 ): { rows: TierRowView[]; subtotal: number } {
   const rows = tier.items.map((item): TierRowView => {
     const unit = ctx.unitPriceOf.get(item.typeId) ?? null;
-    const lit = ctx.lit?.has(item.typeId) ?? false;
     return {
       item,
       qty: item.quantity,
       value: unit !== null ? item.quantity * unit : null,
-      lit,
-      dimmed: ctx.lit !== null && !lit,
+      lit: ctx.lit?.has(item.typeId) ?? false,
     };
   });
   const subtotal = rows.reduce((sum, r) => sum + (r.value ?? 0), 0);

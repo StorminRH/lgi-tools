@@ -14,7 +14,7 @@ vi.mock('react', async (importOriginal) => ({
 function buildable(onHover = vi.fn()) {
   const card = NodeCard({
     typeId: 34, name: 'Fernite Carbide', label: 'Reaction', qty: 1, value: null,
-    lit: true, dimmed: false, onOpen: vi.fn(), onHover,
+    lit: true, onOpen: vi.fn(), onHover,
   });
   return { card, onHover };
 }
@@ -34,7 +34,6 @@ describe('NodeCard', () => {
       qty: 1,
       value: null,
       lit: true,
-      dimmed: false,
       onOpen,
       onHover,
     });
@@ -86,14 +85,14 @@ describe('NodeCard', () => {
 
   it('a raw material neither opens nor lights its chain', () => {
     const onHover = vi.fn();
-    const card = NodeCard({ typeId: 34, name: 'Tritanium', label: 'Mineral', qty: 1, value: null, lit: false, dimmed: true, onHover });
+    const card = NodeCard({ typeId: 34, name: 'Tritanium', label: 'Mineral', qty: 1, value: null, lit: false, onHover });
     expect(card.props.children[0]).toBe(false);
     expect(card.props.onPointerEnter).toBeUndefined();
     expect(card.props.onFocus).toBeUndefined();
   });
 
   it('swaps the remaining count for a check once every unit is owned', () => {
-    const props = { typeId: 34, name: 'Tritanium', label: 'Mineral', qty: 40, value: null, lit: false, dimmed: false };
+    const props = { typeId: 34, name: 'Tritanium', label: 'Mineral', qty: 40, value: null, lit: false };
     const short = renderToStaticMarkup(createElement(NodeCard, { ...props, ownedQty: 25 }));
     expect(short).toContain('aria-label="Tritanium: 15 still needed"');
     expect(short).toContain('>15</span>');
@@ -106,7 +105,7 @@ describe('NodeCard', () => {
   });
 
   it('is interactive only when it opens, and defaults the icon to the item', () => {
-    const base = { typeId: 34, lit: false, dimmed: false };
+    const base = { typeId: 34, lit: false };
     expect(nodeCardView(base).interactive).toBe(false);
     expect(nodeCardView({ ...base, onOpen: () => {} }).interactive).toBe(true);
     expect(nodeCardView(base).iconDesc).toEqual(itemImage(34));

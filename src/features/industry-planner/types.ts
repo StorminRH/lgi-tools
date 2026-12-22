@@ -1,3 +1,4 @@
+import type { RefreshState } from '@/lib/live-dataset';
 import type { Tone } from '@/components/ui/tones';
 import type { TreeNode } from '@/data/eve-data/types';
 import type {
@@ -189,7 +190,7 @@ export interface OwnedBlueprintMeEntry {
 
 export interface OwnedBlueprintsResponse {
   blueprints: OwnedBlueprintMeEntry[];
-  refreshing: boolean;
+  refreshing: RefreshState;
 }
 
 export type OwnedComponentDetail = Omit<OwnedBlueprintMeEntry, 'blueprintTypeId' | 'me'>;
@@ -211,5 +212,5 @@ export interface OwnedAssetEntry {
 
 export interface OwnedAssetsResponse {
   assets: OwnedAssetEntry[];
-  refreshing: boolean;
+  refreshing: RefreshState;
 }

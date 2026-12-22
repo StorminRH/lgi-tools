@@ -8,7 +8,7 @@ import type { PostgresJsDb } from '@/lib/db-types';
 import type { CronRunOutcome } from './cron-gate';
 import { drainSdeInvalidation } from './sde-invalidation';
 import { summarizeMarketPricesRowCount } from './sde-pipeline';
-import { ensurePlannerAssets } from './sde-publication';
+import { ensurePlannerAssets, ensureStationNames } from './sde-publication';
 import { refreshSde, type RefreshResult } from './sde-refresh';
 
 function telemetry(attempt: SdeAttempt) {
@@ -92,12 +92,13 @@ async function attemptCheck(
   }
 }
 
-// Repair planner pages that an earlier run failed or never reached, even when
-// no check is due. A complete set costs one small lookup.
-async function repairPlanner(db: PostgresJsDb, deadline: number): Promise<boolean> {
-  const repaired = await ensurePlannerAssets(db, deadline);
-  if (repaired) await drainSdeInvalidation(db);
-  return repaired;
+// Repair station names and planner pages that an earlier run failed or never
+// reached, even when no check is due. A complete release costs two small lookups.
+async function repairRelease(db: PostgresJsDb, plannerDeadline: number): Promise<boolean> {
+  const stations = await ensureStationNames(db);
+  const planner = await ensurePlannerAssets(db, plannerDeadline);
+  if (stations || planner) await drainSdeInvalidation(db);
+  return stations || planner;
 }
 
 /** The caller already holds sdeIngest. Recovery always re-evaluates the live
@@ -114,7 +115,7 @@ export async function runSdeCheck(
   // and the release check come first, so a slow rebuild cannot hold them up.
   await drainSdeInvalidation(db);
   if (trigger === 'recovery' && !plan.due) {
-    return { outcome: 'skipped', workDone: await repairPlanner(db, plannerDeadline), body: { status: 'skipped' } };
+    return { outcome: 'skipped', workDone: await repairRelease(db, plannerDeadline), body: { status: 'skipped' } };
   }
 
   const outcome = await attemptCheck(db, {
@@ -123,6 +124,6 @@ export async function runSdeCheck(
     result: 'running', reason: null, releaseStatus: null,
   }, plannerDeadline);
   // An import has just made its own attempt.
-  if (outcome.outcome !== 'reingested') await repairPlanner(db, plannerDeadline);
+  if (outcome.outcome !== 'reingested') await repairRelease(db, plannerDeadline);
   return outcome;
 }

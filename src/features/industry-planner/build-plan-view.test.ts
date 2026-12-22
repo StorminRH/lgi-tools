@@ -32,7 +32,7 @@ describe('tierColumnView', () => {
       lit: null,
     });
     expect(view.rows.map((r) => r.qty)).toEqual([10, 4]);
-    expect(view.rows.every((r) => !r.lit && !r.dimmed)).toBe(true);
+    expect(view.rows.every((r) => !r.lit)).toBe(true);
     expect(view.subtotal).toBe(1200);
   });
 
@@ -42,16 +42,12 @@ describe('tierColumnView', () => {
     expect(view.subtotal).toBe(0);
   });
 
-  it('lights the hovered chain and dims the rest, leaving quantities alone', () => {
+  it('lights the hovered chain alone, leaving quantities alone', () => {
     const view = tierColumnView(tier(2, [item({ typeId: 1 }), item({ typeId: 2 }), item({ typeId: 9 })]), {
       unitPriceOf: prices,
       lit: new Set([1, 2]),
     });
-    expect(view.rows.map((r) => [r.lit, r.dimmed])).toEqual([
-      [true, false],
-      [true, false],
-      [false, true],
-    ]);
+    expect(view.rows.map((r) => r.lit)).toEqual([true, true, false]);
     expect(view.rows.map((r) => r.qty)).toEqual([10, 10, 10]);
   });
 });

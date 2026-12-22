@@ -1,3 +1,4 @@
+import type { RefreshState } from '@/lib/live-dataset';
 import { after, connection } from 'next/server';
 import { type CorpViewer, readCorpViewer, resolveCorpViewer } from '@/composition/corp-viewer';
 import { withCorpContextDueKeys } from '@/data/corp-holdings/context-sync';
@@ -48,9 +49,10 @@ const refreshCorpStructuresOnView = singleFlight((userId: string) =>
   refreshCorpStructuresForUser(makeCorpStructuresPort(userId), userId));
 
 /** Schedules the refresh, and says whether it, or the corp context refresh resolveCorpViewer scheduled, will reach ESI. */
-function scheduleCorpStructuresRefresh(userId: string): Promise<boolean> {
-  after(() => refreshCorpStructuresOnView(userId));
-  return refreshDue(userId, withCorpContextDueKeys(corpStructuresDueKeys));
+async function scheduleCorpStructuresRefresh(userId: string): Promise<RefreshState> {
+  const refreshing = await refreshDue(userId, withCorpContextDueKeys(corpStructuresDueKeys));
+  if (refreshing !== 'paused') after(() => refreshCorpStructuresOnView(userId));
+  return refreshing;
 }
 
 async function loadCorpViewer(userId: string): Promise<CorpViewer> {
@@ -83,7 +85,7 @@ function withCompletion(
  */
 export async function getAvailableCorpStructuresForUser(
   userId: string,
-): Promise<{ structures: CorpStructurePageStructure[]; refreshing: boolean }> {
+): Promise<{ structures: CorpStructurePageStructure[]; refreshing: RefreshState }> {
   const { corporations } = await loadCorpViewer(userId);
   const corporationIds = corporations.map((corp) => corp.corporationId);
   const [structuresByCorp, rigsByStructure, refreshing] = await Promise.all([
@@ -101,7 +103,7 @@ export async function getAvailableCorpStructuresForUser(
 }
 
 /** Says, without scheduling anything, that no refresh will reach ESI. */
-const NO_REFRESH = (): Promise<boolean> => Promise.resolve(false);
+const NO_REFRESH = (): Promise<RefreshState> => Promise.resolve(false);
 
 /**
  * Every member corp for the structures page and the corporation settings
@@ -112,7 +114,7 @@ const NO_REFRESH = (): Promise<boolean> => Promise.resolve(false);
  */
 async function buildCorpStructuresPage(
   { corporations }: CorpViewer,
-  refresh: () => Promise<boolean>,
+  refresh: () => Promise<RefreshState>,
 ): Promise<CorpStructuresPageResult> {
   const corporationIds = corporations.map((corp) => corp.corporationId);
   if (corporationIds.length === 0) return { corporations: [], refreshing: false };
@@ -121,7 +123,7 @@ async function buildCorpStructuresPage(
     getCorpStructures(corporationIds),
     loadFreshness(corporationIds),
     getCorpStructureRigs(corporationIds),
-    resolveEntityNames(corporationIds),
+    resolveEntityNames(corporationIds, { interactive: true }),
     refresh(),
   ]);
 

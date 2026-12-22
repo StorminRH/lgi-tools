@@ -10,7 +10,7 @@ import {
   industryTargetFilters,
   typeDogma,
 } from '@/data/eve-data/schema';
-import { prepareBlueprints } from './prepared-blueprints';
+import { buildBlueprintSearchIndex, prepareBlueprints } from './prepared-blueprints';
 import { SDE_CACHE_TAG, SDE_GENERATION, SDE_META_KEY_TREE_HASH } from '@/data/eve-data/constants';
 import { setSdeMetaValue } from '@/data/eve-data/meta';
 import { PLANNER_FORMAT } from '@/data/eve-data/planner-assets';
@@ -336,7 +336,9 @@ test.skipIf(!harness.reachable)('prepares independent structures and search, and
   const output = vi.spyOn(sde, 'getBlueprintOutput');
   const search = vi.spyOn(sde, 'getBlueprintSearchRows');
   try {
-    expect(await read()).toEqual(expected);
+    const prepared = await read();
+    expect(prepared).toEqual(expected);
+    expect(JSON.stringify(prepared[2])).toBe(JSON.stringify(expected[2]));
     expect(output).not.toHaveBeenCalled();
     expect(search).not.toHaveBeenCalled();
     await setSdeMetaValue(db, SDE_META_KEY_TREE_HASH, 'tree-v2');
@@ -346,6 +348,20 @@ test.skipIf(!harness.reachable)('prepares independent structures and search, and
     expect(await db.transaction(prepareBlueprints)).toBe(true);
   } finally {
     output.mockRestore();
+    search.mockRestore();
+  }
+});
+
+test('orders the blueprint index the same way however the rows arrive, names shared or not', async () => {
+  const row = (blueprintTypeId: number, name: string) => ({ blueprintTypeId, activityId: 1, productTypeId: blueprintTypeId + 1000, name });
+  const rows = [row(3, 'Widget'), row(1, 'Widget'), row(2, 'Anvil')];
+  const search = vi.spyOn(sde, 'getBlueprintSearchRows');
+  try {
+    search.mockResolvedValueOnce(rows).mockResolvedValueOnce(rows.toReversed());
+    const [first, second] = [await buildBlueprintSearchIndex(harness.db), await buildBlueprintSearchIndex(harness.db)];
+    expect(first.map(({ blueprintTypeId }) => blueprintTypeId)).toEqual([2, 1, 3]);
+    expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+  } finally {
     search.mockRestore();
   }
 });
@@ -379,5 +395,5 @@ test.skipIf(!harness.reachable)('requires a new format whenever a stored page ch
   expect(
     { format: PLANNER_FORMAT, hash: stored?.hash },
     'Stored planner pages changed. Change PLANNER_FORMAT, then record the new format and hash here',
-  ).toEqual({ format: '+p1', hash: '536a073c975b91d41d6aa5e0987aec60' });
+  ).toEqual({ format: '+p2', hash: '536a073c975b91d41d6aa5e0987aec60' });
 });

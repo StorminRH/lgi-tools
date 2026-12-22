@@ -8,7 +8,7 @@ const PREFIX = 'planner:';
 
 // Change whenever the stored planner output changes. The golden check in
 // industry-planner/queries.db.test.ts fails until it does.
-export const PLANNER_FORMAT = '+p1';
+export const PLANNER_FORMAT = '+p2';
 
 /** The final search row marks a complete set. Derived from the rows, so a
  * worker killed before preparation still reads as pending. */

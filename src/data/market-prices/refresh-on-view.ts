@@ -27,6 +27,11 @@ export interface LivePricesResult {
 
 const NOTHING_FETCHED: SourcePrices = { prices: [], budgetExhausted: false, metaByType: new Map() };
 
+/** A row seeded before its first fetch holds no price yet. */
+function hasPrice(row: MarketPrice | undefined): boolean {
+  return row !== undefined && (row.bestBuy !== null || row.bestSell !== null || row.pct5Buy !== null || row.pct5Sell !== null);
+}
+
 /** A stored price with the store's expiry as its stale-after; a key with none is already due. */
 function served(row: MarketPrice, expiresAt: number | null): MarketPrice {
   return { ...row, staleAfter: new Date(expiresAt ?? row.updatedAt.getTime()) };
@@ -89,7 +94,8 @@ export async function getLivePrices(
     else dueIds.push(id);
   });
 
-  const live = dueIds.length > 0 ? await fetchPricesPerType(dueIds) : NOTHING_FETCHED;
+  const priced = new Set(dueIds.filter((id) => hasPrice(seed.get(id))));
+  const live = dueIds.length > 0 ? await fetchPricesPerType(dueIds, priced) : NOTHING_FETCHED;
   degraded.budgetExhausted = live.budgetExhausted;
   const fetchedAtByType = new Map<number, Date>();
   const staleAfterByType = new Map<number, Date>();

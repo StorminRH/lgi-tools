@@ -12,6 +12,8 @@ import {
   EsiBudgetExhaustedError,
   EsiContractError,
   EsiServerError,
+  isBudgetRefusal,
+  isMaintenanceRefusal,
 } from '@/platform/esi';
 import { esiPageCount } from '@/platform/esi/headers';
 import { dedupe, getOrInsertComputed } from '@/lib/array';
@@ -230,6 +232,7 @@ function fanOutDumpMeta(prices: readonly RawMarketPrice[], meta: EsiResponseMeta
 type TypeRead =
   | { kind: 'priced'; price: RawMarketPrice; meta: EsiResponseMeta }
   | { kind: 'unchanged' }
+  | { kind: 'paused' }
   | { kind: 'fallback'; budgetExhausted: boolean };
 
 /**
@@ -240,7 +243,8 @@ type TypeRead =
  */
 function readOneType(typeId: number, answer: StoredManyAnswer<EsiOrder[]>): TypeRead {
   if (answer.kind === 'unchanged') return { kind: 'unchanged' };
-  if (answer.kind === 'failed') return { kind: 'fallback', budgetExhausted: answer.error instanceof EsiBudgetExhaustedError };
+  if (answer.kind === 'failed' && isMaintenanceRefusal(answer.error)) return { kind: 'paused' };
+  if (answer.kind === 'failed') return { kind: 'fallback', budgetExhausted: isBudgetRefusal(answer.error) };
   if (answer.kind === 'error') return { kind: 'fallback', budgetExhausted: false };
   const buckets = new Map<number, OrderBucket>();
   absorbOrders(answer.value, new Set([typeId]), buckets);
@@ -286,9 +290,15 @@ async function bestEffortFallbackPrices(typeIds: number[]): Promise<FallbackRows
 /**
  * Every type through its own order-book call: one store read for all of
  * them, PER_TYPE_CONCURRENCY calls in flight, one write for the 304s. The
- * types ESI could not price go to `fallback` in one batch.
+ * types ESI could not price go to `fallback` in one batch. Under a
+ * maintenance pause the types in `priced` keep their stored price instead:
+ * a Fuzzwork row would drop its ETag and its regional discount.
  */
-async function pricePerType(typeIds: number[], fallback: FallbackPricer): Promise<SourcePrices> {
+async function pricePerType(
+  typeIds: number[],
+  fallback: FallbackPricer,
+  priced: ReadonlySet<number> = new Set(),
+): Promise<SourcePrices> {
   const unique = dedupe(typeIds);
   const answers = await fetchStoredMany(unique.map(priceKey), { concurrency: PER_TYPE_CONCURRENCY, parse: parseEsiOrders });
   const results: RawMarketPrice[] = [];
@@ -303,6 +313,8 @@ async function pricePerType(typeIds: number[], fallback: FallbackPricer): Promis
       metaByType.set(typeId, read.meta);
     } else if (read.kind === 'fallback') {
       budgetExhausted ||= read.budgetExhausted;
+      fallbackNeeded.push(typeId);
+    } else if (read.kind === 'paused' && !priced.has(typeId)) {
       fallbackNeeded.push(typeId);
     }
   }
@@ -319,10 +331,11 @@ async function pricePerType(typeIds: number[], fallback: FallbackPricer): Promis
 /**
  * The only path a page view takes, whatever the count: the region dump
  * belongs to the cron sweep alone. A failed Fuzzwork fallback never fails
- * the view; the cron's per-type read still lets it throw.
+ * the view; the cron's per-type read still lets it throw. `priced` names
+ * the types the view already holds a stored price for.
  */
-export function fetchPricesPerType(typeIds: number[]): Promise<SourcePrices> {
-  return pricePerType(typeIds, bestEffortFallbackPrices);
+export function fetchPricesPerType(typeIds: number[], priced: ReadonlySet<number>): Promise<SourcePrices> {
+  return pricePerType(typeIds, bestEffortFallbackPrices, priced);
 }
 
 async function fallbackToFuzzwork(
@@ -344,7 +357,7 @@ async function fetchViaBulk(unique: number[]): Promise<SourcePrices> {
       err instanceof EsiContractError
     ) {
       const fb = await fallbackPrices(unique);
-      return { prices: fb.prices, budgetExhausted: err instanceof EsiBudgetExhaustedError, metaByType: new Map(fb.metas) };
+      return { prices: fb.prices, budgetExhausted: isBudgetRefusal(err), metaByType: new Map(fb.metas) };
     }
     throw err;
   }

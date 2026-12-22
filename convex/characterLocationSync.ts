@@ -10,7 +10,7 @@ import {
   type HeldOnlineState,
 } from '@/data/location-tracking/online-probe';
 import { errorMessage } from '@/lib/failure';
-import { EsiBudgetExhaustedError } from '@/platform/esi';
+import { isBudgetRefusal } from '@/platform/esi';
 import { readEsiAuthed, type RlSnapshot } from '@/platform/esi/authed-read';
 import { characterLocationPath, characterOnlinePath, characterShipPath } from '@/platform/esi/paths';
 import { internal } from './_generated/api';
@@ -177,7 +177,8 @@ async function syncLocationCharacter(
     }
     return { kind: 'result', result };
   } catch (error) {
-    if (error instanceof EsiBudgetExhaustedError) {
+    // A maintenance refusal fails the run as ESI's own 503 does, so pilots already shown stay shown.
+    if (isBudgetRefusal(error)) {
       return {
         kind: 'stop',
         runError: `budget_exhausted:${error.reason}`,

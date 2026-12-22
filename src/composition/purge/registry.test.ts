@@ -129,7 +129,6 @@ describe('purge registry gate', () => {
   it('every contributor of a slice with cached queries names the cache tags its purge expires', () => {
     const gated = PURGE_CONTRIBUTORS.filter((contributor) => cachedSlices.has(contributor.name));
     expect(gated.map((contributor) => contributor.name).sort()).toEqual([
-      'character-sheet',
       'corp-holdings',
       'industry-jobs',
       'owned-assets',
