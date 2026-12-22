@@ -163,11 +163,13 @@ async function fetchOrReportNoResponse(
   }
 }
 
-async function safeReport(sb: EsiScoreboard, report: EsiReport): Promise<void> {
+async function safeReport(sb: EsiScoreboard, report: EsiReport, scope: 'global' | 'group'): Promise<void> {
   try {
     await sb.report(report);
   } catch (err) {
-    redisDownUntil = Date.now() + REDIS_RETRY_AFTER_MS;
+    // A successful answer's group balance is already enforced locally.
+    // A failed write of that balance alone must not close unrelated routes.
+    if (scope === 'global') redisDownUntil = Date.now() + REDIS_RETRY_AFTER_MS;
     console.warn('[esi] scoreboard report failed', err);
   }
 }
@@ -253,10 +255,8 @@ async function reportAnswer(sb: EsiScoreboard, report: EsiReport): Promise<void>
   // Other workers need that balance before this request finishes.
   const lowGroup = report.rlRemaining !== null && report.rlLimit !== null
     && report.rlRemaining <= report.rlLimit * GROUP_FLOOR_SHARE;
-  if (report.status >= 400 || lowEcho || lowGroup) {
-    await safeReport(sb, report);
-    return;
-  }
+  if (report.status >= 400 || lowEcho) return safeReport(sb, report, 'global');
+  if (lowGroup) return safeReport(sb, report, 'group');
   await deferReport(sb, report);
 }
 

@@ -692,6 +692,24 @@ describe('esiFetch', () => {
       await expect(esiFetch(TEST_URL)).rejects.toMatchObject({ reason: 'group_budget' });
     });
 
+    it('keeps a failed group update local without blocking an unrelated route', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const fake = fakeScoreboard();
+      fake.report.mockRejectedValueOnce(new Error('redis write timeout'));
+      __setScoreboardForTests(fake);
+      fetchSpy.mockResolvedValueOnce(mockResponse(304, {
+        'X-Ratelimit-Group': 'market-order',
+        'X-Ratelimit-Limit': '12000/15m',
+        'X-Ratelimit-Remaining': '1199',
+      })).mockResolvedValueOnce(mockResponse(200));
+
+      await esiFetch(TEST_URL);
+      expect(warn).toHaveBeenCalledWith('[esi] scoreboard report failed', expect.any(Error));
+      await expect(esiFetch(TEST_URL)).rejects.toMatchObject({ reason: 'group_budget' });
+      expect((await esiFetch(POST_URL, post)).status).toBe(200);
+      expect(fake.preDispatch).toHaveBeenCalledTimes(2);
+    });
+
     it('writes the echo before returning once ESI reports the budget running low', async () => {
       const fake = fakeScoreboard();
       __setScoreboardForTests(fake);
