@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { SDE_MAX_DURATION_SECONDS } from '@/config/sde';
 import { recoveryPlan, type SdeAttempt } from './sde-operations';
 
 const attempt: SdeAttempt = {
@@ -33,7 +34,25 @@ it('bounds the daily recovery budget in UTC and resets it before the next primar
   expect(recoveryPlan(failed, time('11:36'))).toMatchObject({
     due: false, nextOpportunity: '2026-12-20T11:45:00.000Z', retryState: 'Retry pending',
   });
-  expect(recoveryPlan(failed, time('15:21'))).toMatchObject({
+  expect(recoveryPlan(failed, time('11:44')).due).toBe(false);
+  expect(recoveryPlan(failed, time('12:05')).due).toBe(true);
+  expect(recoveryPlan(null, time('23:59')).due).toBe(true);
+  const last = { ...failed, startedAt: '2026-12-20T15:35:00.000Z' };
+  expect(recoveryPlan(last, time('23:59'))).toMatchObject({
     due: false, nextOpportunity: '2026-12-21T11:30:00.000Z', retryState: 'Exhausted',
   });
+});
+
+it('resets at midnight UTC and counts an early primary in the new day', () => {
+  expect(recoveryPlan(attempt, Date.parse('2026-12-21T00:00:00Z'))).toMatchObject({
+    due: false, attempts: 0, retryState: 'Scheduled', nextOpportunity: '2026-12-21T11:30:00.000Z',
+  });
+  const early = { ...attempt, startedAt: '2026-12-20T11:07:00.000Z', result: 'complete' as const };
+  expect(recoveryPlan(early, time('12:05'))).toMatchObject({ due: false, attempts: 1, retryState: 'Complete' });
+});
+
+it('distinguishes an interrupted attempt at the route deadline', () => {
+  const deadline = Date.parse(attempt.startedAt) + SDE_MAX_DURATION_SECONDS * 1000;
+  expect(recoveryPlan(attempt, deadline - 1).retryState).toBe('Running');
+  expect(recoveryPlan(attempt, deadline).retryState).toBe('Interrupted');
 });

@@ -1,3 +1,4 @@
+import type { SDE_MAX_DURATION_SECONDS } from '@/config/sde';
 import { unstable_rethrow } from 'next/navigation';
 import type { NextRequest } from 'next/server';
 import { runMutationRoute } from '@/app/api/mutation-route';
@@ -8,7 +9,7 @@ import { conflictFailure, dependencyUnavailableFailure, unexpectedFailure, type 
 import { seeOther } from '@/transport/api-response';
 import { parseFormBody } from '@/transport/route-body';
 
-export const maxDuration = 300;
+export const maxDuration: typeof SDE_MAX_DURATION_SECONDS = 300;
 
 type Outcome = Awaited<ReturnType<typeof runAdminSde>>;
 const failures: Partial<Record<Outcome, AppFailure>> = {

@@ -1,3 +1,4 @@
+import type { SDE_MAX_DURATION_SECONDS } from '@/config/sde';
 import type { CronRefreshSdeResponse } from '@/data/eve-data/api-contract';
 import { defineCronRoute } from '@/composition/pipelines/cron-gate';
 import { drainSdeInvalidation } from '@/composition/pipelines/sde-invalidation';
@@ -8,7 +9,7 @@ import { refreshSdeDeclaration } from './declaration';
  * batch. Evaluate the current manifest under the SDE advisory lock so a
  * concurrent import cannot make the decision stale.
  */
-export const maxDuration = 300;
+export const maxDuration: typeof SDE_MAX_DURATION_SECONDS = 300;
 
 // authz: cron
 // input: none

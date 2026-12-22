@@ -127,7 +127,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
 
   afterEach(() => { vi.useRealTimers(); });
 
-  it('recovers a killed transaction, then skips republication after a lost completion record', async () => {
+  it.each(['retryable', 'running'] as const)('publishes 20 minutes late after a %s primary and survives a lost completion record', async result => {
     const db = harness.db as PostgresJsDb;
     await seedInstalled();
     mocks.getSdeManifest.mockResolvedValue(changed);
@@ -138,15 +138,16 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect(failed).toMatchObject({ result: 'retryable', stage: 'publish', attempts: 1 });
     expect((await readSdeState(db)).installed).toBe(initial.release);
 
-    // Simulate a worker that never reached its catch/finally block.
-    await saveSdeAttempt(db, { ...failed!, result: 'running', reason: null });
-    vi.setSystemTime('2026-12-20T11:45:00Z');
+    // The interrupted variant never reached its catch/finally block.
+    if (result === 'running') await saveSdeAttempt(db, { ...failed!, result, reason: null });
+    vi.setSystemTime('2026-12-20T12:05:00Z');
     expect((await runSdeCheck(db, 'recovery')).outcome).toBe('reingested');
     expect((await readSdeState(db)).installed).toBe(changed.release);
     expect(mocks.seed).toHaveBeenCalledOnce();
 
     const completed = await readSdeAttempt(db);
     await saveSdeAttempt(db, { ...completed!, result: 'running', stage: 'publish' });
+    expect((await runSdeCheck(db, 'recovery')).outcome).toBe('skipped');
     vi.setSystemTime('2026-12-20T12:15:00Z');
     expect((await runSdeCheck(db, 'recovery')).outcome).toBe('up-to-date');
     expect(mocks.downloadSdeJsonl).toHaveBeenCalledTimes(2);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SDE_MAX_DURATION_SECONDS } from '@/config/sde';
 import { db } from '@/db';
 import type { AnyPgDb } from '@/lib/db-types';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
@@ -46,13 +47,12 @@ const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
 const PRIMARY = 11 * 60 + 30;
 const RECOVERY = [11 * 60 + 45, 12 * 60 + 15, 13 * 60 + 15, 15 * 60 + 15];
-const BUDGET = 5 * MINUTE;
 
 function describeAttempt(attempt: SdeAttempt | null, now: number, hasRetry: boolean) {
   if (attempt?.result === 'complete') return 'Complete';
   if (attempt?.result === 'blocked') return 'Needs attention';
   if (attempt?.result === 'running') {
-    return now - Date.parse(attempt.startedAt) < BUDGET ? 'Running' : 'Interrupted';
+    return now - Date.parse(attempt.startedAt) < SDE_MAX_DURATION_SECONDS * 1000 ? 'Running' : 'Interrupted';
   }
   return hasRetry ? 'Retry pending' : 'Exhausted';
 }
@@ -64,16 +64,18 @@ export function recoveryPlan(attempt: SdeAttempt | null, now: number) {
   const midnight = Math.floor(now / DAY) * DAY;
   const primary = midnight + PRIMARY * MINUTE;
   const started = attempt ? Date.parse(attempt.startedAt) : 0;
-  const today = started >= primary ? attempt : null;
+  // Hobby can deliver the primary anywhere in its scheduled UTC hour.
+  const today = started >= midnight && started <= now ? attempt : null;
   const windows = RECOVERY.map(minute => midnight + minute * MINUTE);
-  const slot = windows.find(time => time <= now && now < time + BUDGET);
+  const slot = windows.findLast(time => time <= now);
   const eligible = today?.result !== 'complete' && today?.result !== 'blocked';
   const next = eligible && windows.find(time => time > now);
-  const scheduled = now < primary;
+  const scheduled = now < primary && !today;
+  const due = eligible && slot !== undefined && started < slot;
   return {
-    due: eligible && slot !== undefined && started < slot,
+    due,
     attempts: today?.attempts ?? 0,
-    retryState: scheduled ? 'Scheduled' : describeAttempt(today, now, Boolean(next)),
+    retryState: scheduled ? 'Scheduled' : describeAttempt(today, now, due || Boolean(next)),
     nextOpportunity: new Date(scheduled ? primary : next || primary + DAY).toISOString(),
   };
 }
