@@ -1,0 +1,8 @@
+/* Exclude remote portraits and icons, film grain and the Next dev overlay. */
+img, nextjs-portal, .page-grain {
+  visibility: hidden !important;
+}
+
+* {
+  caret-color: transparent !important;
+}
