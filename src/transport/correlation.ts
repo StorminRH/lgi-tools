@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { setWorkScopeReader, type WorkDeferrer, type WorkScope } from '@/lib/deferred-work';
 import {
   setDependencyTimingSink,
   type DependencyCall,
@@ -22,6 +23,7 @@ interface DependencyTally {
 }
 
 interface CorrelationScope {
+  workScope?: WorkScope;
   correlationId: string;
   dependencies: Partial<Record<DependencyKind, DependencyTally>>;
   /** Every call of any kind, so overlapping kinds count once in the union. */
@@ -36,6 +38,7 @@ let sinkInstalled = false;
 function installDependencySink(): void {
   if (sinkInstalled) return;
   sinkInstalled = true;
+  setWorkScopeReader(() => storage.getStore()?.workScope);
   setDependencyTimingSink((kind, ms, call) => {
     const scope = storage.getStore();
     if (scope === undefined) return;
@@ -86,10 +89,13 @@ function snapshotTally(tally: DependencyTally): DependencyTiming {
   };
 }
 
-export function withCorrelationScope<T>(work: () => Promise<T>): Promise<T> {
+export function withCorrelationScope<T>(work: () => Promise<T>, defer?: WorkDeferrer): Promise<T> {
   installDependencySink();
   return storage.run(
-    { correlationId: crypto.randomUUID(), dependencies: {}, intervals: [], failure: null },
+    {
+      correlationId: crypto.randomUUID(), dependencies: {}, intervals: [], failure: null,
+      ...(defer ? { workScope: { defer } } : {}),
+    },
     work,
   );
 }
