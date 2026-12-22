@@ -5,11 +5,8 @@ import { getOrInsertComputed, sortedUniqueIds } from '@/lib/array';
 import type { AnyPgDb } from '@/lib/db-types';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import { asRecord } from './coerce';
-import {
-  SDE_CACHE_TAG,
-  SDE_META_KEY_VERSION,
-} from './constants';
-import { getSdeMetaValue } from './meta';
+import { SDE_CACHE_TAG } from './constants';
+import { readSdeVersion } from './meta';
 import {
   dgmAttributeTypes,
   eveRegions,
@@ -60,8 +57,8 @@ export interface SystemDirectoryEntry {
   effect: WormholeEffect | null;
 }
 
-export function composeUniverseAssetVersion(sdeVersion: string): string {
-  return `${sdeVersion}+u5`;
+export function composeUniverseAssetVersion(sdeVersion: string, installedRelease?: string): string {
+  return installedRelease ? `${sdeVersion}+${installedRelease}+u5` : `${sdeVersion}+u5`;
 }
 
 export type AdjacencyEntry = [
@@ -240,16 +237,10 @@ function requireDogmaNumber(
   return value;
 }
 
-async function requireSdeVersion(database: AnyPgDb): Promise<string> {
-  const version = await getSdeMetaValue(database, SDE_META_KEY_VERSION);
-  if (version === null) {
-    throw new Error('SDE metadata has no sde_version row.');
-  }
-  return version;
-}
-
 async function requireUniverseAssetVersion(database: AnyPgDb): Promise<string> {
-  return composeUniverseAssetVersion(await requireSdeVersion(database));
+  const { version, installedRelease } = await readSdeVersion(database);
+  if (version === null) throw new Error('SDE metadata has no sde_version row.');
+  return composeUniverseAssetVersion(version, installedRelease);
 }
 
 export async function readSystemDirectory(

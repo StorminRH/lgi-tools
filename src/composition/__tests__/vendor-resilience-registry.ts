@@ -204,11 +204,10 @@ const ccpStaticData = policy({
     module: 'src/data/eve-data/source.ts',
     symbol: 'downloadSdeJsonl',
   },
-  timeout:
-    '60s for the SDE download (SDE_DOWNLOAD_TIMEOUT_MS — the abort caps the whole multi-MB transfer, not just time-to-headers) and 10s for the version/manifest probes.',
-  retryableErrors: 'None; the daily cron run is the retry.',
-  backoff: 'None.',
-  rateLimit: "None; CCP's static export is fetched at most once per day.",
+  timeout: '10s manifest and 60s whole HTTP table batch or ZIP download, including bodies.',
+  retryableErrors: 'On HTTP 404 or 410, restart once from a fresh manifest.',
+  backoff: 'Immediate restart for expired release URLs only.',
+  rateLimit: 'Four concurrent table downloads under one SDE advisory lock.',
   idempotency:
     'Read-only download. The ingest it feeds is a full rebuild guarded by an advisory lock, so a repeat converges on the same dataset.',
   degradation:

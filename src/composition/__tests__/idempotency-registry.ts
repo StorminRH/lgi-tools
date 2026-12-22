@@ -101,7 +101,7 @@ const CRON_ENTRIES: readonly IdempotencyEntry[] = [
     redeliverySource: VERCEL_CRON_REDELIVERY,
     verdict: 'key-protected',
     evidence:
-      'Guarded by the ADVISORY_LOCKS.sdeIngest session advisory lock; the ingest is a full replace keyed on the published SDE checksum, so a repeat of the same build is a no-op.',
+      'The ADVISORY_LOCKS.sdeIngest session advisory lock covers the release check and full import. Repeated releases with the same installed table fingerprint skip ingestion.',
   },
   {
     id: 'cron/refresh-wh-statics',

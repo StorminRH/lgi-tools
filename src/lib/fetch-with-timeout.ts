@@ -1,6 +1,7 @@
 export const OUTBOUND_FETCH_TIMEOUT_MS = 10_000;
 
 export const SDE_DOWNLOAD_TIMEOUT_MS = 60_000;
+export const SDE_HTTP_TABLES_TIMEOUT_MS = 60_000;
 
 /**
  * Wraps `fetch`, attaching an abort signal that fires after `timeoutMs`.

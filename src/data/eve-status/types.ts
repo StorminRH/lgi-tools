@@ -17,4 +17,6 @@ export interface SdeBuild {
   build: string;
   ingestedAt: Date;
   latestPublished: string | null;
+  /** Absent on databases predating release-aware imports. */
+  current?: boolean;
 }

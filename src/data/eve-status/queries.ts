@@ -28,10 +28,10 @@ export async function getNavServerStatus(): Promise<StoredServerStatus> {
 /** The SDE build LGI runs on, or null when none is recorded or the read fails. */
 export async function getIngestedSdeBuild(): Promise<SdeBuild | null> {
   try {
-    const { version, ingestedAt, latestPublished } = await getCachedSdeVersion();
+    const { version, ingestedAt, latestPublished, current } = await getCachedSdeVersion();
     return version === null || ingestedAt === null
       ? null
-      : { build: version, ingestedAt, latestPublished };
+      : { build: version, ingestedAt, latestPublished, current };
   } catch (error) {
     console.error('[eve-status] SDE version read failed', error);
     return null;
