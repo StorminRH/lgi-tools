@@ -223,9 +223,11 @@ describe.skipIf(!harness.reachable)('station names persisted from the enriched u
     const budget = new AbortController();
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(budget.signal);
     const stations = Array.from({ length: 1001 }, (_unused, index) => station(61_000_000 + index));
-    fetchMock.mockImplementation(async () => {
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
       setTimeout(() => budget.abort(new DOMException('timed out', 'TimeoutError')));
-      return new Response(new ReadableStream());
+      return new Response(new ReadableStream({
+        start: body => init.signal!.addEventListener('abort', () => body.error(init.signal!.reason)),
+      }));
     });
 
     await expect(resolveNpcStationNames(harness.db, stations)).resolves.toMatchObject({

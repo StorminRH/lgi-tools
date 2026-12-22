@@ -1,11 +1,12 @@
 import { sql } from 'drizzle-orm';
 import { SDE_MAX_DURATION_SECONDS } from '@/config/sde';
-import type { AnyPgDb } from '@/lib/db-types';
-import type { ReservedConnection } from './index';
+import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
 import { ADVISORY_LOCKS } from './lock-keys';
 
 const settings = {
   statement_timeout: `${SDE_MAX_DURATION_SECONDS + 15}s`,
+  // The lock is only ever held for database work, so a longer wait means a stuck writer.
+  lock_timeout: '60s',
   idle_in_transaction_session_timeout: '60s',
   tcp_keepalives_idle: '30',
   tcp_keepalives_interval: '10',
@@ -18,39 +19,31 @@ export function configureSdePublication(tx: AnyPgDb) {
   `);
 }
 
-// This session stays idle outside the publication transaction. Bound its
-// lifetime if the worker freezes, but keep a healthy long CLI import alive.
-export async function withSdeLockSettings<T>(session: ReservedConnection, run: () => Promise<T>) {
-  const config = JSON.stringify({ ...settings, idle_session_timeout: `${SDE_MAX_DURATION_SECONDS + 30}s` });
-  const [prior] = await session<{ defaults: string }[]>`
-    SELECT jsonb_object_agg(key, current_setting(key))::text AS defaults
-    FROM jsonb_object_keys(${config}::text::jsonb) AS key
-  `;
-  if (!prior) throw new Error('Missing SDE session settings');
-  const apply = (values: string) => session`
-    SELECT set_config(key, value, false) FROM jsonb_each_text(${values}::text::jsonb)
-  `;
-  await apply(config);
-  const heartbeat = setInterval(() => {
-    void session`SELECT 1`.catch(() => clearInterval(heartbeat));
-  }, 120_000);
-  try {
-    return await run();
-  } finally {
-    clearInterval(heartbeat);
-    await apply(prior.defaults);
-  }
+/** Waits for every other SDE writer to finish, then keeps them out until this
+ * transaction ends. Nothing that holds it may call the network: read and ask
+ * first, take it, and check that what was read still stands. */
+export async function lockSdeWrites(tx: AnyPgDb): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(${ADVISORY_LOCKS.sdeIngest})`);
 }
 
-export type SdeLockHolder = {
+/** One write to the installed SDE or its records, alone under the lock. */
+export function withSdeWrite<T>(db: PostgresJsDb, work: (tx: AnyPgDb) => Promise<T>): Promise<T> {
+  return db.transaction(async tx => {
+    await configureSdePublication(tx);
+    await lockSdeWrites(tx);
+    return work(tx);
+  });
+}
+
+type SdeLockHolder = {
   pid: number;
   backend_start: string | null;
   state: string | null;
   state_change: string | null;
 };
 
-// Static SQL shared by postgres-js and the HTTP admin read. No query text,
-// connection details or parameters. The lock may already have been released.
+// Static SQL for the HTTP admin read. No query text, connection details or
+// parameters. The lock may already have been released.
 const holderQuery = `
   SELECT a.pid, a.backend_start, a.state, a.state_change
   FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
@@ -61,12 +54,3 @@ const holderQuery = `
 `;
 
 export const sdeLockHolder = sql<SdeLockHolder | null>`(SELECT row_to_json(h) FROM (${sql.raw(holderQuery)}) h)`;
-
-export async function sdeContention(session: ReservedConnection) {
-  const [row] = await session.unsafe<{ holder: SdeLockHolder }[]>(
-    `SELECT row_to_json(h) AS holder FROM (${holderQuery}) h`,
-  ).catch(() => []);
-  const holder = row?.holder ?? null;
-  console.info(JSON.stringify({ scope: 'sde:busy', holder }));
-  return { busy: true, holder } as const;
-}

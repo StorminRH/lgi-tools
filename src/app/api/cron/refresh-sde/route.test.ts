@@ -2,7 +2,6 @@ import type { SdeAttempt } from '@/data/eve-data/sde-operations';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { SDE_CACHE_TAG, SDE_VERSION_CACHE_TAG } from '@/data/eve-data/constants';
-import { createReservedConnectionMock } from '@/db/__tests__/support/reserved-connection-mock';
 import { cronRequest, TEST_CRON_SECRET } from '@/lib/__tests__/route-requests';
 
 const refreshSdeMock = vi.fn();
@@ -18,13 +17,11 @@ vi.mock('@/data/eve-data/sde-operations', async importOriginal => ({
 }));
 const afterMock = vi.fn();
 
-let lockGot = true;
-const { reserved: reservedTag, reserve: reserveMock } = createReservedConnectionMock(
-  () => Promise.resolve([{ got: lockGot, defaults: '{}' }]),
-);
-
-const holder = { pid: 87, backend_start: '2026-12-20T11:30:00Z', state: 'idle', state_change: '2026-12-20T11:31:00Z' };
-Object.assign(reservedTag, { unsafe: async () => [{ holder }] });
+const reserveMock = vi.fn();
+vi.mock('@/db/sde-session', () => ({
+  sdeLockHolder: null,
+  withSdeWrite: (db: unknown, work: (tx: unknown) => unknown) => work(db),
+}));
 
 vi.mock('@/composition/pipelines/sde-refresh', () => ({
   refreshSde: (...args: unknown[]) => refreshSdeMock(...args),
@@ -83,6 +80,13 @@ const PIPELINE_SUMMARY = {
   durationMs: 120000,
 };
 
+function runningAttempt(): SdeAttempt {
+  return {
+    trigger: 'primary', stage: 'download', startedAt: new Date().toISOString(), lastSuccess: null,
+    attempts: 1, result: 'running', reason: null, releaseStatus: null,
+  };
+}
+
 async function run() {
   const { GET } = await import('./route');
   return GET(cronRequest(ROUTE));
@@ -106,10 +110,7 @@ describe('/api/cron/refresh-sde', () => {
     revalidateTagMock.mockReset();
     readGenerations.mockReset().mockResolvedValue({});
     afterMock.mockReset();
-    reserveMock.mockClear();
-    reservedTag.mockClear();
-    reservedTag.release.mockClear();
-    lockGot = true;
+    reserveMock.mockReset();
     logUsageEventMock.mockResolvedValue(undefined);
     summarizeMarketPricesRowCountMock.mockResolvedValue({ total: 5595, priced: 4898 });
     vi.stubEnv('CRON_SECRET', TEST_CRON_SECRET);
@@ -122,14 +123,14 @@ describe('/api/cron/refresh-sde', () => {
     vi.restoreAllMocks();
   });
 
-  it('expires manual publication caches under the cron lock without contacting CCP', async () => {
+  it('expires manual publication caches without contacting CCP or claiming a run', async () => {
     const { POST } = await import('./route');
     readGenerations.mockResolvedValueOnce({ generation: '7', invalidated: '6' });
     const res = await POST(new Request(cronRequest(ROUTE), { method: 'POST' }));
     expect(await res.json()).toEqual({ status: 'cache-only' });
-    expect(reservedTag).toHaveBeenCalledBefore(readGenerations);
     expect(revalidateTagMock).toHaveBeenCalledExactlyOnceWith(SDE_CACHE_TAG, { expire: 0 });
-    expect(afterMock).toHaveBeenCalledBefore(reservedTag.release);
+    expect(afterMock).toHaveBeenCalledOnce();
+    expect(attempt).toBeNull();
     expect(logUsageEventMock).toHaveBeenCalledExactlyOnceWith({
       action: 'cron_sde_cache', metadata: expect.objectContaining({ outcome: 'cache-only' }),
     });
@@ -151,8 +152,8 @@ describe('/api/cron/refresh-sde', () => {
     expectTelemetry({ outcome: 'up-to-date', releaseStatus: status, sdeRelease: CURRENT.manifest.release });
     expect(revalidateTagMock).not.toHaveBeenCalled();
     expect(summarizeMarketPricesRowCountMock).not.toHaveBeenCalled();
-    expect(reservedTag).toHaveBeenCalledBefore(refreshSdeMock);
-    expect(refreshSdeMock).toHaveBeenCalledBefore(reservedTag.release);
+    // No session lock spans the run: it takes the ingest lock itself for each write.
+    expect(reserveMock).not.toHaveBeenCalled();
   });
 
   it('only refreshes published status when CCP withdraws an update', async () => {
@@ -169,7 +170,6 @@ describe('/api/cron/refresh-sde', () => {
     readGenerations.mockResolvedValueOnce({ generation: '2' });
     refreshSdeMock.mockResolvedValue({ ...CURRENT, status });
     await run();
-    expect(reservedTag).toHaveBeenCalledBefore(readGenerations);
     expect(revalidateTagMock).toHaveBeenCalledExactlyOnceWith(SDE_CACHE_TAG, { expire: 0 });
     expect(revalidateTagMock).toHaveBeenCalledBefore(refreshSdeMock);
     expect(afterMock).toHaveBeenCalledOnce();
@@ -215,7 +215,7 @@ describe('/api/cron/refresh-sde', () => {
   });
 
   it('answers busy without evaluating a manifest or changing published status', async () => {
-    lockGot = false;
+    attempt = runningAttempt();
     const res = await run();
     expect((await res.json()).status).toBe('busy');
     expect(readGenerations).not.toHaveBeenCalled();
@@ -242,10 +242,10 @@ describe('/api/cron/refresh-sde', () => {
       [SDE_VERSION_CACHE_TAG, { expire: 0 }],
       [SDE_CACHE_TAG, { expire: 0 }],
     ]);
-    expect(afterMock).toHaveBeenCalledBefore(reservedTag.release);
+    expect(afterMock).toHaveBeenCalledOnce();
   });
 
-  it('leaves data cached after an import failure and releases the lock', async () => {
+  it('leaves data cached after an import failure', async () => {
     const { InvalidSdeCandidate } = await import('@/data/eve-data/sde-failure');
     refreshSdeMock.mockImplementation(async (_db, { onPublishedChange }) => {
       onPublishedChange();
@@ -256,18 +256,17 @@ describe('/api/cron/refresh-sde', () => {
     expectTelemetry({ outcome: 'failed' });
     expect(revalidateTagMock.mock.calls).toEqual([[SDE_VERSION_CACHE_TAG, { expire: 0 }]]);
     expect(afterMock).not.toHaveBeenCalled();
-    expect(reservedTag.release).toHaveBeenCalledOnce();
   });
 
-  it('requires the cron secret for recovery and skips work on lock contention', async () => {
+  it('requires the cron secret for recovery and leaves a run in progress alone', async () => {
     const { GET } = await import('../recover-sde/route');
     expect((await GET(new Request('http://localhost/api/cron/recover-sde'))).status).toBe(401);
     expect(reserveMock).not.toHaveBeenCalled();
-    lockGot = false;
+    const running = runningAttempt();
+    attempt = running;
     const response = await GET(cronRequest('/api/cron/recover-sde'));
     expect(await response.json()).toMatchObject({ status: 'busy' });
-    expect(attempt).toBeNull();
-    expectTelemetry({ outcome: 'busy', lockHolder: holder });
+    expect(attempt).toBe(running);
     expect(refreshSdeMock).not.toHaveBeenCalled();
   });
 
@@ -312,7 +311,7 @@ describe('/api/cron/refresh-sde', () => {
     expect(refreshSdeMock).toHaveBeenCalledTimes(3);
   });
 
-  it('rejects a request without the cron bearer token before acquiring the lock', async () => {
+  it('rejects a request without the cron bearer token before claiming a run', async () => {
     const { GET } = await import('./route');
     const res = await GET(new Request('http://localhost:3000/api/cron/refresh-sde'));
     expect(res.status).toBe(401);

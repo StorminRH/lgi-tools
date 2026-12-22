@@ -3,6 +3,7 @@ import { refreshSde } from '@/composition/pipelines/sde-refresh';
 import { classifySdeFailure } from '@/data/eve-data/sde-failure';
 import { hasSdeData } from '@/data/eve-data/sde-state';
 import { resolveAllTrees } from '@/data/eve-data/tree-resolver';
+import { withSdeWrite } from '@/db/sde-session';
 import type { PostgresJsDb } from '@/lib/db-types';
 
 // A complete installation never imports here, so only the release check can
@@ -23,7 +24,7 @@ export async function bootstrapSde(db: PostgresJsDb) {
   if (status === 'remote-unreachable' && !await hasSdeData(db)) {
     throw new Error('CCP SDE manifest unavailable for an incomplete database.');
   }
-  const resolve = status === 'reingested' ? undefined : await resolveAllTrees(db);
+  const resolve = status === 'reingested' ? undefined : await withSdeWrite(db, resolveAllTrees);
   const assets = status === 'reingested' ? undefined : await ensureSdeAssets(db);
   return { status, storedVersion, remoteVersion, summary, resolve, assets };
 }

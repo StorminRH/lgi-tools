@@ -5,7 +5,6 @@ import { summarizeMarketPricesRowCount } from '@/composition/pipelines/sde-pipel
 import { installFromZip, refreshSde, rollbackSde } from '@/composition/pipelines/sde-refresh';
 import { readSdeGenerations } from '@/data/eve-data/sde-state';
 import { resolveLockConnectionUrl } from '@/db';
-import { ADVISORY_LOCKS, withAdvisoryLock } from '@/db/advisory-lock';
 import type { PostgresJsDb } from '@/lib/db-types';
 import { readEnv, vercelProtectionBypassHeaders } from '@/lib/env';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
@@ -74,20 +73,11 @@ export function runManualSde(args: readonly string[]): void {
   const db = drizzle(client);
 
   async function main() {
-    const outcome = await withAdvisoryLock(client, ADVISORY_LOCKS.sdeIngest, async () => {
-      const report = await applyManualSde(db, args);
-      const changed = report.status === 'rolled-back' || report.status === 'reingested';
-      const state = changed && readEnv('SDE_DEPLOYMENT_URL')
-        ? await readSdeGenerations(db).catch(() => undefined)
-        : undefined;
-      return { report, changed, generation: state?.generation };
-    });
-    if (outcome.busy) {
-      console.log('Could not acquire advisory lock — another ingest in flight. Aborting.');
-      return;
-    }
-    // The cron takes this same lock, so request expiry only after releasing it.
-    const { report, changed, generation } = outcome.result;
+    const report = await applyManualSde(db, args);
+    const changed = report.status === 'rolled-back' || report.status === 'reingested';
+    const generation = changed && readEnv('SDE_DEPLOYMENT_URL')
+      ? (await readSdeGenerations(db).catch(() => undefined))?.generation
+      : undefined;
     const cache = changed ? await expireCaches(db, generation) : undefined;
     console.log(JSON.stringify({ ...report, cache }, null, 2));
   }

@@ -1,18 +1,20 @@
 import { rm } from 'node:fs/promises';
 import type { SdePipelineSummary } from '@/data/eve-data/api-contract';
 import {
-  SDE_BLOCKED_FINGERPRINT, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
+  SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
   SDE_META_KEY_VERSION, SDE_STATUS,
 } from '@/data/eve-data/constants';
 import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
 import { getSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-data/http-manifest';
+import { SdeSuperseded } from '@/data/eve-data/sde-failure';
+import { getSdeMetaValue } from '@/data/eve-data/meta';
 import { runIngest, type IngestSummary } from '@/data/eve-data/ingest';
 import { decide, hasSdeData, publication, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
 import { resolveNpcStationNames } from '@/data/eve-data/station-names';
 import { ensurePlannerAssets, prepareCandidate, publicationTimings, restoreCandidate } from './sde-publication';
 import { parseUniverse } from '@/data/eve-data/universe';
 import { downloadSdeJsonl } from '@/data/eve-data/source';
-import { configureSdePublication } from '@/db/sde-session';
+import { configureSdePublication, withSdeWrite } from '@/db/sde-session';
 import type { PostgresJsDb } from '@/lib/db-types';
 import { runSdePipeline, seedTrackedTypes } from './sde-pipeline';
 
@@ -50,6 +52,7 @@ async function install(
   db: PostgresJsDb,
   manifest: SdeManifest | null,
   rawOnly: boolean,
+  since: string | null,
   { keepCache = false, onStage, plannerDeadline }: Pick<RefreshOptions, 'keepCache' | 'onStage' | 'plannerDeadline'>,
 ) {
   // Network and validation finish before any destructive database operation.
@@ -89,7 +92,7 @@ async function install(
         const prepared = await runSdePipeline(tx, files.paths, universe);
         await recordSdeState(tx, identity);
         return prepared;
-      }, timer);
+      }, { timer, since });
       const seed = await seedTrackedTypes(tx);
       await recordSdeState(tx, status);
       if (manifest && (await readSdeState(tx)).blocked === manifest.fingerprint) {
@@ -107,47 +110,65 @@ async function install(
   }
 }
 
-async function evaluateRelease(
-  db: PostgresJsDb,
-  state: State,
-  manifest: SdeManifest,
-  options: RefreshOptions,
-): Promise<RefreshResult> {
-  const rawOnly = options.policy === 'seed';
-  const complete = await hasSdeData(db, rawOnly);
-  const force = rawOnly ? options.force : options.policy === 'force';
-  const action = force ? 'import' : decide(state, manifest, complete);
-  const result = { storedVersion: state.build, remoteVersion: manifest.build, manifest };
+type Ruling = {
+  status: Exclude<RefreshResult['status'], 'remote-unreachable' | 'reingested'> | 'import';
+  /** The publication status to record, when it changes. */
+  record?: 'held' | 'current' | 'pending';
+  /** Whether readers of the published status have something new to see. */
+  announce?: boolean;
+};
+
+function rule(state: State, manifest: SdeManifest, complete: boolean, options: RefreshOptions): Ruling {
+  const force = options.policy === 'seed' ? options.force : options.policy === 'force';
   if (complete && !force && state.blocked === manifest.fingerprint) {
-    if (state.published !== manifest.release || state.status !== 'held') {
-      await recordSdeState(db, publication(manifest, 'held'));
-      options.onPublishedChange?.();
-    }
-    return { ...result, status: 'held' };
+    const known = state.published === manifest.release && state.status === 'held';
+    return known ? { status: 'held' } : { status: 'held', record: 'held', announce: true };
   }
-  if (action === 'skip') return { ...result, status: 'up-to-date' };
-  if (action === 'acknowledge') {
-    await recordSdeState(db, publication(manifest, 'current'));
-    // A withdrawal can clear an earlier pending/failed announcement.
-    if (state.status !== 'current') options.onPublishedChange?.();
-    return { ...result, status: 'acknowledged' };
-  }
-  await recordSdeState(db, publication(manifest, 'pending'));
-  options.onPublishedChange?.();
-  if (options.policy === 'if-incomplete' && complete) return { ...result, status: 'deferred' };
+  const action = force ? 'import' : decide(state, manifest, complete);
+  if (action === 'skip') return { status: 'up-to-date' };
+  // A withdrawal can clear an earlier pending/failed announcement.
+  if (action === 'acknowledge') return { status: 'acknowledged', record: 'current', announce: state.status !== 'current' };
+  const status = options.policy === 'if-incomplete' && complete ? 'deferred' : 'import';
+  return { status, record: 'pending', announce: true };
+}
+
+/** Rules on the manifest against the installation as it is now. `since` is the
+ * generation ruled on, which publication checks again once it holds the lock. */
+function ruleOnRelease(db: PostgresJsDb, manifest: SdeManifest, options: RefreshOptions) {
+  return withSdeWrite(db, async tx => {
+    const state = await readSdeState(tx);
+    const ruling = rule(state, manifest, await hasSdeData(tx, options.policy === 'seed'), options);
+    if (ruling.record) await recordSdeState(tx, publication(manifest, ruling.record));
+    return { ...ruling, storedVersion: state.build, since: await getSdeMetaValue(tx, SDE_GENERATION) };
+  });
+}
+
+function recordFailure(db: PostgresJsDb, manifest: SdeManifest) {
+  return withSdeWrite(db, async tx => {
+    const { status, published } = await readSdeState(tx);
+    // A rollback or another import may have settled the status since.
+    if (status !== 'pending' || published !== manifest.release) return;
+    await recordSdeState(tx, publication(manifest, 'failed'));
+  });
+}
+
+async function evaluateRelease(db: PostgresJsDb, manifest: SdeManifest, options: RefreshOptions): Promise<RefreshResult> {
+  const { status, announce, storedVersion, since } = await ruleOnRelease(db, manifest, options);
+  if (announce) options.onPublishedChange?.();
+  const result = { storedVersion, remoteVersion: manifest.build, manifest };
+  if (status !== 'import') return { ...result, status };
   try {
-    const installed = await install(db, manifest, rawOnly, options);
+    const installed = await install(db, manifest, options.policy === 'seed', since, options);
     return { ...result, ...installed, status: 'reingested' };
   } catch (error) {
-    await recordSdeState(db, publication(manifest, 'failed'));
+    await recordFailure(db, manifest);
     throw error;
   }
 }
 
-/** Invoked by the same locked manual path. Never fetch CCP during rollback. */
+/** Never fetch CCP during rollback. */
 export async function rollbackSde(db: PostgresJsDb, plannerDeadline?: number) {
-  const restored = await db.transaction(async tx => {
-    await configureSdePublication(tx);
+  const restored = await withSdeWrite(db, async tx => {
     const phaseMs = await restoreCandidate(tx);
     const seed = await seedTrackedTypes(tx);
     const { build, installed, blocked } = await readSdeState(tx);
@@ -159,23 +180,26 @@ export async function rollbackSde(db: PostgresJsDb, plannerDeadline?: number) {
 
 export async function installFromZip(db: PostgresJsDb, keepCache = false): Promise<RefreshResult> {
   const { build } = await readSdeState(db);
-  const result = await install(db, null, false, { keepCache });
+  const since = await getSdeMetaValue(db, SDE_GENERATION);
+  const result = await install(db, null, false, since, { keepCache });
   return { ...result, manifest: null, storedVersion: build, status: 'reingested' };
 }
 
-/** Callers hold the existing SDE advisory lock (or use a private CI database).
- * An expired release restarts the entire decision, never individual tables. */
+/** Takes the ingest lock itself, to rule on the release and again to publish
+ * it, and never while it downloads, asks ESI or validates. An expired release
+ * or an installation changed meanwhile restarts the entire decision once,
+ * never individual tables. */
 export async function refreshSde(db: PostgresJsDb, options: RefreshOptions = {}): Promise<RefreshResult> {
-  const state = await readSdeState(db);
+  const { build } = await readSdeState(db);
   try {
     const manifest = options.policy === 'seed' ? options.manifest : await getSdeManifest();
-    return await evaluateRelease(db, state, manifest, options).catch(async error => {
-      if (!(error instanceof ExpiredSdeRelease)) throw error;
+    return await evaluateRelease(db, manifest, options).catch(async error => {
+      if (!(error instanceof ExpiredSdeRelease || error instanceof SdeSuperseded)) throw error;
       const fresh = await getSdeManifest();
-      return evaluateRelease(db, await readSdeState(db), fresh, options);
+      return evaluateRelease(db, fresh, options);
     });
   } catch (error) {
-    if (!(error instanceof SdeUnavailable) || !state.build) throw error;
-    return { status: 'remote-unreachable', storedVersion: state.build, remoteVersion: null, manifest: null };
+    if (!(error instanceof SdeUnavailable) || !build) throw error;
+    return { status: 'remote-unreachable', storedVersion: build, remoteVersion: null, manifest: null };
   }
 }

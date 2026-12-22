@@ -2,28 +2,41 @@ import type { SdeAdminCommand } from '@/data/eve-data/api-contract';
 import { SDE_PLANNER_CUTOFF_SECONDS } from '@/config/sde';
 import { SDE_GENERATION, SDE_PREVIOUS_RELEASE } from '@/data/eve-data/constants';
 import { classifySdeFailure } from '@/data/eve-data/sde-failure';
-import { readSdeAttempt, recoveryPlan, releaseCheck, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
+import { isRunning, readSdeAttempt, recoveryPlan, releaseCheck, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
-import { directClient } from '@/db';
-import { ADVISORY_LOCKS, withAdvisoryLock } from '@/db/advisory-lock';
 import { directDatabase } from '@/db/direct-database';
-import type { PostgresJsDb } from '@/lib/db-types';
+import { withSdeWrite } from '@/db/sde-session';
+import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
 import { drainSdeInvalidation } from './sde-invalidation';
 import { runSdeCheck } from './sde-recovery';
 import { rollbackSde } from './sde-refresh';
 
+type Rollback = Extract<SdeAdminCommand, { action: 'rollback' }>;
+
+/** Checks the form and records the start in one locked step, as a release check does. */
+function claimRollback(db: PostgresJsDb, command: Rollback): Promise<SdeAttempt | 'stale' | 'busy'> {
+  return withSdeWrite(db, async tx => {
+    const previous = await getSdeMetaValue(tx, SDE_PREVIOUS_RELEASE);
+    if (await isStale(tx, command) || !previous || command.previous !== previous) return 'stale';
+    const last = await readSdeAttempt(tx);
+    const now = Date.now();
+    if (isRunning(last, now)) return 'busy';
+    const attempt: SdeAttempt = {
+      trigger: 'rollback', stage: 'restore', startedAt: new Date(now).toISOString(),
+      lastSuccess: last?.lastSuccess ?? null, attempts: recoveryPlan(last, now).attempts + 1,
+      result: 'running', reason: null, releaseStatus: null, lastCheck: releaseCheck(last),
+    };
+    await saveSdeAttempt(tx, attempt);
+    return attempt;
+  });
+}
+
 // Rollback is never automatically repeated. If the process dies after the
 // commit, recovery can only expire caches and check the manifest under hold.
-async function restore(db: PostgresJsDb) {
+async function restore(db: PostgresJsDb, command: Rollback) {
   const plannerDeadline = performance.now() + SDE_PLANNER_CUTOFF_SECONDS * 1000;
-  const last = await readSdeAttempt(db);
-  const now = Date.now();
-  const attempt: SdeAttempt = {
-    trigger: 'rollback', stage: 'restore', startedAt: new Date(now).toISOString(),
-    lastSuccess: last?.lastSuccess ?? null, attempts: recoveryPlan(last, now).attempts + 1,
-    result: 'running', reason: null, releaseStatus: null, lastCheck: releaseCheck(last),
-  };
-  await saveSdeAttempt(db, attempt);
+  const attempt = await claimRollback(db, command);
+  if (typeof attempt === 'string') return attempt;
   try {
     await rollbackSde(db, plannerDeadline);
   } catch (error) {
@@ -44,22 +57,16 @@ async function restore(db: PostgresJsDb) {
   return 'rolled-back' as const;
 }
 
-async function applyCommand(command: SdeAdminCommand) {
+async function isStale(db: AnyPgDb, command: SdeAdminCommand) {
+  return (await getSdeMetaValue(db, SDE_GENERATION) ?? '0') !== command.generation;
+}
+
+export async function runAdminSde(command: SdeAdminCommand) {
   const db = directDatabase();
-  const generation = await getSdeMetaValue(db, SDE_GENERATION) ?? '0';
-  if (generation !== command.generation) return 'stale' as const;
-  if (command.action === 'rollback') {
-    const previous = await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE);
-    if (!previous || command.previous !== previous) return 'stale' as const;
-    return restore(db);
-  }
+  if (command.action === 'rollback') return restore(db, command);
+  if (await isStale(db, command)) return 'stale' as const;
   // Respect a rollback hold. A forced override remains a deliberate CLI operation.
   const result = await runSdeCheck(db, 'retry');
   if (result.telemetry?.releaseStatus === 'held') return 'held' as const;
   return result.body.status === 'skipped' ? 'up-to-date' : result.body.status;
-}
-
-export async function runAdminSde(command: SdeAdminCommand) {
-  const outcome = await withAdvisoryLock(directClient, ADVISORY_LOCKS.sdeIngest, () => applyCommand(command));
-  return outcome.busy ? 'busy' as const : outcome.result;
 }

@@ -16,14 +16,15 @@ export type UniverseNameRow = {
   readonly category: string | null;
 };
 
-/** One /universe/names/ POST; `opts` marks a lookup a user is waiting on. */
+/** One /universe/names/ POST; `opts` marks a lookup a user is waiting on, and `signal` cancels the call and its answer. */
 export async function postUniverseNames(
   ids: readonly number[],
   opts?: EsiFetchOptions,
+  signal?: AbortSignal,
 ): Promise<
   { readonly ok: true; readonly data: UniverseNameRow[] } | { readonly ok: false; readonly status: number }
 > {
-  const res = await esiPassThrough('/universe/names/', undefined, esiJsonPostInit(ids), opts);
+  const res = await esiPassThrough('/universe/names/', undefined, { ...esiJsonPostInit(ids), signal }, opts);
   if (!res.ok) return { ok: false, status: res.status };
   const data: unknown = await res.json();
   if (!Array.isArray(data)) throw new Error('ESI /universe/names/ response was malformed');
