@@ -385,3 +385,12 @@ it.skipIf(!harness.reachable)('versions immutable assets by installed release ev
   expect((await readAdjacencyGraph(harness.db)).version).toBe(version);
   expect((await readWormholeCodex(harness.db)).version).toBe(version);
 });
+
+it.skipIf(!harness.reachable)('serves an empty system search before any SDE is installed, and still refuses a versionless directory', async () => {
+  await harness.db.delete(eveSystemJumps);
+  await harness.db.delete(eveSolarSystems);
+  await harness.db.delete(eveDataMeta);
+
+  await expect(getSystemSearchIndex()).resolves.toEqual([]);
+  await expect(readSystemDirectory(harness.db)).rejects.toThrow('no sde_version row');
+});

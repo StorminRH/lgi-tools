@@ -255,24 +255,25 @@ async function requireUniverseAssetVersion(database: AnyPgDb): Promise<string> {
   return composeUniverseAssetVersion(version, installedRelease);
 }
 
+async function readSystems(database: AnyPgDb): Promise<SystemDirectoryAsset['systems']> {
+  return buildSystemDirectory(await database
+    .select({
+      id: eveSolarSystems.id,
+      name: eveSolarSystems.name,
+      regionName: eveRegions.name,
+      whClassId: eveSolarSystems.wormholeClassId,
+      security: eveSolarSystems.securityStatus,
+      effect: eveSolarSystems.wormholeEffect,
+    })
+    .from(eveSolarSystems)
+    .innerJoin(eveRegions, eq(eveSolarSystems.regionId, eveRegions.id)));
+}
+
 export async function readSystemDirectory(
   database: AnyPgDb,
 ): Promise<SystemDirectoryAsset> {
-  const [version, systems] = await Promise.all([
-    requireUniverseAssetVersion(database),
-    database
-      .select({
-        id: eveSolarSystems.id,
-        name: eveSolarSystems.name,
-        regionName: eveRegions.name,
-        whClassId: eveSolarSystems.wormholeClassId,
-        security: eveSolarSystems.securityStatus,
-        effect: eveSolarSystems.wormholeEffect,
-      })
-      .from(eveSolarSystems)
-      .innerJoin(eveRegions, eq(eveSolarSystems.regionId, eveRegions.id)),
-  ]);
-  return { version, systems: buildSystemDirectory(systems) };
+  const [version, systems] = await Promise.all([requireUniverseAssetVersion(database), readSystems(database)]);
+  return { version, systems };
 }
 
 export async function readAdjacencyGraph(
@@ -407,12 +408,13 @@ async function currentAsset<T extends { version: string }>(
   return withSdeSnapshot(read);
 }
 
+/** The search payload carries no version, so a migrated database with no SDE yet reads as empty: production builds prerender this route against one. */
 export async function getSystemSearchIndex(): Promise<SystemSearchEntry[]> {
   'use cache';
   cacheLife('max');
   cacheTag(SDE_CACHE_TAG);
   const index = await withColdStartRetry(() => currentAsset('system-search', async database =>
-    systemSearch(await readSystemDirectory(database))));
+    systemSearch({ version: '', systems: await readSystems(database) })));
   return index.systems;
 }
 
