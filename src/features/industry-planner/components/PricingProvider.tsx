@@ -364,7 +364,8 @@ function useMarketRefresh(
   runs: number,
   toRefresh: number[],
 ) {
-  const [marketHistory, setMarketHistory] = useState<Map<number, MarketHistoryInputs>>(
+  const [historySeed, seedHistory] = useState<MarketHistoryInputs[]>([]);
+  const [liveHistory, setLiveHistory] = useState<Map<number, MarketHistoryInputs>>(
     () => new Map(),
   );
   const onBatch = useCallback(
@@ -379,17 +380,16 @@ function useMarketRefresh(
     onBatch,
   });
   useLoadingToast(refreshing);
-  const mergeHistory = useCallback((items: Iterable<MarketHistoryInputs>) => {
-    setMarketHistory((prev) => {
-      const next = new Map(prev);
-      for (const i of items) next.set(i.typeId, i);
-      return next;
-    });
+  // A same-route refresh replaces the streamed snapshot. Live results
+  // still take precedence for the products they actually returned.
+  const marketHistory = useMemo(() => {
+    const combined = new Map(historySeed.map(item => [item.typeId, item]));
+    for (const [id, item] of liveHistory) combined.set(id, item);
+    return combined;
+  }, [historySeed, liveHistory]);
+  const onHistoryResult = useCallback((map: Map<number, MarketHistoryInputs>) => {
+    setLiveHistory(prev => new Map([...prev, ...map]));
   }, []);
-  const onHistoryResult = useCallback(
-    (map: Map<number, MarketHistoryInputs>) => mergeHistory(map.values()),
-    [mergeHistory],
-  );
   useRefreshHistoryOnView([structure.product.typeId], {
     enabled: seeded,
     onResult: onHistoryResult,
@@ -406,7 +406,7 @@ function useMarketRefresh(
       ),
     [structure, runs, marketHistory, pricing],
   );
-  return { marketHistory, marketScore, mergeHistory, refreshing };
+  return { marketHistory, marketScore, seedHistory, refreshing };
 }
 
 function usePlannerLedger(
@@ -646,7 +646,7 @@ export function PricingProvider({
         <PromiseSeeder promise={pricingPromise} onSeed={clock.seed} />
       </Suspense>
       <Suspense fallback={null}>
-        <PromiseSeeder promise={historyPromise} onSeed={market.mergeHistory} />
+        <PromiseSeeder promise={historyPromise} onSeed={market.seedHistory} />
       </Suspense>
       <Suspense fallback={null}>
         <PromiseSeeder promise={adjustedPricesPromise} onSeed={clock.seedAdjustedPrices} />

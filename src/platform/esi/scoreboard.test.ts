@@ -149,6 +149,7 @@ import {
   type EsiReport,
   type EsiScoreboard,
 } from './scoreboard';
+import { __resetEsiGateForTests, consultPreDispatch } from './dispatch';
 import { createMemoryScoreboard } from './scoreboard/memory';
 import { ESI_ERROR_CEILING } from './scoreboard/types';
 
@@ -204,7 +205,7 @@ describe('normalizeEsiPath', () => {
 describe('RedisScoreboard', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    __resetScoreboardForTests();
+    __resetEsiGateForTests();
     h.store.clear();
     h.ctorSpy.mockClear();
   });
@@ -408,6 +409,37 @@ describe('RedisScoreboard', () => {
 
     expect((await sb.preDispatch(INDUSTRY_URL)).groupBudget).toBeUndefined();
     expect(h.execs.count).toBe(4);
+  });
+
+  it('shares a synchronous wave of order checks but reads the next wave and other routes separately', async () => {
+    const sb = redisScoreboard();
+    seed(GROUP_OF_ORDERS, 'market-order');
+    seed('lgi:esi:rl:group:market-order:remaining', '400');
+    seed('lgi:esi:rl:group:market-order:limit', '12000');
+    h.execs.count = 0;
+    const orders = Array.from({ length: 32 }, (_, i) => consultPreDispatch(sb, TEST_URL + i));
+    const history = consultPreDispatch(sb, HISTORY_URL);
+
+    expect((await Promise.all(orders)).every(state => state?.groupBudget?.remaining === 400)).toBe(true);
+    expect((await history)?.groupBudget).toBeUndefined();
+    // One order read, one group discovery and a separate history read.
+    expect(h.execs.count).toBe(3);
+
+    vi.advanceTimersByTime(2000);
+    seed(BLOCK_KEY, String(Math.floor(Date.now() / 1000) + 30));
+    expect((await consultPreDispatch(sb, TEST_URL))?.blockedRetryAfter).toBe(30);
+    expect(h.execs.count).toBe(4);
+  });
+
+  it('does not replay an earlier shared read over a newer error limit on another route', async () => {
+    const sb = redisScoreboard();
+    const orders = consultPreDispatch(sb, TEST_URL);
+    seed(ECHO_KEY, '0');
+    const history = consultPreDispatch(sb, HISTORY_URL);
+    const joined = consultPreDispatch(sb, TEST_URL);
+    await Promise.all([orders, history, joined]);
+
+    expect((await consultPreDispatch(sb, HISTORY_URL))?.effectiveRemaining).toBe(0);
   });
 
   it('blocks the group a 429 names, for every path in it, and only the path when it names none', async () => {

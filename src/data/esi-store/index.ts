@@ -61,7 +61,7 @@ import type {
 export { haltOf, inDowntimeWindow, noteStatusOutcome, STATUS_KEY } from './downtime';
 export type { DowntimeHalt } from './downtime';
 export { isExpired, untilExpires } from './expiry';
-export { storedRowJoin } from './rows';
+export { storedRowJoin, readStoredRows as storedRows } from './rows';
 export type {
   EsiAnswerStamp,
   EsiParams,
