@@ -12,6 +12,7 @@ import {
   type SystemDirectoryEntry,
   type WormholeCodexEntry,
   type WormholeCodexAsset,
+  UNIVERSE_FORMAT,
 } from '@/data/eve-data/universe-assets';
 import { buildHubJumpIndex, preparedHubLookup } from '@/data/eve-data/trade-hubs';
 import { indexWormholeCodex } from '@/data/eve-data/wormhole-codex-index';
@@ -158,9 +159,9 @@ function buildReport(
     codex.version,
     'System and wormhole assets must share one composed version.',
   );
-  if (!directory.version.endsWith('+u6')) {
+  if (!directory.version.endsWith(UNIVERSE_FORMAT)) {
     throw new Error(
-      `Universe asset version ${directory.version} is missing the +u6 layout stamp.`,
+      `Universe asset version ${directory.version} is missing the ${UNIVERSE_FORMAT} layout stamp.`,
     );
   }
   strictEqual(jita.regionName, 'The Forge');
@@ -168,6 +169,7 @@ function buildReport(
   const gates = new Map(adjacency.adjacency);
   const walked = buildHubJumpIndex(id => gates.get(id) ?? []);
   const prepared = preparedHubLookup(adjacency.adjacency, adjacency.hubDistances ?? []);
+  if (!prepared) throw new Error('Hub distances do not match the gate graph.');
   for (const system of directory.systems) {
     deepStrictEqual(prepared(system.id), walked(system.id), `Hub distances for ${system.id}`);
   }

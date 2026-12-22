@@ -111,6 +111,14 @@ describe('universe asset client loaders', () => {
     expect(apiFetchMock).toHaveBeenCalledTimes(6);
   });
 
+  it('walks the gates when the published hub distances do not match the graph', async () => {
+    apiFetchMock.mockResolvedValueOnce({ ok: true, data: { version: 'v' } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'v', systems: SYSTEMS } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'v', adjacency: ADJACENCY, hubDistances: [9] } });
+    const assets = await (await freshModule()).loadUniverseAssets();
+    expect(assets.hubJumps(30000142)[0]).toEqual({ id: 30000142, name: 'Jita', jumps: 0 });
+  });
+
   it('refetches the manifest exactly once after a stale versioned asset', async () => {
     let manifestCalls = 0;
     apiFetchMock.mockImplementation(

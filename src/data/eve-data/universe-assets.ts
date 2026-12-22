@@ -64,8 +64,12 @@ export interface SystemDirectoryEntry {
   effect: WormholeEffect | null;
 }
 
+// Published URLs are immutable. Change whenever a stored Atlas payload changes,
+// including hub order. The golden check in universe-assets.db.test.ts fails until it does.
+export const UNIVERSE_FORMAT = '+u6';
+
 export function composeUniverseAssetVersion(sdeVersion: string, installedRelease: string | undefined): string {
-  return installedRelease ? `${sdeVersion}+${installedRelease}+u6` : `${sdeVersion}+u6`;
+  return (installedRelease ? `${sdeVersion}+${installedRelease}` : sdeVersion) + UNIVERSE_FORMAT;
 }
 
 export type AdjacencyEntry = [

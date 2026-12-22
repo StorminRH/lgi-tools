@@ -230,14 +230,11 @@ export async function buildBlueprintSearchIndex(database: AnyPgDb): Promise<Blue
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// These rows share the SDE publication transaction and never include user
-// choices, prices or owner data. Bump when the display projection changes.
-const FORMAT = '+p1';
-
+// Stored rows never include user choices, prices or owner data.
 export function readPreparedBlueprint(key: number, database?: AnyPgDb): Promise<BlueprintStructure | undefined>;
 export function readPreparedBlueprint(key: 'search', database?: AnyPgDb): Promise<BlueprintIndexEntry[] | undefined>;
 export async function readPreparedBlueprint(key: number | 'search', database: AnyPgDb = db) {
-  return await readPlannerAsset(database, key, FORMAT) as BlueprintStructure | BlueprintIndexEntry[] | undefined;
+  return await readPlannerAsset(database, key) as BlueprintStructure | BlueprintIndexEntry[] | undefined;
 }
 
 async function buildBatch(
@@ -256,10 +253,10 @@ async function buildBatch(
   }));
 }
 
-/** Called under the ingest lock, on temporary candidate tables or during
- * bootstrap. The search row marks a complete batch in this transaction. */
+/** Called under the ingest lock, on the installed release. The search row
+ * marks a complete batch in this transaction. */
 export async function prepareBlueprints(tx: AnyPgDb) {
-  const store = await beginPlannerAssets(tx, FORMAT);
+  const store = await beginPlannerAssets(tx);
   if (!store) return false;
 
   // Share the release's small lookup tables across every batch. Only the

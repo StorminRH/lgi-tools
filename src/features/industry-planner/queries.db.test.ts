@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { beforeAll, expect, test, vi } from 'vitest';
 import * as sde from '@/data/eve-data/queries';
 import {
@@ -13,6 +13,7 @@ import {
 import { prepareBlueprints } from './prepared-blueprints';
 import { SDE_CACHE_TAG, SDE_GENERATION, SDE_META_KEY_TREE_HASH } from '@/data/eve-data/constants';
 import { setSdeMetaValue } from '@/data/eve-data/meta';
+import { PLANNER_FORMAT } from '@/data/eve-data/planner-assets';
 import { INDUSTRY_INDICES_TAG } from '@/data/industry-indices/keys';
 import { adjustedPrices } from '@/data/industry-indices/schema';
 import type { TreeNode } from '@/data/eve-data/types';
@@ -342,4 +343,36 @@ test.skipIf(!harness.reachable)('prepares independent structures and search, and
     output.mockRestore();
     search.mockRestore();
   }
+});
+
+// Users keep the stored pages until the next CCP change, so display edits need
+// a new format. Covers every raw material bucket as well as the widget chain.
+test.skipIf(!harness.reachable)('requires a new format whenever a stored page changes', async () => {
+  const { db } = harness;
+  const rawGroups = [
+    'Ice Product', 'Harvestable Cloud', 'Ancient Salvage', 'Salvaged Materials', 'Named Components',
+    'Rogue Drone Components', 'Abyssal Materials', 'Unclassified',
+  ];
+  await db.insert(eveGroups).values(rawGroups.map((name, i) => group(5000 + i, 4, name)));
+  await db.insert(eveTypes).values([
+    type(1400, 105, 'Sampler Blueprint'), type(2400, 25, 'Sampler'),
+    ...rawGroups.map((name, i) => type(6000 + i, 5000 + i, name + ' sample')),
+  ]);
+  await db.insert(industryBlueprints).values({
+    blueprintTypeId: 1400, maxProductionLimit: 1,
+    activities: { manufacturing: { time: 90, products: [{ typeID: 2400, quantity: 1 }] } },
+  });
+  await db.insert(blueprintTrees).values({
+    blueprintTypeId: 1400, treeJson: rawGroups.map((_, i) => leaf(6000 + i, i + 1)), computedAt: new Date(),
+  });
+  await setSdeMetaValue(db, SDE_META_KEY_TREE_HASH, 'golden');
+  expect(await db.transaction(prepareBlueprints)).toBe(true);
+  const [stored] = await db.execute<{ hash: string }>(sql`
+    SELECT md5(string_agg(name || payload::text, ',' ORDER BY name COLLATE "C")) AS hash
+    FROM sde_universe_assets WHERE name LIKE 'planner:%'
+  `);
+  expect(
+    { format: PLANNER_FORMAT, hash: stored?.hash },
+    'Stored planner pages changed. Change PLANNER_FORMAT, then record the new format and hash here',
+  ).toEqual({ format: '+p1', hash: '536a073c975b91d41d6aa5e0987aec60' });
 });

@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import { SDE_GENERATION, SDE_META_KEY_VERSION } from './constants';
@@ -25,6 +26,7 @@ import {
   readAdjacencyGraph,
   readSystemDirectory,
   readWormholeCodex,
+  UNIVERSE_FORMAT,
 } from './universe-assets';
 
 vi.mock('next/cache', () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
@@ -290,6 +292,18 @@ describe.skipIf(!harness.reachable)('universe asset database reads', () => {
     await meta.setSdeMetaValue(db, 'sde_installed_release', '20261218T111834Z');
     expect(await db.transaction(ensureUniverseAssets)).toBe(true);
     expect((await getAdjacencyGraph()).version).toBe('3444265+20261218T111834Z+u6');
+  });
+
+  it('requires a new format whenever a stored payload changes', async () => {
+    await harness.db.transaction(prepareUniverseAssets);
+    const [stored] = await harness.db.execute<{ hash: string }>(sql`
+      SELECT md5(string_agg(name || (payload - 'version')::text, ',' ORDER BY name COLLATE "C")) AS hash
+      FROM sde_universe_assets
+    `);
+    expect(
+      { format: UNIVERSE_FORMAT, hash: stored?.hash },
+      'Stored Atlas data changed. Change UNIVERSE_FORMAT, then record the new format and hash here',
+    ).toEqual({ format: '+u6', hash: '8a72e68a86f5153494e42132c4fa23e1' });
   });
 
   it('refuses to prepare empty geography', async () => {

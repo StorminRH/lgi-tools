@@ -66,8 +66,9 @@ function lookup(depth: Depth) {
   };
 }
 
+/** Null when the list does not match the graph. The caller then walks the gates. */
 export function preparedHubLookup(adjacency: readonly AdjacencyEntry[], distances: readonly (number | null)[]) {
-  if (distances.length !== adjacency.length * TRADE_HUBS.length) throw new Error('Invalid hub distance count');
+  if (distances.length !== adjacency.length * TRADE_HUBS.length) return null;
   const offsets = new Map(adjacency.map(([id], index) => [id, index * TRADE_HUBS.length]));
   return lookup((id, hub) => {
     const offset = offsets.get(id);

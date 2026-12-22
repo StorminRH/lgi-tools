@@ -49,7 +49,7 @@ async function render(element: ReactNode): Promise<string> {
 }
 
 const operations: SdeOperations = {
-  holder: null,
+  holder: null, plannerPending: false,
   installed: '20261217T111834Z', build: '3857798', previous: 'zip',
   published: '20261218T113009Z', latest: '3857801',
   blocked: null, held: false, generation: '9', cachePending: false,
@@ -192,12 +192,13 @@ test('shows a blocked candidate check on the live recovery card', async () => {
 test('displays the stored hold, pending cache expiry and no rollback control after restoration', async () => {
   stubReads();
   const blocked = 'a'.repeat(64);
-  m.operations.mockResolvedValue({ ...operations, held: true, blocked, previous: null, cachePending: true, reason: null });
+  m.operations.mockResolvedValue({ ...operations, held: true, blocked, previous: null, cachePending: true, plannerPending: true, reason: null });
   const html = await page('expiry-pending');
   expect(html).toContain('The next scheduled run will expire caches automatically. Retry is optional.');
   expect(html).toContain('Rollback hold active');
   expect(html).toContain(blocked);
   expect(html).toContain('Expiry pending');
+  expect(html).toContain('Preparation pending');
   expect(html).toContain('Retry SDE check');
   expect(html).not.toContain('Roll back SDE');
   expect(await page('unknown-notice')).not.toContain('unknown-notice');

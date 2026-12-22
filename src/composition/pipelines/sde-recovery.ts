@@ -7,6 +7,7 @@ import type { PostgresJsDb } from '@/lib/db-types';
 import type { CronRunOutcome } from './cron-gate';
 import { drainSdeInvalidation } from './sde-invalidation';
 import { summarizeMarketPricesRowCount } from './sde-pipeline';
+import { ensurePlannerAssets } from './sde-publication';
 import { refreshSde, type RefreshResult } from './sde-refresh';
 
 function telemetry(attempt: SdeAttempt) {
@@ -74,10 +75,13 @@ export async function runSdeCheck(
   const previous = await readSdeAttempt(db);
   const now = Date.now();
   const plan = recoveryPlan(previous, now);
+  // Repair planner pages that an earlier run failed or never reached, even when
+  // no check is due. A complete set costs one small lookup.
+  const repaired = await ensurePlannerAssets(db);
   // A completed check can still have lost its after() acknowledgement.
   await drainSdeInvalidation(db);
   if (trigger === 'recovery' && !plan.due) {
-    return { outcome: 'skipped', workDone: false, body: { status: 'skipped' } };
+    return { outcome: 'skipped', workDone: repaired, body: { status: 'skipped' } };
   }
 
   const attempt: SdeAttempt = {

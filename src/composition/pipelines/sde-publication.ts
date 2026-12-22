@@ -15,7 +15,7 @@ import { ensureUniverseAssets, prepareUniverseAssets } from '@/data/eve-data/uni
 // Publication is sequential. Mark each boundary once using a monotonic clock.
 export function publicationTimings() {
   const phaseMs: SdePipelineSummary['phaseMs'] = {
-    download: 0, prepare: 0, validate: 0, assets: 0, retain: 0, replace: 0,
+    download: 0, prepare: 0, validate: 0, assets: 0, retain: 0, replace: 0, planner: 0,
   };
   let start = performance.now();
   return {
@@ -43,7 +43,6 @@ async function validateCandidate(
   await validateSde(tx);
   timer.finish('validate');
   await prepareUniverseAssets(tx);
-  await prepareBlueprints(tx);
   timer.finish('assets');
   // Explicitly put pg_temp last. Omitting it implicitly searches it FIRST.
   await tx.execute(sql`SET LOCAL search_path TO ${live}, pg_temp`);
@@ -89,14 +88,31 @@ export async function restoreCandidate(tx: AnyPgDb) {
   return timer.phaseMs;
 }
 
-/** Deployment already owns sdeIngest. Keep the active release, its timestamp
- * and the retained rollback copy intact when only a projection changes. */
-export function ensureSdeAssets(db: PostgresJsDb) {
+function refreshAssets(db: PostgresJsDb, prepare: (tx: AnyPgDb) => Promise<boolean>) {
   return db.transaction(async tx => {
     await configureSdePublication(tx);
-    const universe = await ensureUniverseAssets(tx);
-    const planner = await prepareBlueprints(tx);
-    if (universe || planner) await bumpSdeGeneration(tx);
-    return { universe, planner };
+    const changed = await prepare(tx);
+    if (changed) await bumpSdeGeneration(tx);
+    return changed;
   });
+}
+
+/** Runs under sdeIngest, after a publication or rollback has committed. The
+ * planner can always build a page from the installed release, so a failure here
+ * never fails the caller. The next scheduled run tries again. */
+export async function ensurePlannerAssets(db: PostgresJsDb): Promise<boolean> {
+  try {
+    return await refreshAssets(db, prepareBlueprints);
+  } catch (error) {
+    // Drizzle's own message repeats the statement and every payload in it.
+    console.error('[sde] planner preparation failed', error instanceof Error ? error.cause ?? error : error);
+    return false;
+  }
+}
+
+/** Deployment already owns sdeIngest. Keep the active release, its timestamp
+ * and the retained rollback copy intact when only a projection changes. */
+export async function ensureSdeAssets(db: PostgresJsDb) {
+  const universe = await refreshAssets(db, ensureUniverseAssets);
+  return { universe, planner: await ensurePlannerAssets(db) };
 }

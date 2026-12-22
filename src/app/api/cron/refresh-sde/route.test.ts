@@ -30,6 +30,11 @@ vi.mock('@/composition/pipelines/sde-refresh', () => ({
   refreshSde: (...args: unknown[]) => refreshSdeMock(...args),
 }));
 
+const ensurePlannerMock = vi.fn();
+vi.mock('@/composition/pipelines/sde-publication', () => ({
+  ensurePlannerAssets: () => ensurePlannerMock(),
+}));
+
 vi.mock('@/composition/pipelines/sde-pipeline', () => ({
   summarizeMarketPricesRowCount: (...args: unknown[]) =>
     summarizeMarketPricesRowCountMock(...args),
@@ -73,7 +78,7 @@ const PIPELINE_SUMMARY = {
   resolve: { blueprintsResolved: 4000, skipped: false, durationMs: 60000 },
   seed: { tracked: 5500, missing: 0, inserted: 0 },
   stationNames: { resolved: 34 },
-  phaseMs: { download: 8000, prepare: 83000, validate: 2500, assets: 4500, retain: 11000, replace: 18000 },
+  phaseMs: { download: 8000, prepare: 83000, validate: 2500, assets: 4500, retain: 11000, replace: 18000, planner: 11000 },
   durationMs: 120000,
 };
 
@@ -94,6 +99,7 @@ describe('/api/cron/refresh-sde', () => {
     vi.resetModules();
     attempt = null;
     refreshSdeMock.mockReset();
+    ensurePlannerMock.mockReset().mockResolvedValue(false);
     summarizeMarketPricesRowCountMock.mockReset();
     logUsageEventMock.mockReset();
     revalidateTagMock.mockReset();
@@ -157,7 +163,11 @@ describe('/api/cron/refresh-sde', () => {
   });
 
   it.each(['remote-unreachable', 'held', 'up-to-date'])('recovers an interrupted invalidation before %s', async status => {
-    readGenerations.mockResolvedValueOnce({ generation: '2' });
+    ensurePlannerMock.mockImplementationOnce(async () => {
+      // Repaired pages advance the generation, so expiry must read it afterwards.
+      readGenerations.mockResolvedValueOnce({ generation: '2' });
+      return true;
+    });
     refreshSdeMock.mockResolvedValue({ ...CURRENT, status });
     await run();
     expect(reservedTag).toHaveBeenCalledBefore(readGenerations);

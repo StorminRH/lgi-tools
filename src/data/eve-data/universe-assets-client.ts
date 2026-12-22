@@ -65,9 +65,8 @@ async function fetchUniverseAssets(
   if (systemsResult.data.version !== version || adjacencyResult.data.version !== version) return null;
   const { adjacency, hubDistances } = adjacencyResult.data;
   const neighboursById = new Map(adjacency);
-  const hubJumpsOf = hubDistances
-    ? preparedHubLookup(adjacency, hubDistances)
-    : buildHubJumpIndex(id => neighboursById.get(id) ?? []);
+  const hubJumpsOf = preparedHubLookup(adjacency, hubDistances ?? [])
+    ?? buildHubJumpIndex(id => neighboursById.get(id) ?? []);
   return {
     version,
     systemInfo(id) {

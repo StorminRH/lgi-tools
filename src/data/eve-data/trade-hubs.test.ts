@@ -33,10 +33,10 @@ test('published distances match graph walks for ties, isolated systems and disco
   const graph = new Map(adjacency);
   const expected = buildHubJumpIndex(id => graph.get(id) ?? []);
   const distances = prepareHubDistances(adjacency);
-  const actual = preparedHubLookup(adjacency, distances);
+  const actual = preparedHubLookup(adjacency, distances)!;
   for (const id of [...graph.keys(), 30002510, 31000001]) expect(actual(id)).toEqual(expected(id));
   expect(actual(1)).toBe(actual(1));
-  expect(() => preparedHubLookup(adjacency, distances.slice(1))).toThrow('Invalid hub distance count');
+  expect(preparedHubLookup(adjacency, distances.slice(1))).toBeNull();
 });
 
 test('accepts both graph layouts and rejects malformed tuples, edges and distances', () => {

@@ -1,13 +1,14 @@
 import { sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
+import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import type { AnyPgDb } from '@/lib/db-types';
 import {
   SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
   SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_PREVIOUS_RELEASE,
 } from '@/data/eve-data/constants';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
-import { ensureSdeAssets, prepareCandidate, restoreCandidate } from './sde-publication';
+import { ensurePlannerAssets, ensureSdeAssets, prepareCandidate, restoreCandidate } from './sde-publication';
 import { recordSdeState } from '@/data/eve-data/sde-state';
 import { SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
 import { validateSde } from '@/data/eve-data/sde-validation';
@@ -119,7 +120,7 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
     await db.execute(sql`INSERT INTO market_history VALUES (42, '2026-01-01', 50, 60, 40, 100, 5)`);
   });
 
-  it('commits a format upgrade once and keeps the prior assets if either builder fails', async () => {
+  it('commits each format upgrade once and keeps prior pages if the planner builder fails', async () => {
     const { db } = harness;
     const previous = await snapshot(db);
     vi.mocked(ensureUniverseAssets).mockImplementation(async tx => {
@@ -127,18 +128,39 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
       return true;
     });
     vi.mocked(prepareBlueprints).mockRejectedValueOnce(new Error('interrupted'));
-    await expect(ensureSdeAssets(db)).rejects.toThrow('interrupted');
-    expect(await snapshot(db)).toEqual(previous);
-    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBeNull();
+    const error = silenceConsolePrefixes('error', ['[sde] planner preparation failed']);
+    await expect(ensureSdeAssets(db)).resolves.toEqual({ universe: true, planner: false });
+    error.mockRestore();
+    expect(await snapshot(db)).toEqual({ ...previous, version: 'upgraded' });
+    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');
 
     vi.mocked(prepareBlueprints).mockResolvedValue(false);
-    await expect(ensureSdeAssets(db)).resolves.toEqual({ universe: true, planner: false });
-    expect(await snapshot(db)).toEqual({ ...previous, version: 'upgraded' });
+    vi.mocked(ensureUniverseAssets).mockRejectedValueOnce(new Error('geography'));
+    await expect(ensureSdeAssets(db)).rejects.toThrow('geography');
     vi.mocked(ensureUniverseAssets).mockResolvedValue(false);
     await expect(ensureSdeAssets(db)).resolves.toEqual({ universe: false, planner: false });
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');
     vi.mocked(prepareBlueprints).mockResolvedValueOnce(true);
     await expect(ensureSdeAssets(db)).resolves.toEqual({ universe: false, planner: true });
+    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('2');
+  });
+
+  it('removes the replaced release pages and rolls back partial pages when preparation fails', async () => {
+    const { db } = harness;
+    const error = silenceConsolePrefixes('error', ['[sde] planner preparation failed']);
+    vi.mocked(prepareBlueprints).mockImplementationOnce(async tx => {
+      await tx.execute(sql`INSERT INTO sde_universe_assets VALUES ('planner:42', 'partial', '{}'::jsonb)`);
+      throw new Error('interrupted');
+    });
+    await db.transaction(install);
+    expect(await ensurePlannerAssets(db)).toBe(false);
+    error.mockRestore();
+    expect(await snapshot(db)).toMatchObject({ name: second, version: second, planner: null });
+    expect(await db.execute(sql`SELECT FROM sde_universe_assets WHERE name LIKE 'planner:%'`)).toHaveLength(0);
+    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');
+
+    expect(await ensurePlannerAssets(db)).toBe(true);
+    expect(await snapshot(db)).toMatchObject({ planner: second });
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('2');
   });
 
@@ -191,13 +213,13 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
       expect(await snapshot(reader)).toEqual(original);
     }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
     expect(await snapshot(db)).toMatchObject({
-      name: second, version: second, planner: second, tree_json: [second], total_quantity: '9', station: 'Known station', average: 50,
+      name: second, version: second, planner: null, tree_json: [second], total_quantity: '9', station: 'Known station', average: 50,
     });
 
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');
     expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBe(first);
     await db.transaction(restoreCandidate);
-    expect(await snapshot(db)).toEqual(original);
+    expect(await snapshot(db)).toEqual({ ...original, planner: null });
     expect(await getSdeMetaValue(db, SDE_BLOCKED_FINGERPRINT)).toBe(fingerprint(second));
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('2');
     expect(await db.execute(sql`SELECT FROM sde_rollback_data`)).toHaveLength(0);

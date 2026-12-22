@@ -100,6 +100,12 @@ export function SdeRecovery({ state, outcome }: { state: SdeOperations; outcome?
           value={state.cachePending ? 'Expiry pending' : 'Current'}
           valueTone={state.cachePending ? 'orange' : 'default'}
         />
+        <ReadoutRow
+          label="Planner pages"
+          note={state.plannerPending ? 'Pages still work, but load slower. The next scheduled run retries.' : undefined}
+          value={state.plannerPending ? 'Preparation pending' : 'Prepared'}
+          valueTone={state.plannerPending ? 'orange' : 'default'}
+        />
       </ReadoutList>
       <SdeActions state={state} />
     </>
