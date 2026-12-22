@@ -12,6 +12,7 @@ import {
 } from '@/data/eve-data/constants';
 import {
   getBlueprintActivities,
+  indexBlueprintActivities,
   getBlueprintOutput,
   getBlueprintSearchRows,
   getBlueprintTree,
@@ -62,7 +63,7 @@ function bucketRawCategories(
 
 async function nodeTimeSkillsFor(
   database: AnyPgDb,
-  activitySets: Awaited<ReturnType<typeof getBlueprintActivities>>,
+  activitySets: ReturnType<typeof indexBlueprintActivities>,
 ): Promise<BlueprintStructure['nodeTimeSkills']> {
   const requiredByBlueprint = new Map<number, { typeId: number; level: number }[]>();
   const skillIds = new Set<number>();
@@ -97,23 +98,27 @@ async function nodeTimeSkillsFor(
 
 type Recipe = { blueprintId: number; chosen: BlueprintOutput; tree: TreeNode[] };
 
-async function loadBatch(database: AnyPgDb, recipes: Recipe[]) {
-  const labelIds = dedupe(recipes.flatMap(({ chosen, tree }) => collectTreeTypeIds(tree, [chosen.productTypeId])));
-  const ids = dedupe(recipes.flatMap(({ tree, blueprintId }) => collectBlueprintTypeIds(tree, blueprintId)));
-  const [labels, facts, targetFilters] = await Promise.all([
-    getTypeLabels(labelIds, database),
-    getBlueprintActivities(ids, database),
+async function plannerContext(database: AnyPgDb, facts: ReturnType<typeof indexBlueprintActivities>) {
+  const [targetFilters, skills] = await Promise.all([
     readIndustryTargetFilters(database),
+    nodeTimeSkillsFor(database, facts),
   ]);
-  const skills = await nodeTimeSkillsFor(database, facts);
-  return { labels, facts, targetFilters, skills };
+  return { facts, targetFilters, skills };
+}
+
+type PlannerContext = Awaited<ReturnType<typeof plannerContext>>;
+
+function recipeLabels(database: AnyPgDb, recipes: Recipe[]) {
+  const ids = recipes.flatMap(({ chosen, tree }) => collectTreeTypeIds(tree, [chosen.productTypeId]));
+  return getTypeLabels(dedupe(ids), database);
 }
 
 // Only project this recipe's IDs. Adjacent recipes in the batch must never
 // contribute a label, skill or activity to another blueprint.
 function assembleStructure(
   { blueprintId, chosen, tree }: Recipe,
-  { labels, facts, targetFilters, skills }: Awaited<ReturnType<typeof loadBatch>>,
+  labels: Map<number, TypeLabel>,
+  { facts, targetFilters, skills }: PlannerContext,
 ): BlueprintStructure {
   const rawTypeIds = collectRawTypeIds(tree);
   const activityByBlueprint = new Map<number, number>();
@@ -195,7 +200,12 @@ export async function buildBlueprintStructure(database: AnyPgDb, blueprintId: nu
   if (!chosen) return null;
   const tree = (await getBlueprintTree(blueprintId, database))?.treeJson ?? [];
   const recipe = { blueprintId, chosen, tree };
-  return assembleStructure(recipe, await loadBatch(database, [recipe]));
+  const [labels, context] = await Promise.all([
+    recipeLabels(database, [recipe]),
+    getBlueprintActivities(collectBlueprintTypeIds(tree, blueprintId), database)
+      .then(facts => plannerContext(database, facts)),
+  ]);
+  return assembleStructure(recipe, labels, context);
 }
 
 export async function buildBlueprintSearchIndex(database: AnyPgDb): Promise<BlueprintIndexEntry[]> {
@@ -246,16 +256,17 @@ async function storeBatch(
   tx: AnyPgDb,
   version: string,
   inputs: Omit<Recipe, 'tree'>[],
+  context: PlannerContext,
 ) {
   const trees = await tx.select({ id: blueprintTrees.blueprintTypeId, tree: blueprintTrees.treeJson })
     .from(blueprintTrees).where(inArray(blueprintTrees.blueprintTypeId, inputs.map(input => input.blueprintId)));
   const byId = new Map(trees.map(row => [row.id, row.tree]));
   const recipes = inputs.map(input => ({ ...input, tree: byId.get(input.blueprintId) ?? [] }));
-  const batch = await loadBatch(tx, recipes);
+  const labels = await recipeLabels(tx, recipes);
   await tx.insert(sdeUniverseAssets).values(recipes.map(recipe => ({
     name: PREFIX + recipe.blueprintId,
     version,
-    payload: assembleStructure(recipe, batch),
+    payload: assembleStructure(recipe, labels, context),
   })));
 }
 
@@ -269,12 +280,16 @@ export async function prepareBlueprints(tx: AnyPgDb) {
     .from(sdeUniverseAssets).where(eq(sdeUniverseAssets.name, SEARCH));
   if (existing?.version === version) return false;
 
-  const inputs = (await readResolverInputs(tx)).flatMap(row => {
+  // Share the release's small lookup tables across every batch. Only the
+  // large trees, labels and assembled structures need a bounded lifetime.
+  const rows = await readResolverInputs(tx);
+  const context = await plannerContext(tx, indexBlueprintActivities(rows));
+  const inputs = rows.flatMap(row => {
     const chosen = row.published && pickBlueprintOutput(row.activities);
     return chosen ? [{ blueprintId: row.blueprintTypeId, chosen }] : [];
   });
   await tx.delete(sdeUniverseAssets).where(like(sdeUniverseAssets.name, PREFIX + '%'));
-  for (const batch of chunk(inputs, 100)) await storeBatch(tx, version, batch);
+  for (const batch of chunk(inputs, 100)) await storeBatch(tx, version, batch, context);
   const payload = await buildBlueprintSearchIndex(tx);
   await tx.insert(sdeUniverseAssets).values({ name: SEARCH, version, payload });
   return true;

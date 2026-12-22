@@ -52,7 +52,7 @@ import {
   parseBlueprintActivities,
   type BlueprintActivitySet,
 } from './activities';
-import type { AttrMap, EveType, TreeNode } from './types';
+import type { AttrMap, BlueprintActivities, EveType, TreeNode } from './types';
 import type { AnyPgDb } from '@/lib/db-types';
 
 // Keep the generation probes and all dependent SELECTs uncached inside the
@@ -185,25 +185,29 @@ export async function getBlueprintTree(
   return row ?? null;
 }
 
-export async function getBlueprintActivities(blueprintTypeIds: number[], database: AnyPgDb = db) {
+export function indexBlueprintActivities(rows: readonly { blueprintTypeId: number; activities: BlueprintActivities }[]) {
   const out = new Map<number, {
     activities: BlueprintActivitySet;
     producing: number | null;
     seconds: number | null;
   }>();
-  if (!blueprintTypeIds.length) return out;
-  const rows = await database.select({
-    id: industryBlueprints.blueprintTypeId,
-    activities: industryBlueprints.activities,
-  }).from(industryBlueprints).where(inArray(industryBlueprints.blueprintTypeId, blueprintTypeIds));
-  for (const { id, activities } of rows) {
-    out.set(id, {
+  for (const { blueprintTypeId, activities } of rows) {
+    out.set(blueprintTypeId, {
       activities: parseBlueprintActivities(activities),
       producing: pickProducingActivityId(activities),
       seconds: pickBuildTimeSeconds(activities),
     });
   }
   return out;
+}
+
+export async function getBlueprintActivities(blueprintTypeIds: number[], database: AnyPgDb = db) {
+  if (!blueprintTypeIds.length) return indexBlueprintActivities([]);
+  const rows = await database.select({
+    blueprintTypeId: industryBlueprints.blueprintTypeId,
+    activities: industryBlueprints.activities,
+  }).from(industryBlueprints).where(inArray(industryBlueprints.blueprintTypeId, blueprintTypeIds));
+  return indexBlueprintActivities(rows);
 }
 
 export async function listTrackedTypeIds(db: AnyPgDb): Promise<number[]> {
