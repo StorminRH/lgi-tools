@@ -1,7 +1,8 @@
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { expect, it } from 'vitest';
 import { ExpiredSdeRelease } from './http-download';
-import { SdeUnavailable } from './http-manifest';
+import { SdeContractError } from './sde-contract-error';
+import { parseSdeManifest, SdeUnavailable } from './http-manifest';
 import { classifySdeFailure, InvalidSdeCandidate } from './sde-failure';
 
 const sensitive = 'sensitive SQL, parameters, URL or payload';
@@ -54,9 +55,9 @@ it.each([
   new TypeError(sensitive),
   sensitive,
   null,
-])('leaves schema, validation and unexpected failures for operator inspection', error => {
+])('retries unknown failures without persisting their details', error => {
   expect(classifySdeFailure(error)).toEqual({
-    retryable: false, reason: 'SDE data validation or application failure',
+    retryable: true, reason: 'Unexpected SDE failure',
   });
 });
 
@@ -64,4 +65,11 @@ it('preserves safe validation diagnostics and excludes nested driver details', (
   const check = 'manufacturing calculation for blueprint 300 (seed replay)';
   const failure = new InvalidSdeCandidate(check, { cause: new Error(sensitive) });
   expect(classifySdeFailure(failure)).toEqual({ retryable: false, reason: 'Invalid SDE candidate: ' + check });
+});
+
+it('blocks only typed contract errors and keeps remote fields out of the reason', () => {
+  expect(() => parseSdeManifest({ release: sensitive })).toThrow(SdeContractError);
+  expect(classifySdeFailure(new Error(sensitive, { cause: new SdeContractError(sensitive) }))).toEqual({
+    retryable: false, reason: 'CCP SDE manifest or row failed schema validation',
+  });
 });

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION } from '@/data/eve-data/constants';
 import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
 import { parseSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-data/http-manifest';
+import { InvalidSdeCandidate } from '@/data/eve-data/sde-failure';
 import { readSdeAttempt, saveSdeAttempt } from '@/data/eve-data/sde-operations';
 import { eveDataMeta } from '@/data/eve-data/schema';
 import { decide, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
@@ -155,6 +156,24 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     vi.setSystemTime('2026-12-20T13:15:00Z');
     expect((await runSdeCheck(db, 'recovery')).outcome).toBe('skipped');
     expect(mocks.getSdeManifest).toHaveBeenCalledTimes(3);
+  });
+
+  it('retries an unknown error, then stops on a failed candidate check', async () => {
+    const db = harness.db as PostgresJsDb;
+    await seedInstalled();
+    mocks.getSdeManifest.mockRejectedValueOnce(new Error('private detail')).mockResolvedValue(changed);
+    vi.setSystemTime('2026-12-20T11:30:00Z');
+    expect((await runSdeCheck(db, 'primary')).telemetry).toMatchObject({
+      result: 'retryable', reason: 'Unexpected SDE failure', retryState: 'Retry pending',
+    });
+    mocks.validate.mockRejectedValueOnce(new InvalidSdeCandidate('gate pairs'));
+    vi.setSystemTime('2026-12-20T12:05:00Z');
+    expect((await runSdeCheck(db, 'recovery')).telemetry).toMatchObject({
+      result: 'blocked', retryState: 'Needs attention', attempts: 2,
+    });
+    vi.setSystemTime('2026-12-20T12:35:00Z');
+    expect((await runSdeCheck(db, 'recovery')).outcome).toBe('skipped');
+    expect((await readSdeState(db)).installed).toBe(initial.release);
   });
 
   it('reports all publication phases and skips download and retention during restore', async () => {

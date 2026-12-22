@@ -1,5 +1,6 @@
 import { errorChainSome, isTimeoutError } from '@/lib/error-chain';
 import { isNeonColdStartError } from '@/lib/neon-cold-start-retry';
+import { SdeContractError } from './sde-contract-error';
 import { asRecord } from './coerce';
 import { ExpiredSdeRelease, IncompleteSdeTransfer } from './http-download';
 import { SdeUnavailable } from './http-manifest';
@@ -37,7 +38,13 @@ export class InvalidSdeCandidate extends Error {
 /** Only safe summaries reach persisted state. Driver messages can include SQL,
  * parameters and connection details, even when nested below a generic error. */
 export function classifySdeFailure(error: unknown): { retryable: boolean; reason: string } {
-  if (error instanceof InvalidSdeCandidate) return { retryable: false, reason: error.message };
+  let permanent: string | undefined;
+  errorChainSome(error, node => {
+    if (node instanceof InvalidSdeCandidate) permanent = node.message;
+    if (node instanceof SdeContractError) permanent = 'CCP SDE manifest or row failed schema validation';
+    return permanent !== undefined;
+  });
+  if (permanent) return { retryable: false, reason: permanent };
   if (isTimeoutError(error)) return { retryable: true, reason: 'SDE operation timed out' };
   if (errorChainSome(error, node => node instanceof SdeUnavailable)) {
     return { retryable: true, reason: 'CCP SDE manifest unavailable' };
@@ -51,5 +58,5 @@ export function classifySdeFailure(error: unknown): { retryable: boolean; reason
   if (isNeonColdStartError(error) || errorChainSome(error, transientConnection)) {
     return { retryable: true, reason: 'Temporary database or connection failure' };
   }
-  return { retryable: false, reason: 'SDE data validation or application failure' };
+  return { retryable: true, reason: 'Unexpected SDE failure' };
 }

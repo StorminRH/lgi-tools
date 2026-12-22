@@ -168,6 +168,15 @@ test('shows live SDE state and submits the generation and exact rollback target'
   ]);
 });
 
+test('shows a blocked candidate check on the live recovery card', async () => {
+  stubReads();
+  const reason = 'Invalid SDE candidate: gate pairs';
+  m.operations.mockResolvedValue({ ...operations, retryState: 'Needs attention', reason, stage: 'publish' });
+  const html = await page();
+  expect(html).toContain('Needs attention');
+  expect(html).toContain(reason);
+});
+
 test('displays the stored hold, pending cache expiry and no rollback control after restoration', async () => {
   stubReads();
   const blocked = 'a'.repeat(64);

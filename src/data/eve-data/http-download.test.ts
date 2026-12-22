@@ -98,6 +98,15 @@ it.each([404, 410])('signals an expired release on HTTP %i', async status => {
 });
 
 it.each([
+  ['missing field', () => new Response('{"categoryID":1}')],
+] as const)('requires inspection of %s', async (_, makeResponse) => {
+  mockTables(makeResponse);
+  const download = downloadHttpTables(manifest, paths);
+  await expect(download).rejects.toThrow(`SDE ${release} categories:`);
+  await expect(download.catch(classifySdeFailure)).resolves.toMatchObject({ retryable: false });
+});
+
+it.each([
   ['cross-origin redirect', () => blobResponse('categories', 'https://example.org/blob')],
   ['insecure redirect', () => blobResponse('categories', 'http://sde.evetech.net/blob')],
   ['unversioned redirect', () => {
@@ -109,16 +118,7 @@ it.each([
   ['different version', () => new Response(fixture('categories'), { headers: { ETag: '"old"' } })],
   ['invalid UTF-8', () => new Response(Uint8Array.of(0xc3))],
   ['access denied', () => new Response(null, { status: 403 })],
-  ['missing field', () => new Response('{"categoryID":1}')],
   ['duplicate key', () => new Response([fixture('categories'), fixture('categories')].join('\n'))],
-] as const)('requires inspection of %s', async (_, makeResponse) => {
-  mockTables(makeResponse);
-  const download = downloadHttpTables(manifest, paths);
-  await expect(download).rejects.toThrow(`SDE ${release} categories:`);
-  await expect(download.catch(classifySdeFailure)).resolves.toMatchObject({ retryable: false });
-});
-
-it.each([
   ['partial response', () => new Response(fixture('categories'), { status: 206 })],
   ['service outage', () => new Response(null, { status: 503 })],
   ['missing body', () => new Response(null)],

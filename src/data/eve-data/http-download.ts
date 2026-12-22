@@ -62,8 +62,7 @@ async function* normalizedChunks(name: SdeJsonlName, chunks: AsyncIterable<Uint8
   if (!keys.size) throw new IncompleteSdeTransfer('Empty SDE table');
 }
 
-// Wrap only the network source. Normalization failures and local file errors
-// must remain visible as operator issues, even when the pipeline aborts.
+// Preserve schema errors from normalization when the pipeline aborts.
 async function* tableBytes(body: ReadableStream<Uint8Array>, signal: AbortSignal) {
   try {
     yield* Readable.fromWeb(body as unknown as NodeReadableStream<Uint8Array>, { signal });

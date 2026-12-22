@@ -5,6 +5,7 @@ import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { z } from 'zod';
 import { OUTBOUND_USER_AGENT } from '@/config/user-agent';
 import { fetchWithTimeout, OUTBOUND_FETCH_TIMEOUT_MS } from '@/lib/fetch-with-timeout';
+import { SdeContractError } from './sde-contract-error';
 import { SDE_JSONL_NAMES, type SdeJsonlName } from './sde-tables';
 
 // Bump when unchanged CCP input should produce different stored rows.
@@ -30,14 +31,16 @@ export interface SdeManifest {
 /** The importer format and required table versions identify the data. Neither release
  * timestamps nor build numbers are unique identifiers for that content. */
 export function parseSdeManifest(input: unknown): SdeManifest {
-  const { release, buildNumber, tables: entries } = releaseSchema.parse(input);
+  const manifest = releaseSchema.safeParse(input);
+  if (!manifest.success) throw new SdeContractError('Invalid SDE release manifest');
+  const { release, buildNumber, tables: entries } = manifest.data;
   const tables = {} as SdeManifest['tables'];
   const versions = [...SDE_JSONL_NAMES].sort().map(name => {
     const parsed = tableSchema.safeParse(entries[name]);
-    if (!parsed.success) throw new Error(`Missing or invalid SDE table: ${name}`);
+    if (!parsed.success) throw new SdeContractError(`Missing or invalid SDE table: ${name}`);
     const { version, jsonl: { url } } = parsed.data;
     if (url !== `${ROOT}${release}/${name}.jsonl`) {
-      throw new Error(`Unexpected URL for SDE ${release} table ${name}`);
+      throw new SdeContractError(`Unexpected URL for SDE ${release} table ${name}`);
     }
     tables[name] = { version, url };
     return [name, version];

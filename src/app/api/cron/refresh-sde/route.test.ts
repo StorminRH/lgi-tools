@@ -205,9 +205,10 @@ describe('/api/cron/refresh-sde', () => {
   });
 
   it('leaves data cached after an import failure and releases the lock', async () => {
+    const { InvalidSdeCandidate } = await import('@/data/eve-data/sde-failure');
     refreshSdeMock.mockImplementation(async (_db, { onPublishedChange }) => {
       onPublishedChange();
-      throw new Error('Incomplete SDE');
+      throw new InvalidSdeCandidate('Incomplete SDE');
     });
     expect((await run()).status).toBe(500);
     expect(attempt).toMatchObject({ result: 'blocked', trigger: 'primary' });
