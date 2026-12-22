@@ -196,14 +196,15 @@ describe('corp structure reads', () => {
     expect(mocks.refreshDue).toHaveBeenCalledOnce();
   });
 
-  it('draws a page render\'s first copy after a real request with the same rows and schedules nothing', async () => {
+  it('draws a page render\'s first copy without re-entering request APIs or scheduling refresh', async () => {
     viewWithThreeCorps();
     mocks.refreshDue.mockResolvedValue(true);
 
     const firstDraw = await getCorpStructuresFirstDraw('user-1');
 
     expect(firstDraw.refreshing).toBe(false);
-    expect(mocks.connection.mock.invocationCallOrder[0]).toBeLessThan(mocks.readCorpViewer.mock.invocationCallOrder[0]!);
+    expect(mocks.connection).not.toHaveBeenCalled();
+    expect(mocks.readCorpViewer).toHaveBeenCalledWith('user-1');
     expect(mocks.resolveCorpViewer).not.toHaveBeenCalled();
     expect(mocks.after).not.toHaveBeenCalled();
     expect(mocks.refreshDue).not.toHaveBeenCalled();
