@@ -379,17 +379,20 @@ function useMarketRefresh(
     onBatch,
   });
   useLoadingToast(refreshing);
-  const mergeHistory = useCallback((items: Iterable<MarketHistoryInputs>) => {
-    setMarketHistory((prev) => {
+  // The streamed snapshot can land after the refresh. Live entries win
+  // in either order, even when both include the same last market day.
+  const seedHistory = useCallback((items: MarketHistoryInputs[]) => {
+    setMarketHistory(prev => {
+      const missing = items.filter(item => !prev.has(item.typeId));
+      if (missing.length === 0) return prev;
       const next = new Map(prev);
-      for (const i of items) next.set(i.typeId, i);
+      for (const item of missing) next.set(item.typeId, item);
       return next;
     });
   }, []);
-  const onHistoryResult = useCallback(
-    (map: Map<number, MarketHistoryInputs>) => mergeHistory(map.values()),
-    [mergeHistory],
-  );
+  const onHistoryResult = useCallback((map: Map<number, MarketHistoryInputs>) => {
+    setMarketHistory(prev => new Map([...prev, ...map]));
+  }, []);
   useRefreshHistoryOnView([structure.product.typeId], {
     enabled: seeded,
     onResult: onHistoryResult,
@@ -406,7 +409,7 @@ function useMarketRefresh(
       ),
     [structure, runs, marketHistory, pricing],
   );
-  return { marketHistory, marketScore, mergeHistory, refreshing };
+  return { marketHistory, marketScore, seedHistory, refreshing };
 }
 
 function usePlannerLedger(
@@ -646,7 +649,7 @@ export function PricingProvider({
         <PromiseSeeder promise={pricingPromise} onSeed={clock.seed} />
       </Suspense>
       <Suspense fallback={null}>
-        <PromiseSeeder promise={historyPromise} onSeed={market.mergeHistory} />
+        <PromiseSeeder promise={historyPromise} onSeed={market.seedHistory} />
       </Suspense>
       <Suspense fallback={null}>
         <PromiseSeeder promise={adjustedPricesPromise} onSeed={clock.seedAdjustedPrices} />
