@@ -50,7 +50,7 @@ Open **Admin → Health → SDE recovery** at `/admin/health#sde`. The card read
 
 1. **Retry SDE check** runs the ordinary manifest and completeness decision now. It respects rollback holds. An unchanged, complete release requires no download.
 2. **Roll back SDE** requires confirmation and consumes the single retained copy. Both actions check the admin session, request origin and displayed generation. Rollback also verifies the retained identity under lock. If another writer changed the installation, review the refreshed card before trying again.
-3. A failed restore is never automatically repeated. If a restore succeeded but expiry is pending, retry the check or use the authenticated cache-only POST. Confirm the generation matches before testing fresh navigation.
+3. A failed restore is never automatically repeated. If a restore succeeded but expiry is pending, the next scheduled run will expire caches automatically. Retry is optional and respects the hold. Confirm the generation matches before testing fresh navigation.
 
 Both admin actions and all scheduled checks use the same 300-second route budget. Never send the cron secret to a browser. For code rollback, revert the PR 4 schedule and handlers together. PR 3 ignores the attempt metadata and retains its existing daily job, hold and CLI recovery. No new migration is required.
 
@@ -107,7 +107,7 @@ The command takes the existing advisory lock. It reconstructs the retained rows 
 
 **Manual cache expiry.** Set `SDE_DEPLOYMENT_URL` to the origin that serves this database and configure its matching `CRON_SECRET`. Supported origins are `https://lgi.tools`, `https://staging.lgi.tools` and HTTP or HTTPS loopback origins. Protected staging can also use `VERCEL_AUTOMATION_BYPASS_SECRET`. The CLI releases the lock and sends an authenticated `POST /api/cron/refresh-sde` after a publication or rollback. The POST only handles cache expiry under the same lock. It never checks CCP or replaces the selected data.
 
-The CLI reports `Expired.` only after the publishing database confirms the same generation. If configuration is missing, the route is busy or confirmation times out, the publication stands. Follow the pending reminder to retry the authenticated POST, or let the next scheduled GET process it. GET also evaluates the latest release and can supersede ZIP recovery.
+The CLI reports `Expired.` only after the publishing database confirms the same generation. If configuration is missing, the route is busy or confirmation times out, the publication stands. The next scheduled GET handles pending expiry automatically. The authenticated POST is optional. GET also evaluates the latest release and can supersede ZIP recovery.
 
 The scheduled route compares `sde_generation` with `sde_invalidated_generation` under the lock before contacting CCP and again after publication. When they differ it expires the SDE tag and acknowledges only the observed generation after the response. Failure before acknowledgment leaves expiry retryable. An old response cannot acknowledge a newer publication or overwrite its acknowledgment. Check that the two values match, then verify the status panel, Atlas manifest and a fresh Sites navigation. Next does not provide a durable acknowledgment from every serving instance. Already open tabs may need a fresh navigation.
 

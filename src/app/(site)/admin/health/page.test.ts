@@ -194,7 +194,7 @@ test('displays the stored hold, pending cache expiry and no rollback control aft
   const blocked = 'a'.repeat(64);
   m.operations.mockResolvedValue({ ...operations, held: true, blocked, previous: null, cachePending: true, reason: null });
   const html = await page('expiry-pending');
-  expect(html).toContain('Retry the SDE check to expire caches without another rollback.');
+  expect(html).toContain('The next scheduled run will expire caches automatically. Retry is optional.');
   expect(html).toContain('Rollback hold active');
   expect(html).toContain(blocked);
   expect(html).toContain('Expiry pending');

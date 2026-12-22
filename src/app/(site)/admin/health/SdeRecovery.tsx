@@ -12,7 +12,7 @@ const NOTICES = {
   stale: 'The installation changed. Review the current releases before trying again.',
   'remote-unreachable': 'CCP could not be reached. The installed data is unchanged.',
   failed: 'The SDE operation could not be confirmed. Review the live installation before retrying.',
-  'expiry-pending': 'The previous installation was restored. Retry the SDE check to expire caches without another rollback.',
+  'expiry-pending': 'The previous installation was restored. The next scheduled run will expire caches automatically. Retry is optional.',
   held: 'The latest release is on hold. The installed data is unchanged.',
   'up-to-date': 'The installed SDE is up to date.',
   reingested: 'The SDE was published.',
