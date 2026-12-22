@@ -410,6 +410,25 @@ describe('RedisScoreboard', () => {
     expect(h.execs.count).toBe(4);
   });
 
+  it('shares a synchronous wave of order checks but reads the next wave and other routes separately', async () => {
+    const sb = redisScoreboard();
+    seed(GROUP_OF_ORDERS, 'market-order');
+    seed('lgi:esi:rl:group:market-order:remaining', '400');
+    seed('lgi:esi:rl:group:market-order:limit', '12000');
+    h.execs.count = 0;
+    const orders = Array.from({ length: 32 }, (_, i) => sb.preDispatch(TEST_URL + i));
+    const history = sb.preDispatch(HISTORY_URL);
+
+    expect((await Promise.all(orders)).every(state => state.groupBudget?.remaining === 400)).toBe(true);
+    expect((await history).groupBudget).toBeUndefined();
+    // One order read, one group discovery and a separate history read.
+    expect(h.execs.count).toBe(3);
+
+    seed(BLOCK_KEY, String(Math.floor(Date.now() / 1000) + 30));
+    expect((await sb.preDispatch(TEST_URL)).blockedRetryAfter).toBe(30);
+    expect(h.execs.count).toBe(4);
+  });
+
   it('blocks the group a 429 names, for every path in it, and only the path when it names none', async () => {
     const sb = redisScoreboard();
     const nowSec = Math.floor(Date.now() / 1000);

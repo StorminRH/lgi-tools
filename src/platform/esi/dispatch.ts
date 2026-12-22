@@ -422,6 +422,9 @@ export function enforceBudget(
     trickleCount += 1;
     return;
   }
+  // A maintenance refusal keeps stored prices and their validators. Other
+  // refusals would send those same types to the fallback during the pause.
+  enforcePause(pre, resource, opts?.interactive === true);
   if (pre.blockedRetryAfter !== null) {
     throwBudgetExhausted(
       pre.effectiveRemaining,
@@ -438,7 +441,6 @@ export function enforceBudget(
       resource,
     );
   }
-  enforcePause(pre, resource, opts?.interactive === true);
   enforceGroupBudget(pre, resource, opts?.interactive === true);
 }
 
