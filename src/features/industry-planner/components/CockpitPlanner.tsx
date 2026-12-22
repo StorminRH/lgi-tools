@@ -1,6 +1,6 @@
 'use client';
 
-import { addTransitionType, startTransition, useState, ViewTransition } from 'react';
+import { addTransitionType, startTransition, useCallback, useState, ViewTransition } from 'react';
 import type { BlueprintStructure } from '../types';
 import { CockpitBuildPlan } from './CockpitBuildPlan';
 import { CockpitRawLedger } from './CockpitRawLedger';
@@ -23,6 +23,7 @@ export function CockpitPlanner({ structure }: { structure: BlueprintStructure })
   const [view, setView] = useState<BodyView>('build');
   // The component jobs opened in the drawer, the shown one last.
   const [drawer, setDrawer] = useState<number[]>([]);
+  const openDrawer = useCallback((typeId: number) => setDrawer([typeId]), []);
   const toggleLedger = () =>
     startTransition(() => {
       addTransitionType('planner-view');
@@ -41,7 +42,7 @@ export function CockpitPlanner({ structure }: { structure: BlueprintStructure })
         ) : (
           <ViewTransition key="build" enter={VIEW_MOTION} exit={VIEW_MOTION} default="none">
             <div>
-              <CockpitBuildPlan structure={structure} onOpen={(typeId) => setDrawer([typeId])} />
+              <CockpitBuildPlan structure={structure} onOpen={openDrawer} />
             </div>
           </ViewTransition>
         )}

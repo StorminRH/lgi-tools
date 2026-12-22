@@ -221,7 +221,6 @@ export function NodeCard({
   ownedQty,
   heldBy,
   lit,
-  dimmed,
   onOpen,
   onHover,
 }: {
@@ -236,13 +235,12 @@ export function NodeCard({
   ownedQty?: number;
   heldBy?: AssetHolding[];
   lit: boolean;
-  dimmed: boolean;
   /** Opens the item's job; only buildables have one. */
   onOpen?: () => void;
   /** Pointer or focus entering (true) and leaving (false) a buildable. */
   onHover?: (entering: boolean) => void;
 }) {
-  const view = nodeCardView({ onOpen, icon, typeId, lit, dimmed });
+  const view = nodeCardView({ onOpen, icon, typeId, lit });
   const hover = useHoverProps(view.interactive ? onHover : undefined);
   return (
     <div className={view.className} {...hover}>
