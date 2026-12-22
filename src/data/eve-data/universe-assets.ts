@@ -418,6 +418,19 @@ export async function getSystemSearchIndex(): Promise<SystemSearchEntry[]> {
   return index.systems;
 }
 
+/** Uncached. The cached readers below fill and expire independently, so callers
+ * that need matching versions fall back to this when they disagree. */
+export async function readUniverseSnapshot() {
+  return withColdStartRetry(() => withSdeSnapshot(async () => {
+    const [systems, adjacency, codex] = await Promise.all([
+      currentAsset('systems', readSystemDirectory),
+      currentAsset('adjacency', readAdjacencyGraph),
+      currentAsset('wormholes', readWormholeCodex),
+    ]);
+    return { systems, adjacency, codex };
+  }));
+}
+
 export async function getSystemDirectory(): Promise<SystemDirectoryAsset> {
   'use cache';
   cacheLife('max');

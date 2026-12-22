@@ -25,6 +25,7 @@ import {
   prepareUniverseAssets,
   readAdjacencyGraph,
   readSystemDirectory,
+  readUniverseSnapshot,
   readWormholeCodex,
   UNIVERSE_FORMAT,
 } from './universe-assets';
@@ -263,6 +264,28 @@ describe.skipIf(!harness.reachable)('universe asset database reads', () => {
     const directory = await getSystemDirectory();
     expect(directory.version).toBe('3444265+20261217T111834Z+u6');
     expect(directory.systems[0]?.name).toBe('Changed system');
+  });
+
+  it('reads all three assets at one version when a publication lands mid-read', async () => {
+    const { db } = harness;
+    await db.transaction(prepareUniverseAssets);
+    const readMeta = meta.getSdeMetaValue;
+    const probe = vi.spyOn(meta, 'getSdeMetaValue').mockImplementationOnce(async (database, key) => {
+      const generation = await readMeta(database, key);
+      await db.transaction(async tx => {
+        await meta.setSdeMetaValue(tx, SDE_META_KEY_VERSION, '3444266');
+        await meta.setSdeMetaValue(tx, SDE_GENERATION, '1');
+        await prepareUniverseAssets(tx);
+      });
+      return generation;
+    });
+    try {
+      const { systems, adjacency, codex } = await readUniverseSnapshot();
+      expect([systems.version, adjacency.version, codex.version]).toEqual(Array(3).fill('3444266+u6'));
+      expect(probe).toHaveBeenCalledTimes(4);
+    } finally {
+      probe.mockRestore();
+    }
   });
 
   it('keeps the previous payloads visible until commit and restores them on rollback', async () => {

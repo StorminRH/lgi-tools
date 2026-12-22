@@ -51,6 +51,23 @@ it('resets at midnight UTC and counts an early primary in the new day', () => {
   expect(recoveryPlan(early, time('12:05'))).toMatchObject({ due: false, attempts: 1, retryState: 'Complete' });
 });
 
+it.each(['retry', 'rollback'] as const)('keeps today open after a %s before the primary hour', trigger => {
+  const early = { ...attempt, trigger, startedAt: '2026-12-20T02:00:00.000Z', result: 'complete' as const };
+  expect(recoveryPlan(early, time('03:00'))).toMatchObject({
+    due: false, retryState: 'Complete', nextOpportunity: '2026-12-20T11:30:00.000Z',
+  });
+  expect(recoveryPlan(early, time('11:45'))).toMatchObject({ due: true, attempts: 1, retryState: 'Retry pending' });
+});
+
+it('continues recovery after a failed rollback without replaying it', () => {
+  const failed = { ...attempt, trigger: 'rollback' as const, startedAt: '2026-12-20T12:00:00.000Z', result: 'blocked' as const };
+  expect(recoveryPlan(failed, time('12:01'))).toMatchObject({
+    due: false, retryState: 'Needs attention', nextOpportunity: '2026-12-20T12:15:00.000Z',
+  });
+  expect(recoveryPlan(failed, time('12:15')).due).toBe(true);
+  expect(recoveryPlan({ ...failed, result: 'complete' }, time('12:15')).due).toBe(false);
+});
+
 it('distinguishes an interrupted attempt at the route deadline', () => {
   const deadline = Date.parse(attempt.startedAt) + SDE_MAX_DURATION_SECONDS * 1000;
   expect(recoveryPlan(attempt, deadline - 1).retryState).toBe('Running');

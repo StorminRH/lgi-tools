@@ -48,7 +48,8 @@ export function saveSdeAttempt(database: AnyPgDb, attempt: SdeAttempt) {
 
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
-const PRIMARY = 11 * 60 + 30;
+const PRIMARY_HOUR = 11 * 60;
+const PRIMARY = PRIMARY_HOUR + 30;
 const RECOVERY = [11 * 60 + 45, 12 * 60 + 15, 13 * 60 + 15, 15 * 60 + 15];
 
 function describeAttempt(attempt: SdeAttempt | null, now: number, hasRetry: boolean) {
@@ -60,6 +61,12 @@ function describeAttempt(attempt: SdeAttempt | null, now: number, hasRetry: bool
   return hasRetry ? 'Retry pending' : 'Exhausted';
 }
 
+// A failed rollback says nothing about today's release, so checks continue.
+function isSettled(attempt: SdeAttempt | null) {
+  if (attempt?.result === 'blocked') return attempt.trigger !== 'rollback';
+  return attempt?.result === 'complete';
+}
+
 /** A missing start covers a primary that never ran or could not reach the DB.
  * An interrupted transaction leaves its last durable stage. The ingest lock
  * and the attempt timestamp jointly prevent a second run in the same slot. */
@@ -67,19 +74,23 @@ export function recoveryPlan(attempt: SdeAttempt | null, now: number) {
   const midnight = Math.floor(now / DAY) * DAY;
   const primary = midnight + PRIMARY * MINUTE;
   const started = attempt ? Date.parse(attempt.startedAt) : 0;
-  // Hobby can deliver the primary anywhere in its scheduled UTC hour.
   const today = started >= midnight && started <= now ? attempt : null;
+  // Hobby can deliver the primary anywhere in its scheduled UTC hour. An
+  // earlier admin action may predate today's release and cannot replace it.
+  const check = started >= midnight + PRIMARY_HOUR * MINUTE ? today : null;
   const windows = RECOVERY.map(minute => midnight + minute * MINUTE);
   const slot = windows.findLast(time => time <= now);
-  const eligible = today?.result !== 'complete' && today?.result !== 'blocked';
+  const eligible = !isSettled(check);
   const next = eligible && windows.find(time => time > now);
-  const scheduled = now < primary && !today;
+  const awaitingPrimary = now < primary && !check;
   const due = eligible && slot !== undefined && started < slot;
   return {
     due,
     attempts: today?.attempts ?? 0,
-    retryState: scheduled ? 'Scheduled' : describeAttempt(today, now, due || Boolean(next)),
-    nextOpportunity: new Date(scheduled ? primary : next || primary + DAY).toISOString(),
+    retryState: awaitingPrimary && !today
+      ? 'Scheduled'
+      : describeAttempt(awaitingPrimary ? today : check, now, due || Boolean(next)),
+    nextOpportunity: new Date(awaitingPrimary ? primary : next || primary + DAY).toISOString(),
   };
 }
 

@@ -202,9 +202,10 @@ export async function getPriceSourceDegradation(range: DateRange): Promise<Price
   return priceSourceDegradation(rows);
 }
 
-// A manual expiry shares the SDE route and log action, but says nothing
-// about whether we checked CCP. Keep the previous check's health and age.
-const cronHealthRun = sql`(${usageLogs.action} <> 'cron_sde' or ${metadataOutcome} is distinct from 'cache-only')`;
+// A manual expiry and a recovery run that only repaired planner pages share the
+// SDE log action, but say nothing about whether we checked CCP. Keep the
+// previous check's health and age.
+const cronHealthRun = sql`(${usageLogs.action} <> 'cron_sde' or coalesce(${metadataOutcome}, '') not in ('cache-only', 'skipped'))`;
 
 /** Runs of every tracked cron by outcome, most frequent first within each. */
 export async function getCronOutcomes(range: DateRange): Promise<CronOutcomes> {
@@ -222,7 +223,7 @@ export async function getCronOutcomes(range: DateRange): Promise<CronOutcomes> {
 
 /**
  * The latest health-relevant run of each tracked cron, at any time. Scan
- * the action and timestamp index past any intervening manual expiries.
+ * the action and timestamp index past any intervening expiries and repairs.
  */
 export async function getLastCronRuns(): Promise<CronLastRun[]> {
   const lastRun = db

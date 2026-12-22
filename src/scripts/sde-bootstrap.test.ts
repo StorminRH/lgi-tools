@@ -1,4 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import { SdeContractError } from '@/data/eve-data/sde-contract-error';
+import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import type { PostgresJsDb } from '@/lib/db-types';
 import { bootstrapSde } from './sde-bootstrap';
 
@@ -43,4 +45,25 @@ it('does not resolve partial data when bootstrap cannot reach the manifest', asy
   await expect(bootstrapSde(db)).rejects.toThrow('incomplete database');
   expect(resolveAllTrees).not.toHaveBeenCalled();
   expect(ensureSdeAssets).not.toHaveBeenCalled();
+});
+
+it('still checks trees and assets when a complete installation gets a malformed manifest', async () => {
+  const warn = silenceConsolePrefixes('warn', ['[sde]']);
+  try {
+    refreshSde.mockRejectedValueOnce(new SdeContractError('Invalid SDE release manifest'));
+    resolveAllTrees.mockResolvedValue({ skipped: false });
+    expect(await bootstrapSde(db)).toMatchObject({ status: 'check-failed', resolve: { skipped: false } });
+    expect(ensureSdeAssets).toHaveBeenCalledExactlyOnceWith(db);
+    expect(warn).toHaveBeenCalledOnce();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+it('reports a failed import on an incomplete database', async () => {
+  const failure = new SdeContractError('Invalid SDE release manifest');
+  refreshSde.mockRejectedValueOnce(failure);
+  hasSdeData.mockResolvedValue(false);
+  await expect(bootstrapSde(db)).rejects.toBe(failure);
+  expect(resolveAllTrees).not.toHaveBeenCalled();
 });
