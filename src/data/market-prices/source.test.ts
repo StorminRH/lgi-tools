@@ -29,7 +29,7 @@ vi.mock('@/data/esi-store', async () => {
   const fetchStored = async (key: { route: string }, init: Init) => {
     const passed = init.transient ? { transient: true } : undefined;
     const res: Response = await h.esiFetch(`https://esi.evetech.net${resolvePath(key as never)}`, passed);
-    if (res.status === 304) return { kind: 'unchanged', expiresAt: null };
+    if (res.status === 304) return { kind: 'unchanged', expiresAt: EXPIRES_MS };
     if (res.status !== 200) return { kind: 'error', status: res.status };
     const value = init.parse(await res.json(), res.headers);
     return { kind: 'fresh', value, meta: { key, expiresAt: EXPIRES_MS, etags: [res.headers.get('ETag') ?? ''], lastModified: null, checkedAt: CHECKED_AT } };
@@ -682,7 +682,16 @@ describe('fetchPricesPerType — the page-view path', () => {
     const answer = await fetchPricesPerType([34, 35], new Set([34]));
 
     expect(vi.mocked(fetchPricesFromFuzzwork)).toHaveBeenCalledExactlyOnceWith([35]);
-    expect(answer).toEqual({ prices: [], budgetExhausted: false, metaByType: new Map() });
+    expect(answer).toEqual({ prices: [], budgetExhausted: false, metaByType: new Map(), renewed: new Map() });
+  });
+
+  it('passes through a 304 expiry separately from new rows and metadata to commit', async () => {
+    vi.mocked(esiFetch).mockResolvedValue(new Response(null, { status: 304 }));
+    const result = await fetchPricesPerType([34], new Set([34]));
+    expect(result.renewed).toEqual(new Map([[34, EXPIRES_MS]]));
+    expect(result.prices).toEqual([]);
+    expect(result.metaByType.size).toBe(0);
+    expect(fetchPricesFromFuzzwork).not.toHaveBeenCalled();
   });
 
   it('still fails the cron\'s per-type read when the Fuzzwork fallback fails', async () => {

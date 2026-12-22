@@ -37,6 +37,20 @@ function served(row: MarketPrice, expiresAt: number | null): MarketPrice {
   return { ...row, staleAfter: new Date(expiresAt ?? row.updatedAt.getTime()) };
 }
 
+/** A 304 or another worker's refresh can renew an expiry after we read the
+ * seed. Read those prices together, after validation, so a newer expiry
+ * never vouches for an older price. A concurrent fallback stays due. */
+async function readRenewed(prices: Map<number, MarketPrice>, { renewed }: SourcePrices): Promise<void> {
+  if (!renewed?.size) return;
+  const now = Date.now();
+  const ids = [...renewed.keys()].filter(id => !isExpired(renewed.get(id)!, now));
+  if (!ids.length) return;
+  const rows = await getPrices(ids);
+  for (const [id, row] of rows) {
+    prices.set(id, served(row, row.source === 'esi' ? renewed.get(id)! : null));
+  }
+}
+
 /** The write that lands after the response: the rows first, then their ESI meta, so a failed write records no expiry. */
 function writeBehind(
   live: SourcePrices,
@@ -108,10 +122,11 @@ export async function getLivePrices(
     staleAfterByType.set(raw.typeId, staleAfter);
     prices.set(raw.typeId, { ...raw, updatedAt, staleAfter });
   }
-  for (const id of dueIds) {
+  await readRenewed(prices, live);
+  ids.forEach((id, i) => {
     const seeded = seed.get(id);
-    if (!prices.has(id) && seeded !== undefined) prices.set(id, served(seeded, expiries[ids.indexOf(id)] ?? null));
-  }
+    if (!prices.has(id) && seeded !== undefined) prices.set(id, served(seeded, expiries[i] ?? null));
+  });
 
   if (live.prices.length > 0) writeBehind(live, { fetchedAtByType, staleAfterByType }, onWriteBehind);
 
