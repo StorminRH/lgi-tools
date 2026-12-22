@@ -188,6 +188,34 @@ describe('getLivePrices', () => {
     expect(unknown.has(99)).toBe(false);
   });
 
+  it('uses the row read after revalidation with its renewed expiry, without writing a new price', async () => {
+    const newer = { ...seed(34), bestBuy: 55, source: 'esi' as const };
+    getPricesMock.mockResolvedValueOnce(new Map([[34, seed(34)], [35, seed(35)]]))
+      .mockResolvedValueOnce(new Map([[34, newer]]));
+    expiries({ 34: NOW - 1, 35: NOW - 2 });
+    fetchPricesPerTypeMock.mockResolvedValue({
+      prices: [], budgetExhausted: false, metaByType: new Map(), renewed: new Map([[34, EXPIRES]]),
+    });
+
+    const { prices, degraded } = await getLivePrices([34, 35]);
+
+    expect(getPricesMock).toHaveBeenLastCalledWith([34]);
+    expect(prices.get(34)).toEqual({ ...newer, staleAfter: new Date(EXPIRES) });
+    expect(prices.get(35)?.staleAfter?.getTime()).toBe(NOW - 2);
+    expect(degraded.fetched).toBe(0);
+    expect(afterMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps a replacement fallback due instead of extending it with an ESI validator', async () => {
+    getPricesMock.mockResolvedValue(new Map([[34, seed(34)]]));
+    fetchPricesPerTypeMock.mockResolvedValue({
+      prices: [], budgetExhausted: false, metaByType: new Map(), renewed: new Map([[34, EXPIRES]]),
+    });
+    const { prices } = await getLivePrices([34]);
+    expect(prices.get(34)?.staleAfter).toEqual(seed(34).updatedAt);
+    expect(afterMock).not.toHaveBeenCalled();
+  });
+
   it('writes the fetched rows behind the response, then commits their metas under the dataset tag', async () => {
     getPricesMock.mockResolvedValue(new Map([[35, seed(35)]]));
     expiries({ 35: NOW + 1 });
