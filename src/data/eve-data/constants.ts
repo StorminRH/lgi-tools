@@ -127,5 +127,7 @@ export const SDE_PUBLISHED_RELEASE = 'sde_published_release';
 export const SDE_STATUS = 'sde_status';
 export const SDE_GENERATION = 'sde_generation';
 export const SDE_INVALIDATED_GENERATION = 'sde_invalidated_generation';
+/** When every held station name was last read back from ESI. */
+export const SDE_STATION_NAMES_CHECKED = 'sde_station_names_checked';
 export const SDE_PREVIOUS_RELEASE = 'sde_previous_release';
 export const SDE_BLOCKED_FINGERPRINT = 'sde_blocked_fingerprint';

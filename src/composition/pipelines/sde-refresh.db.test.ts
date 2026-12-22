@@ -42,7 +42,9 @@ vi.mock('@/data/eve-data/sde-state', async importOriginal => ({
 }));
 vi.mock('@/data/eve-data/source', () => ({ downloadSdeJsonl: mocks.downloadSdeJsonl }));
 vi.mock('@/data/eve-data/ingest', () => ({ runIngest: mocks.runIngest }));
-vi.mock('@/data/eve-data/station-names', () => ({ resolveNpcStationNames: mocks.stationNames }));
+vi.mock('@/data/eve-data/station-names', () => ({
+  resolveNpcStationNames: mocks.stationNames, planStationNames: async () => null,
+}));
 vi.mock('@/data/eve-data/universe', () => ({ parseUniverse: async () => ({ stations: [] }) }));
 vi.mock('@/data/eve-data/sde-validation', () => ({ validateSde: mocks.validate }));
 vi.mock('@/features/industry-planner/prepared-blueprints', () => ({ prepareBlueprints: mocks.planner }));
@@ -73,6 +75,7 @@ function manifest(release: string, buildNumber: number, typeVersion: string) {
   });
 }
 
+const stationNames = { carried: 5, resolved: 2, unresolved: 1, batches: { answered: 1, failed: 0, skipped: 0 } };
 const initial = manifest('20261217T111834Z', 3857798, 'v1');
 const changed = manifest('20261218T111834Z', 3857798, 'v2');
 const equivalent = manifest('20261219T111834Z', 3857800, 'v1');
@@ -125,7 +128,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
       paths: Object.fromEntries(SDE_JSONL_NAMES.map(name => [name, release?.tables[name].url ?? name])),
       build: release?.build ?? initial.build,
     }));
-    mocks.stationNames.mockResolvedValue({ resolved: 2 });
+    mocks.stationNames.mockResolvedValue(stationNames);
     mocks.runSdePipeline.mockResolvedValue({ ingest: { typesWritten: 10 } });
   });
 
@@ -183,7 +186,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     await seedInstalled();
     const { summary } = await refresh({ policy: 'force' });
     const phases = {
-      download: expect.any(Number), prepare: expect.any(Number), validate: expect.any(Number),
+      download: expect.any(Number), names: expect.any(Number), prepare: expect.any(Number), validate: expect.any(Number),
       assets: expect.any(Number), retain: expect.any(Number), replace: expect.any(Number),
       planner: expect.any(Number),
     };
@@ -257,7 +260,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
 
   it('resolves names before opening the import transaction and registers prices after validation', async () => {
     const result = await refresh();
-    expect(result.summary?.stationNames).toEqual({ resolved: 2 });
+    expect(result.summary?.stationNames).toEqual(stationNames);
     expect(mocks.stationNames).toHaveBeenCalledBefore(mocks.runSdePipeline);
     expect(mocks.validate).toHaveBeenCalledBefore(mocks.assets);
     expect(mocks.assets).toHaveBeenCalledBefore(mocks.seed);

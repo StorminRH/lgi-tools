@@ -11,7 +11,7 @@ import { runAdminSde } from './sde-admin';
 const mocks = vi.hoisted(() => ({ refreshSde: vi.fn(), rollbackSde: vi.fn(), drainSdeInvalidation: vi.fn() }));
 vi.mock('./sde-refresh', () => mocks);
 vi.mock('./sde-invalidation', () => mocks);
-vi.mock('./sde-publication', () => ({ ensurePlannerAssets: async () => false }));
+vi.mock('./sde-publication', () => ({ ensurePlannerAssets: async () => false, ensureStationNames: async () => false }));
 
 const harness = await createDbTestHarness({
   schema: 'test_sde_admin',

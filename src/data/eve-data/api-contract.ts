@@ -59,7 +59,7 @@ export const sdeAdminFormSchema = z.discriminatedUnion('action', [
 export type SdeAdminCommand = z.infer<typeof sdeAdminFormSchema>;
 
 export type SdePipelineSummary = {
-  phaseMs: Record<'download' | 'prepare' | 'validate' | 'assets' | 'retain' | 'replace' | 'planner', number>;
+  phaseMs: Record<'download' | 'names' | 'prepare' | 'validate' | 'assets' | 'retain' | 'replace' | 'planner', number>;
   ingest: IngestSummary;
   resolve: ResolveSummary;
   seed: {
@@ -67,7 +67,12 @@ export type SdePipelineSummary = {
     missing: number;
     inserted: number;
   };
-  stationNames: { resolved: number };
+  stationNames: {
+    carried: number;
+    resolved: number;
+    unresolved: number;
+    batches: { answered: number; failed: number; skipped: number };
+  };
   durationMs: number;
 };
 

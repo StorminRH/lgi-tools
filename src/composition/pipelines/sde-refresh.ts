@@ -77,7 +77,10 @@ async function install(
     await onStage?.('prepare');
     const start = Date.now();
     const universe = await parseUniverse(files.paths);
-    const stationNames = await resolveNpcStationNames(universe.stations);
+    const namesStart = performance.now();
+    const stationNames = await resolveNpcStationNames(db, universe.stations);
+    // Part of `prepare`, reported alone because it waits on ESI.
+    timer.phaseMs.names = Math.round(performance.now() - namesStart);
     // The stage must survive a killed publication transaction.
     await onStage?.('publish');
     const installed = await db.transaction(async tx => {

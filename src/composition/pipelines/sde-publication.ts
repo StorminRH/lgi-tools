@@ -7,6 +7,7 @@ import {
   activateCandidate, beginCandidate, clearBackup, keepStationNames, restoreRows, retainActive,
 } from '@/data/eve-data/sde-publication';
 import { bumpSdeGeneration, hasSdeData, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
+import { applyStationNames, askPlannedNames, planStationNames } from '@/data/eve-data/station-names';
 import { validateSde } from '@/data/eve-data/sde-validation';
 import { prepareBlueprints } from '@/features/industry-planner/prepared-blueprints';
 import { configureSdePublication } from '@/db/sde-session';
@@ -15,7 +16,7 @@ import { ensureUniverseAssets, prepareUniverseAssets } from '@/data/eve-data/uni
 // Publication is sequential. Mark each boundary once using a monotonic clock.
 export function publicationTimings() {
   const phaseMs: SdePipelineSummary['phaseMs'] = {
-    download: 0, prepare: 0, validate: 0, assets: 0, retain: 0, replace: 0, planner: 0,
+    download: 0, names: 0, prepare: 0, validate: 0, assets: 0, retain: 0, replace: 0, planner: 0,
   };
   let start = performance.now();
   return {
@@ -120,6 +121,31 @@ export async function ensurePlannerAssets(db: PostgresJsDb, deadline?: number): 
   } catch (error) {
     // Drizzle's own message repeats the statement and every payload in it.
     console.error('[sde] planner preparation failed', error instanceof Error ? error.cause ?? error : error);
+    return false;
+  }
+}
+
+/** Runs under sdeIngest. Reads the installed release's missing station names
+ * from ESI, and the held ones once a week, without importing anything. ESI is
+ * asked before the transaction opens. A failure never fails the caller: the
+ * next scheduled run asks for whatever is still missing. */
+export async function ensureStationNames(db: PostgresJsDb): Promise<boolean> {
+  try {
+    const plan = await planStationNames(db, Date.now());
+    if (plan === null) return false;
+    const answers = await askPlannedNames(plan);
+    let written = 0;
+    const changed = await refreshAssets(db, async tx => {
+      written = await applyStationNames(tx, plan, answers, Date.now());
+      return written > 0;
+    });
+    console.info(JSON.stringify({
+      scope: 'sde:station-names', missing: plan.missing.length, held: plan.held.length, written, batches: answers.batches,
+      unresolved: plan.missing.filter(station => !answers.names.has(station.id)).length,
+    }));
+    return changed;
+  } catch (error) {
+    console.error('[sde] station name repair failed', error);
     return false;
   }
 }
