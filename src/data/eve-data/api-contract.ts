@@ -11,6 +11,7 @@ import type { StationSearchEntry } from './stations-search';
 import type { SystemSearchEntry } from './systems-search';
 import type {
   AdjacencyAsset,
+  AdjacencyEntry,
   SystemDirectoryAsset,
   WormholeCodexAsset,
   WormholeCodexEntry,
@@ -166,15 +167,33 @@ const systemDirectoryResponseSchema = z.object({
   systems: z.array(systemDirectoryEntrySchema),
 }) satisfies z.ZodType<SystemDirectoryAsset>;
 
-const adjacencyEntrySchema = z.tuple([
-  z.number().int(),
-  z.array(z.number().int()),
-]);
+// Validate the immutable graph in place. Cloning every edge and distance
+// through nested Zod arrays costs as much as walking the graph on first use.
+function isAdjacency(value: unknown): value is AdjacencyEntry[] {
+  if (!Array.isArray(value)) return false;
+  for (const row of value) {
+    if (!Array.isArray(row) || row.length !== 2) return false;
+    const [id, neighbours] = row;
+    if (!Number.isSafeInteger(id) || !Array.isArray(neighbours)) return false;
+    for (const neighbour of neighbours) {
+      if (!Number.isSafeInteger(neighbour)) return false;
+    }
+  }
+  return true;
+}
+
+function isHubDistances(value: unknown): value is (number | null)[] {
+  if (!Array.isArray(value)) return false;
+  for (const jumps of value) {
+    if (jumps !== null && (!Number.isSafeInteger(jumps) || jumps < 0)) return false;
+  }
+  return true;
+}
 
 const adjacencyResponseSchema = z.object({
   version: universeAssetVersionSchema,
-  adjacency: z.array(adjacencyEntrySchema),
-  hubDistances: z.array(z.int().nonnegative().nullable()).optional(),
+  adjacency: z.custom<AdjacencyEntry[]>(isAdjacency),
+  hubDistances: z.custom<(number | null)[]>(isHubDistances).optional(),
 }) satisfies z.ZodType<AdjacencyAsset>;
 
 const typedWormholeCodexEntrySchema = z.object({
