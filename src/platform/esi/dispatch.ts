@@ -95,6 +95,7 @@ export function __resetEsiGateForTests(): void {
   trickleCount = 0;
   localBudget = null;
   localBlocks.clear();
+  wave.clear();
   localSeq = 0;
   latestRemain = null;
   localPause = { until: null, seq: 0 };
@@ -369,6 +370,10 @@ function noteLocalAnswer(url: string, res: Response): void {
   }
 }
 
+// Workers started together share one sequenced observation per path. Giving
+// each waiter a new sequence could replay an old budget over a newer read.
+const wave = new Map<string, { sb: EsiScoreboard; read: Promise<PreDispatchState | null> }>();
+
 export async function consultPreDispatch(
   sb: EsiScoreboard | null,
   url: string,
@@ -376,6 +381,17 @@ export async function consultPreDispatch(
   if (sb === null || Date.now() < redisDownUntil) return null;
   const local = localPreDispatch(url, Date.now());
   if (local !== null) return local;
+  const path = normalizeEsiPath(url);
+  const pending = wave.get(path);
+  if (pending?.sb === sb) return pending.read;
+  const read = readSharedState(sb, url);
+  wave.set(path, { sb, read });
+  // A later turn needs its own reading even if this one is still pending.
+  void Promise.resolve().then(() => wave.delete(path));
+  return read;
+}
+
+async function readSharedState(sb: EsiScoreboard, url: string): Promise<PreDispatchState | null> {
   const readSeq = ++localSeq;
   try {
     const pre = await sb.preDispatch(url);

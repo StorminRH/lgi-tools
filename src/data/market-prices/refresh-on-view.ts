@@ -1,8 +1,9 @@
 import { after } from 'next/server';
-import { commit, isExpired, storedExpiries, type EsiResponseMeta } from '@/data/esi-store';
+import { commit, isExpired, storedExpiries, storedRows, type EsiResponseMeta } from '@/data/esi-store';
 import { db } from '@/db';
 import type { PriceSourceCounts } from '@/lib/alerts';
 import { dedupe } from '@/lib/array';
+import { bestEffort } from '@/lib/best-effort';
 import { runWriteBehind, type WriteBehindResult } from '@/lib/write-behind';
 import { persistPrices } from './ingest';
 import { MARKET_PRICES_TAG, priceKey } from './keys';
@@ -45,10 +46,17 @@ async function readRenewed(prices: Map<number, MarketPrice>, { renewed }: Source
   const now = Date.now();
   const ids = [...renewed.keys()].filter(id => !isExpired(renewed.get(id)!, now));
   if (!ids.length) return;
+  // A later answer can win the store's conditional upsert. Read the winning
+  // stamps first, then the rows, leaving any still-newer write due.
+  const stamps = await storedRows(ids.map(priceKey));
   const rows = await getPrices(ids);
-  for (const [id, row] of rows) {
-    prices.set(id, served(row, row.source === 'esi' ? renewed.get(id)! : null));
-  }
+  ids.forEach((id, i) => {
+    const row = rows.get(id);
+    if (!row) return;
+    const stamp = stamps[i];
+    const validated = row.source === 'esi' && stamp && row.updatedAt.getTime() <= stamp.checkedAt;
+    prices.set(id, served(row, validated ? stamp.expiresAt : null));
+  });
 }
 
 /** The write that lands after the response: the rows first, then their ESI meta, so a failed write records no expiry. */
@@ -122,7 +130,7 @@ export async function getLivePrices(
     staleAfterByType.set(raw.typeId, staleAfter);
     prices.set(raw.typeId, { ...raw, updatedAt, staleAfter });
   }
-  await readRenewed(prices, live);
+  await bestEffort(SCOPE, 'renewal read', null, () => readRenewed(prices, live));
   ids.forEach((id, i) => {
     const seeded = seed.get(id);
     if (!prices.has(id) && seeded !== undefined) prices.set(id, served(seeded, expiries[i] ?? null));

@@ -87,7 +87,6 @@ function groupBudgetFrom(group: string | null, rows: Rows | null): GroupBudget |
 
 class RedisScoreboard implements EsiScoreboard {
   private readonly redis: UpstashRedis;
-  private readonly wave = new Map<string, Promise<PreDispatchState>>();
   /** The rate-limit group each normalized path answered under, as this process has seen or read it. */
   private readonly groupOfPath = new Map<string, string>();
 
@@ -101,27 +100,14 @@ class RedisScoreboard implements EsiScoreboard {
     });
   }
 
-  /** Workers started together can use the same read. Stop sharing before
-   * the next turn, even if Redis is slow. A later caller may already have
-   * seen a rate limit or pause, and must get its own sequenced reading.
-   * History reservations and answer reports remain per request. */
-  preDispatch(url: string): Promise<PreDispatchState> {
-    const path = normalizeEsiPath(url);
-    const pending = this.wave.get(path);
-    if (pending) return pending;
-    const read = this.readPath(path);
-    this.wave.set(path, read);
-    queueMicrotask(() => this.wave.delete(path));
-    return read;
-  }
-
   /**
    * One round trip in the steady state. The group's keys can only be read
    * once the path's group is known, so a path this process has never seen
    * reads the shared mapping here and the group's state in a second trip,
    * once; every call after it reads both together.
    */
-  private async readPath(path: string): Promise<PreDispatchState> {
+  async preDispatch(url: string): Promise<PreDispatchState> {
+    const path = normalizeEsiPath(url);
     const minute = epochMinute();
     const known = this.groupOfPath.get(path) ?? null;
     const pipeline = this.redis.pipeline();

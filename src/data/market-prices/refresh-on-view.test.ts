@@ -6,6 +6,7 @@ const fetchPricesPerTypeMock = vi.fn();
 const getPricesMock = vi.fn();
 const persistPricesMock = vi.fn();
 const storedExpiriesMock = vi.fn();
+const storedRowsMock = vi.fn();
 const commitMock = vi.fn();
 const afterMock = vi.fn();
 
@@ -21,6 +22,7 @@ vi.mock('./ingest', () => ({
 vi.mock('@/data/esi-store', async () => ({
   ...(await vi.importActual<typeof import('@/data/esi-store/expiry')>('@/data/esi-store/expiry')),
   storedExpiries: (...args: unknown[]) => storedExpiriesMock(...args),
+  storedRows: (...args: unknown[]) => storedRowsMock(...args),
   commit: (...args: unknown[]) => commitMock(...args),
 }));
 vi.mock('next/server', () => ({ after: (cb: () => unknown) => afterMock(cb) }));
@@ -93,6 +95,7 @@ beforeEach(() => {
   getPricesMock.mockReset().mockResolvedValue(new Map());
   persistPricesMock.mockReset().mockResolvedValue({ written: 1 });
   storedExpiriesMock.mockReset();
+  storedRowsMock.mockReset().mockResolvedValue([meta(34)]);
   commitMock.mockReset().mockResolvedValue(undefined);
   afterMock.mockReset();
   expiries({});
@@ -204,6 +207,46 @@ describe('getLivePrices', () => {
     expect(prices.get(35)?.staleAfter?.getTime()).toBe(NOW - 2);
     expect(degraded.fetched).toBe(0);
     expect(afterMock).not.toHaveBeenCalled();
+  });
+
+  it('uses the shorter expiry committed by a newer worker when the store rejects a late 304', async () => {
+    const newer = { ...seed(34), source: 'esi' as const, updatedAt: new Date(NOW) };
+    getPricesMock.mockResolvedValue(new Map([[34, newer]]));
+    storedRowsMock.mockResolvedValue([{ ...meta(34, NOW), expiresAt: NOW + 1000 }]);
+    fetchPricesPerTypeMock.mockResolvedValue({
+      prices: [], budgetExhausted: false, metaByType: new Map(), renewed: new Map([[34, EXPIRES]]),
+    });
+    const { prices } = await getLivePrices([34]);
+    expect(prices.get(34)?.staleAfter?.getTime()).toBe(NOW + 1000);
+  });
+
+  it('does not assign an older validator to a price written between the two reads', async () => {
+    const newer = { ...seed(34), source: 'esi' as const, updatedAt: new Date(NOW) };
+    getPricesMock.mockResolvedValue(new Map([[34, newer]]));
+    fetchPricesPerTypeMock.mockResolvedValue({
+      prices: [], budgetExhausted: false, metaByType: new Map(), renewed: new Map([[34, EXPIRES]]),
+    });
+    const { prices } = await getLivePrices([34]);
+    expect(prices.get(34)?.staleAfter).toEqual(newer.updatedAt);
+  });
+
+  it('still returns and persists live answers when the renewal read fails', async () => {
+    const spy = silenceConsolePrefixes('error', ['[market-prices/refresh-on-view] renewal read failed']);
+    getPricesMock.mockResolvedValueOnce(new Map([[34, seed(34)]])).mockRejectedValueOnce(new Error('offline'));
+    fetchPricesPerTypeMock.mockResolvedValue({
+      prices: [raw(35, 'esi')], budgetExhausted: false, metaByType: new Map([[35, meta(35)]]),
+      renewed: new Map([[34, EXPIRES]]),
+    });
+    try {
+      const { prices } = await getLivePrices([34, 35]);
+      expect(spy).toHaveBeenCalledOnce();
+      expect(prices.get(34)?.staleAfter).toEqual(seed(34).updatedAt);
+      expect(prices.get(35)?.bestBuy).toBe(10);
+      await afterMock.mock.calls[0]![0]();
+      expect(commitMock).toHaveBeenCalledOnce();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('keeps a replacement fallback due instead of extending it with an ESI validator', async () => {
