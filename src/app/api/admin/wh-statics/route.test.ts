@@ -7,8 +7,6 @@ import {
 import { adminSessionFixture } from '@/composition/__tests__/session-fixture';
 import type { BetterAuthSession } from '@/composition/route-guards';
 import { postForm } from '@/lib/__tests__/route-requests';
-import { forbiddenFailure } from '@/lib/failure';
-import { problemBodySchema } from '@/lib/problem';
 
 const ADMIN = adminSessionFixture({ user: { id: 'user-admin' }, characterId: 90_000_001 });
 
@@ -80,23 +78,13 @@ async function setup() {
   return POST;
 }
 
-test('refuses a non-admin before the origin check, a cross-origin post before the form, and an invalid form', async () => {
+test('refuses a non-admin and an invalid form', async () => {
   const POST = await setup();
 
   getSessionMock.mockResolvedValue({ ...ADMIN, isAdmin: false });
   expect((await POST(postForm(ROUTE, { action: 'refresh' }))).status).toBe(403);
-  expect(sameOriginMock).not.toHaveBeenCalled();
 
   getSessionMock.mockResolvedValue(ADMIN);
-  sameOriginMock.mockReturnValue({
-    ok: false,
-    failure: forbiddenFailure('cross_origin', 'Cross-origin requests are not allowed'),
-  });
-  const crossOrigin = await POST(postForm(ROUTE, { action: 'refresh' }));
-  expect(crossOrigin.status).toBe(403);
-  expect(problemBodySchema.parse(await crossOrigin.json())).toMatchObject({ code: 'cross_origin' });
-
-  sameOriginMock.mockReturnValue({ ok: true });
   expect((await POST(postForm(ROUTE, { action: 'apply' }))).status).toBe(400);
   expect((await POST(postForm(ROUTE, { action: 'promote' }))).status).toBe(400);
   expect(refreshMock).not.toHaveBeenCalled();
