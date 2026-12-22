@@ -2,7 +2,7 @@ import { revalidateTag } from 'next/cache';
 import { describe, expect, it, vi } from 'vitest';
 import { countSessionsWaitingOn, createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import { ownerKeyWhere } from '@/lib/db-columns';
-import { listCharacterAssetSyncStates, saveOwnedAssets } from './queries';
+import { listCharacterAssetRows, listCharacterAssetSyncStates, saveOwnedAssets } from './queries';
 import { ownedAssets, ownedAssetSyncs } from './schema';
 import type { OwnedAsset } from './esi-projection';
 
@@ -150,5 +150,23 @@ describe.skipIf(!harness.reachable)('listCharacterAssetSyncStates against Postgr
       [90001, { lastRefreshedAt: characterStamp }],
       [90003, { lastRefreshedAt: characterStamp }],
     ]));
+  });
+});
+
+describe.skipIf(!harness.reachable)('listCharacterAssetRows against Postgres', () => {
+  it('groups rows by listed character, leaving out one with none and a corporation sharing a numeric id', async () => {
+    expect(await listCharacterAssetRows([])).toEqual(new Map());
+    const row = { typeId: 34, quantity: 5, locationId: 60003760, locationFlag: 'Hangar', locationType: 'station' };
+    await harness.db.insert(ownedAssets).values([
+      { ownerType: 'character', ownerId: 90011, ...row },
+      { ownerType: 'character', ownerId: 90011, ...row, typeId: 35 },
+      { ownerType: 'character', ownerId: 90012, ...row },
+      { ownerType: 'corporation', ownerId: 90013, ...row },
+    ]);
+
+    const rows = await listCharacterAssetRows([90011, 90012, 90013]);
+    expect([...rows.keys()].sort()).toEqual([90011, 90012]);
+    expect(rows.get(90011)).toHaveLength(2);
+    expect(rows.get(90012)).toEqual([row]);
   });
 });

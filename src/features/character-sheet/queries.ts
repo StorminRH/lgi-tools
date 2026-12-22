@@ -1,29 +1,18 @@
-import { eq, sql } from 'drizzle-orm';
-import { cacheLife, cacheTag } from 'next/cache';
-import { storedExpiry, untilExpires } from '@/data/esi-store';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { excluded, proposedRowsWhere } from '@/lib/db-upsert';
 import type { OwnerWrite } from '@/platform/owner-sync';
-import { mapByIdDroppingNulls } from '@/lib/fan-out';
-import { heldSectionKeys, sheetTags } from './keys';
 import { characterSheets } from './schema';
 import type { SectionEnvelope, SheetSectionKey, SheetSections } from './types';
 
-/**
- * One character's sheet, cached across instances until the earliest of the
- * answers behind its sections expires. Each tier's sync clears its own tag,
- * so the sheet carries all three.
- */
-async function getCharacterSheet(characterId: number): Promise<SheetSections | null> {
-  'use cache: remote';
-  cacheTag(...sheetTags(characterId));
-  const sections = await readSheetRow(characterId);
-  cacheLife(untilExpires(await storedExpiry(heldSectionKeys(characterId, sections ?? {}))));
-  return sections;
-}
-
+/** Uncached, in one query: each listed character's stored sheet; a character with no row is absent. */
 export async function getCharacterSheets(characterIds: number[]): Promise<Map<number, SheetSections>> {
-  return mapByIdDroppingNulls(characterIds, getCharacterSheet);
+  if (characterIds.length === 0) return new Map();
+  const rows = await db
+    .select({ characterId: characterSheets.characterId, sections: characterSheets.sections })
+    .from(characterSheets)
+    .where(inArray(characterSheets.characterId, characterIds));
+  return new Map(rows.map((row) => [row.characterId, row.sections]));
 }
 
 export async function readSheetRow(characterId: number): Promise<SheetSections | null> {

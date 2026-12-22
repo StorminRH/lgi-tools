@@ -6,7 +6,7 @@ import { excludedSet, proposedRowsWhere } from '@/lib/db-upsert';
 import type { OwnerWrite } from '@/platform/owner-sync';
 import { mapByIdDroppingNulls } from '@/lib/fan-out';
 import type { IndustryJob } from './esi-projection';
-import { characterJobsKey, corpJobsKey } from './keys';
+import { corpJobsKey } from './keys';
 import {
   characterIndustryJobs,
   characterIndustryJobSyncs,
@@ -15,29 +15,16 @@ import {
 } from './schema';
 import type { CharacterJobsData, CharacterJobsSyncState, CorpJobsSyncState } from './types';
 
-/** One character's jobs feed, cached across instances until its stored answer expires. */
-async function getCharacterJobs(characterId: number): Promise<CharacterJobsData | null> {
-  'use cache: remote';
-  const key = characterJobsKey(characterId);
-  cacheTag(datasetTag(key));
-  const [jobs, expiresAt] = await Promise.all([readCharacterJobs(characterId), storedExpiry([key])]);
-  cacheLife(untilExpires(expiresAt));
-  return jobs;
-}
-
-export async function readCharacterJobs(characterId: number): Promise<CharacterJobsData | null> {
-  const rows = await db
-    .select({ jobs: characterIndustryJobs.jobs })
-    .from(characterIndustryJobs)
-    .where(eq(characterIndustryJobs.characterId, characterId))
-    .limit(1);
-  return rows[0] ?? null;
-}
-
+/** Uncached, in one query: each listed character's jobs feed; a character with no row is absent. */
 export async function getJobsForCharacters(
   characterIds: number[],
 ): Promise<Map<number, CharacterJobsData>> {
-  return mapByIdDroppingNulls(characterIds, getCharacterJobs);
+  if (characterIds.length === 0) return new Map();
+  const rows = await db
+    .select({ characterId: characterIndustryJobs.characterId, jobs: characterIndustryJobs.jobs })
+    .from(characterIndustryJobs)
+    .where(inArray(characterIndustryJobs.characterId, characterIds));
+  return new Map(rows.map(({ characterId, jobs }) => [characterId, { jobs }]));
 }
 
 const characterSyncStateColumns = {

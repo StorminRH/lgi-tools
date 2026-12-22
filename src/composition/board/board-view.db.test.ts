@@ -24,10 +24,16 @@ import * as sheetQueries from '@/features/character-sheet/queries';
 import * as sheetRefresh from '@/features/character-sheet/refresh';
 import type { SheetSections } from '@/features/character-sheet/types';
 import * as netWorthQueries from '@/features/net-worth/queries';
+import { getJobsForCharacters } from '@/features/industry-jobs/queries';
+import { listCharacterAssetRows } from '@/features/owned-assets/queries';
+import { getSkillRowsForCharacters } from '@/features/skill-queue/queries';
+import { listLinkedCharacters } from '@/platform/auth/linked-characters';
+import { setDependencyTimingSink } from '@/lib/dependency-timing';
 import { netWorthDays } from '@/features/net-worth/schema';
 import { ownedAssetsKey } from '@/features/owned-assets/keys';
 import { ownedAssets, ownedAssetSyncs } from '@/features/owned-assets/schema';
 import { characterSkills, characterSkillSyncs } from '@/features/skill-queue/schema';
+import { setEsiPause } from '@/platform/esi/maintenance';
 import { BOARD_GAPS, boardResponseSchema } from './api-contract';
 
 const mocks = vi.hoisted(() => ({
@@ -381,6 +387,41 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     }
   });
 
+  it('reads the stored datasets in as many queries for three pilots as for one', async () => {
+    let queries = 0;
+    setDependencyTimingSink((kind) => { if (kind === 'neon') queries += 1; });
+    try {
+      const ids = (await listLinkedCharacters(USER_ID)).map((character) => character.characterId);
+      for (const linked of [ids.slice(0, 1), ids]) {
+        queries = 0;
+        await Promise.all([
+          sheetQueries.getCharacterSheets(linked), getSkillRowsForCharacters(linked),
+          getJobsForCharacters(linked), listCharacterAssetRows(linked),
+        ]);
+        expect(queries).toBe(4);
+      }
+    } finally {
+      setDependencyTimingSink(() => {});
+    }
+  });
+
+  it('starts no dataset refresh while ESI is paused, only the status check', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementationOnce(async (keys) => keys.map(() => null));
+    mocks.after.mockClear();
+    await setEsiPause(60);
+    try {
+      const metrics = {};
+      const board = await getBoardForUserOnView(USER_ID, metrics);
+      expect(boardResponseSchema.parse(board)).toEqual(board);
+      expect(board.refreshing).toBe('paused');
+      expect(metrics).toMatchObject({ dueDatasets: [] });
+      expect(mocks.after).toHaveBeenCalledTimes(1);
+    } finally {
+      await setEsiPause(null);
+      expiry.mockRestore();
+    }
+  });
+
   it('names every section of a fully synced character from the SDE, the sheet and the names resolver', async () => {
     const aurel = pilotAt(await getBoardForUserOnView(USER_ID), 0);
     const jita = { id: JITA, name: 'Jita', security: 0.945913, secClass: 'high' };
@@ -679,7 +720,7 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     await expect(getBoardForUserOnView('nobody')).resolves.toMatchObject({ characters: [], history: [] });
   });
 
-  it.each([false, true])('refreshes through after without recording, and the snapshot reads past a stale sheet cache (first view: %s)', async (firstView) => {
+  it.each([false, true])('refreshes through after without recording, and the snapshot reads what the refresh wrote (first view: %s)', async (firstView) => {
     const userId = `refresh-user-${firstView}`;
     const characterId = firstView ? 90000201 : 90000202;
     await seedUser(harness.db, userId);
@@ -691,26 +732,19 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     if (!firstView) await commitWithWrite([], sheetQueries.mergeSheetSection(characterId, 'wallet', {
       data: { balance: 100 }, refreshedAt: STAMP,
     }));
-    const staleSheets = await sheetQueries.getCharacterSheets([characterId]);
-    const cachedRead = vi.spyOn(sheetQueries, 'getCharacterSheets').mockResolvedValue(staleSheets);
     mocks.refreshSheets.mockImplementationOnce(async () => {
       await commitWithWrite([], sheetQueries.mergeSheetSection(characterId, 'wallet', {
         data: { balance: 750 }, refreshedAt: STAMP,
       }));
     });
-    try {
-      const before = await getBoardForUserOnView(userId);
-      expect(before.characters[0]?.wallet).toMatchObject(firstView ? { state: 'pending' } : { data: { balance: 100 } });
-      const callback = mocks.after.mock.lastCall?.[0] as () => Promise<void>;
-      await callback();
-      expect(await harness.db.select().from(netWorthDays).where(eq(netWorthDays.userId, userId))).toEqual([]);
-      await recordNetWorthSnapshot(userId);
-      const [row] = await harness.db.select().from(netWorthDays).where(eq(netWorthDays.userId, userId));
-      expect(row).toMatchObject({ day: new Date().toISOString().slice(0, 10), liquidIsk: 750, netWorth: 750 });
-      expect(row?.pilots).toEqual({ [characterId]: { liquidIsk: 750, netWorth: 750 } });
-      expect(cachedRead).toHaveBeenCalledTimes(1);
-    } finally {
-      cachedRead.mockRestore();
-    }
+    const before = await getBoardForUserOnView(userId);
+    expect(before.characters[0]?.wallet).toMatchObject(firstView ? { state: 'pending' } : { data: { balance: 100 } });
+    const callback = mocks.after.mock.lastCall?.[0] as () => Promise<void>;
+    await callback();
+    expect(await harness.db.select().from(netWorthDays).where(eq(netWorthDays.userId, userId))).toEqual([]);
+    await recordNetWorthSnapshot(userId);
+    const [row] = await harness.db.select().from(netWorthDays).where(eq(netWorthDays.userId, userId));
+    expect(row).toMatchObject({ day: new Date().toISOString().slice(0, 10), liquidIsk: 750, netWorth: 750 });
+    expect(row?.pilots).toEqual({ [characterId]: { liquidIsk: 750, netWorth: 750 } });
   });
 });

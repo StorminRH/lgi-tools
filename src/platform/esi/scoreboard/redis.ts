@@ -14,6 +14,8 @@ import {
   keyGroupRemaining,
   keyHistoryCount,
   KEY_ERROR_ECHO,
+  KEY_PAUSE,
+  KEY_STATUS_CHECK,
   normalizeEsiPath,
   WRITE_IF_LOWER_LUA,
 } from './keys';
@@ -112,17 +114,20 @@ class RedisScoreboard implements EsiScoreboard {
     queueBudgetReads(pipeline, minute);
     pipeline.get(keyBlock(path));
     pipeline.get(keyGroupOfPath(path));
+    pipeline.get(KEY_PAUSE);
     if (known !== null) queueGroupReads(pipeline, known);
     const rows = await pipeline.exec<Rows>();
 
     const group = known ?? this.learnGroup(path, rows[4] ?? null);
-    const groupRows = known !== null ? rows.slice(5) : await this.readGroupState(group);
+    const groupRows = known !== null ? rows.slice(6) : await this.readGroupState(group);
     const state: PreDispatchState = {
       effectiveRemaining: budgetFromRows(rows).effectiveRemaining,
       blockedRetryAfter: longestBlock(blockRemaining(rows[3]), blockRemaining(groupRows?.[2])),
     };
     const groupBudget = groupBudgetFrom(group, groupRows);
     if (groupBudget !== undefined) state.groupBudget = groupBudget;
+    const pausedFor = blockRemaining(rows[5]);
+    if (pausedFor !== null) state.pausedFor = pausedFor;
     return state;
   }
 
@@ -134,6 +139,16 @@ class RedisScoreboard implements EsiScoreboard {
     pipeline.expire(key, HISTORY_COUNT_TTL_SECONDS);
     const [count] = await pipeline.exec<[number | string, number | string]>();
     return Number(count);
+  }
+
+  async setPause(seconds: number | null): Promise<void> {
+    if (seconds === null) await this.redis.del(KEY_PAUSE);
+    else await this.redis.set(KEY_PAUSE, String(Math.floor(Date.now() / 1000) + seconds), { ex: seconds });
+  }
+
+  /** SET NX: the first caller takes the check, and the key runs out on its own. */
+  async claimStatusCheck(seconds: number): Promise<boolean> {
+    return (await this.redis.set(KEY_STATUS_CHECK, '1', { ex: seconds, nx: true })) !== null;
   }
 
   private learnGroup(path: string, row: string | null): string | null {

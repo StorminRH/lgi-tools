@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ownerFixture } from '@/platform/owner-sync/__tests__/owner-fixtures';
-import { heldSectionKeys, sectionKeys, sheetDueKeys, sheetEndpointKey, sheetTags } from './keys';
+import { sectionKeys, sheetDueKeys, sheetEndpointKey, sheetTags } from './keys';
 import { SHEET_SECTION_SCOPES } from './sync-eligibility';
-import type { SheetSections } from './types';
 
 const holder = { kind: 'character', id: 91 } as const;
 
@@ -38,28 +37,5 @@ describe('sheetDueKeys', () => {
     const withoutWallet = sheetDueKeys([ownerFixture(91, { missingScopes: [...SHEET_SECTION_SCOPES.wallet] })]);
     expect(withoutWallet).not.toContainEqual(sheetEndpointKey(91, 'wallet'));
     expect(withoutWallet).toContainEqual(sheetEndpointKey(91, 'location'));
-  });
-});
-
-describe('heldSectionKeys', () => {
-  it('keeps the keys of sections holding data, and skips denied and structures sections', () => {
-    const sections: SheetSections = {
-      wallet: { refreshedAt: '2026-10-12T12:00:00Z', data: { balance: 10 } },
-      profile: { refreshedAt: '2026-10-12T12:00:00Z', data: null, denied: true },
-      structures: { refreshedAt: '2026-10-12T12:00:00Z', data: { names: {} } },
-      status: {
-        refreshedAt: '2026-10-12T12:00:00Z',
-        data: {
-          location: { solarSystemId: 30000142, stationId: null, structureId: null },
-          ship: { shipTypeId: 670, shipName: 'Pod', shipItemId: 1 },
-          online: { online: true, lastLogin: null, lastLogout: null },
-        },
-      },
-    };
-    expect(heldSectionKeys(91, sections)).toEqual([
-      ...sectionKeys(91, 'status'),
-      sheetEndpointKey(91, 'wallet'),
-    ]);
-    expect(heldSectionKeys(91, {})).toEqual([]);
   });
 });
