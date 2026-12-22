@@ -36,6 +36,12 @@ Use a separate disposable database for the [publication and rollback drill](sde-
 
 For PR 4 run `pnpm exec vitest run sde-operations sde-admin sde-failure sde-refresh.db src/app/api/cron/refresh-sde src/app/api/admin/sde src/app/api/cron/registry.test.ts src/app/api/cron/daily-batch src/data/market-prices/queries.db.test.ts`. These tests control the UTC clock and exercise missing runs, delayed recovery, lock contention and the daily pricing dependency. On a disposable clone, verify an ordinary pilot cannot submit the form. With an authorized test admin, confirm a rollback at `/admin/health#sde`, retry under hold, then compare cache generations and rerun the hashes. See [scheduled recovery](sde-http.md#scheduled-recovery) for hosted timing checks.
 
+## Prepared asset comparison
+
+On a local build with PR 5 bootstrap or publication complete, run `pnpm check:universe-assets` to compare every hub distance with the original five graph walks. Then run `pnpm test:ccp-prepared` to compare the persisted Atlas assets, full system and blueprint search indexes, and 100 manufacturing structures with fresh calculations in one read-only snapshot. The command prints the draw seed. To repeat that selection pass the seed as the first argument. A missing or stale prepared copy fails the check. No network download or test account is needed.
+
+Keep `pnpm test:ccp-hashes` as the cross-branch comparison. Its adjacency hash covers the original gate pairs. The separate checks cover new fields without rewriting the PR 1 baseline. In the pilot logs, check Industry planner, jobs and workspace navigation for any repeat of #743.
+
 ## Database comparison
 
 Run `pnpm test:ccp-hashes` on an idle, fully imported local PostgreSQL 16 database. It prints each output's row count and SHA-256 digest and exits unsuccessfully if the report differs from the reference below. For later builds, compare the printed reports from both branches on the same release. A raw CI seed lacks the blueprint outputs.
