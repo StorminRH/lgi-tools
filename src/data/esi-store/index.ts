@@ -1,11 +1,12 @@
 /**
- * The one rule for every stored ESI answer: CCP's Expires is the only
- * freshness source. Until it passes nothing is called; after it, the call
+ * The one rule for every stored ESI answer: CCP's own headers are the only
+ * freshness source (Cache-Control first, then Expires where it still counts;
+ * see platform/esi/freshness). Until that expiry nothing is called; after it, the call
  * carries If-None-Match, a 304 records the new expiry at once, and a 200
  * comes back with its meta for the caller to commit once its own write has
  * stood. A settled refusal (a 403, no role-holder, a token that is gone) is
- * recorded as an answer of its own with no ETag, until the refusal's Expires
- * or else the route's spec cache time; a refusal of a corporation's shared
+ * recorded as an answer of its own with no ETag, until the refusal's own
+ * expiry or else the route's spec cache time; a refusal of a corporation's shared
  * answer is the refusing user's alone. Transient errors record nothing, so
  * the next view retries. There are no floors, no jitter and no delays.
  */
@@ -20,6 +21,7 @@ import {
   type EsiAuthedRead,
   type EsiPagedRead,
 } from '@/platform/esi/authed-read';
+import { answerExpiry, refusalExpiry } from '@/platform/esi/freshness';
 import { httpDateMs } from '@/platform/esi/headers';
 import { esiJsonPostInit } from '@/platform/esi/request-init';
 import { mapConcurrent } from '@/lib/fan-out';
@@ -163,8 +165,8 @@ function unchangedRecord(
   };
 }
 
-function responseAnswer(res: Response): AnswerHeaders {
-  return { expiresAt: httpDateMs(res.headers.get('Expires')), lastModified: res.headers.get('Last-Modified') };
+function responseAnswer(path: string, res: Response, checkedAt: number): AnswerHeaders {
+  return { expiresAt: answerExpiry(path, res.headers, checkedAt), lastModified: res.headers.get('Last-Modified') };
 }
 
 function etagsOf(etag: string | null): string[] {
@@ -198,9 +200,10 @@ async function callPublic<T>(call: PublicCall, init: StoredFetchInit<T>, checked
   const { key, declaration, row } = call;
   const [etag] = heldEtags(declaration, row);
   const headers: Record<string, string> = etag === undefined ? {} : { 'If-None-Match': etag };
-  const res = await esiFetch(esiUrl(resolvePath(key)), { headers }, fetchOptions(init.interactive));
+  const path = resolvePath(key);
+  const res = await esiFetch(esiUrl(path), { headers }, fetchOptions(init.interactive));
   logAnswer(key, res.status, res.headers.get('x-esi-cache-status'));
-  const answer = responseAnswer(res);
+  const answer = responseAnswer(path, res, checkedAt);
   if (res.status === 304) {
     const record = unchangedRecord(key, declaration, answer, checkedAt);
     return { answer: unchanged(record.expiresAt), unchanged: record };
@@ -323,9 +326,10 @@ export async function postStoredBatch(route: EsiRoute, body: unknown, opts?: Esi
   const key: EsiStoreKey = { route, holder: { kind: 'global' } };
   const checkedAt = Date.now();
   if (await esiHalted(key, checkedAt)) throw new EsiServerError(503, 'halted for daily downtime');
-  const res = await esiFetch(esiUrl(resolvePath(key)), esiJsonPostInit(body), opts);
+  const path = resolvePath(key);
+  const res = await esiFetch(esiUrl(path), esiJsonPostInit(body), opts);
   logAnswer(key, res.status, res.headers.get('x-esi-cache-status'));
-  const answer = responseAnswer(res);
+  const answer = responseAnswer(path, res, checkedAt);
   return {
     res,
     stamp: {
@@ -399,7 +403,7 @@ async function settlePaged(key: EsiStoreKey, prepared: Prepared, read: EsiPagedR
   return { kind: 'fresh', items: read.items, etags: read.etags, responseHeaders: read.responseHeaders, meta };
 }
 
-/** An authed paged GET: every page's ETag goes back, and the earliest page Expires is the key's. */
+/** An authed paged GET: every page's ETag goes back, and the earliest page expiry is the key's. */
 export async function readStoredPaged(key: EsiStoreKey, accessToken: string, init: StoredAuthedInit = {}): Promise<StoredPagedRead> {
   const prepared = await prepareAuthed(key);
   if (isUnchanged(prepared)) return prepared;
@@ -478,7 +482,7 @@ export function refusalMeta(key: EsiStoreKey, expiresAt: number | null, checkedA
 
 /** The meta of a 5xx that is itself an answer: Tranquility down behind a 503. */
 export function serverErrorMeta(key: EsiStoreKey, error: EsiServerError, checkedAt: number): EsiResponseMeta {
-  return refusalMeta(key, httpDateMs(error.esiHeaders.expires ?? null), checkedAt);
+  return refusalMeta(key, refusalExpiry(resolvePath(key), new Headers(error.esiHeaders), checkedAt), checkedAt);
 }
 
 /** The refusal metas for those of `keys` whose stored answer has expired, each on the row `refusalRow` names. */

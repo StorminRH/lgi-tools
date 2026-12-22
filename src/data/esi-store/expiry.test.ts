@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { ESI_DATASET_ENTRIES } from '@/lib/esi-datasets/entries';
+import type { EsiRouteDeclaration } from '@/lib/esi-datasets/types';
+import { isEventCached } from '@/platform/esi/freshness';
 import { earliestExpiry, expiryFor, isExpired, untilExpires } from './expiry';
 import type { StoredRow } from './types';
 
@@ -53,4 +56,11 @@ describe('untilExpires', () => {
     expect(untilExpires(NOW, NOW)).toEqual({ stale: 1, revalidate: 1, expire: 1 });
     expect(untilExpires(null, NOW)).toEqual({ stale: 1, revalidate: 1, expire: 1 });
   });
+});
+
+it('gives each event-cached read, and no other, the client cache time CCP publishes for it', () => {
+  const published = ESI_DATASET_ENTRIES.flatMap((entry): readonly EsiRouteDeclaration[] => entry.routes)
+    .filter((declaration) => isEventCached(declaration.route))
+    .map((declaration) => [declaration.route.split('/')[3], declaration.specCacheSeconds]);
+  expect(Object.fromEntries(published)).toEqual({ skills: 60, skillqueue: 60, location: 5, online: 60 });
 });

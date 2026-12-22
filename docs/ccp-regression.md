@@ -42,6 +42,10 @@ On a local build with PR 5 bootstrap or publication complete, run `pnpm check:un
 
 Keep `pnpm test:ccp-hashes` as the cross-branch comparison. Its adjacency hash covers the original gate pairs. The separate checks cover new fields without rewriting the PR 1 baseline. In the pilot logs, check Industry planner, jobs and workspace navigation for any repeat of #743.
 
+## ESI comparison
+
+PR 6 moves the compatibility date and the freshness rule. See [ESI contract and freshness](esi-contract.md) for the operation comparison. The skill refresh timeline now sends `Cache-Control` with a deliberately wrong Expires, and must keep the same call times, call counts and results as PR 1. The tracking tests do the same for online and location.
+
 ## Database comparison
 
 Run `pnpm test:ccp-hashes` on an idle, fully imported local PostgreSQL 16 database. It prints each output's row count and SHA-256 digest and exits unsuccessfully if the report differs from the reference below. For later builds, compare the printed reports from both branches on the same release. A raw CI seed lacks the blueprint outputs.

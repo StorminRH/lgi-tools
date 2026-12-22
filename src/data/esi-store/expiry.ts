@@ -1,7 +1,7 @@
 import type { CacheLifeUntilExpires, StoredRow } from './types';
 
 /**
- * When an answer expires: CCP's Expires when it sent one, else the route's
+ * When an answer expires: what its own headers say when they say it, else the route's
  * published cache time counted from when we asked (still CCP's number, not
  * a hand-picked window), else null, which means due at once.
  */

@@ -211,7 +211,7 @@ describe.skipIf(!harness.reachable)('ESI response store against Postgres', () =>
 
   it('keys an authed owner read by its holder and records its 304', async () => {
     await commit([{ key: SKILLS_KEY, expiresAt: NOW - 1, etags: ['"sk"'], lastModified: null, checkedAt: NOW - 1000 }], { tag: 'eve:skills:character:91' });
-    fetchSpy.mockResolvedValueOnce(response(304, { Expires: EXPIRES }));
+    fetchSpy.mockResolvedValueOnce(response(304, { Date: new Date(NOW).toUTCString(), 'Cache-Control': 'private, max-age=300' }));
     await expect(readStoredAuthed(SKILLS_KEY, 'token')).resolves.toEqual({ kind: 'unchanged', expiresAt: Date.parse(EXPIRES) });
     expect((await rowOf(SKILLS_KEY))?.expiresAt?.getTime()).toBe(Date.parse(EXPIRES));
   });

@@ -92,7 +92,7 @@ test('replays the held etag and maps a 304 to unchanged with its cache headers',
 
 test('maps a 403 to a soft error, carrying the refusal\'s own Expires only when ESI sends one', async () => {
   const fetchSpy = stubFetch();
-  const expires = 'Mon, 12 Oct 2026 12:05:00 GMT';
+  const expires = new Date(Date.now() + 300_000).toUTCString();
   fetchSpy
     .mockResolvedValueOnce(mockResponse(403))
     .mockResolvedValueOnce(mockResponse(403, { Expires: expires }));
@@ -250,7 +250,7 @@ test('keeps at most PAGED_READ_CONCURRENCY pages in flight after page 1', async 
 
 test('propagates a page-1 4xx as an error, carrying a refusal\'s own Expires', async () => {
   const fetchSpy = stubFetch();
-  const expires = 'Mon, 12 Oct 2026 13:00:00 GMT';
+  const expires = new Date(Date.now() + 3_600_000).toUTCString();
   fetchSpy
     .mockResolvedValueOnce(mockResponse(404, { 'X-Pages': '1' }))
     .mockResolvedValueOnce(mockResponse(403, { 'X-Pages': '1', Expires: expires }));
@@ -263,6 +263,23 @@ test('propagates a page-1 4xx as an error, carrying a refusal\'s own Expires', a
     kind: 'error',
     code: 'esi_403',
     expiresAt: Date.parse(expires),
+  });
+});
+
+test('paces a paged read by its earliest page, whichever header says so', async () => {
+  const fetchSpy = stubFetch();
+  const date = new Date(Math.floor(Date.now() / 1000) * 1000).toUTCString();
+  const later = new Date(Date.parse(date) + 900_000).toUTCString();
+  fetchSpy
+    .mockResolvedValueOnce(mockResponse(200, { ETag: '"p1"', 'X-Pages': '2', Date: date, Expires: later }, [1]))
+    .mockResolvedValueOnce(
+      mockResponse(200, { ETag: '"p2"', 'X-Pages': '2', Date: date, 'Cache-Control': 'private, max-age=60', Expires: later }, [2]),
+    );
+
+  await expect(readEsiPagedAuthed('/characters/1/assets/', TOKEN, [])).resolves.toMatchObject({
+    kind: 'fresh',
+    etags: ['"p1"', '"p2"'],
+    expiresAt: Date.parse(date) + 60_000,
   });
 });
 

@@ -1,5 +1,6 @@
 import { mapConcurrent } from '@/lib/fan-out';
-import { entityTag, esiPageCount, httpDateMs, intHeader } from './headers';
+import { answerExpiry, refusalExpiry } from './freshness';
+import { entityTag, esiPageCount, intHeader } from './headers';
 import { esiFetch, esiUrl, type EsiFetchOptions } from './index';
 import { esiAuthInit, esiJsonPostInit } from './request-init';
 import type { EsiPageResponseHeaders, EsiResponseHeaders } from './response-metadata';
@@ -35,23 +36,24 @@ export type EsiAuthedRead =
 type EsiReadError = Extract<EsiAuthedRead, { kind: 'error' }>;
 
 /**
- * The error for `status`, with the answer's own Expires when it sent one: a
+ * The error an answer stands for, with the answer's own expiry when it sent one: a
  * refusal (a 403) is settled until then, and the caller records it as the
  * key's answer.
  */
-function readError(status: number, expiresAt: number | null): EsiReadError {
-  return { kind: 'error', code: `esi_${status}`, ...(expiresAt === null ? {} : { expiresAt }) };
+function readError(path: string, res: Response): EsiReadError {
+  const expiresAt = refusalExpiry(path, res.headers, Date.now());
+  return { kind: 'error', code: `esi_${res.status}`, ...(expiresAt === null ? {} : { expiresAt }) };
 }
 
-async function toAuthedRead(res: Response, rl?: RlSnapshot): Promise<EsiAuthedRead> {
+async function toAuthedRead(path: string, res: Response, rl?: RlSnapshot): Promise<EsiAuthedRead> {
   if (rl !== undefined) captureRl(res, rl);
-  const expiresAt = httpDateMs(res.headers.get('Expires'));
+  const expiresAt = answerExpiry(path, res.headers, Date.now());
   const cache = captureCacheHeaders(res);
   if (res.status === 304) return { kind: 'unchanged', expiresAt, ...cache };
   if (res.status === 200) {
     return { kind: 'fresh', body: (await res.json()) as unknown, etag: entityTag(res.headers), expiresAt, ...cache };
   }
-  return readError(res.status, expiresAt);
+  return readError(path, res);
 }
 
 /** One authed GET; `opts` carries the gate's interactive floor when a user is waiting on it. */
@@ -62,7 +64,7 @@ export async function readEsiAuthed(
   rl?: RlSnapshot,
   opts?: EsiFetchOptions,
 ): Promise<EsiAuthedRead> {
-  return toAuthedRead(await esiFetch(esiUrl(path), esiAuthInit(accessToken, { etag: heldEtag }), opts), rl);
+  return toAuthedRead(path, await esiFetch(esiUrl(path), esiAuthInit(accessToken, { etag: heldEtag }), opts), rl);
 }
 
 /**
@@ -71,7 +73,7 @@ export async function readEsiAuthed(
  * an error.
  */
 export async function readEsiAuthedPost(path: string, accessToken: string, body: unknown): Promise<EsiAuthedRead> {
-  return toAuthedRead(await esiFetch(esiUrl(path), esiJsonPostInit(body, accessToken)));
+  return toAuthedRead(path, await esiFetch(esiUrl(path), esiJsonPostInit(body, accessToken)));
 }
 
 /**
@@ -132,7 +134,7 @@ async function fetchPage(
 ): Promise<PageFetch> {
   const res = await esiFetch(esiUrl(pagedPath(basePath, page)), esiAuthInit(accessToken, { etag }));
   if (rl !== undefined) captureRl(res, rl);
-  const expiresAt = httpDateMs(res.headers.get('Expires'));
+  const expiresAt = answerExpiry(basePath, res.headers, Date.now());
   const xPages = esiPageCount(res.headers);
   const cache = captureCacheHeaders(res);
   if (res.status === 304) return { kind: 'unchanged', expiresAt, xPages, ...cache };
@@ -154,7 +156,7 @@ async function fetchPage(
       },
     };
   }
-  return readError(res.status, expiresAt);
+  return readError(basePath, res);
 }
 
 export async function readEsiPagedAuthed(

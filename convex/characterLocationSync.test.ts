@@ -17,6 +17,8 @@ const USER = 'user_locationsync_1';
 const GEN = 1_700_000_000_000;
 const SITE = 'https://app.test';
 const EXP = new Date(Date.now() + 5_000).toUTCString();
+/** What CCP still sends on event-cached reads for old clients: never a pace to follow. */
+const STALE_CLIENT_EXPIRES = new Date(Date.now() + 86_400_000).toUTCString();
 const SYSTEM_A = 30_000_142;
 const SYSTEM_B = 30_000_144;
 const SHIP_A = 587;
@@ -42,6 +44,7 @@ const TOKEN_EXP = Date.now() + 1_200_000;
 
 const RL = {
   ETag: 'loc1',
+  'Cache-Control': 'private, max-age=5',
   Expires: EXP,
   'X-Ratelimit-Group': 'char-location',
   'X-Ratelimit-Limit': '600',
@@ -512,11 +515,10 @@ test('reuses a held online answer inside its window, then re-reads /online once 
   await seedSyncState(t);
   await seedTracking(t);
   await seedOnline(t);
-  const onlineExpires = new Date(Date.now() + 60_000).toUTCString();
   const fetchFn = stubFetch({
     esi: (url) => {
       if (url.includes('/online')) {
-        return new Response(null, { status: 304, headers: { Expires: onlineExpires } });
+        return new Response(null, { status: 304, headers: { 'Cache-Control': 'private, max-age=60', Expires: STALE_CLIENT_EXPIRES } });
       }
       if (url.includes('/location')) {
         return new Response(null, { status: 304, headers: { Expires: EXP } });
@@ -541,17 +543,40 @@ test('reuses a held online answer inside its window, then re-reads /online once 
   const row = await readOnlineRow(t);
   expect(row?.online).toBe(true);
   expect(row?.onlineExpiresAt).toBeGreaterThan(lapsed);
+  expect(row?.onlineExpiresAt).toBeLessThanOrEqual(Date.now() + 60_000);
+});
+
+test('keeps the published pace when event-cached reads send only an Expires a day away, and the ship its own', async () => {
+  const t = await testConvex();
+  await seedSyncState(t);
+  await seedTracking(t);
+  stubFetch({
+    esi: (url) => {
+      if (url.includes('/online')) {
+        return Response.json({ online: true }, { headers: { ETag: 'on1', Expires: STALE_CLIENT_EXPIRES } });
+      }
+      if (url.includes('/location')) {
+        return Response.json({ solar_system_id: SYSTEM_A }, { headers: { ETag: 'loc1', Expires: STALE_CLIENT_EXPIRES } });
+      }
+      return Response.json({ ship_type_id: SHIP_A }, { headers: { ETag: 'ship1', Expires: STALE_CLIENT_EXPIRES } });
+    },
+  });
+
+  await run(t);
+
+  expect((await readOnlineRow(t))?.onlineExpiresAt).toBeLessThanOrEqual(Date.now() + 60_000);
+  expect((await readSyncState(t))?.minExpiresAt).toBeLessThanOrEqual(Date.now() + 5_000);
+  expect(await readDoc(t)).toMatchObject({ solarSystemId: SYSTEM_A, shipTypeId: SHIP_A });
 });
 
 test('skips location and ship for an offline pilot, paces at the online window, and resumes on login', async () => {
   const t = await testConvex();
   await seedSyncState(t);
   await seedTracking(t);
-  const onlineExpires = new Date(Date.now() + 60_000).toUTCString();
   const offlineFetch = stubFetch({
     esi: (url) => {
       if (url.includes('/online')) {
-        return Response.json({ online: false }, { headers: { ETag: 'on1', Expires: onlineExpires } });
+        return Response.json({ online: false }, { headers: { ETag: 'on1', 'Cache-Control': 'private, max-age=60', Expires: STALE_CLIENT_EXPIRES } });
       }
       throw new Error(`unexpected esi ${url}`);
     },
@@ -567,6 +592,7 @@ test('skips location and ship for an offline pilot, paces at the online window, 
   expect(offline?.etagOnline).toBe('on1');
   const subject = await readSyncState(t);
   expect(subject?.minExpiresAt).toBeGreaterThan(Date.now() + 30_000);
+  expect(subject?.minExpiresAt).toBeLessThanOrEqual(Date.now() + 60_000);
   expect(subject?.coveredCharacterIds).toEqual([]);
 
   // The online window lapses and the next probe sees a login.

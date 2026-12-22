@@ -170,6 +170,25 @@ describe('fetchStored', () => {
     expect(result.kind === 'fresh' && result.meta.expiresAt).toBe(NOW + 300_000);
   });
 
+  it('takes max-age over Expires on a 200 and on the 304 that follows it', async () => {
+    const headers = { ETag: '"new"', 'Cache-Control': 'public, max-age=60', Expires: EXPIRES };
+    rows(null);
+    esiFetchMock.mockResolvedValueOnce(response(200, headers));
+    const result = await fetchStored(PRICE_KEY, AS_IS);
+    expect(result.kind === 'fresh' && result.meta).toMatchObject({ expiresAt: NOW + 60_000, etags: ['"new"'] });
+
+    rows(stored(NOW - 1));
+    esiFetchMock.mockResolvedValueOnce(response(304, headers));
+    await expect(fetchStored(PRICE_KEY, AS_IS)).resolves.toEqual({ kind: 'unchanged', expiresAt: NOW + 60_000 });
+  });
+
+  it('keeps the ETag of a no-cache answer, so the next view asks again and can still get a 304', async () => {
+    rows(null);
+    esiFetchMock.mockResolvedValueOnce(response(200, { ETag: '"new"', 'Cache-Control': 'no-cache', Expires: EXPIRES }));
+    const result = await fetchStored(PRICE_KEY, AS_IS);
+    expect(result.kind === 'fresh' && result.meta).toMatchObject({ expiresAt: NOW, etags: ['"new"'] });
+  });
+
   it('leaves a history answer with no Expires due at once, since the spec declares no cache time', async () => {
     rows(null);
     esiFetchMock.mockResolvedValueOnce(response(200, {}));
@@ -733,8 +752,10 @@ describe('storedExpiries, storedRow, recordMetas and serverErrorMeta', () => {
   it('gives a 503 the expiry it sent, else the route\'s spec cache time, and no ETag', () => {
     const withExpires = serverErrorMeta(STATUS_KEY, new EsiServerError(503, null, { expires: EXPIRES }), NOW);
     expect(withExpires).toEqual({ key: STATUS_KEY, expiresAt: Date.parse(EXPIRES), etags: [], lastModified: null, checkedAt: NOW });
-    const bare = serverErrorMeta(STATUS_KEY, new EsiServerError(503), NOW);
-    expect(bare.expiresAt).toBe(NOW + 30_000);
+    const uncacheable = { 'cache-control': 'no-store', expires: EXPIRES };
+    for (const error of [new EsiServerError(503), new EsiServerError(503, null, uncacheable)]) {
+      expect(serverErrorMeta(STATUS_KEY, error, NOW).expiresAt).toBe(NOW + 30_000);
+    }
   });
 });
 

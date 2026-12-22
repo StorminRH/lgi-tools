@@ -344,10 +344,12 @@ async function finishWithOptionalShip(
     shipExpiresAt = shipRead.expiresAt;
   }
 
-  const expiresAt = resolveExpiresAt(
-    [locationExpiresAt, shipExpiresAt],
-    FALLBACK_TTL_MS,
-    Date.now(),
+  // Location is event-cached and ship is not, so each falls back on its own:
+  // a location answer that names no lifetime never waits out the ship's.
+  const now = Date.now();
+  const expiresAt = Math.min(
+    resolveExpiresAt([locationExpiresAt], FALLBACK_TTL_MS, now),
+    resolveExpiresAt([shipExpiresAt], FALLBACK_TTL_MS, now),
   );
   return {
     characterId,

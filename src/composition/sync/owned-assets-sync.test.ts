@@ -132,7 +132,7 @@ describe('saveOwnedAssetsFromSource', () => {
         endpoint: source.endpoint,
         etag: '"corp-assets"',
         responseHeaders: source.responseHeaders,
-        sourceVersion: '2025-08-26',
+        sourceVersion: '2026-11-19',
         bodyCiphertext: 'v1:iv:tag:ciphertext',
       }),
       FAKE_TX,

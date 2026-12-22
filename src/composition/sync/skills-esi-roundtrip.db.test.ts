@@ -28,7 +28,12 @@ const harness = await createDbTestHarness({
 const { getSkillLevelsForUserOnView } = await import('./skills-sync');
 const { readCharacterSkillRow } = await import('@/features/skill-queue/queries');
 const start = Date.parse('2026-06-01T14:00:00Z');
-const expires = (seconds: number) => new Date(start + seconds * 1000).toUTCString();
+/** Fresh until `seconds` into the run. Both reads are event-cached, so the Expires sent beside it is deliberately wrong. */
+const freshUntil = (seconds: number) => ({
+  Date: new Date().toUTCString(),
+  'Cache-Control': `private, max-age=${seconds - Math.floor((Date.now() - start) / 1000)}`,
+  Expires: new Date(start + 86_400_000).toUTCString(),
+});
 const entry = {
   skill_id: 3385, queue_position: 0, finished_level: 5,
   start_date: '2026-06-01T14:00:00Z', finish_date: '2026-06-06T12:52:00Z',
@@ -40,8 +45,8 @@ function upstream(input: RequestInfo | URL, init?: RequestInit): Response {
   const path = new URL(String(input)).pathname;
   const etag = new Headers(init?.headers).get('If-None-Match');
   if (path === '/characters/101/skillqueue/') {
-    if (etag === '"queue"') return new Response(null, { status: 304, headers: { Expires: expires(90) } });
-    return Response.json([entry], { headers: { ETag: '"queue"', Expires: expires(15) } });
+    if (etag === '"queue"') return new Response(null, { status: 304, headers: freshUntil(90) });
+    return Response.json([entry], { headers: { ETag: '"queue"', ...freshUntil(15) } });
   }
   if (path !== '/characters/101/skills/') throw new Error(`Unexpected request: ${path}`);
   const level = etag === '"skills-1"' ? 4 : 3;
@@ -54,7 +59,7 @@ function upstream(input: RequestInfo | URL, init?: RequestInit): Response {
         { skill_id: 3385, active_skill_level: 4, trained_skill_level: 4, skillpoints_in_skill: 45_255 },
       ],
     },
-    { headers: { ETag: level === 3 ? '"skills-1"' : '"skills-2"', Expires: expires(level === 3 ? 45 : 120) } },
+    { headers: { ETag: level === 3 ? '"skills-1"' : '"skills-2"', ...freshUntil(level === 3 ? 45 : 120) } },
   );
 }
 
