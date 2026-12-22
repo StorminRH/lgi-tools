@@ -16,8 +16,10 @@ import {
   typeDogma,
 } from './schema';
 import {
+  ensureUniverseAssets,
   getAdjacencyGraph,
   getSystemDirectory,
+  getSystemSearchIndex,
   getWormholeCodex,
   prepareUniverseAssets,
   readAdjacencyGraph,
@@ -240,6 +242,9 @@ describe.skipIf(!harness.reachable)('universe asset database reads', () => {
       readAdjacencyGraph(harness.db),
       readWormholeCodex(harness.db),
     ]);
+    const search = await getSystemSearchIndex();
+    expect(search).toEqual(expected[0].systems.map(({ id, name, security }) => ({ id, name, security }))
+      .sort((a, b) => a.name.localeCompare(b.name)));
     // Migrated legacy installs have no prepared payloads yet.
     await expect(getSystemDirectory()).resolves.toEqual(expected[0]);
     await harness.db.transaction(prepareUniverseAssets);
@@ -248,6 +253,7 @@ describe.skipIf(!harness.reachable)('universe asset database reads', () => {
       await tx.delete(eveSystemJumps);
       await tx.delete(typeDogma);
     });
+    expect(await getSystemSearchIndex()).toEqual(search);
     await expect(Promise.all([getSystemDirectory(), getAdjacencyGraph(), getWormholeCodex()]))
       .resolves.toEqual(expected);
 
@@ -263,12 +269,27 @@ describe.skipIf(!harness.reachable)('universe asset database reads', () => {
       await tx.insert(eveDataMeta).values({ key: 'sde_installed_release', value: '20261217T111834Z' });
       await prepareUniverseAssets(tx);
       expect((await tx.select().from(sdeUniverseAssets)).map(row => row.version))
-        .toEqual(Array(3).fill('3444265+20261217T111834Z+u6'));
+        .toEqual(Array(4).fill('3444265+20261217T111834Z+u6'));
       expect((await getSystemDirectory()).version).toBe('3444265+u6');
       throw new Error('cancel activation');
     })).rejects.toThrow('cancel activation');
     expect((await harness.db.select().from(sdeUniverseAssets)).map(row => row.version))
-      .toEqual(Array(3).fill('3444265+u6'));
+      .toEqual(Array(4).fill('3444265+u6'));
+  });
+
+  it('rebuilds an old format once without switching the installed release', async () => {
+    const { db } = harness;
+    await meta.setSdeMetaValue(db, 'sde_installed_release', '20261217T111834Z');
+    await db.transaction(prepareUniverseAssets);
+    await db.update(sdeUniverseAssets).set({ version: '3444265+20261217T111834Z+u5' });
+    expect(await db.transaction(ensureUniverseAssets)).toBe(true);
+    expect(await db.transaction(ensureUniverseAssets)).toBe(false);
+    await meta.setSdeMetaValue(db, 'sde_published_release', '20261218T111834Z');
+    expect(await db.transaction(ensureUniverseAssets)).toBe(false);
+    expect((await getAdjacencyGraph()).version).toBe('3444265+20261217T111834Z+u6');
+    await meta.setSdeMetaValue(db, 'sde_installed_release', '20261218T111834Z');
+    expect(await db.transaction(ensureUniverseAssets)).toBe(true);
+    expect((await getAdjacencyGraph()).version).toBe('3444265+20261218T111834Z+u6');
   });
 
   it('refuses to prepare empty geography', async () => {

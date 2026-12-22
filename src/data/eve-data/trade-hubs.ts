@@ -1,4 +1,5 @@
 import { breadthFirst, type Neighbours } from '@/lib/graph';
+import type { AdjacencyEntry } from './universe-assets';
 
 const TRADE_HUBS = [
   { id: 30_000_142, name: 'Jita' },
@@ -36,7 +37,6 @@ function compareHubJumps(left: HubJump, right: HubJump): number {
   return (HUB_ORDER.get(left.id) ?? 0) - (HUB_ORDER.get(right.id) ?? 0);
 }
 
-type Gates = readonly [number, number[]][];
 type Depth = (systemId: number, hubIndex: number) => number | null;
 
 function walkHubs(neighbours: Neighbours): Depth {
@@ -46,7 +46,7 @@ function walkHubs(neighbours: Neighbours): Depth {
 
 // Row-major alongside the sorted adjacency list. Changing hub order or
 // layout also changes the immutable universe format.
-export function prepareHubDistances(adjacency: Gates): (number | null)[] {
+export function prepareHubDistances(adjacency: readonly AdjacencyEntry[]): (number | null)[] {
   const gates = new Map(adjacency);
   const depth = walkHubs(id => gates.get(id) ?? []);
   return adjacency.flatMap(([id]) => TRADE_HUBS.map((_, index) => depth(id, index)));
@@ -66,7 +66,7 @@ function lookup(depth: Depth) {
   };
 }
 
-export function preparedHubLookup(adjacency: Gates, distances: readonly (number | null)[]) {
+export function preparedHubLookup(adjacency: readonly AdjacencyEntry[], distances: readonly (number | null)[]) {
   if (distances.length !== adjacency.length * TRADE_HUBS.length) throw new Error('Invalid hub distance count');
   const offsets = new Map(adjacency.map(([id], index) => [id, index * TRADE_HUBS.length]));
   return lookup((id, hub) => {

@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   seed: vi.fn(),
   validate: vi.fn(),
   assets: vi.fn(),
+  planner: vi.fn(),
   runIngest: vi.fn(),
   onPublishedChange: vi.fn(),
 }));
@@ -43,6 +44,7 @@ vi.mock('@/data/eve-data/ingest', () => ({ runIngest: mocks.runIngest }));
 vi.mock('@/data/eve-data/station-names', () => ({ resolveNpcStationNames: mocks.stationNames }));
 vi.mock('@/data/eve-data/universe', () => ({ parseUniverse: async () => ({ stations: [] }) }));
 vi.mock('@/data/eve-data/sde-validation', () => ({ validateSde: mocks.validate }));
+vi.mock('@/features/industry-planner/prepared-blueprints', () => ({ prepareBlueprints: mocks.planner }));
 vi.mock('@/data/eve-data/universe-assets', () => ({ prepareUniverseAssets: mocks.assets }));
 vi.mock('./sde-invalidation', () => ({ drainSdeInvalidation: vi.fn() }));
 vi.mock('@/lib/cache-expiry', () => ({ expireNow: vi.fn() }));
@@ -185,6 +187,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     };
     expect(summary?.phaseMs).toEqual(phases);
     const restored = await rollbackSde(harness.db as PostgresJsDb);
+    expect(mocks.planner).toHaveBeenCalledTimes(2);
     expect(restored.phaseMs).toEqual({ ...phases, download: 0, retain: 0 });
   });
 
@@ -255,7 +258,8 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect(result.summary?.stationNames).toEqual({ resolved: 2 });
     expect(mocks.stationNames).toHaveBeenCalledBefore(mocks.runSdePipeline);
     expect(mocks.validate).toHaveBeenCalledBefore(mocks.assets);
-    expect(mocks.assets).toHaveBeenCalledBefore(mocks.seed);
+    expect(mocks.assets).toHaveBeenCalledBefore(mocks.planner);
+    expect(mocks.planner).toHaveBeenCalledBefore(mocks.seed);
   });
 
   it.each(['validate', 'assets', 'seed'] as const)('keeps the installed release when %s fails', async stage => {

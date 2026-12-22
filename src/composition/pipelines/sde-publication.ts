@@ -1,17 +1,19 @@
 import { eq, inArray, sql } from 'drizzle-orm';
-import type { AnyPgDb } from '@/lib/db-types';
-import type { SdePipelineSummary } from './api-contract';
+import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
+import type { SdePipelineSummary } from '@/data/eve-data/api-contract';
 import {
   SDE_BLOCKED_FINGERPRINT, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
   SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION,
   SDE_PREVIOUS_RELEASE, SDE_STATUS,
-} from './constants';
-import { getSdeMetaValue } from './meta';
-import { eveDataMeta, sdeRollbackData } from './schema';
-import { bumpSdeGeneration, hasSdeData, readSdeState, recordSdeState } from './sde-state';
-import { SDE_REFERENCE_TABLES } from './sde-tables';
-import { validateSde } from './sde-validation';
-import { prepareUniverseAssets } from './universe-assets';
+} from '@/data/eve-data/constants';
+import { getSdeMetaValue } from '@/data/eve-data/meta';
+import { eveDataMeta, sdeRollbackData } from '@/data/eve-data/schema';
+import { bumpSdeGeneration, hasSdeData, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
+import { SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
+import { validateSde } from '@/data/eve-data/sde-validation';
+import { prepareBlueprints } from '@/features/industry-planner/prepared-blueprints';
+import { configureSdePublication } from '@/db/sde-session';
+import { ensureUniverseAssets, prepareUniverseAssets } from '@/data/eve-data/universe-assets';
 
 // Publication is sequential. Mark each boundary once using a monotonic clock.
 export function publicationTimings() {
@@ -132,6 +134,7 @@ async function validateCandidate(
   await validateSde(tx);
   timer.finish('validate');
   await prepareUniverseAssets(tx);
+  await prepareBlueprints(tx);
   timer.finish('assets');
   // Explicitly put pg_temp last. Omitting it implicitly searches it FIRST.
   await tx.execute(sql`SET LOCAL search_path TO ${live}, pg_temp`);
@@ -175,4 +178,16 @@ export async function restoreCandidate(tx: AnyPgDb) {
   await activateCandidate(tx);
   timer.finish('replace');
   return timer.phaseMs;
+}
+
+/** Deployment already owns sdeIngest. Keep the active release, its timestamp
+ * and the retained rollback copy intact when only a projection changes. */
+export function ensureSdeAssets(db: PostgresJsDb) {
+  return db.transaction(async tx => {
+    await configureSdePublication(tx);
+    const universe = await ensureUniverseAssets(tx);
+    const planner = await prepareBlueprints(tx);
+    if (universe || planner) await bumpSdeGeneration(tx);
+    return { universe, planner };
+  });
 }

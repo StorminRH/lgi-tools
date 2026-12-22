@@ -5,18 +5,27 @@ import type { AnyPgDb } from '@/lib/db-types';
 import {
   SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
   SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_PREVIOUS_RELEASE,
-} from './constants';
-import { getSdeMetaValue } from './meta';
+} from '@/data/eve-data/constants';
+import { getSdeMetaValue } from '@/data/eve-data/meta';
 import { prepareCandidate, restoreCandidate } from './sde-publication';
-import { recordSdeState } from './sde-state';
-import { SDE_REFERENCE_TABLES } from './sde-tables';
-import { validateSde } from './sde-validation';
-import { prepareUniverseAssets } from './universe-assets';
+import { recordSdeState } from '@/data/eve-data/sde-state';
+import { SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
+import { validateSde } from '@/data/eve-data/sde-validation';
+import { prepareBlueprints } from '@/features/industry-planner/prepared-blueprints';
+import { prepareUniverseAssets } from '@/data/eve-data/universe-assets';
 
 // The validator and Atlas builders have their own full fixtures. Exercise
 // publication with tiny real tables, even on CI's reference-only seed.
-vi.mock('./sde-validation', () => ({ validateSde: vi.fn() }));
-vi.mock('./universe-assets', () => ({ prepareUniverseAssets: vi.fn() }));
+vi.mock('@/features/industry-planner/prepared-blueprints', () => ({
+  prepareBlueprints: async (tx: AnyPgDb) => {
+    await tx.execute(sql`
+      INSERT INTO sde_universe_assets SELECT 'planner:search', value, '[]'::jsonb
+      FROM eve_data_meta WHERE key = ${SDE_INSTALLED_RELEASE}
+    `);
+  },
+}));
+vi.mock('@/data/eve-data/sde-validation', () => ({ validateSde: vi.fn() }));
+vi.mock('@/data/eve-data/universe-assets', () => ({ prepareUniverseAssets: vi.fn() }));
 
 const candidateTables = [
   ...SDE_REFERENCE_TABLES, 'blueprint_trees', 'blueprint_flat_materials',
@@ -75,8 +84,9 @@ async function snapshot(db: AnyPgDb) {
   const [row] = await db.execute(sql`
     SELECT (SELECT id FROM eve_types) AS id,
            (SELECT name FROM eve_types) AS name,
-           (SELECT version FROM sde_universe_assets) AS version,
-           (SELECT payload FROM sde_universe_assets) AS payload,
+           (SELECT version FROM sde_universe_assets WHERE name = 'systems') AS version,
+           (SELECT version FROM sde_universe_assets WHERE name = 'planner:search') AS planner,
+           (SELECT payload FROM sde_universe_assets WHERE name = 'systems') AS payload,
            (SELECT tree_json FROM blueprint_trees) AS tree_json,
            (SELECT computed_at::text FROM blueprint_trees) AS computed_at,
            (SELECT total_quantity::text FROM blueprint_flat_materials) AS total_quantity,
@@ -102,6 +112,7 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
     const { db } = harness;
     await populate(db, first);
     await prepareUniverseAssets(db);
+    await prepareBlueprints(db);
     await recordSdeState(db, { other: 'preserved' });
     await db.execute(sql`UPDATE eve_npc_stations SET name = 'Known station'`);
     await db.execute(sql`INSERT INTO market_history VALUES (42, '2026-01-01', 50, 60, 40, 100, 5)`);
@@ -156,7 +167,7 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
       expect(await snapshot(reader)).toEqual(original);
     }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
     expect(await snapshot(db)).toMatchObject({
-      name: second, version: second, tree_json: [second], total_quantity: '9', station: 'Known station', average: 50,
+      name: second, version: second, planner: second, tree_json: [second], total_quantity: '9', station: 'Known station', average: 50,
     });
 
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');

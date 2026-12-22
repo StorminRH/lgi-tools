@@ -9,7 +9,7 @@ import { getSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-dat
 import { runIngest, type IngestSummary } from '@/data/eve-data/ingest';
 import { decide, hasSdeData, publication, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
 import { resolveNpcStationNames } from '@/data/eve-data/station-names';
-import { prepareCandidate, publicationTimings, restoreCandidate } from '@/data/eve-data/sde-publication';
+import { prepareCandidate, publicationTimings, restoreCandidate } from './sde-publication';
 import { parseUniverse } from '@/data/eve-data/universe';
 import { downloadSdeJsonl } from '@/data/eve-data/source';
 import { configureSdePublication } from '@/db/sde-session';

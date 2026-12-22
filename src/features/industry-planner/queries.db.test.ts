@@ -10,7 +10,8 @@ import {
   industryTargetFilters,
   typeDogma,
 } from '@/data/eve-data/schema';
-import { SDE_CACHE_TAG, SDE_GENERATION } from '@/data/eve-data/constants';
+import { prepareBlueprints } from './prepared-blueprints';
+import { SDE_CACHE_TAG, SDE_GENERATION, SDE_META_KEY_TREE_HASH } from '@/data/eve-data/constants';
 import { setSdeMetaValue } from '@/data/eve-data/meta';
 import { INDUSTRY_INDICES_TAG } from '@/data/industry-indices/keys';
 import { adjustedPrices } from '@/data/industry-indices/schema';
@@ -30,6 +31,7 @@ const harness = await createDbTestHarness({
   schema: 'test_industry_planner_structure',
   tables: [
     'eve_data_meta',
+    'sde_universe_assets',
     'eve_categories',
     'eve_groups',
     'eve_types',
@@ -317,3 +319,27 @@ test.skipIf(!harness.reachable)(
     }
   },
 );
+
+test.skipIf(!harness.reachable)('prepares independent structures and search, and rejects a stale tree format', async () => {
+  const { db } = harness;
+  const read = () => Promise.all([getBlueprintStructure(1000), getBlueprintStructure(1100), getBlueprintSearchIndex()]);
+  const expected = await read();
+  await setSdeMetaValue(db, SDE_META_KEY_TREE_HASH, 'tree-v1');
+  expect(await db.transaction(prepareBlueprints)).toBe(true);
+  expect(await db.transaction(prepareBlueprints)).toBe(false);
+  const output = vi.spyOn(sde, 'getBlueprintOutput');
+  const search = vi.spyOn(sde, 'getBlueprintSearchRows');
+  try {
+    expect(await read()).toEqual(expected);
+    expect(output).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalled();
+    await setSdeMetaValue(db, SDE_META_KEY_TREE_HASH, 'tree-v2');
+    expect(await read()).toEqual(expected);
+    expect(output).toHaveBeenCalledTimes(2);
+    expect(search).toHaveBeenCalledOnce();
+    expect(await db.transaction(prepareBlueprints)).toBe(true);
+  } finally {
+    output.mockRestore();
+    search.mockRestore();
+  }
+});

@@ -1,3 +1,4 @@
+import { ensureSdeAssets } from '@/composition/pipelines/sde-publication';
 import { refreshSde } from '@/composition/pipelines/sde-refresh';
 import { hasSdeData } from '@/data/eve-data/sde-state';
 import { resolveAllTrees } from '@/data/eve-data/tree-resolver';
@@ -10,5 +11,6 @@ export async function bootstrapSde(db: PostgresJsDb) {
     throw new Error('CCP SDE manifest unavailable for an incomplete database.');
   }
   const resolve = status === 'reingested' ? undefined : await resolveAllTrees(db);
-  return { status, storedVersion, remoteVersion, summary, resolve };
+  const assets = status === 'reingested' ? undefined : await ensureSdeAssets(db);
+  return { status, storedVersion, remoteVersion, summary, resolve, assets };
 }

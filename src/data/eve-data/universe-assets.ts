@@ -8,6 +8,7 @@ import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import { adjacencyEndpoint, systemDirectoryEndpoint, wormholeCodexEndpoint } from './api-contract';
 import { asRecord } from './coerce';
 import { SDE_CACHE_TAG, SDE_INSTALLED_RELEASE, SDE_META_KEY_VERSION } from './constants';
+import type { SystemSearchEntry } from './systems-search';
 import { prepareHubDistances } from './trade-hubs';
 import { readSdeVersion } from './meta';
 import { withSdeSnapshot } from './queries';
@@ -335,6 +336,23 @@ export async function readWormholeCodex(
   };
 }
 
+function systemSearch(directory: SystemDirectoryAsset) {
+  const systems = directory.systems.map(({ id, name, security }) => ({ id, name, security }));
+  systems.sort((a, b) => a.name.localeCompare(b.name));
+  return { version: directory.version, systems };
+}
+
+// An application-only format bump does not change the CCP fingerprint.
+// Bootstrap checks identities without downloading or decoding any payloads.
+export async function ensureUniverseAssets(tx: AnyPgDb) {
+  const version = await requireUniverseAssetVersion(tx);
+  const rows = await tx.select({ name: sdeUniverseAssets.name }).from(sdeUniverseAssets)
+    .where(eq(sdeUniverseAssets.version, version));
+  if (['systems', 'adjacency', 'wormholes', 'system-search'].every(name => rows.some(row => row.name === name))) return false;
+  await prepareUniverseAssets(tx);
+  return true;
+}
+
 /** The caller has stamped the candidate's metadata and owns the transaction. */
 export async function prepareUniverseAssets(database: AnyPgDb): Promise<void> {
   const directory = await readSystemDirectory(database);
@@ -350,6 +368,7 @@ export async function prepareUniverseAssets(database: AnyPgDb): Promise<void> {
 
   await database.insert(sdeUniverseAssets).values([
     { name: 'systems', version, payload: systemDirectoryEndpoint.responses[200].schema.parse(directory) },
+    { name: 'system-search', version, payload: systemSearch(directory) },
     { name: 'adjacency', version, payload: adjacencyEndpoint.responses[200].schema.parse(graph) },
     { name: 'wormholes', version, payload: wormholeCodexEndpoint.responses[200].schema.parse(codex) },
   ]).onConflictDoUpdate({
@@ -361,7 +380,7 @@ export async function prepareUniverseAssets(database: AnyPgDb): Promise<void> {
 /** One snapshot for the payload and its installed identity. A legacy database
  * or an import by an overlapping older deployment may lack a matching payload. */
 async function currentAsset<T extends { version: string }>(
-  name: 'systems' | 'adjacency' | 'wormholes',
+  name: 'systems' | 'adjacency' | 'wormholes' | 'system-search',
   read: (database: AnyPgDb) => Promise<T>,
 ): Promise<T> {
   const release = alias(eveDataMeta, 'release');
@@ -382,6 +401,15 @@ async function currentAsset<T extends { version: string }>(
     return asset.payload as T;
   }
   return withSdeSnapshot(read);
+}
+
+export async function getSystemSearchIndex(): Promise<SystemSearchEntry[]> {
+  'use cache';
+  cacheLife('max');
+  cacheTag(SDE_CACHE_TAG);
+  const index = await withColdStartRetry(() => currentAsset('system-search', async database =>
+    systemSearch(await readSystemDirectory(database))));
+  return index.systems;
 }
 
 export async function getSystemDirectory(): Promise<SystemDirectoryAsset> {

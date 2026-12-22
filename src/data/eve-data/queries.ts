@@ -47,13 +47,12 @@ import {
 } from './blueprint-shaping';
 export type { BlueprintOutput, BlueprintSearchRow };
 import type { StationSearchEntry } from './stations-search';
-import type { SystemSearchEntry } from './systems-search';
 import { pickBuildTimeSeconds } from './tree-resolver';
 import {
   parseBlueprintActivities,
   type BlueprintActivitySet,
 } from './activities';
-import type { AttrMap, BlueprintActivities, EveType, TreeNode } from './types';
+import type { AttrMap, EveType, TreeNode } from './types';
 import type { AnyPgDb } from '@/lib/db-types';
 
 // Keep the generation probes and all dependent SELECTs uncached inside the
@@ -186,46 +185,25 @@ export async function getBlueprintTree(
   return row ?? null;
 }
 
-async function mapBlueprintActivities<T>(
-  database: AnyPgDb,
-  blueprintTypeIds: number[],
-  derive: (activities: BlueprintActivities) => T | null,
-): Promise<Map<number, T>> {
-  const out = new Map<number, T>();
-  if (blueprintTypeIds.length === 0) return out;
-  const rows = await database
-    .select({
-      blueprintTypeId: industryBlueprints.blueprintTypeId,
-      activities: industryBlueprints.activities,
-    })
-    .from(industryBlueprints)
-    .where(inArray(industryBlueprints.blueprintTypeId, blueprintTypeIds));
-  for (const r of rows) {
-    const value = derive(r.activities);
-    if (value !== null) out.set(r.blueprintTypeId, value);
+export async function getBlueprintActivities(blueprintTypeIds: number[], database: AnyPgDb = db) {
+  const out = new Map<number, {
+    activities: BlueprintActivitySet;
+    producing: number | null;
+    seconds: number | null;
+  }>();
+  if (!blueprintTypeIds.length) return out;
+  const rows = await database.select({
+    id: industryBlueprints.blueprintTypeId,
+    activities: industryBlueprints.activities,
+  }).from(industryBlueprints).where(inArray(industryBlueprints.blueprintTypeId, blueprintTypeIds));
+  for (const { id, activities } of rows) {
+    out.set(id, {
+      activities: parseBlueprintActivities(activities),
+      producing: pickProducingActivityId(activities),
+      seconds: pickBuildTimeSeconds(activities),
+    });
   }
   return out;
-}
-
-export async function getActivityByBlueprint(
-  blueprintTypeIds: number[],
-  database: AnyPgDb = db,
-): Promise<Map<number, number>> {
-  return mapBlueprintActivities(database, blueprintTypeIds, pickProducingActivityId);
-}
-
-export async function getBlueprintActivityTimes(
-  blueprintTypeIds: number[],
-  database: AnyPgDb = db,
-): Promise<Map<number, number>> {
-  return mapBlueprintActivities(database, blueprintTypeIds, pickBuildTimeSeconds);
-}
-
-export async function getBlueprintActivities(
-  blueprintTypeIds: number[],
-  database: AnyPgDb = db,
-): Promise<Map<number, BlueprintActivitySet>> {
-  return mapBlueprintActivities(database, blueprintTypeIds, parseBlueprintActivities);
 }
 
 export async function listTrackedTypeIds(db: AnyPgDb): Promise<number[]> {
@@ -275,23 +253,6 @@ export async function getBlueprintSearchRows(database: AnyPgDb): Promise<Bluepri
     .from(eveTypes)
     .where(and(inArray(eveTypes.id, [...productIds]), eq(eveTypes.published, true)));
   return resolveSearchRows(pending, nameRows);
-}
-
-export async function getSystemSearchIndex(): Promise<SystemSearchEntry[]> {
-  'use cache';
-  cacheLife('max');
-  cacheTag(SDE_CACHE_TAG);
-
-  const systems = await withColdStartRetry(() =>
-    db
-      .select({
-        id: eveSolarSystems.id,
-        name: eveSolarSystems.name,
-        security: eveSolarSystems.securityStatus,
-      })
-      .from(eveSolarSystems),
-  );
-  return systems.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
