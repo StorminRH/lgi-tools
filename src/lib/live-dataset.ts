@@ -32,6 +32,10 @@ export const RECONCILE_SCHEDULE: readonly number[] = [4_000, 8_000, 15_000, 30_0
 const PAUSED_RECHECK_MS = 60_000;
 const PAUSED_RECHECK_SPREAD_MS = 30_000;
 
+export function pausedRecheckDelay(): number {
+  return PAUSED_RECHECK_MS + Math.random() * PAUSED_RECHECK_SPREAD_MS;
+}
+
 /** The coldness test of a dataset with no missing-data test of its own: cold only while a refresh is under way. */
 export function neverCold(): boolean {
   return false;
@@ -50,7 +54,7 @@ export function reconcileDelay<TResponse extends LiveResponse, TKey>(
   isCold: (response: TResponse, key: TKey) => boolean,
   schedule: readonly number[],
 ): number | null {
-  if (response.refreshing === 'paused') return PAUSED_RECHECK_MS + Math.random() * PAUSED_RECHECK_SPREAD_MS;
+  if (response.refreshing === 'paused') return pausedRecheckDelay();
   const delay = schedule[attempt];
   return delay === undefined || !(response.refreshing || isCold(response, key)) ? null : delay;
 }

@@ -110,7 +110,7 @@ describe('getLivePrices', () => {
     expect(row.bestBuy).toBe(10);
     expect(row.updatedAt.getTime()).toBe(NOW - 1000);
     expect(row.staleAfter?.getTime()).toBe(EXPIRES);
-    expect(fetchPricesPerTypeMock).toHaveBeenCalledWith([34]);
+    expect(fetchPricesPerTypeMock).toHaveBeenCalledWith([34], new Set([34]));
     expect(degraded).toMatchObject({ fetched: 1, esiCount: 1, fuzzworkFallbackCount: 0 });
     expect(metrics).toEqual({ requested: 1, returned: 1, esiCount: 1, fuzzworkFallbackCount: 0 });
   });
@@ -144,7 +144,7 @@ describe('getLivePrices', () => {
     const { prices } = await read;
     expect(storedExpiriesMock.mock.invocationCallOrder[0]).toBeLessThan(getPricesMock.mock.invocationCallOrder[0]!);
     expect(getPricesMock).toHaveBeenCalledOnce();
-    expect(fetchPricesPerTypeMock).toHaveBeenCalledWith([34]);
+    expect(fetchPricesPerTypeMock).toHaveBeenCalledWith([34], new Set([34]));
     expect(prices.get(34)?.source).toBe('esi');
     expect(prices.get(35)?.staleAfter?.getTime()).toBe(EXPIRES);
   });
@@ -156,7 +156,7 @@ describe('getLivePrices', () => {
 
     const { prices } = await getLivePrices([34, 35, 36]);
 
-    expect(fetchPricesPerTypeMock).toHaveBeenCalledWith([35, 36]);
+    expect(fetchPricesPerTypeMock).toHaveBeenCalledWith([35, 36], new Set([35]));
     expect(prices.get(34)?.source).toBe('fuzzwork');
     expect(prices.get(35)?.source).toBe('esi');
     expect(prices.size).toBe(3);
@@ -230,7 +230,7 @@ describe('getLivePrices', () => {
     await getLivePrices([34, 34]);
     expect(getPricesMock).toHaveBeenCalledWith([34]);
     expect(storedExpiriesMock).toHaveBeenCalledWith([priceKey(34)]);
-    expect(fetchPricesPerTypeMock).toHaveBeenCalledWith([34]);
+    expect(fetchPricesPerTypeMock).toHaveBeenCalledWith([34], new Set());
   });
 
   it('returns empty without touching seed, store, source, or write-behind on empty input', async () => {

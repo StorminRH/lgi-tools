@@ -117,6 +117,26 @@ describe('useLiveDataset', () => {
     vi.mocked(Math.random).mockRestore();
   });
 
+  it('gives back the checks spent before a pause, so what lands after it still shows', async () => {
+    h.apiFetch.mockResolvedValueOnce(ok(0, true)).mockResolvedValueOnce(ok(0, 'paused'))
+      .mockResolvedValueOnce(ok(0, true)).mockResolvedValue(ok(5));
+    useLiveDataset(endpoint, 'k', neverCold, [4_000]);
+    await vi.advanceTimersByTimeAsync(4_000);
+    await vi.advanceTimersByTimeAsync(90_000);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(remembered()).toEqual({ rows: 5, refreshing: false });
+  });
+
+  it('goes on checking back during a pause after a check fails', async () => {
+    h.apiFetch.mockResolvedValueOnce(ok(1, 'paused')).mockResolvedValueOnce(serverError)
+      .mockResolvedValueOnce(serverError).mockResolvedValue(ok(2));
+    useLiveDataset(endpoint, 'k', neverCold);
+    await vi.advanceTimersByTimeAsync(270_000);
+    expect(remembered()).toEqual({ rows: 2, refreshing: false });
+    expect(h.apiFetch).toHaveBeenCalledTimes(4);
+    expect(setFailed()).not.toHaveBeenCalledWith(h.identity);
+  });
+
   it('is loading until the first response arrives, then stores it and clears any earlier failure', async () => {
     h.apiFetch.mockResolvedValue(ok(1));
     const result = useLiveDataset(endpoint, 'k', neverCold);

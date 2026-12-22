@@ -10,6 +10,7 @@ import {
   type LiveResponse,
   loadFailureStep,
   neverCold,
+  pausedRecheckDelay,
   RECONCILE_SCHEDULE,
   reconcileDelay,
 } from '@/lib/live-dataset';
@@ -151,7 +152,14 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
     // A failed fetch must still settle the dataset: one delayed retry, then
     // `failed`, so consumers can swap their loading state for an error line.
     const onFailure = () => {
-      const step = loadFailureStep(memory.get()?.key === entryKey, retried);
+      const held = memory.get();
+      const loaded = held?.key === entryKey;
+      // The checks run for as long as a pause does, so one lost on the way must not end them.
+      if (loaded && held.response.refreshing === 'paused') {
+        schedule(pausedRecheckDelay());
+        return;
+      }
+      const step = loadFailureStep(loaded, retried);
       if (step === 'retry') {
         retried = true;
         schedule(RETRY_DELAY_MS);
@@ -172,8 +180,8 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
       setFailure(null);
       const delay = reconcileDelay(attempt, result.data, coldKey as TKey, isCold, reconcileSchedule);
       if (delay !== null) {
-        // A paused check spends no step: the schedule starts once ESI is back.
-        if (result.data.refreshing !== 'paused') attempt += 1;
+        // The schedule starts afresh once ESI is back, whatever was spent before the pause.
+        attempt = result.data.refreshing === 'paused' ? 0 : attempt + 1;
         schedule(delay);
       }
     };
