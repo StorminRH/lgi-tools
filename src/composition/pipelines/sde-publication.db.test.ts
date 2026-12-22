@@ -7,25 +7,26 @@ import {
   SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_PREVIOUS_RELEASE,
 } from '@/data/eve-data/constants';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
-import { prepareCandidate, restoreCandidate } from './sde-publication';
+import { ensureSdeAssets, prepareCandidate, restoreCandidate } from './sde-publication';
 import { recordSdeState } from '@/data/eve-data/sde-state';
 import { SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
 import { validateSde } from '@/data/eve-data/sde-validation';
 import { prepareBlueprints } from '@/features/industry-planner/prepared-blueprints';
-import { prepareUniverseAssets } from '@/data/eve-data/universe-assets';
+import { ensureUniverseAssets, prepareUniverseAssets } from '@/data/eve-data/universe-assets';
 
 // The validator and Atlas builders have their own full fixtures. Exercise
 // publication with tiny real tables, even on CI's reference-only seed.
 vi.mock('@/features/industry-planner/prepared-blueprints', () => ({
-  prepareBlueprints: async (tx: AnyPgDb) => {
+  prepareBlueprints: vi.fn(async (tx: AnyPgDb) => {
     await tx.execute(sql`
       INSERT INTO sde_universe_assets SELECT 'planner:search', value, '[]'::jsonb
       FROM eve_data_meta WHERE key = ${SDE_INSTALLED_RELEASE}
     `);
-  },
+    return true;
+  }),
 }));
 vi.mock('@/data/eve-data/sde-validation', () => ({ validateSde: vi.fn() }));
-vi.mock('@/data/eve-data/universe-assets', () => ({ prepareUniverseAssets: vi.fn() }));
+vi.mock('@/data/eve-data/universe-assets', () => ({ prepareUniverseAssets: vi.fn(), ensureUniverseAssets: vi.fn() }));
 
 const candidateTables = [
   ...SDE_REFERENCE_TABLES, 'blueprint_trees', 'blueprint_flat_materials',
@@ -116,6 +117,29 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
     await recordSdeState(db, { other: 'preserved' });
     await db.execute(sql`UPDATE eve_npc_stations SET name = 'Known station'`);
     await db.execute(sql`INSERT INTO market_history VALUES (42, '2026-01-01', 50, 60, 40, 100, 5)`);
+  });
+
+  it('commits a format upgrade once and keeps the prior assets if either builder fails', async () => {
+    const { db } = harness;
+    const previous = await snapshot(db);
+    vi.mocked(ensureUniverseAssets).mockImplementation(async tx => {
+      await tx.execute(sql`UPDATE sde_universe_assets SET version = 'upgraded' WHERE name = 'systems'`);
+      return true;
+    });
+    vi.mocked(prepareBlueprints).mockRejectedValueOnce(new Error('interrupted'));
+    await expect(ensureSdeAssets(db)).rejects.toThrow('interrupted');
+    expect(await snapshot(db)).toEqual(previous);
+    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBeNull();
+
+    vi.mocked(prepareBlueprints).mockResolvedValue(false);
+    await expect(ensureSdeAssets(db)).resolves.toEqual({ universe: true, planner: false });
+    expect(await snapshot(db)).toEqual({ ...previous, version: 'upgraded' });
+    vi.mocked(ensureUniverseAssets).mockResolvedValue(false);
+    await expect(ensureSdeAssets(db)).resolves.toEqual({ universe: false, planner: false });
+    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');
+    vi.mocked(prepareBlueprints).mockResolvedValueOnce(true);
+    await expect(ensureSdeAssets(db)).resolves.toEqual({ universe: false, planner: true });
+    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('2');
   });
 
   it('isolates preparation and drops the temporary relation at commit', async () => {
