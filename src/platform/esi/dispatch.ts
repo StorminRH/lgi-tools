@@ -1,7 +1,7 @@
 import { ESI_COMPATIBILITY_DATE } from '@/config/esi';
 import { OUTBOUND_USER_AGENT } from '@/config/user-agent';
 import { addDependencyTiming } from '@/lib/dependency-timing';
-import { deferWork } from '@/lib/deferred-work';
+import { currentWorkScope, deferWork } from '@/lib/deferred-work';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 import {
   EsiBudgetExhaustedError,
@@ -99,7 +99,7 @@ export function __resetEsiGateForTests(): void {
   localSeq = 0;
   latestRemain = null;
   localPause = { until: null, seq: 0 };
-  pendingReports = null;
+  pendingReports = new WeakMap();
   scoreboardOverride = null;
   __resetScoreboardForTests();
 }
@@ -196,12 +196,9 @@ interface PendingReports {
   readonly reports: EsiReport[];
 }
 
-let pendingReports: PendingReports | null = null;
-
-function openBatch(sb: EsiScoreboard, now: number): PendingReports | null {
-  const batch = pendingReports;
-  return batch !== null && batch.sb === sb && now - batch.openedAt < REPORT_BATCH_WINDOW_MS ? batch : null;
-}
+// Concurrent route invocations must not depend on each other's after().
+// Hosts without a request scope keep their existing scoreboard-local batches.
+let pendingReports = new WeakMap<object, PendingReports>();
 
 /**
  * Writes a batch as one pipeline. It runs after the response, so a failure
@@ -209,8 +206,8 @@ function openBatch(sb: EsiScoreboard, now: number): PendingReports | null {
  * pre-dispatch read or an error report written before its call returns says
  * the scoreboard is down for every call on this instance.
  */
-async function flushReports(batch: PendingReports): Promise<void> {
-  if (pendingReports === batch) pendingReports = null;
+async function flushReports(owner: object, batch: PendingReports): Promise<void> {
+  if (pendingReports.get(owner) === batch) pendingReports.delete(owner);
   try {
     await writeReports(batch.sb, batch.reports);
   } catch (err) {
@@ -234,14 +231,15 @@ async function writeReports(sb: EsiScoreboard, reports: readonly EsiReport[]): P
  */
 async function deferReport(sb: EsiScoreboard, report: EsiReport): Promise<void> {
   const now = Date.now();
-  const open = openBatch(sb, now);
-  if (open !== null) {
+  const owner = currentWorkScope() ?? sb;
+  const open = pendingReports.get(owner);
+  if (open?.sb === sb && now - open.openedAt < REPORT_BATCH_WINDOW_MS) {
     open.reports.push(report);
     return;
   }
   const batch: PendingReports = { sb, openedAt: now, reports: [report] };
-  pendingReports = batch;
-  await deferWork(() => flushReports(batch));
+  pendingReports.set(owner, batch);
+  await deferWork(() => flushReports(owner, batch));
 }
 
 /**
@@ -580,6 +578,9 @@ export async function dispatch(
   init: RequestInit | undefined,
   liveSb: EsiScoreboard | null,
 ): Promise<Response> {
+  // A deadline can pass while we wait for the scoreboard. A cancelled
+  // request that never left is neither an ESI attempt nor an outage.
+  if (init?.signal?.aborted) throw init.signal.reason;
   const res = await fetchOrReportNoResponse(url, { ...init, headers: buildHeaders(init) }, liveSb);
   noteLocalAnswer(url, res);
   if (liveSb !== null) {

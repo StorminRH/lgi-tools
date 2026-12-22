@@ -219,6 +219,29 @@ describe.skipIf(!harness.reachable)('station names persisted from the enriched u
     expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(26);
   });
 
+  it('does not send a late request when the names budget expires during preflight', async () => {
+    const budget = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(budget.signal);
+    const pending = Promise.withResolvers<{ effectiveRemaining: number; blockedRetryAfter: null }>();
+    __setScoreboardForTests({
+      ...permissiveScoreboard,
+      preDispatch() {
+        budget.abort(new DOMException('timed out', 'TimeoutError'));
+        return pending.promise;
+      },
+    });
+    try {
+      await expect(resolveNpcStationNames(harness.db, [station(61_000_000)])).resolves.toMatchObject({
+        resolved: 0, batches: { answered: 0, failed: 1, skipped: 0 },
+      });
+      pending.resolve({ effectiveRemaining: 100, blockedRetryAfter: null });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it('gives up on an answer whose body stalls once the time for names is spent', async () => {
     const budget = new AbortController();
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(budget.signal);
@@ -233,6 +256,7 @@ describe.skipIf(!harness.reachable)('station names persisted from the enriched u
     });
     expect(timeout).toHaveBeenCalledExactlyOnceWith(20_000);
     timeout.mockRestore();
+    expect(fetchMock.mock.calls[0]![1].signal.aborted).toBe(true);
   });
 
   it.each([
