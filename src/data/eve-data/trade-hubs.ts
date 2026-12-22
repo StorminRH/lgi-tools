@@ -1,4 +1,4 @@
-import { breadthFirst, type Neighbours, type Reached } from '@/lib/graph';
+import { breadthFirst, type Neighbours } from '@/lib/graph';
 
 const TRADE_HUBS = [
   { id: 30_000_142, name: 'Jita' },
@@ -36,39 +36,48 @@ function compareHubJumps(left: HubJump, right: HubJump): number {
   return (HUB_ORDER.get(left.id) ?? 0) - (HUB_ORDER.get(right.id) ?? 0);
 }
 
-function tupleFromJumps(
-  jumpsByHub: ReadonlyMap<number, number | null>,
-): HubJumpTuple {
-  const rows = TRADE_HUBS.map((hub) => ({
-    id: hub.id,
-    name: hub.name,
-    jumps: jumpsByHub.get(hub.id) ?? null,
-  })).sort(compareHubJumps);
-  return [rows[0]!, rows[1]!, rows[2]!, rows[3]!, rows[4]!];
+type Gates = readonly [number, number[]][];
+type Depth = (systemId: number, hubIndex: number) => number | null;
+
+function walkHubs(neighbours: Neighbours): Depth {
+  const walks = TRADE_HUBS.map(hub => breadthFirst([hub.id], neighbours));
+  return (id, hub) => walks[hub]!.get(id)?.depth ?? null;
 }
 
-export function buildHubJumpIndex(
-  neighbours: Neighbours,
-): (systemId: number) => HubJumpTuple {
-  let reachedByHub: readonly {
-    readonly id: HubJump['id'];
-    readonly reached: ReadonlyMap<number, Reached>;
-  }[] | undefined;
+// Row-major alongside the sorted adjacency list. Changing hub order or
+// layout also changes the immutable universe format.
+export function prepareHubDistances(adjacency: Gates): (number | null)[] {
+  const gates = new Map(adjacency);
+  const depth = walkHubs(id => gates.get(id) ?? []);
+  return adjacency.flatMap(([id]) => TRADE_HUBS.map((_, index) => depth(id, index)));
+}
+
+function lookup(depth: Depth) {
   const cache = new Map<number, HubJumpTuple>();
-  return (systemId) => {
+  return (systemId: number): HubJumpTuple => {
     const cached = cache.get(systemId);
-    if (cached !== undefined) return cached;
-    reachedByHub ??= TRADE_HUBS.map((hub) => ({
-      id: hub.id,
-      reached: breadthFirst([hub.id], neighbours),
-    }));
-    const result = tupleFromJumps(
-      new Map(
-        reachedByHub.map((hub) => [hub.id, hub.reached.get(systemId)?.depth ?? null]),
-      ),
-    );
+    if (cached) return cached;
+    const rows = TRADE_HUBS.map((hub, index) => ({
+      ...hub, jumps: depth(systemId, index),
+    })).sort(compareHubJumps);
+    const result: HubJumpTuple = [rows[0]!, rows[1]!, rows[2]!, rows[3]!, rows[4]!];
     cache.set(systemId, result);
     return result;
   };
 }
 
+export function preparedHubLookup(adjacency: Gates, distances: readonly (number | null)[]) {
+  if (distances.length !== adjacency.length * TRADE_HUBS.length) throw new Error('Invalid hub distance count');
+  const offsets = new Map(adjacency.map(([id], index) => [id, index * TRADE_HUBS.length]));
+  return lookup((id, hub) => {
+    const offset = offsets.get(id);
+    if (offset === undefined) return TRADE_HUBS[hub]!.id === id ? 0 : null;
+    return distances[offset + hub] ?? null;
+  });
+}
+
+/** A new client may still receive the previous layout from an older deployment. */
+export function buildHubJumpIndex(neighbours: Neighbours) {
+  let depth: Depth | undefined;
+  return lookup((id, hub) => (depth ??= walkHubs(neighbours))(id, hub));
+}

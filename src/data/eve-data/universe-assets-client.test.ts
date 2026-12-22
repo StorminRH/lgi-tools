@@ -96,6 +96,21 @@ describe('universe asset client loaders', () => {
     });
   });
 
+  it('uses the precomputed hub distances and retries mismatched response versions as one set', async () => {
+    apiFetchMock.mockResolvedValueOnce({ ok: true, data: { version: 'old' } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'new', systems: SYSTEMS } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'old', adjacency: [] } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'new' } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'new', systems: SYSTEMS } })
+      .mockResolvedValueOnce({ ok: true, data: {
+        version: 'new', adjacency: ADJACENCY, hubDistances: [0, 44, null, 25, 13],
+      } });
+    const assets = await (await freshModule()).loadUniverseAssets();
+    expect(assets.version).toBe('new');
+    expect(assets.hubJumps(30000142).map(row => row.jumps)).toEqual([0, 13, 25, 44, null]);
+    expect(apiFetchMock).toHaveBeenCalledTimes(6);
+  });
+
   it('refetches the manifest exactly once after a stale versioned asset', async () => {
     let manifestCalls = 0;
     apiFetchMock.mockImplementation(

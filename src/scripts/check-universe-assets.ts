@@ -4,7 +4,6 @@ import { gzipSync } from 'node:zlib';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { resolveLockConnectionUrl } from '@/db';
 import {
-  composeUniverseAssetVersion,
   readAdjacencyGraph,
   readSystemDirectory,
   readWormholeCodex,
@@ -14,6 +13,7 @@ import {
   type WormholeCodexEntry,
   type WormholeCodexAsset,
 } from '@/data/eve-data/universe-assets';
+import { buildHubJumpIndex, preparedHubLookup } from '@/data/eve-data/trade-hubs';
 import { indexWormholeCodex } from '@/data/eve-data/wormhole-codex-index';
 import { createScriptClient, runScript } from './script-runtime';
 
@@ -158,17 +158,19 @@ function buildReport(
     codex.version,
     'System and wormhole assets must share one composed version.',
   );
-  if (!directory.version.endsWith('+u5')) {
+  if (!directory.version.endsWith('+u6')) {
     throw new Error(
-      `Universe asset version ${directory.version} is missing the +u5 layout stamp.`,
+      `Universe asset version ${directory.version} is missing the +u6 layout stamp.`,
     );
   }
   strictEqual(jita.regionName, 'The Forge');
   strictEqual(jita.effect, null);
-  strictEqual(
-    composeUniverseAssetVersion(directory.version.slice(0, -3)),
-    directory.version,
-  );
+  const gates = new Map(adjacency.adjacency);
+  const walked = buildHubJumpIndex(id => gates.get(id) ?? []);
+  const prepared = preparedHubLookup(adjacency.adjacency, adjacency.hubDistances ?? []);
+  for (const system of directory.systems) {
+    deepStrictEqual(prepared(system.id), walked(system.id), `Hub distances for ${system.id}`);
+  }
   deepStrictEqual(
     {
       lifetimeMinutes: b274.lifetimeMinutes,
@@ -194,6 +196,7 @@ function buildReport(
       jita,
       perimeter: requireSystem(systemById, PERIMETER_ID),
       jitaDegree,
+      hubDistancesChecked: directory.systems.length * 5,
       reciprocalJitaPerimeter: true,
     },
     classCounts: namedClassCounts(countSystemClasses(directory)),

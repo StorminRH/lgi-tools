@@ -8,6 +8,7 @@ import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import { adjacencyEndpoint, systemDirectoryEndpoint, wormholeCodexEndpoint } from './api-contract';
 import { asRecord } from './coerce';
 import { SDE_CACHE_TAG, SDE_INSTALLED_RELEASE, SDE_META_KEY_VERSION } from './constants';
+import { prepareHubDistances } from './trade-hubs';
 import { readSdeVersion } from './meta';
 import { withSdeSnapshot } from './queries';
 import {
@@ -62,8 +63,8 @@ export interface SystemDirectoryEntry {
   effect: WormholeEffect | null;
 }
 
-export function composeUniverseAssetVersion(sdeVersion: string, installedRelease?: string): string {
-  return installedRelease ? `${sdeVersion}+${installedRelease}+u5` : `${sdeVersion}+u5`;
+export function composeUniverseAssetVersion(sdeVersion: string, installedRelease: string | undefined): string {
+  return installedRelease ? `${sdeVersion}+${installedRelease}+u6` : `${sdeVersion}+u6`;
 }
 
 export type AdjacencyEntry = [
@@ -101,6 +102,7 @@ export interface SystemDirectoryAsset {
 export interface AdjacencyAsset {
   version: string;
   adjacency: AdjacencyEntry[];
+  hubDistances?: (number | null)[];
 }
 
 export interface WormholeCodexAsset {
@@ -280,7 +282,8 @@ export async function readAdjacencyGraph(
       })
       .from(eveSystemJumps),
   ]);
-  return { version, adjacency: buildAdjacencyGraph(jumps) };
+  const adjacency = buildAdjacencyGraph(jumps);
+  return { version, adjacency, hubDistances: prepareHubDistances(adjacency) };
 }
 
 export async function readWormholeCodex(

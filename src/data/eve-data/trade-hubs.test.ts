@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { buildHubJumpIndex } from './trade-hubs';
+import { buildHubJumpIndex, prepareHubDistances, preparedHubLookup } from './trade-hubs';
 
 test('indexes gate distances lazily, orders reachable hubs and reuses computed results', () => {
   const graph = new Map<number, number[]>([
@@ -23,4 +23,17 @@ test('indexes gate distances lazily, orders reachable hubs and reuses computed r
   expect(lookup(30000142)[0]).toEqual({ id: 30000142, name: 'Jita', jumps: 0 });
   expect(lookup(99).every((hub) => hub.jumps === null)).toBe(true);
   expect(neighbours).toHaveBeenCalledTimes(reads);
+});
+
+test('published distances match graph walks for ties, isolated systems and disconnected hubs', () => {
+  const adjacency: [number, number[]][] = [
+    [1, [30000142, 30002187]], [2, [3]], [3, [2]], [30000142, [1]], [30002187, [1]],
+  ];
+  const graph = new Map(adjacency);
+  const expected = buildHubJumpIndex(id => graph.get(id) ?? []);
+  const distances = prepareHubDistances(adjacency);
+  const actual = preparedHubLookup(adjacency, distances);
+  for (const id of [...graph.keys(), 30002510, 31000001]) expect(actual(id)).toEqual(expected(id));
+  expect(actual(1)).toBe(actual(1));
+  expect(() => preparedHubLookup(adjacency, distances.slice(1))).toThrow('Invalid hub distance count');
 });

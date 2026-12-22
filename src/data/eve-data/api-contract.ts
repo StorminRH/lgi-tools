@@ -174,6 +174,7 @@ const adjacencyEntrySchema = z.tuple([
 const adjacencyResponseSchema = z.object({
   version: universeAssetVersionSchema,
   adjacency: z.array(adjacencyEntrySchema),
+  hubDistances: z.array(z.int().nonnegative().nullable()).optional(),
 }) satisfies z.ZodType<AdjacencyAsset>;
 
 const typedWormholeCodexEntrySchema = z.object({

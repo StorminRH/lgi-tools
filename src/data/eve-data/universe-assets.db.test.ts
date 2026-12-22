@@ -227,7 +227,7 @@ describe.skipIf(!harness.reachable)('universe asset database reads', () => {
     try {
       const directory = await getSystemDirectory();
       expect(version).toHaveBeenCalledTimes(2);
-      expect(directory.version).toBe('3444266+u5');
+      expect(directory.version).toBe('3444266+u6');
       expect(directory.systems[0]?.name).toBe('New system');
     } finally {
       version.mockRestore();
@@ -253,7 +253,7 @@ describe.skipIf(!harness.reachable)('universe asset database reads', () => {
 
     await harness.db.insert(eveDataMeta).values({ key: 'sde_installed_release', value: '20261217T111834Z' });
     const directory = await getSystemDirectory();
-    expect(directory.version).toBe('3444265+20261217T111834Z+u5');
+    expect(directory.version).toBe('3444265+20261217T111834Z+u6');
     expect(directory.systems[0]?.name).toBe('Changed system');
   });
 
@@ -263,12 +263,12 @@ describe.skipIf(!harness.reachable)('universe asset database reads', () => {
       await tx.insert(eveDataMeta).values({ key: 'sde_installed_release', value: '20261217T111834Z' });
       await prepareUniverseAssets(tx);
       expect((await tx.select().from(sdeUniverseAssets)).map(row => row.version))
-        .toEqual(Array(3).fill('3444265+20261217T111834Z+u5'));
-      expect((await getSystemDirectory()).version).toBe('3444265+u5');
+        .toEqual(Array(3).fill('3444265+20261217T111834Z+u6'));
+      expect((await getSystemDirectory()).version).toBe('3444265+u6');
       throw new Error('cancel activation');
     })).rejects.toThrow('cancel activation');
     expect((await harness.db.select().from(sdeUniverseAssets)).map(row => row.version))
-      .toEqual(Array(3).fill('3444265+u5'));
+      .toEqual(Array(3).fill('3444265+u6'));
   });
 
   it('refuses to prepare empty geography', async () => {
@@ -281,7 +281,7 @@ describe.skipIf(!harness.reachable)('universe asset database reads', () => {
     const directory = await readSystemDirectory(harness.db);
     const adjacency = await readAdjacencyGraph(harness.db);
 
-    expect(directory.version).toBe('3444265+u5');
+    expect(directory.version).toBe('3444265+u6');
     expect(directory.systems).toContainEqual({
       id: 31_000_001,
       name: 'J100001',
@@ -299,7 +299,8 @@ describe.skipIf(!harness.reachable)('universe asset database reads', () => {
       effect: null,
     });
     expect(adjacency).toEqual({
-      version: '3444265+u5',
+      version: '3444265+u6',
+      hubDistances: [0, null, null, null, null, 1, null, null, null, null],
       adjacency: [
         [30_000_142, [30_000_144]],
         [30_000_144, [30_000_142]],
@@ -312,7 +313,7 @@ describe.skipIf(!harness.reachable)('universe asset database reads', () => {
 
   it('includes unpublished K162 without dogma and resolves typed attributes by name', async () => {
     await expect(readWormholeCodex(harness.db)).resolves.toEqual({
-      version: '3444265+u5',
+      version: '3444265+u6',
       types: [
         {
           code: 'B274',
@@ -344,7 +345,7 @@ it.skipIf(!harness.reachable)('versions immutable assets by installed release ev
     { key: 'sde_installed_release', value: '20261217T111834Z' },
     { key: 'sde_published_release', value: '20261218T111834Z' },
   ]);
-  const version = '3444265+20261217T111834Z+u5';
+  const version = '3444265+20261217T111834Z+u6';
   expect((await readSystemDirectory(harness.db)).version).toBe(version);
   expect((await readAdjacencyGraph(harness.db)).version).toBe(version);
   expect((await readWormholeCodex(harness.db)).version).toBe(version);
