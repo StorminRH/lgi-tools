@@ -23,7 +23,9 @@ export const wireHistoryInputsSchema = z.object({
 }) satisfies z.ZodType<MarketHistoryInputs>;
 
 const refreshHistoryResponseSchema = z.object({
-  inputs: z.array(wireHistoryInputsSchema),
+  inputs: z.array(wireHistoryInputsSchema.extend({
+    expiresAt: z.number().nullable().optional(),
+  })),
 });
 export const refreshHistoryEndpoint = defineEndpoint({
   method: 'POST',

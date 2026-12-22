@@ -6,6 +6,20 @@ import { apiFetch } from '@/transport/api-client';
 import { refreshHistoryEndpoint } from './api-contract';
 import type { MarketHistoryInputs } from './types';
 
+// Public Forge history is shared by all views of a product in this document.
+// The server's expiry applies to the series, independently of its latest day.
+const historyByType = new Map<number, { inputs: MarketHistoryInputs; expiresAt: number }>();
+
+function freshHistory(ids: number[], now: number): Map<number, MarketHistoryInputs> {
+  const fresh = new Map<number, MarketHistoryInputs>();
+  for (const id of ids) {
+    const entry = historyByType.get(id);
+    if (entry && entry.expiresAt > now) fresh.set(id, entry.inputs);
+    else historyByType.delete(id);
+  }
+  return fresh;
+}
+
 export function useRefreshHistoryOnView(
   typeIds: number[],
   opts: {
@@ -21,18 +35,26 @@ export function useRefreshHistoryOnView(
   useEffect(() => {
     if (!enabled) return;
     const ids = readIds();
-    if (ids.length === 0) return;
+    const cached = freshHistory(ids, Date.now());
+    if (cached.size > 0) emitResult(cached);
+    const due = ids.filter(id => !cached.has(id));
+    if (!due.length) return;
 
     const controller = new AbortController();
     (async () => {
       const result = await apiFetch(refreshHistoryEndpoint, {
-        body: { typeIds: ids },
+        body: { typeIds: due },
         cache: 'no-store',
         signal: controller.signal,
       });
       if (!result.ok || controller.signal.aborted) return;
-      const map = new Map<number, MarketHistoryInputs>();
-      for (const i of result.data.inputs) map.set(i.typeId, i);
+      const map = new Map(cached);
+      for (const { expiresAt, ...inputs } of result.data.inputs) {
+        map.set(inputs.typeId, inputs);
+        if (expiresAt != null && expiresAt > Date.now()) {
+          historyByType.set(inputs.typeId, { inputs, expiresAt });
+        }
+      }
       emitResult(map);
     })();
 
