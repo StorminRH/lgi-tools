@@ -140,7 +140,9 @@ describe.skipIf(!harness.reachable)('SDE operator controls', () => {
     expect((await readSdeAttempt(harness.db))?.lastCheck).toEqual({
       startedAt: '2026-12-20T12:03:00.000Z', result: 'complete',
     });
-    expect(await getSdeOperations()).toMatchObject({ retryState: 'Needs attention', stage: 'restore' });
+    expect(await getSdeOperations()).toMatchObject({
+      retryState: 'Complete', stage: 'restore', reason: 'Unexpected SDE failure',
+    });
     expect(mocks.drainSdeInvalidation).not.toHaveBeenCalled();
   });
 

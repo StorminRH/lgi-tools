@@ -56,10 +56,10 @@ it('resets at midnight UTC and rechecks after a primary that ran before the rele
   expect(recoveryPlan(rechecked, time('12:15'))).toMatchObject({ due: false, retryState: 'Complete' });
 });
 
-it.each(['retry', 'rollback'] as const)('keeps today open after a %s before the primary', trigger => {
+it.each([['retry', 'Complete'], ['rollback', 'Scheduled']] as const)('keeps today open after a %s before the primary', (trigger, retryState) => {
   const early = { ...attempt, trigger, startedAt: '2026-12-20T02:00:00.000Z', result: 'complete' as const };
   expect(recoveryPlan(early, time('03:00'))).toMatchObject({
-    due: false, retryState: 'Complete', nextOpportunity: '2026-12-20T11:30:00.000Z',
+    due: false, retryState, nextOpportunity: '2026-12-20T11:30:00.000Z',
   });
   expect(recoveryPlan(early, time('11:45'))).toMatchObject({ due: true, attempts: 1, retryState: 'Retry pending' });
 });
@@ -69,11 +69,22 @@ it.each(['blocked', 'complete'] as const)('plans recovery from the last release 
   const after = (check: SdeAttempt['result']) => recoveryPlan(
     { ...rollback, lastCheck: { startedAt: attempt.startedAt, result: check } }, time('15:20'),
   );
-  const retryState = result === 'blocked' ? 'Needs attention' : 'Complete';
-  expect(after('retryable')).toMatchObject({ due: true, retryState });
-  expect(after('complete')).toMatchObject({ due: false, retryState });
-  expect(after('blocked')).toMatchObject({ due: false, retryState });
+  // The last window stays open until a delivery uses it.
+  expect(after('retryable')).toMatchObject({
+    due: true, retryState: 'Retry pending', nextOpportunity: '2026-12-20T15:20:00.000Z',
+  });
+  const tomorrow = '2026-12-21T11:30:00.000Z';
+  expect(after('complete')).toMatchObject({ due: false, retryState: 'Complete', nextOpportunity: tomorrow });
+  expect(after('blocked')).toMatchObject({ due: false, retryState: 'Needs attention', nextOpportunity: tomorrow });
   expect(recoveryPlan(rollback, time('15:20')).due).toBe(true);
+  expect(recoveryPlan({ ...rollback, result: 'running' }, time('15:20')).retryState).toBe('Running');
+});
+
+it('keeps showing an early check that is still running after 11:30', () => {
+  const early = { ...attempt, startedAt: '2026-12-20T11:29:00.000Z' };
+  expect(recoveryPlan(early, time('11:29')).retryState).toBe('Running');
+  expect(recoveryPlan(early, time('11:31')).retryState).toBe('Running');
+  expect(recoveryPlan(early, time('11:35'))).toMatchObject({ due: false, retryState: 'Interrupted' });
 });
 
 it('distinguishes an interrupted attempt at the route deadline', () => {

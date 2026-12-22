@@ -54,12 +54,15 @@ const DAY = 1440 * MINUTE;
 const PRIMARY = 11 * 60 + 30;
 const RECOVERY = [11 * 60 + 45, 12 * 60 + 15, 13 * 60 + 15, 15 * 60 + 15];
 
-function describeAttempt(attempt: SdeAttempt | null, now: number, hasRetry: boolean) {
-  if (attempt?.result === 'complete') return 'Complete';
-  if (attempt?.result === 'blocked') return 'Needs attention';
-  if (attempt?.result === 'running') {
-    return now - Date.parse(attempt.startedAt) < SDE_MAX_DURATION_SECONDS * 1000 ? 'Running' : 'Interrupted';
-  }
+function isRunning(attempt: SdeAttempt | null, now: number) {
+  return attempt?.result === 'running'
+    && now - Date.parse(attempt.startedAt) < SDE_MAX_DURATION_SECONDS * 1000;
+}
+
+function describeCheck(check: SdeAttempt['lastCheck'], hasRetry: boolean) {
+  if (check?.result === 'complete') return 'Complete';
+  if (check?.result === 'blocked') return 'Needs attention';
+  if (check?.result === 'running') return 'Interrupted';
   return hasRetry ? 'Retry pending' : 'Exhausted';
 }
 
@@ -75,30 +78,48 @@ function within<T extends { startedAt: string }>(attempt: T | null | undefined, 
   return started >= from && started <= now ? attempt : null;
 }
 
-/** A missing start covers a primary that never ran or could not reach the DB.
- * An interrupted transaction leaves its last durable stage. The ingest lock
- * and the attempt timestamp jointly prevent a second run in the same slot. */
+/** A missing check covers a primary that never ran or could not reach the DB.
+ * The ingest lock and the check's start jointly prevent a second run in the
+ * same slot. */
+function recoveryWindows(check: SdeAttempt['lastCheck'], midnight: number, now: number) {
+  if (check?.result === 'complete' || check?.result === 'blocked') return { due: false, next: undefined };
+  const windows = RECOVERY.map(minute => midnight + minute * MINUTE);
+  const slot = windows.findLast(time => time <= now);
+  return {
+    due: slot !== undefined && !within(check, slot, now),
+    next: windows.find(time => time > now),
+  };
+}
+
+/** An interrupted transaction leaves its last durable stage. */
 export function recoveryPlan(attempt: SdeAttempt | null, now: number) {
   const midnight = Math.floor(now / DAY) * DAY;
   const primary = midnight + PRIMARY * MINUTE;
   const early = now < primary;
   const today = within(attempt, midnight, now);
+  const checked = within(releaseCheck(attempt), midnight, now);
   // Hobby can deliver the primary up to 30 minutes early, before CCP publishes
   // the day's release. Only a check from 11:30 on can settle the day.
-  const check = within(releaseCheck(attempt), primary, now);
-  const settled = check?.result === 'complete' || check?.result === 'blocked';
-  const windows = RECOVERY.map(minute => midnight + minute * MINUTE);
-  const slot = windows.findLast(time => time <= now);
-  const next = !settled && windows.find(time => time > now);
-  const due = !settled && slot !== undefined && !within(check, slot, now);
-  const awaitingPrimary = early && today?.trigger !== 'primary';
+  const check = within(checked, primary, now);
+  const { due, next } = recoveryWindows(check, midnight, now);
+
+  const retryState = () => {
+    if (isRunning(today, now)) return 'Running';
+    if (early && !checked) return 'Scheduled';
+    // From 11:30 an early check that finished is stale. One that died is not.
+    return describeCheck(early || checked?.result === 'running' ? checked : check, due || next !== undefined);
+  };
+  const nextOpportunity = () => {
+    // An open window accepts the next delivery until midnight.
+    if (due) return now;
+    if (early && today?.trigger !== 'primary') return primary;
+    return next ?? primary + DAY;
+  };
   return {
     due,
     attempts: today?.attempts ?? 0,
-    retryState: early && !today
-      ? 'Scheduled'
-      : describeAttempt(early ? today : within(attempt, primary, now), now, due || Boolean(next)),
-    nextOpportunity: new Date(awaitingPrimary ? primary : next || primary + DAY).toISOString(),
+    retryState: retryState(),
+    nextOpportunity: new Date(nextOpportunity()).toISOString(),
   };
 }
 
