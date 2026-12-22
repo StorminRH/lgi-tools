@@ -129,7 +129,9 @@ describe('/api/cron/refresh-sde', () => {
     expect(reservedTag).toHaveBeenCalledBefore(readGenerations);
     expect(revalidateTagMock).toHaveBeenCalledExactlyOnceWith(SDE_CACHE_TAG, { expire: 0 });
     expect(afterMock).toHaveBeenCalledBefore(reservedTag.release);
-    expectTelemetry({ outcome: 'cache-only' });
+    expect(logUsageEventMock).toHaveBeenCalledExactlyOnceWith({
+      action: 'cron_sde_cache', metadata: expect.objectContaining({ outcome: 'cache-only' }),
+    });
     expect(refreshSdeMock).not.toHaveBeenCalled();
   });
 

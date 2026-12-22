@@ -43,15 +43,20 @@ it('bounds the daily recovery budget in UTC and resets it before the next primar
   });
 });
 
-it('resets at midnight UTC and counts an early primary in the new day', () => {
+it('resets at midnight UTC and rechecks after a primary that ran before the release', () => {
   expect(recoveryPlan(attempt, Date.parse('2026-12-21T00:00:00Z'))).toMatchObject({
     due: false, attempts: 0, retryState: 'Scheduled', nextOpportunity: '2026-12-21T11:30:00.000Z',
   });
   const early = { ...attempt, startedAt: '2026-12-20T11:07:00.000Z', result: 'complete' as const };
-  expect(recoveryPlan(early, time('12:05'))).toMatchObject({ due: false, attempts: 1, retryState: 'Complete' });
+  expect(recoveryPlan(early, time('11:10'))).toMatchObject({
+    due: false, retryState: 'Complete', nextOpportunity: '2026-12-20T11:45:00.000Z',
+  });
+  expect(recoveryPlan(early, time('11:45'))).toMatchObject({ due: true, attempts: 1, retryState: 'Retry pending' });
+  const rechecked = { ...early, trigger: 'recovery' as const, startedAt: '2026-12-20T11:45:00.000Z' };
+  expect(recoveryPlan(rechecked, time('12:15'))).toMatchObject({ due: false, retryState: 'Complete' });
 });
 
-it.each(['retry', 'rollback'] as const)('keeps today open after a %s before the primary hour', trigger => {
+it.each(['retry', 'rollback'] as const)('keeps today open after a %s before the primary', trigger => {
   const early = { ...attempt, trigger, startedAt: '2026-12-20T02:00:00.000Z', result: 'complete' as const };
   expect(recoveryPlan(early, time('03:00'))).toMatchObject({
     due: false, retryState: 'Complete', nextOpportunity: '2026-12-20T11:30:00.000Z',
@@ -59,13 +64,16 @@ it.each(['retry', 'rollback'] as const)('keeps today open after a %s before the 
   expect(recoveryPlan(early, time('11:45'))).toMatchObject({ due: true, attempts: 1, retryState: 'Retry pending' });
 });
 
-it('continues recovery after a failed rollback without replaying it', () => {
-  const failed = { ...attempt, trigger: 'rollback' as const, startedAt: '2026-12-20T12:00:00.000Z', result: 'blocked' as const };
-  expect(recoveryPlan(failed, time('12:01'))).toMatchObject({
-    due: false, retryState: 'Needs attention', nextOpportunity: '2026-12-20T12:15:00.000Z',
-  });
-  expect(recoveryPlan(failed, time('12:15')).due).toBe(true);
-  expect(recoveryPlan({ ...failed, result: 'complete' }, time('12:15')).due).toBe(false);
+it.each(['blocked', 'complete'] as const)('plans recovery from the last release check after a %s rollback', result => {
+  const rollback = { ...attempt, trigger: 'rollback' as const, startedAt: '2026-12-20T15:16:00.000Z', result };
+  const after = (check: SdeAttempt['result']) => recoveryPlan(
+    { ...rollback, lastCheck: { startedAt: attempt.startedAt, result: check } }, time('15:20'),
+  );
+  const retryState = result === 'blocked' ? 'Needs attention' : 'Complete';
+  expect(after('retryable')).toMatchObject({ due: true, retryState });
+  expect(after('complete')).toMatchObject({ due: false, retryState });
+  expect(after('blocked')).toMatchObject({ due: false, retryState });
+  expect(recoveryPlan(rollback, time('15:20')).due).toBe(true);
 });
 
 it('distinguishes an interrupted attempt at the route deadline', () => {

@@ -1,7 +1,7 @@
 import type { SdeAdminCommand } from '@/data/eve-data/api-contract';
 import { SDE_GENERATION, SDE_PREVIOUS_RELEASE } from '@/data/eve-data/constants';
 import { classifySdeFailure } from '@/data/eve-data/sde-failure';
-import { readSdeAttempt, recoveryPlan, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
+import { readSdeAttempt, recoveryPlan, releaseCheck, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
 import { directClient } from '@/db';
 import { ADVISORY_LOCKS, withAdvisoryLock } from '@/db/advisory-lock';
@@ -19,7 +19,7 @@ async function restore(db: PostgresJsDb) {
   const attempt: SdeAttempt = {
     trigger: 'rollback', stage: 'restore', startedAt: new Date(now).toISOString(),
     lastSuccess: last?.lastSuccess ?? null, attempts: recoveryPlan(last, now).attempts + 1,
-    result: 'running', reason: null, releaseStatus: null,
+    result: 'running', reason: null, releaseStatus: null, lastCheck: releaseCheck(last),
   };
   await saveSdeAttempt(db, attempt);
   try {

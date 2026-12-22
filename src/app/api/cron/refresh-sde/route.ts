@@ -16,9 +16,11 @@ export const maxDuration: typeof SDE_MAX_DURATION_SECONDS = 300;
 export const GET = defineCronRoute<CronRefreshSdeResponse>(refreshSdeDeclaration);
 
 // Manual publication has already selected the data. A scheduled GET could
-// immediately supersede a ZIP recovery or contact CCP during rollback.
+// immediately supersede a ZIP recovery or contact CCP during rollback. Its own
+// action keeps busy and failed expiries out of the release check's health.
 export const POST = defineCronRoute<CronRefreshSdeResponse | { status: 'cache-only' }>({
   ...refreshSdeDeclaration,
+  action: 'cron_sde_cache',
   capability: 'cron.refresh-sde',
   work: async ({ database }) => ({
     outcome: 'cache-only',

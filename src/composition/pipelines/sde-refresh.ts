@@ -165,12 +165,12 @@ export async function refreshSde(db: PostgresJsDb, options: RefreshOptions = {})
   const state = await readSdeState(db);
   try {
     const manifest = options.policy === 'seed' ? options.manifest : await getSdeManifest();
-    return await evaluateRelease(db, state, manifest, options);
+    return await evaluateRelease(db, state, manifest, options).catch(async error => {
+      if (!(error instanceof ExpiredSdeRelease)) throw error;
+      const fresh = await getSdeManifest();
+      return evaluateRelease(db, await readSdeState(db), fresh, options);
+    });
   } catch (error) {
-    if (error instanceof ExpiredSdeRelease) {
-      const manifest = await getSdeManifest();
-      return evaluateRelease(db, await readSdeState(db), manifest, options);
-    }
     if (!(error instanceof SdeUnavailable) || !state.build) throw error;
     return { status: 'remote-unreachable', storedVersion: state.build, remoteVersion: null, manifest: null };
   }

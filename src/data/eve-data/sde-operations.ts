@@ -15,15 +15,18 @@ import { eveDataMeta } from './schema';
 import { recordSdeState } from './sde-state';
 
 const ATTEMPT = 'sde_refresh_attempt';
+const resultSchema = z.enum(['running', 'complete', 'retryable', 'blocked']);
 const attemptSchema = z.object({
   startedAt: z.iso.datetime(),
   lastSuccess: z.iso.datetime().nullable(),
   attempts: z.int().positive(),
   trigger: z.enum(['primary', 'recovery', 'retry', 'rollback']),
   stage: z.enum(['manifest', 'download', 'prepare', 'publish', 'restore', 'cache', 'complete']),
-  result: z.enum(['running', 'complete', 'retryable', 'blocked']),
+  result: resultSchema,
   reason: z.string().nullable(),
   releaseStatus: z.string().nullable(),
+  // Kept by a rollback, which replaces the record without checking CCP.
+  lastCheck: z.object({ startedAt: z.iso.datetime(), result: resultSchema }).nullish(),
 });
 
 export type SdeAttempt = z.infer<typeof attemptSchema>;
@@ -48,8 +51,7 @@ export function saveSdeAttempt(database: AnyPgDb, attempt: SdeAttempt) {
 
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
-const PRIMARY_HOUR = 11 * 60;
-const PRIMARY = PRIMARY_HOUR + 30;
+const PRIMARY = 11 * 60 + 30;
 const RECOVERY = [11 * 60 + 45, 12 * 60 + 15, 13 * 60 + 15, 15 * 60 + 15];
 
 function describeAttempt(attempt: SdeAttempt | null, now: number, hasRetry: boolean) {
@@ -61,10 +63,16 @@ function describeAttempt(attempt: SdeAttempt | null, now: number, hasRetry: bool
   return hasRetry ? 'Retry pending' : 'Exhausted';
 }
 
-// A failed rollback says nothing about today's release, so checks continue.
-function isSettled(attempt: SdeAttempt | null) {
-  if (attempt?.result === 'blocked') return attempt.trigger !== 'rollback';
-  return attempt?.result === 'complete';
+/** The latest look at CCP's release, whatever an admin has restored since. */
+export function releaseCheck(attempt: SdeAttempt | null): SdeAttempt['lastCheck'] {
+  if (attempt?.trigger === 'rollback') return attempt.lastCheck;
+  return attempt && { startedAt: attempt.startedAt, result: attempt.result };
+}
+
+function within<T extends { startedAt: string }>(attempt: T | null | undefined, from: number, now: number): T | null {
+  if (!attempt) return null;
+  const started = Date.parse(attempt.startedAt);
+  return started >= from && started <= now ? attempt : null;
 }
 
 /** A missing start covers a primary that never ran or could not reach the DB.
@@ -73,23 +81,23 @@ function isSettled(attempt: SdeAttempt | null) {
 export function recoveryPlan(attempt: SdeAttempt | null, now: number) {
   const midnight = Math.floor(now / DAY) * DAY;
   const primary = midnight + PRIMARY * MINUTE;
-  const started = attempt ? Date.parse(attempt.startedAt) : 0;
-  const today = started >= midnight && started <= now ? attempt : null;
-  // Hobby can deliver the primary anywhere in its scheduled UTC hour. An
-  // earlier admin action may predate today's release and cannot replace it.
-  const check = started >= midnight + PRIMARY_HOUR * MINUTE ? today : null;
+  const early = now < primary;
+  const today = within(attempt, midnight, now);
+  // Hobby can deliver the primary up to 30 minutes early, before CCP publishes
+  // the day's release. Only a check from 11:30 on can settle the day.
+  const check = within(releaseCheck(attempt), primary, now);
+  const settled = check?.result === 'complete' || check?.result === 'blocked';
   const windows = RECOVERY.map(minute => midnight + minute * MINUTE);
   const slot = windows.findLast(time => time <= now);
-  const eligible = !isSettled(check);
-  const next = eligible && windows.find(time => time > now);
-  const awaitingPrimary = now < primary && !check;
-  const due = eligible && slot !== undefined && started < slot;
+  const next = !settled && windows.find(time => time > now);
+  const due = !settled && slot !== undefined && !within(check, slot, now);
+  const awaitingPrimary = early && today?.trigger !== 'primary';
   return {
     due,
     attempts: today?.attempts ?? 0,
-    retryState: awaitingPrimary && !today
+    retryState: early && !today
       ? 'Scheduled'
-      : describeAttempt(awaitingPrimary ? today : check, now, due || Boolean(next)),
+      : describeAttempt(early ? today : within(attempt, primary, now), now, due || Boolean(next)),
     nextOpportunity: new Date(awaitingPrimary ? primary : next || primary + DAY).toISOString(),
   };
 }

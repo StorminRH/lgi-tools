@@ -110,12 +110,16 @@ describe.skipIf(!harness.reachable)('cron reads agree with the per-figure querie
     expect(runs).toHaveLength(4);
   });
 
-  it.each(['cache-only', 'skipped'])('does not count a %s run as a new SDE check', async outcome => {
+  it.each([
+    ['cron_sde', 'skipped'],
+    ['cron_sde_cache', 'busy'],
+    ['cron_sde_cache', 'failed'],
+  ])('does not count a %s run that is %s as a new SDE check', async (action, outcome) => {
     const lastSde = async () => (await getLastCronRuns()).find(run => run.action === 'cron_sde');
     const previous = await lastSde();
     const outcomes = await getCronOutcomes(RANGE);
     const [run] = await harness.db.insert(usageLogs).values({
-      action: 'cron_sde', timestamp: at(160), metadata: { outcome },
+      action, timestamp: at(160), metadata: { outcome },
     }).returning({ id: usageLogs.id });
     try {
       expect(await lastSde()).toEqual(previous);

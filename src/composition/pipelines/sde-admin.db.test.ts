@@ -130,9 +130,16 @@ describe.skipIf(!harness.reachable)('SDE operator controls', () => {
     });
   });
 
-  it('never automatically retries an unsuccessful rollback', async () => {
-    mocks.rollbackSde.mockRejectedValueOnce(new Error('Invalid SDE candidate'));
+  it('never automatically retries an unsuccessful rollback or loses the release check before it', async () => {
+    mocks.refreshSde.mockResolvedValueOnce({ status: 'up-to-date', storedVersion: '3857798' });
+    expect(await runAdminSde(retry)).toBe('up-to-date');
+    mocks.drainSdeInvalidation.mockClear();
+    mocks.rollbackSde.mockRejectedValue(new Error('Invalid SDE candidate'));
     expect(await runAdminSde(rollback)).toBe('failed');
+    expect(await runAdminSde(rollback)).toBe('failed');
+    expect((await readSdeAttempt(harness.db))?.lastCheck).toEqual({
+      startedAt: '2026-12-20T12:03:00.000Z', result: 'complete',
+    });
     expect(await getSdeOperations()).toMatchObject({ retryState: 'Needs attention', stage: 'restore' });
     expect(mocks.drainSdeInvalidation).not.toHaveBeenCalled();
   });

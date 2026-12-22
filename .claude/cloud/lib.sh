@@ -225,9 +225,7 @@ lgi_require_anonymous_convex_file() {
 lgi_sde_ready_sql() {
   local t sql
   sql="SELECT CASE WHEN
-  EXISTS (SELECT 1 FROM eve_data_meta WHERE key = 'sde_version' AND value <> '')
-  AND EXISTS (SELECT 1 FROM eve_data_meta WHERE key = 'sde_installed_release' AND value <> '')
-  AND EXISTS (SELECT 1 FROM eve_data_meta WHERE key = 'sde_table_fingerprint' AND value <> '')"
+  EXISTS (SELECT 1 FROM eve_data_meta WHERE key = 'sde_version' AND value <> '')"
   for t in "${LGI_SDE_COUNT_TABLES[@]}"; do
     sql="$sql
   AND EXISTS (SELECT 1 FROM ${t})"

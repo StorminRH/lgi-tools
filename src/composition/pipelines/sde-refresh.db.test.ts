@@ -410,6 +410,15 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect(await readSdeState(harness.db)).toMatchObject({ published: changed.release, installed: changed.release });
   });
 
+  it('reports CCP as unreachable when the replacement manifest is unavailable', async () => {
+    await seedInstalled();
+    mocks.getSdeManifest.mockResolvedValueOnce(changed).mockRejectedValueOnce(new SdeUnavailable());
+    mocks.downloadSdeJsonl.mockRejectedValueOnce(new ExpiredSdeRelease());
+    expect(await refresh()).toMatchObject({ status: 'remote-unreachable', storedVersion: initial.build });
+    expect((await readSdeState(harness.db)).installed).toBe(initial.release);
+    expect((await refresh()).status).toBe('acknowledged');
+  });
+
   it('stops after a second expiry and leaves the previous installation intact', async () => {
     await seedInstalled();
     mocks.getSdeManifest.mockResolvedValue(changed);
