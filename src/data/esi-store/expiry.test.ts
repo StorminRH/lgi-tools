@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ESI_DATASET_ENTRIES } from '@/lib/esi-datasets/entries';
 import type { EsiRouteDeclaration } from '@/lib/esi-datasets/types';
 import { isEventCached } from '@/platform/esi/freshness';
-import { earliestExpiry, expiryFor, isExpired, untilExpires } from './expiry';
+import { RECONCILE_SCHEDULE } from '@/lib/live-dataset';
+import { earliestExpiry, expiryFor, isExpired, unchangedExpiry, untilExpires } from './expiry';
 import type { StoredRow } from './types';
 
 const NOW = Date.parse('2026-10-12T12:00:00Z');
@@ -22,6 +23,40 @@ describe('expiryFor', () => {
 
   it('is due at once when the spec declares no cache time either', () => {
     expect(expiryFor(null, null, NOW)).toBeNull();
+  });
+
+  it('asks again after a short recheck when the answer arrived already expired, never later than the published time', () => {
+    for (const arrived of [0, NOW - 1, NOW]) {
+      expect(expiryFor(arrived, 3600, NOW)).toBe(NOW + 60_000);
+      expect(expiryFor(arrived, null, NOW)).toBe(NOW + 60_000);
+      expect(expiryFor(arrived, 30, NOW)).toBe(NOW + 30_000);
+    }
+  });
+
+  it('keeps that recheck past every check-back but the last, so a view does not start its own refresh again', () => {
+    const checkBacks = RECONCILE_SCHEDULE.slice(0, -1).reduce((sum, delay) => sum + delay, 0);
+    expect(expiryFor(0, null, NOW)! - NOW).toBeGreaterThan(checkBacks);
+  });
+});
+
+describe('unchangedExpiry', () => {
+  const held = (seconds: number | null) => ({ checkedAt: NOW - 600_000, expiresAt: seconds === null ? null : NOW - 600_000 + seconds * 1000 });
+
+  it('lets the 304 speak for itself when it names a lifetime', () => {
+    expect(unchangedExpiry(NOW + 90_000, 3600, held(30), NOW)).toBe(NOW + 90_000);
+    expect(unchangedExpiry(0, 3600, held(900), NOW)).toBe(NOW + 60_000);
+  });
+
+  it('keeps the stored answer\'s shorter lifetime when the 304 names none', () => {
+    expect(unchangedExpiry(null, 3600, held(60), NOW)).toBe(NOW + 60_000);
+    expect(unchangedExpiry(null, 60, held(3600), NOW)).toBe(NOW + 60_000);
+    expect(unchangedExpiry(null, null, held(900), NOW)).toBe(NOW + 900_000);
+  });
+
+  it('uses the published time with nothing stored to go by', () => {
+    expect(unchangedExpiry(null, 300, held(null), NOW)).toBe(NOW + 300_000);
+    expect(unchangedExpiry(null, 300, null, NOW)).toBe(NOW + 300_000);
+    expect(unchangedExpiry(null, 300, { checkedAt: NOW, expiresAt: NOW - 5 }, NOW)).toBe(NOW);
   });
 });
 

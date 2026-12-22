@@ -12,27 +12,41 @@
 
 ### 2025-08-26 to 2026-11-19
 
-All 34 registered operations exist in both specs with the same scopes, rate limits and cache times. Two bodies changed:
+All 34 registered operations exist in both specs with the same scopes, rate limits, parameters and cache times. Two response bodies changed:
 
 | Operation | Change | What we read |
 | --- | --- | --- |
-| `GET /characters/{character_id}/` | Adds `achievement_score`, `character_title_id`, `corporation_title` | `birthday`, `security_status`: unchanged |
-| `GET /corporations/{corporation_id}/` | `tax_rate` becomes `tax_rates`, `faction_id` becomes `enlisted_faction_id`, `ceo_id` and `creator_id` become optional, adds `state`, `type`, `palette`, `friendly_fire` | `home_station_id`: unchanged |
+| `GET /characters/{character_id}/` | Removes `title`. Adds a required `achievement_score`, and optional `character_title_id` and `corporation_title` | `birthday` and `security_status`, both unchanged |
+| `GET /corporations/{corporation_id}/` | `tax_rate` becomes `tax_rates`, `faction_id` becomes `enlisted_faction_id`. `ceo_id` and `creator_id` become optional. `description`, `home_station_id`, `shares` and `war_eligible` become required. Adds `state`, `type`, `friendly_fire` and `palette` | `home_station_id`: same field and type, now always present |
 
-Stored answers need no flush. Live, an ETag from the old date answered 200 on both changed routes and 304 on status, prices, system indices and history, whose bodies were identical. Region order pages kept the same body fields, page count, ETag and Expires. The names, IDs and affiliation POSTs answered the same.
+When comparing the specs, drop descriptions and titles as annotations only. `title` is also the name of a property.
 
-The date is part of an asset snapshot's `request_hash` and `source_version`. Both are only recorded. Readers find a snapshot by its ID, corporation and endpoint, so older snapshots stay readable until their seven days are up.
+Stored answers need no flush. Live, an ETag from the old date answered 200 on both changed routes and 304 on status, prices, system indices and history, whose bodies were identical. Sampled region order pages kept the same body fields, page count, ETag and Expires. The names, IDs and affiliation POSTs answered the same.
+
+The date is part of an asset snapshot's `request_hash` and `source_version`. Both are only recorded. Readers find a snapshot by its ID, corporation and endpoint, so older snapshots stay readable. Retention is unchanged: a snapshot goes after seven days unless it is its owner's newest or an asset row still points at it.
 
 ## How long an answer stays fresh
 
-[`freshness.ts`](../src/platform/esi/freshness.ts) is the only reader of CCP's freshness headers. The Neon response store and the Convex map tracker both use it, on 200, 304 and refusals:
+[`freshness.ts`](../src/platform/esi/freshness.ts) is the only reader of CCP's freshness headers. The Neon response store and the Convex map tracker both use it:
 
-1. `no-store` or an unqualified `no-cache`: due at once. The ETag is kept, so the next read can still be a 304.
-2. `max-age`: counted from the answer's Date, less any Age. It outranks Expires.
-3. Expires, except on the event-cached reads.
-4. Otherwise the route's published cache time from `entries.ts`, or the tracker's own fallback. Market history publishes none, so it is due at once.
+1. `no-store` or an unqualified `no-cache`: already expired.
+2. `max-age`: counted from when the answer was current. That is its Date, or now less its Age, whichever is earlier. It outranks Expires.
+3. Expires, aged the same way, except on the event-cached reads.
+4. Otherwise the headers settle nothing.
 
-A refusal or 5xx that may not be cached uses the published time, so a settled 403 is not asked again on every view.
+`expires_at` in `esi_responses` says when we ask CCP again. It is not permission to reuse an HTTP response: pages show their own stored data at any age.
+
+| The answer | Neon asks again | The tracker asks again |
+| --- | --- | --- |
+| Names a lifetime | When it ends | When it ends |
+| Names none | After the published time in `entries.ts`. Market history publishes none and is due at once | After its own pace: online 60 s, location and ship 5 s |
+| Is already expired | After 60 s, or the published time if shorter | After the same pace |
+
+The 60 seconds apply only to answers CCP gave no life. Without them the page's own check-backs would start the refresh again each time, and a corporation membership would expire before the request that asked for it could use it. The cost is that a second view within the minute shows stored data without asking.
+
+A 304 that names no lifetime keeps the stored answer's own when that is shorter than the published time. A `no-store` answer leaves no ETag, so the next ask is unconditional. The data read from it is still stored, as are the status record and the encrypted asset snapshot. They are LGI's records, not a response cache.
+
+A 403 follows the same table, for the refusing user alone. So does a 503 or 504 from the status route, which means Tranquility is down. Any other failure records nothing and the next view retries. The tracker retries failures on its own schedule.
 
 Skills, skill queue, location and online status are event-cached: CCP clears its copy when something changes in game, and [says not to rely on their Expires](https://developers.eveonline.com/blog/smarter-caching-when-events-drive-invalidation). Ship is still time-based. A new event-cached route needs an entry in `EVENT_CACHED_PATH`, and the store's expiry test checks its published time.
 
@@ -48,7 +62,8 @@ To roll back, revert the PR and deploy both again. The older code reads every ro
 
 An unauthenticated call to a personal route returns 401 with no freshness headers, so these are covered by synthetic tests only. On staging, with a linked account:
 
-- Record Cache-Control, Date, Age and Expires on skills, skill queue, location, online and ship, for a 200 and a 304. If any event-cached read sends `no-cache`, each view asks CCP again and `/online` is asked on every tracking run instead of once a minute.
+- Record Cache-Control, Date, Age and Expires on skills, skill queue, location, online and ship, for a 200 and a 304.
 - Change the skill queue in game and confirm the next view after the stored time shows it.
 - Track a pilot through a jump, a ship change, a logout and a login. Compare calls per minute with the previous release.
+- Grant a pilot the Director role after a refusal and confirm corporation assets recover.
 - Open the character sheet, corporation holdings, assets and jobs, with and without the Director role.

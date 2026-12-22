@@ -216,6 +216,32 @@ describe.skipIf(!harness.reachable)('ESI response store against Postgres', () =>
     expect((await rowOf(SKILLS_KEY))?.expiresAt?.getTime()).toBe(Date.parse(EXPIRES));
   });
 
+  it('keeps a short lifetime through a 304 that names none, and drops the ETag of a no-store answer', async () => {
+    const at = (ms: number) => vi.spyOn(Date, 'now').mockReturnValue(NOW + ms);
+    const refresh = async (res: Response) => {
+      fetchSpy.mockResolvedValueOnce(res);
+      const read = await readStoredAuthed(CORP_JOBS_KEY, 'token');
+      if (read.kind === 'fresh') await commit([read.meta], { tag: 'eve:corp_jobs' });
+      return new Headers(fetchSpy.mock.calls.at(-1)?.[1]?.headers).get('If-None-Match');
+    };
+    const expiry = async () => (await rowOf(CORP_JOBS_KEY))!.expiresAt!.getTime() - NOW;
+
+    at(0);
+    expect(await refresh(response(200, { ETag: '"a"', 'Cache-Control': 'max-age=20' }))).toBeNull();
+    expect(await expiry()).toBe(20_000);
+    at(20_000);
+    expect(await refresh(response(304))).toBe('"a"');
+    expect(await expiry()).toBe(40_000);
+    at(40_000);
+    expect(await refresh(response(200, { ETag: '"b"', 'Cache-Control': 'no-store' }))).toBe('"a"');
+    expect(await rowOf(CORP_JOBS_KEY)).toMatchObject({ etags: [] });
+    expect(await expiry()).toBe(100_000);
+    at(100_000);
+    expect(await refresh(response(200, { ETag: '"c"', Age: '99999999999999999999', 'Cache-Control': 'max-age=20' }))).toBeNull();
+    expect(await expiry()).toBe(160_000);
+    vi.mocked(Date.now).mockRestore();
+  });
+
   it('shares the downtime halt across requests through the status row, and lifts it at 11:30 UTC', async () => {
     const downtime = Date.parse('2026-10-12T11:05:00Z');
     const haltUntil = Date.parse('2026-10-12T11:30:00Z');

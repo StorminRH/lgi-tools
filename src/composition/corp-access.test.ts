@@ -26,6 +26,7 @@ vi.mock('@/composition/map-affiliation-access', () => ({ reconcileAffiliationAcc
 
 import { authorizeCorpMutation } from '@/platform/auth/corp-access';
 import { resolveUserCorpAccess } from '@/composition/corp-access';
+import { expiryFor } from '@/data/esi-store/expiry';
 
 const NOW = new Date('2026-09-15T12:00:00Z');
 const UNEXPIRED = new Date(NOW.getTime() + 60 * 60_000);
@@ -94,4 +95,20 @@ test('audits explicit allow and deny decisions, and propagates audit failure', a
   const failure = new Error('audit unavailable');
   mocks.recordCorpAccessDecision.mockRejectedValue(failure);
   await expect(authorizeCorpMutation(access, 2000)).rejects.toBe(failure);
+});
+
+test('an uncacheable affiliation answers the request that asked, follows a transfer, and is asked for again a minute later', async () => {
+  const answered = new Date(expiryFor(0, 3600, NOW.getTime())!);
+  mocks.getUserAffiliations.mockResolvedValueOnce([row(101, 2000, STALE)]).mockResolvedValue([row(101, 3000, answered)]);
+
+  const access = await resolveUserCorpAccess('u1');
+  await expect(authorizeCorpMutation(access, 3000)).resolves.toMatchObject({ allowed: true });
+  await expect(authorizeCorpMutation(access, 2000)).resolves.toMatchObject({ allowed: false, reason: 'not_member' });
+  expect(mocks.fetchAffiliations).toHaveBeenCalledOnce();
+
+  vi.setSystemTime(answered);
+  mocks.fetchAffiliations.mockResolvedValue({ rows: [], transientFailure: true, answers: [] });
+  const later = await resolveUserCorpAccess('u1');
+  expect(mocks.fetchAffiliations).toHaveBeenCalledTimes(2);
+  expect(later).toMatchObject({ corporationIds: [], refreshTransientFailure: true });
 });

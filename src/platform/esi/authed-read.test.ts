@@ -40,7 +40,7 @@ test('returns fresh body + etag + cache headers on 200, carrying the bearer toke
         200,
         {
           ETag: '"abc"',
-          Expires: 'Wed, 11 Jun 2026 12:00:00 GMT',
+          Expires: 'Sat, 11 Jun 2050 12:00:00 GMT',
           'Last-Modified': 'Wed, 11 Jun 2026 11:00:00 GMT',
           'X-ESI-Cache-Status': 'MISS',
         },
@@ -53,7 +53,7 @@ test('returns fresh body + etag + cache headers on 200, carrying the bearer toke
     kind: 'fresh',
     body: { roles: ['Director'] },
     etag: '"abc"',
-    expiresAt: Date.parse('Wed, 11 Jun 2026 12:00:00 GMT'),
+    expiresAt: Date.parse('Sat, 11 Jun 2050 12:00:00 GMT'),
     lastModified: 'Wed, 11 Jun 2026 11:00:00 GMT',
     cacheStatus: 'MISS',
   });
@@ -73,7 +73,7 @@ test('replays the held etag and maps a 304 to unchanged with its cache headers',
   const fetchSpy = stubFetch();
   fetchSpy.mockResolvedValueOnce(
     mockResponse(304, {
-      Expires: 'Wed, 11 Jun 2026 12:05:00 GMT',
+      Expires: 'Sat, 11 Jun 2050 12:05:00 GMT',
       'Last-Modified': 'Wed, 11 Jun 2026 11:00:00 GMT',
       'X-ESI-Cache-Status': 'HIT',
     }),
@@ -83,7 +83,7 @@ test('replays the held etag and maps a 304 to unchanged with its cache headers',
 
   expect(read).toEqual({
     kind: 'unchanged',
-    expiresAt: Date.parse('Wed, 11 Jun 2026 12:05:00 GMT'),
+    expiresAt: Date.parse('Sat, 11 Jun 2050 12:05:00 GMT'),
     lastModified: 'Wed, 11 Jun 2026 11:00:00 GMT',
     cacheStatus: 'HIT',
   });
@@ -281,6 +281,17 @@ test('paces a paged read by its earliest page, whichever header says so', async 
     etags: ['"p1"', '"p2"'],
     expiresAt: Date.parse(date) + 60_000,
   });
+});
+
+test('holds no ETag from a no-store answer, and none for a paged read with one such page', async () => {
+  const fetchSpy = stubFetch();
+  fetchSpy
+    .mockResolvedValueOnce(mockResponse(200, { ETag: '"a"', 'Cache-Control': 'no-store' }))
+    .mockResolvedValueOnce(mockResponse(200, { ETag: '"p1"', 'X-Pages': '2' }, [1]))
+    .mockResolvedValueOnce(mockResponse(200, { ETag: '"p2"', 'X-Pages': '2', 'Cache-Control': 'no-store' }, [2]));
+
+  await expect(readEsiAuthed('/characters/1/wallet/', TOKEN, null)).resolves.toMatchObject({ kind: 'fresh', etag: null });
+  await expect(readEsiPagedAuthed('/characters/1/assets/', TOKEN, [])).resolves.toMatchObject({ kind: 'fresh', items: [1, 2], etags: [] });
 });
 
 test('treats a non-array body as a contract error', async () => {

@@ -100,5 +100,40 @@ describe.skipIf(!harness.reachable)('skills from ESI through Postgres to the nex
     expect(fetch).toHaveBeenCalledTimes(4);
     expect(auth.vendTokenFor).toHaveBeenCalledTimes(3);
     expect(await readCharacterSkillRow(101)).toEqual({ data: { entries: [entry], totalSp: 90_510 }, levels: { '3380': 4, '3385': 4 } });
+
+    // The queue's renewed window runs out at 90 s and the skills' at 120 s, each asked for alone.
+    expect((await viewAt(89_999)).refreshing).toBe(false);
+    expect((await viewAt(90_000)).refreshing).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(new URL(String(fetch.mock.calls[4]?.[0])).pathname).toBe('/characters/101/skillqueue/');
+  });
+
+  it.each([
+    { name: 'both halves', uncacheable: ['skills', 'skillqueue'], perRound: 2 },
+    { name: 'the queue alone', uncacheable: ['skillqueue'], perRound: 1 },
+  ])('asks once per view when $name may not be cached, then revalidates on a later view', async ({ uncacheable, perRound }) => {
+    __resetEsiGateForTests();
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const read = new URL(String(input)).pathname.split('/')[3]!;
+      const headers = {
+        ETag: `"${read}"`,
+        'Cache-Control': uncacheable.includes(read) ? 'no-cache' : 'private, max-age=600',
+      };
+      if (new Headers(init?.headers).get('If-None-Match') !== null) return new Response(null, { status: 304, headers });
+      return Response.json(read === 'skillqueue' ? [entry] : { total_sp: 0, skills: [] }, { headers });
+    });
+    vi.stubGlobal('fetch', fetch);
+
+    // The page's own check-backs: 4, 12, 27 and 57 s after it opened.
+    expect((await viewAt(0)).refreshing).toBe(true);
+    for (const checkBack of [4_000, 12_000, 27_000, 57_000]) {
+      expect((await viewAt(checkBack)).refreshing).toBe(false);
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    expect((await viewAt(61_000)).refreshing).toBe(true);
+    expect((await viewAt(65_000)).refreshing).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(2 + perRound);
+    expect(new Headers(fetch.mock.calls.at(-1)?.[1]?.headers).get('If-None-Match')).not.toBeNull();
   });
 });

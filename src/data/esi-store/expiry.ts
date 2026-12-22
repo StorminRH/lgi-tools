@@ -1,17 +1,44 @@
 import type { CacheLifeUntilExpires, StoredRow } from './types';
 
 /**
- * When an answer expires: what its own headers say when they say it, else the route's
- * published cache time counted from when we asked (still CCP's number, not
- * a hand-picked window), else null, which means due at once.
+ * How long an answer with no life left stands before it is asked for again.
+ * It outlasts the check-backs of the view that asked (see live-dataset), and
+ * lets that same request use what it just learned, such as a corporation
+ * membership. It never touches an answer CCP gave a lifetime.
+ */
+const RECHECK_SECONDS = 60;
+
+/**
+ * When an answer is next asked for: at the expiry its own headers name, else
+ * after the route's published cache time counted from when we asked (still
+ * CCP's number, not a hand-picked window), else null, which means due at
+ * once. One that arrives already expired waits RECHECK_SECONDS, or the
+ * published time when that is shorter.
  */
 export function expiryFor(
   headerExpiresAt: number | null,
   specCacheSeconds: number | null,
   checkedAt: number,
 ): number | null {
-  if (headerExpiresAt !== null) return headerExpiresAt;
-  return specCacheSeconds === null ? null : checkedAt + specCacheSeconds * 1000;
+  if (headerExpiresAt === null) return specCacheSeconds === null ? null : checkedAt + specCacheSeconds * 1000;
+  if (headerExpiresAt > checkedAt) return headerExpiresAt;
+  return checkedAt + Math.min(specCacheSeconds ?? RECHECK_SECONDS, RECHECK_SECONDS) * 1000;
+}
+
+/**
+ * The same for a 304. One that names no lifetime leaves the stored answer's
+ * own standing, so a shorter time than the published one is not forgotten.
+ */
+export function unchangedExpiry(
+  headerExpiresAt: number | null,
+  specCacheSeconds: number | null,
+  held: Pick<StoredRow, 'expiresAt' | 'checkedAt'> | null,
+  checkedAt: number,
+): number | null {
+  const next = expiryFor(headerExpiresAt, specCacheSeconds, checkedAt);
+  if (headerExpiresAt !== null || held === null || held.expiresAt === null) return next;
+  const again = checkedAt + Math.max(0, held.expiresAt - held.checkedAt);
+  return next === null ? again : Math.min(next, again);
 }
 
 /** A missing row, a row with no expiry, and a row whose expiry has passed are all due. */

@@ -17,6 +17,8 @@ async function readSystemIndex(): Promise<{
   readonly byId: ReadonlyMap<number, SystemSearchEntry>;
 }> {
   const { systems } = await apiFetchData(systemsEndpoint, 'system index');
+  // Empty means no SDE is installed yet. Failing the read lets the resource retry instead of keeping it for the tab's life.
+  if (systems.length === 0) throw new Error('The system index is empty.');
   return { systems, byId: new Map(systems.map((system) => [system.id, system])) };
 }
 

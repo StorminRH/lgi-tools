@@ -182,11 +182,11 @@ describe('fetchStored', () => {
     await expect(fetchStored(PRICE_KEY, AS_IS)).resolves.toEqual({ kind: 'unchanged', expiresAt: NOW + 60_000 });
   });
 
-  it('keeps the ETag of a no-cache answer, so the next view asks again and can still get a 304', async () => {
+  it('keeps the ETag of a no-cache answer, so the next ask can still get a 304', async () => {
     rows(null);
     esiFetchMock.mockResolvedValueOnce(response(200, { ETag: '"new"', 'Cache-Control': 'no-cache', Expires: EXPIRES }));
     const result = await fetchStored(PRICE_KEY, AS_IS);
-    expect(result.kind === 'fresh' && result.meta).toMatchObject({ expiresAt: NOW, etags: ['"new"'] });
+    expect(result.kind === 'fresh' && result.meta).toMatchObject({ expiresAt: NOW + 60_000, etags: ['"new"'] });
   });
 
   it('leaves a history answer with no Expires due at once, since the spec declares no cache time', async () => {
@@ -564,6 +564,14 @@ describe('pass-through authed reads', () => {
 });
 
 describe('postStoredBatch', () => {
+  it('stamps an answer that may not be cached ahead of the check, so the request that asked can still use it', async () => {
+    for (const cacheControl of ['no-cache', 'max-age=0']) {
+      esiFetchMock.mockResolvedValueOnce(response(200, { 'Cache-Control': cacheControl }, []));
+      const { stamp } = await postStoredBatch('/characters/affiliation/', [91]);
+      expect(stamp).toMatchObject({ checkedAt: NOW, expiresAt: NOW + 60_000 });
+    }
+  });
+
   it('always posts the batch and stamps the answer with its Expires, else the route\'s spec cache time', async () => {
     esiFetchMock.mockResolvedValueOnce(response(200, { Expires: EXPIRES, 'Last-Modified': MODIFIED }, [{ character_id: 91 }]));
     const withExpires = await postStoredBatch('/characters/affiliation/', [91]);
@@ -760,6 +768,11 @@ describe('storedExpiries, storedRow, recordMetas and serverErrorMeta', () => {
 });
 
 describe('recordRefusal and refusalMeta', () => {
+  it('re-asks a refusal that arrived already expired after a short recheck, not a whole published hour', () => {
+    expect(refusalMeta(ASSETS_KEY, 0, NOW)).toMatchObject({ expiresAt: NOW + 60_000, etags: [] });
+    expect(refusalMeta(ASSETS_KEY, null, NOW)).toMatchObject({ expiresAt: NOW + 3_600_000 });
+  });
+
   it('records a refusal as each due key\'s answer with no ETag, until its Expires or else the route\'s spec cache time', async () => {
     rows(null, stored(NOW - 1));
     await recordRefusalFor('u1', [SKILLS_KEY, ASSETS_KEY], null);

@@ -4,6 +4,7 @@ import { getFunctionName, type FunctionReference } from 'convex/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { conflictFailure } from '@/lib/failure';
+import { computeChainBoundary, LOCATION_CADENCE_FLOOR_MS } from '@/lib/sync-engine';
 import { problemBody, serializeProblem } from '@/lib/problem';
 import { __resetEsiGateForTests, __setScoreboardForTests } from '@/platform/esi';
 import { internal } from './_generated/api';
@@ -620,6 +621,87 @@ test('skips location and ship for an offline pilot, paces at the online window, 
 
   expect((await readOnlineRow(t))?.online).toBe(true);
   expect((await readDoc(t))?.solarSystemId).toBe(SYSTEM_A);
+});
+
+/** Runs the tracker back to back for `seconds`, each run at the time the last one asked for, and counts the reads. */
+async function track(
+  headers: Partial<Record<'online' | 'location' | 'ship', Record<string, string>>>,
+  { seconds = 66, offline = [] as number[], pilots = [101], jumping = false, unchanged = false } = {},
+) {
+  const start = Date.parse('2026-12-22T12:00:00Z');
+  vi.useFakeTimers({ toFake: ['Date'], now: start });
+  try {
+    const t = await testConvex();
+    await seedSyncState(t);
+    for (const pilot of pilots) {
+      await seedTracking(t, pilot);
+      await seedLease(t, { expiresAt: start + 3_600_000 }, pilot);
+    }
+    const reads: Record<string, number> = {};
+    let system = SYSTEM_A;
+    stubFetch({
+      esi: (url) => {
+        const [, id, read] = /characters\/(\d+)\/(\w+)/.exec(url)!;
+        const label = `${read} ${id}`;
+        reads[label] = (reads[label] ?? 0) + 1;
+        const own = { ETag: read!, ...headers[read as 'online'] };
+        if (read === 'online') {
+          if (unchanged && reads[label] > 1) return new Response(null, { status: 304, headers: own });
+          return Response.json({ online: !offline.includes(Number(id)) }, { headers: own });
+        }
+        if (read === 'ship') return Response.json({ ship_type_id: SHIP_A }, { headers: own });
+        if (jumping) system += 1;
+        return Response.json({ solar_system_id: system }, { headers: own });
+      },
+    });
+    const gaps: number[] = [];
+    while (Date.now() - start < seconds * 1000) {
+      await run(t);
+      const next = computeChainBoundary((await readSyncState(t))!.minExpiresAt, LOCATION_CADENCE_FLOOR_MS, Date.now());
+      gaps.push((next - Date.now()) / 1000);
+      vi.setSystemTime(next);
+    }
+    return { reads, gaps };
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+test.each<{ name: string; online: Record<string, string>; location?: Record<string, string> }>([
+  { name: 'max-age', location: { 'Cache-Control': 'private, max-age=5' }, online: { 'Cache-Control': 'private, max-age=60' } },
+  { name: 'no-cache', online: { 'Cache-Control': 'no-cache' } },
+  { name: 'max-age=0', online: { 'Cache-Control': 'max-age=0' } },
+  { name: 'a spent Age', online: { 'Cache-Control': 'max-age=60', Age: '60' } },
+  { name: 'no Cache-Control', online: {} },
+])('probes online once a minute and location every five seconds under $name', async ({ online, location = online }) => {
+  const own = { online, location };
+  const pace = { 'online 101': 2, 'location 101': 14, 'ship 101': 1 };
+  await expect(track(own)).resolves.toMatchObject({ reads: pace });
+  await expect(track(own, { unchanged: true })).resolves.toMatchObject({ reads: pace });
+});
+
+test('leaves an offline pilot at one online probe a minute, alone or beside an active one', async () => {
+  const headers = { online: { 'Cache-Control': 'no-cache' }, location: { 'Cache-Control': 'no-cache' } };
+  const alone = await track(headers, { offline: [101] });
+  expect(alone.reads).toEqual({ 'online 101': 2 });
+  expect(alone.gaps).toEqual([60, 60]);
+  const mixed = await track(headers, { pilots: [101, 102], offline: [102] });
+  expect(mixed.reads).toEqual({ 'online 101': 2, 'location 101': 14, 'ship 101': 1, 'online 102': 2 });
+});
+
+test.each([
+  { name: 'the ship when it runs out first', location: 20, ship: 10, gap: 10 },
+  { name: 'the location when it runs out first', location: 10, ship: 20, gap: 10 },
+  { name: 'the fallback when only the ship names a time', location: null, ship: 20, gap: 5 },
+  { name: 'the fallback when only the location names a time', location: 20, ship: null, gap: 5 },
+  { name: 'the fallback when neither does', location: null, ship: null, gap: 5 },
+])('after a jump, paces by $name', async ({ location, ship, gap }) => {
+  const named = (seconds: number | null): Record<string, string> => (seconds === null ? {} : { 'Cache-Control': `max-age=${seconds}` });
+  const { gaps } = await track(
+    { online: named(600), location: named(location), ship: named(ship) },
+    { jumping: true, seconds: gap * 3 },
+  );
+  expect(gaps).toEqual([gap, gap, gap]);
 });
 
 test('reuses a still-valid access lease and re-vends once Neon expiresAt lapses', async () => {

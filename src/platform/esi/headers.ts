@@ -14,9 +14,11 @@ export function intHeader(headers: Headers, name: string): number | null {
   return parseIntOrNull(headers.get(name));
 }
 
-/** An HTTP-date (ESI's Expires) in epoch ms; null when absent or unparseable. */
+const HTTP_DATE = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+
+/** An HTTP-date (ESI's Expires) in epoch ms; null when absent or in any other form, which Date.parse would guess at. */
 export function httpDateMs(value: string | null): number | null {
-  if (value === null) return null;
+  if (value === null || !HTTP_DATE.test(value)) return null;
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : null;
 }

@@ -8,7 +8,8 @@
  * recorded as an answer of its own with no ETag, until the refusal's own
  * expiry or else the route's spec cache time; a refusal of a corporation's shared
  * answer is the refusing user's alone. Transient errors record nothing, so
- * the next view retries. There are no floors, no jitter and no delays.
+ * the next view retries. An answer CCP gave a lifetime has no floor, jitter
+ * or delay; one that arrives with none left waits a short recheck (expiry.ts).
  */
 import { expireNow } from '@/lib/cache-expiry';
 import { eveTag, routeDataset, routeDeclaration, type EsiRoute } from '@/lib/esi-datasets/routes';
@@ -21,12 +22,12 @@ import {
   type EsiAuthedRead,
   type EsiPagedRead,
 } from '@/platform/esi/authed-read';
-import { answerExpiry, refusalExpiry } from '@/platform/esi/freshness';
+import { answerExpiry, heldValidator } from '@/platform/esi/freshness';
 import { httpDateMs } from '@/platform/esi/headers';
 import { esiJsonPostInit } from '@/platform/esi/request-init';
 import { mapConcurrent } from '@/lib/fan-out';
 import type { OwnerWrite, SaveOutcome } from '@/platform/owner-sync';
-import { earliestExpiry, expiryFor, isExpired } from './expiry';
+import { earliestExpiry, expiryFor, isExpired, unchangedExpiry } from './expiry';
 import { esiHalted } from './halt';
 import { resolvePath } from './key';
 import {
@@ -143,9 +144,9 @@ async function settleUnchanged(
   key: EsiStoreKey,
   declaration: EsiRouteDeclaration,
   answer: AnswerHeaders,
-  checkedAt: number,
+  { row, checkedAt }: Pick<Prepared, 'row' | 'checkedAt'>,
 ): Promise<StoredUnchanged> {
-  const record = unchangedRecord(key, declaration, answer, checkedAt);
+  const record = unchangedRecord(key, declaration, answer, row, checkedAt);
   await recordUnchangedMany([record]);
   return unchanged(record.expiresAt);
 }
@@ -155,11 +156,12 @@ function unchangedRecord(
   key: EsiStoreKey,
   declaration: EsiRouteDeclaration,
   answer: AnswerHeaders,
+  row: StoredRow | null,
   checkedAt: number,
 ): UnchangedRecord {
   return {
     key,
-    expiresAt: expiryFor(answer.expiresAt, declaration.specCacheSeconds, checkedAt),
+    expiresAt: unchangedExpiry(answer.expiresAt, declaration.specCacheSeconds, row, checkedAt),
     lastModified: httpDateMs(answer.lastModified ?? null),
     checkedAt,
   };
@@ -205,7 +207,7 @@ async function callPublic<T>(call: PublicCall, init: StoredFetchInit<T>, checked
   logAnswer(key, res.status, res.headers.get('x-esi-cache-status'));
   const answer = responseAnswer(path, res, checkedAt);
   if (res.status === 304) {
-    const record = unchangedRecord(key, declaration, answer, checkedAt);
+    const record = unchangedRecord(key, declaration, answer, row, checkedAt);
     return { answer: unchanged(record.expiresAt), unchanged: record };
   }
   if (res.status !== 200) {
@@ -214,7 +216,7 @@ async function callPublic<T>(call: PublicCall, init: StoredFetchInit<T>, checked
   }
   const body: unknown = await res.json();
   const value = init.parse(body, res.headers);
-  const meta = metaOf(key, declaration, answer, etagsOf(res.headers.get('ETag')), checkedAt, declaration.keepBody === true ? body : undefined);
+  const meta = metaOf(key, declaration, answer, etagsOf(heldValidator(res.headers)), checkedAt, declaration.keepBody === true ? body : undefined);
   return { answer: { kind: 'fresh', value, meta } };
 }
 
@@ -370,7 +372,7 @@ async function settleAuthed(
 ): Promise<StoredAuthedRead> {
   logAnswer(key, read.kind === 'error' ? read.code : read.kind, read.kind === 'error' ? null : read.cacheStatus);
   if (read.kind === 'error') return read;
-  if (read.kind === 'unchanged') return settleUnchanged(key, prepared.declaration, read, prepared.checkedAt);
+  if (read.kind === 'unchanged') return settleUnchanged(key, prepared.declaration, read, prepared);
   const meta = metaOf(key, prepared.declaration, read, etagsOf(read.etag), prepared.checkedAt);
   return { kind: 'fresh', body: read.body, etag: read.etag, meta };
 }
@@ -398,7 +400,7 @@ export async function postStored(key: EsiStoreKey, accessToken: string, body: un
 async function settlePaged(key: EsiStoreKey, prepared: Prepared, read: EsiPagedRead): Promise<StoredPagedRead> {
   logAnswer(key, read.kind === 'error' ? read.code : read.kind, read.kind === 'error' ? null : read.cacheStatus);
   if (read.kind === 'error') return read;
-  if (read.kind === 'unchanged') return settleUnchanged(key, prepared.declaration, read, prepared.checkedAt);
+  if (read.kind === 'unchanged') return settleUnchanged(key, prepared.declaration, read, prepared);
   const meta = metaOf(key, prepared.declaration, read, read.etags, prepared.checkedAt);
   return { kind: 'fresh', items: read.items, etags: read.etags, responseHeaders: read.responseHeaders, meta };
 }
@@ -482,7 +484,7 @@ export function refusalMeta(key: EsiStoreKey, expiresAt: number | null, checkedA
 
 /** The meta of a 5xx that is itself an answer: Tranquility down behind a 503. */
 export function serverErrorMeta(key: EsiStoreKey, error: EsiServerError, checkedAt: number): EsiResponseMeta {
-  return refusalMeta(key, refusalExpiry(resolvePath(key), new Headers(error.esiHeaders), checkedAt), checkedAt);
+  return refusalMeta(key, answerExpiry(resolvePath(key), new Headers(error.esiHeaders), checkedAt), checkedAt);
 }
 
 /** The refusal metas for those of `keys` whose stored answer has expired, each on the row `refusalRow` names. */

@@ -61,6 +61,8 @@ describe('parseCorporationBody', () => {
     };
     expect(parseCorporationBody(before)).toEqual({ hqStationId: STATION });
     expect(parseCorporationBody(after)).toEqual(parseCorporationBody(before));
+    // Optional before, required since.
+    expect(parseCorporationBody({ ...before, home_station_id: undefined })).toEqual({ hqStationId: null });
   });
 
   it('reads a malformed home station as an unknown HQ instead of failing the corp', () => {
