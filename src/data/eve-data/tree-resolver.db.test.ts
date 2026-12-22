@@ -2,7 +2,7 @@ import { asc, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import type { PostgresJsDb } from '@/lib/db-types';
-import { SDE_META_KEY_TREE_HASH } from './constants';
+import { SDE_GENERATION, SDE_META_KEY_TREE_HASH } from './constants';
 import { getSdeMetaValue } from './meta';
 import {
   blueprintFlatMaterials,
@@ -138,6 +138,7 @@ describe.skipIf(!harness.reachable)('resolveAllTrees executes against Postgres',
     const first = await resolve();
 
     const unchanged = await resolve();
+    expect(await getSdeMetaValue(harness.db, SDE_GENERATION)).toBe('1');
     expect(unchanged).toMatchObject({
       blueprintsResolved: 0,
       treesWritten: 0,
@@ -160,6 +161,7 @@ describe.skipIf(!harness.reachable)('resolveAllTrees executes against Postgres',
     const expectedHash = hashResolverInputs(seededInputs(reworkedComponent));
 
     const rebuilt = await resolve();
+    expect(await getSdeMetaValue(harness.db, SDE_GENERATION)).toBe('2');
 
     expect(rebuilt).toMatchObject({
       blueprintsResolved: 3,

@@ -9,10 +9,10 @@ import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
 import { parseSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-data/http-manifest';
 import { eveDataMeta } from '@/data/eve-data/schema';
 import { decide, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
-import { SDE_JSONL_NAMES } from '@/data/eve-data/sde-tables';
+import { SDE_JSONL_NAMES, SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
-import { installFromZip, refreshSde, type RefreshOptions, type RefreshResult } from './sde-refresh';
+import { installFromZip, refreshSde, rollbackSde, type RefreshOptions, type RefreshResult } from './sde-refresh';
 
 const mocks = vi.hoisted(() => ({
   getSdeManifest: vi.fn(),
@@ -20,6 +20,9 @@ const mocks = vi.hoisted(() => ({
   hasSdeData: vi.fn(),
   runSdePipeline: vi.fn(),
   stationNames: vi.fn(),
+  seed: vi.fn(),
+  validate: vi.fn(),
+  assets: vi.fn(),
   runIngest: vi.fn(),
   onPublishedChange: vi.fn(),
 }));
@@ -35,11 +38,17 @@ vi.mock('@/data/eve-data/sde-state', async importOriginal => ({
 vi.mock('@/data/eve-data/source', () => ({ downloadSdeJsonl: mocks.downloadSdeJsonl }));
 vi.mock('@/data/eve-data/ingest', () => ({ runIngest: mocks.runIngest }));
 vi.mock('@/data/eve-data/station-names', () => ({ resolveNpcStationNames: mocks.stationNames }));
-vi.mock('./sde-pipeline', () => ({ runSdePipeline: mocks.runSdePipeline }));
+vi.mock('@/data/eve-data/universe', () => ({ parseUniverse: async () => ({ stations: [] }) }));
+vi.mock('@/data/eve-data/sde-validation', () => ({ validateSde: mocks.validate }));
+vi.mock('@/data/eve-data/universe-assets', () => ({ prepareUniverseAssets: mocks.assets }));
+vi.mock('./sde-pipeline', () => ({ runSdePipeline: mocks.runSdePipeline, seedTrackedTypes: mocks.seed }));
 
 const harness = await createDbTestHarness({
   schema: 'test_sde_refresh',
-  tables: ['eve_data_meta'],
+  tables: [
+    ...SDE_REFERENCE_TABLES, 'blueprint_trees', 'blueprint_flat_materials',
+    'eve_data_meta', 'sde_universe_assets', 'sde_rollback_data',
+  ],
   resetBetweenTests: 'delete',
 });
 
@@ -73,6 +82,7 @@ async function seedInstalled() {
 }
 
 const current = {
+  blocked: undefined,
   build: initial.build, installed: initial.release, fingerprint: initial.fingerprint,
   published: initial.release, status: 'current', latest: initial.build,
 };
@@ -106,6 +116,18 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     }));
     mocks.stationNames.mockResolvedValue({ resolved: 2 });
     mocks.runSdePipeline.mockResolvedValue({ ingest: { typesWritten: 10 } });
+  });
+
+  it('reports all publication phases and skips download and retention during restore', async () => {
+    await seedInstalled();
+    const { summary } = await refresh({ policy: 'force' });
+    const phases = {
+      download: expect.any(Number), prepare: expect.any(Number), validate: expect.any(Number),
+      assets: expect.any(Number), retain: expect.any(Number), replace: expect.any(Number),
+    };
+    expect(summary?.phaseMs).toEqual(phases);
+    const restored = await rollbackSde(harness.db as PostgresJsDb);
+    expect(restored.phaseMs).toEqual({ ...phases, download: 0, retain: 0 });
   });
 
   it('bootstraps an empty database, skips a repeat and repairs missing outputs on the same release', async () => {
@@ -170,22 +192,62 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     });
   });
 
-  it('enriches stations after commit and keeps the release current if enrichment fails', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    mocks.stationNames.mockImplementationOnce(async () => {
-      const committed = await readSdeState(harness.db);
-      throw new Error('Station lookup failed after ' + committed.installed);
-    });
-    try {
-      const result = await refresh();
-      expect(result.summary?.stationNames).toEqual({ resolved: 0 });
-      expect(mocks.stationNames).toHaveBeenCalledWith(harness.db);
-      expect(warn).toHaveBeenCalledWith('Station-name resolution skipped',
-        new Error('Station lookup failed after ' + initial.release));
-      expect((await refresh()).status).toBe('up-to-date');
-    } finally {
-      warn.mockRestore();
-    }
+  it('resolves names before opening the import transaction and registers prices after validation', async () => {
+    const result = await refresh();
+    expect(result.summary?.stationNames).toEqual({ resolved: 2 });
+    expect(mocks.stationNames).toHaveBeenCalledBefore(mocks.runSdePipeline);
+    expect(mocks.validate).toHaveBeenCalledBefore(mocks.assets);
+    expect(mocks.assets).toHaveBeenCalledBefore(mocks.seed);
+  });
+
+  it.each(['validate', 'assets', 'seed'] as const)('keeps the installed release when %s fails', async stage => {
+    await seedInstalled();
+    const before = await meta(SDE_META_KEY_VERSION);
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    mocks[stage].mockRejectedValueOnce(new Error(stage));
+    await expect(refresh()).rejects.toThrow(stage);
+    expect(await meta(SDE_META_KEY_VERSION)).toEqual(before);
+    expect((await readSdeState(harness.db)).installed).toBe(initial.release);
+    expect((await refresh()).status).toBe('reingested');
+  });
+
+  it('rolls back without CCP and holds the rejected content even if republished', async () => {
+    await seedInstalled();
+    const before = await meta(SDE_META_KEY_VERSION);
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    await refresh();
+    vi.clearAllMocks();
+    await rollbackSde(harness.db as PostgresJsDb);
+    expect(mocks.getSdeManifest).not.toHaveBeenCalled();
+    expect(await meta(SDE_META_KEY_VERSION)).toEqual(before);
+    expect((await refresh()).status).toBe('held');
+    mocks.getSdeManifest.mockResolvedValue({ ...changed, release: equivalent.release });
+    expect((await refresh({ policy: 'if-incomplete' })).status).toBe('held');
+    expect(mocks.downloadSdeJsonl).not.toHaveBeenCalled();
+    expect((await refresh({ policy: 'force' })).status).toBe('reingested');
+    expect((await refresh()).status).toBe('up-to-date');
+  });
+
+  it('repairs an incomplete installation even when the available fingerprint is held', async () => {
+    await seedInstalled();
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    await refresh();
+    await rollbackSde(harness.db as PostgresJsDb);
+    expect((await refresh()).status).toBe('held');
+
+    mocks.hasSdeData.mockResolvedValueOnce(false);
+    expect((await refresh({ policy: 'if-incomplete' })).status).toBe('reingested');
+    expect(await readSdeState(harness.db)).toMatchObject({ blocked: '', installed: changed.release });
+    expect((await refresh()).status).toBe('up-to-date');
+  });
+
+  it('resumes automatic updates on different content after rollback', async () => {
+    await seedInstalled();
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    await refresh();
+    await rollbackSde(harness.db as PostgresJsDb);
+    mocks.getSdeManifest.mockResolvedValue(manifest('20261220T111834Z', 3857900, 'v3'));
+    expect((await refresh()).status).toBe('reingested');
   });
 
   it('rolls derived writes back on failure and retries the same release without operator action', async () => {
@@ -198,7 +260,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     });
 
     await expect(refresh()).rejects.toThrow('tree rebuild failed');
-    expect(mocks.stationNames).not.toHaveBeenCalled();
+    expect(mocks.seed).not.toHaveBeenCalled();
     expect((await meta(SDE_META_KEY_TREE_HASH))?.value).toBe('old');
     expect(await readSdeState(harness.db)).toMatchObject({
       installed: initial.release, fingerprint: initial.fingerprint,

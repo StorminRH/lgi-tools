@@ -1,7 +1,7 @@
-import { sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import type { AnyPgDb } from '@/lib/db-types';
 import {
-  SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
+  SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT, SDE_INVALIDATED_GENERATION,
   SDE_META_KEY_LATEST_PUBLISHED, SDE_META_KEY_VERSION, SDE_PUBLISHED_RELEASE, SDE_STATUS,
 } from './constants';
 import type { SdeManifest } from './http-manifest';
@@ -35,10 +35,20 @@ export async function hasSdeData(db: AnyPgDb, rawOnly = false): Promise<boolean>
   return row?.complete === true;
 }
 
+// A generation belongs to the live database, never to the retained identity.
+export async function bumpSdeGeneration(tx: AnyPgDb) {
+  await tx.insert(eveDataMeta).values({ key: SDE_GENERATION, value: '1' })
+    .onConflictDoUpdate({
+      target: eveDataMeta.key,
+      set: { value: sql`(${eveDataMeta.value}::bigint + 1)::text`, updatedAt: new Date() },
+    });
+}
+
 export async function readSdeState(db: AnyPgDb) {
   const rows = await db.select().from(eveDataMeta);
   const meta = new Map(rows.map(row => [row.key, row.value]));
   return {
+    blocked: meta.get(SDE_BLOCKED_FINGERPRINT),
     build: meta.get(SDE_META_KEY_VERSION) ?? null,
     installed: meta.get(SDE_INSTALLED_RELEASE),
     fingerprint: meta.get(SDE_META_KEY_FINGERPRINT),
@@ -69,10 +79,30 @@ export async function recordSdeState(
     });
 }
 
-export function publication(manifest: SdeManifest, status: 'pending' | 'failed' | 'current') {
+export function publication(manifest: SdeManifest, status: 'pending' | 'failed' | 'current' | 'held') {
   return {
     [SDE_META_KEY_LATEST_PUBLISHED]: manifest.build,
     [SDE_PUBLISHED_RELEASE]: manifest.release,
     [SDE_STATUS]: status,
   };
+}
+
+export async function readSdeGenerations(db: AnyPgDb) {
+  const rows = await db.select().from(eveDataMeta)
+    .where(inArray(eveDataMeta.key, [SDE_GENERATION, SDE_INVALIDATED_GENERATION]));
+  const meta = new Map(rows.map(row => [row.key, row.value]));
+  return { generation: meta.get(SDE_GENERATION), invalidated: meta.get(SDE_INVALIDATED_GENERATION) };
+}
+
+/** Response cleanup can outlive the ingest lock. Serialize with the writer
+ * and discard late acknowledgements, even after a newer expiry succeeds. */
+export async function recordExpiredGeneration(db: AnyPgDb, observed: string): Promise<void> {
+  await db.execute(sql`
+    WITH current_generation AS (
+      SELECT value FROM eve_data_meta WHERE key = ${SDE_GENERATION} AND value = ${observed} FOR UPDATE
+    )
+    INSERT INTO eve_data_meta (key, value)
+    SELECT ${SDE_INVALIDATED_GENERATION}, value FROM current_generation
+    ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()
+  `);
 }

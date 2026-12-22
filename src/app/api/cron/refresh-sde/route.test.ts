@@ -8,6 +8,8 @@ const refreshSdeMock = vi.fn();
 const summarizeMarketPricesRowCountMock = vi.fn();
 const logUsageEventMock = vi.fn();
 const revalidateTagMock = vi.fn();
+const readGenerations = vi.fn();
+const afterMock = vi.fn();
 
 let lockGot = true;
 const { reserved: reservedTag, reserve: reserveMock } = createReservedConnectionMock(
@@ -27,17 +29,27 @@ vi.mock('@/data/telemetry/log', () => ({
   logUsageEvent: (input: unknown) => logUsageEventMock(input),
 }));
 
+// Capability metrics also use after(). Keep this queue specific to cache cleanup.
+vi.mock('@/data/telemetry/cost-metrics', () => ({ emitCostMetric: vi.fn() }));
+
 vi.mock('@/db', () => ({
   directClient: { reserve: (...args: unknown[]) => reserveMock(...args) },
 }));
 
 vi.mock('@/db/direct-database', () => ({ directDatabase: () => ({}) }));
 
+vi.mock('@/data/eve-data/sde-state', () => ({
+  readSdeGenerations: (...args: unknown[]) => readGenerations(...args),
+}));
+
 vi.mock('next/cache', () => ({
   revalidateTag: (...args: unknown[]) => revalidateTagMock(...args),
 }));
 
-vi.mock('next/server', () => ({ connection: () => Promise.resolve() }));
+vi.mock('next/server', () => ({
+  connection: () => Promise.resolve(),
+  after: (task: unknown) => afterMock(task),
+}));
 
 const ROUTE = '/api/cron/refresh-sde';
 const CURRENT = {
@@ -51,6 +63,7 @@ const PIPELINE_SUMMARY = {
   resolve: { blueprintsResolved: 4000, skipped: false, durationMs: 60000 },
   seed: { tracked: 5500, missing: 0, inserted: 0 },
   stationNames: { resolved: 34 },
+  phaseMs: { download: 8000, prepare: 83000, validate: 2500, assets: 4500, retain: 11000, replace: 18000 },
   durationMs: 120000,
 };
 
@@ -66,13 +79,15 @@ function expectTelemetry(fields: Record<string, unknown>) {
   });
 }
 
-describe('GET /api/cron/refresh-sde', () => {
+describe('/api/cron/refresh-sde', () => {
   beforeEach(() => {
     vi.resetModules();
     refreshSdeMock.mockReset();
     summarizeMarketPricesRowCountMock.mockReset();
     logUsageEventMock.mockReset();
     revalidateTagMock.mockReset();
+    readGenerations.mockReset().mockResolvedValue({});
+    afterMock.mockReset();
     reserveMock.mockClear();
     reservedTag.mockClear();
     reservedTag.release.mockClear();
@@ -88,7 +103,27 @@ describe('GET /api/cron/refresh-sde', () => {
     vi.restoreAllMocks();
   });
 
-  it.each(['up-to-date', 'acknowledged'])('leaves caches intact when %s', async (status) => {
+  it('expires manual publication caches under the cron lock without contacting CCP', async () => {
+    const { POST } = await import('./route');
+    readGenerations.mockResolvedValueOnce({ generation: '7', invalidated: '6' });
+    const res = await POST(new Request(cronRequest(ROUTE), { method: 'POST' }));
+    expect(await res.json()).toEqual({ status: 'cache-only' });
+    expect(reservedTag).toHaveBeenCalledBefore(readGenerations);
+    expect(revalidateTagMock).toHaveBeenCalledExactlyOnceWith(SDE_CACHE_TAG, { expire: 0 });
+    expect(afterMock).toHaveBeenCalledBefore(reservedTag.release);
+    expectTelemetry({ outcome: 'cache-only' });
+    expect(refreshSdeMock).not.toHaveBeenCalled();
+  });
+
+  it('requires cron authorization for manual expiry', async () => {
+    const { POST } = await import('./route');
+    const res = await POST(new Request('http://localhost/api/cron/refresh-sde', { method: 'POST' }));
+    expect(res.status).toBe(401);
+    expect(reserveMock).not.toHaveBeenCalled();
+    expect(readGenerations).not.toHaveBeenCalled();
+  });
+
+  it.each(['up-to-date', 'acknowledged', 'held'])('leaves caches intact when %s', async (status) => {
     refreshSdeMock.mockResolvedValue({ ...CURRENT, status });
     const res = await run();
     expect(await res.json()).toEqual({ status: 'up-to-date', sdeVersion: CURRENT.storedVersion });
@@ -106,7 +141,17 @@ describe('GET /api/cron/refresh-sde', () => {
     });
     const res = await run();
     expect((await res.json()).status).toBe('up-to-date');
-    expect(revalidateTagMock.mock.calls).toEqual([[SDE_VERSION_CACHE_TAG, 'max']]);
+    expect(revalidateTagMock.mock.calls).toEqual([[SDE_VERSION_CACHE_TAG, { expire: 0 }]]);
+  });
+
+  it.each(['remote-unreachable', 'held', 'up-to-date'])('recovers an interrupted invalidation before %s', async status => {
+    readGenerations.mockResolvedValueOnce({ generation: '2' });
+    refreshSdeMock.mockResolvedValue({ ...CURRENT, status });
+    await run();
+    expect(reservedTag).toHaveBeenCalledBefore(readGenerations);
+    expect(revalidateTagMock).toHaveBeenCalledExactlyOnceWith(SDE_CACHE_TAG, { expire: 0 });
+    expect(revalidateTagMock).toHaveBeenCalledBefore(refreshSdeMock);
+    expect(afterMock).toHaveBeenCalledOnce();
   });
 
   it('reports an unreachable manifest without invalidating the installed data', async () => {
@@ -123,6 +168,7 @@ describe('GET /api/cron/refresh-sde', () => {
     lockGot = false;
     const res = await run();
     expect((await res.json()).status).toBe('busy');
+    expect(readGenerations).not.toHaveBeenCalled();
     expect(refreshSdeMock).not.toHaveBeenCalled();
     expect(revalidateTagMock).not.toHaveBeenCalled();
   });
@@ -130,6 +176,7 @@ describe('GET /api/cron/refresh-sde', () => {
   it('invalidates data after a successful same-build import and records the new release', async () => {
     refreshSdeMock.mockImplementation(async (_db, { onPublishedChange }) => {
       onPublishedChange();
+      readGenerations.mockResolvedValueOnce({ generation: '1' });
       return { ...CURRENT, status: 'reingested', summary: PIPELINE_SUMMARY };
     });
     const res = await run();
@@ -142,9 +189,10 @@ describe('GET /api/cron/refresh-sde', () => {
     expect(await res.json()).toEqual({ status: 'reingested', ...details });
     expectTelemetry({ outcome: 'reingested', sdeRelease: CURRENT.manifest.release, ...details });
     expect(revalidateTagMock.mock.calls).toEqual([
-      [SDE_VERSION_CACHE_TAG, 'max'],
-      [SDE_CACHE_TAG, 'max'],
+      [SDE_VERSION_CACHE_TAG, { expire: 0 }],
+      [SDE_CACHE_TAG, { expire: 0 }],
     ]);
+    expect(afterMock).toHaveBeenCalledBefore(reservedTag.release);
   });
 
   it('leaves data cached after an import failure and releases the lock', async () => {
@@ -154,7 +202,8 @@ describe('GET /api/cron/refresh-sde', () => {
     });
     await expect(run()).rejects.toThrow('Incomplete SDE');
     expectTelemetry({ outcome: 'failed' });
-    expect(revalidateTagMock.mock.calls).toEqual([[SDE_VERSION_CACHE_TAG, 'max']]);
+    expect(revalidateTagMock.mock.calls).toEqual([[SDE_VERSION_CACHE_TAG, { expire: 0 }]]);
+    expect(afterMock).not.toHaveBeenCalled();
     expect(reservedTag.release).toHaveBeenCalledOnce();
   });
 

@@ -327,6 +327,25 @@ describe('jump resolver composition', () => {
     );
   });
 
+  it.each(['getAdjacencyGraph', 'getWormholeCodex'] as const)(
+    'retries before writing if %s belongs to a different release', async reader => {
+      h[reader].mockResolvedValueOnce({ version: 'another-release' });
+      await expect(resolveJumpRequest(
+        database, USER, { kind: 'doorbell', mapId: MAP, characterId: CHARACTER }, dependencies,
+      )).resolves.toEqual({ status: 'retry', reason: 'neon-geography' });
+      expect(h.authorJump).not.toHaveBeenCalled();
+    },
+  );
+
+  it('preserves an existing observation while the asset versions disagree', async () => {
+    h.getWormholeCodex.mockResolvedValueOnce({ version: 'another-release', types: [C247] });
+    await expect(resolveJumpRequest(
+      database, USER, { kind: 'typed-hole', mapId: MAP, connectionId: 'connection-1' }, dependencies,
+    )).resolves.toEqual({ status: 'retry', reason: 'neon-emission' });
+    expect(h.insertWhObservation).not.toHaveBeenCalled();
+    expect(h.deleteWhObservation).not.toHaveBeenCalled();
+  });
+
   it('returns retry before any Convex write when a required Neon read fails', async () => {
     h.getSystemDirectory.mockRejectedValueOnce(new Error('neon down'));
     await expect(

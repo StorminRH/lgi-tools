@@ -1,0 +1,239 @@
+import { sql } from 'drizzle-orm';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
+import type { AnyPgDb } from '@/lib/db-types';
+import {
+  SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
+  SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_PREVIOUS_RELEASE,
+} from './constants';
+import { getSdeMetaValue } from './meta';
+import { prepareCandidate, restoreCandidate } from './sde-publication';
+import { recordSdeState } from './sde-state';
+import { SDE_REFERENCE_TABLES } from './sde-tables';
+import { validateSde } from './sde-validation';
+import { prepareUniverseAssets } from './universe-assets';
+
+// The validator and Atlas builders have their own full fixtures. Exercise
+// publication with tiny real tables, even on CI's reference-only seed.
+vi.mock('./sde-validation', () => ({ validateSde: vi.fn() }));
+vi.mock('./universe-assets', () => ({ prepareUniverseAssets: vi.fn() }));
+
+const candidateTables = [
+  ...SDE_REFERENCE_TABLES, 'blueprint_trees', 'blueprint_flat_materials',
+  'eve_data_meta', 'sde_universe_assets',
+];
+
+async function liveChecksums(db: AnyPgDb) {
+  const queries = candidateTables.map(name => sql`
+    SELECT ${name}::text AS relation, count(*) AS rows,
+      md5(string_agg(to_jsonb(t)::text, ',' ORDER BY to_jsonb(t)::text)) AS checksum
+    FROM ${sql.identifier(name)} t
+  `);
+  return db.execute(sql`${sql.join(queries, sql` UNION ALL `)} ORDER BY relation`);
+}
+
+const harness = await createDbTestHarness({
+  schema: 'test_sde_publication',
+  tables: [...candidateTables, 'sde_rollback_data', 'market_history'],
+  resetBetweenTests: 'delete',
+});
+
+const first = '20261217T111834Z';
+const second = '20261218T111834Z';
+const fingerprint = (release: string) => (release === first ? 'a' : 'b').repeat(64);
+
+async function populate(tx: AnyPgDb, release: string) {
+  for (const name of SDE_REFERENCE_TABLES) {
+    const table = sql.identifier(name);
+    await tx.execute(sql`INSERT INTO ${table} SELECT * FROM public.${table} ORDER BY 1 LIMIT 1`);
+  }
+  await tx.execute(sql`UPDATE eve_types SET id = 42, name = ${release}`);
+  await tx.execute(sql`UPDATE eve_npc_stations SET industry_capable = true, name = NULL`);
+  await tx.execute(sql`
+    INSERT INTO blueprint_trees (blueprint_type_id, tree_json, computed_at)
+    SELECT blueprint_type_id, jsonb_build_array(${release}::text), now() FROM industry_blueprints
+  `);
+  await tx.execute(sql`
+    INSERT INTO blueprint_flat_materials
+    SELECT blueprint_type_id, 42, ${release === first ? '9007199254740993' : '9'}::bigint FROM industry_blueprints
+  `);
+  await recordSdeState(tx, {
+    [SDE_META_KEY_VERSION]: '3857798',
+    [SDE_INSTALLED_RELEASE]: release,
+    [SDE_META_KEY_TREE_HASH]: 'tree-' + release,
+    [SDE_META_KEY_FINGERPRINT]: fingerprint(release),
+  });
+}
+
+function install(tx: AnyPgDb) {
+  return prepareCandidate(tx, () => populate(tx, second));
+}
+
+async function snapshot(db: AnyPgDb) {
+  // Scalar subqueries enforce singleton fixtures and keep one statement
+  // snapshot without planning a six-way Cartesian product on unanalyzed tables.
+  const [row] = await db.execute(sql`
+    SELECT (SELECT id FROM eve_types) AS id,
+           (SELECT name FROM eve_types) AS name,
+           (SELECT version FROM sde_universe_assets) AS version,
+           (SELECT payload FROM sde_universe_assets) AS payload,
+           (SELECT tree_json FROM blueprint_trees) AS tree_json,
+           (SELECT computed_at::text FROM blueprint_trees) AS computed_at,
+           (SELECT total_quantity::text FROM blueprint_flat_materials) AS total_quantity,
+           (SELECT name FROM eve_npc_stations) AS station,
+           (SELECT average FROM market_history) AS average,
+           (SELECT updated_at::text FROM eve_data_meta WHERE key = 'sde_version') AS imported,
+           (SELECT jsonb_object_agg(key, value) FROM eve_data_meta
+            WHERE key IN ('sde_installed_release', 'tree_resolver_hash', 'sde_table_fingerprint', 'other')) AS meta
+  `);
+  return row;
+}
+
+describe.skipIf(!harness.reachable)('SDE publication', () => {
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    vi.mocked(prepareUniverseAssets).mockImplementation(async db => {
+      await db.execute(sql`
+        INSERT INTO sde_universe_assets
+        SELECT 'systems', value, jsonb_build_object('release', value)
+        FROM eve_data_meta WHERE key = ${SDE_INSTALLED_RELEASE}
+      `);
+    });
+    const { db } = harness;
+    await populate(db, first);
+    await prepareUniverseAssets(db);
+    await recordSdeState(db, { other: 'preserved' });
+    await db.execute(sql`UPDATE eve_npc_stations SET name = 'Known station'`);
+    await db.execute(sql`INSERT INTO market_history VALUES (42, '2026-01-01', 50, 60, 40, 100, 5)`);
+  });
+
+  it('isolates preparation and drops the temporary relation at commit', async () => {
+    const { db } = harness;
+    const oid = await db.transaction(tx => prepareCandidate(tx, async () => {
+      await populate(tx, second);
+      expect(await snapshot(db)).toMatchObject({ name: first });
+      const [candidate] = await tx.execute<{ oid: number }>(sql`
+        SELECT 'eve_types'::regclass::oid AS oid WHERE to_regclass('market_history') IS NULL
+      `);
+      return candidate?.oid;
+    }));
+    expect(oid).toBeTruthy();
+    expect(await db.execute(sql`SELECT FROM pg_class WHERE oid = ${oid}`)).toHaveLength(0);
+  });
+
+  it('rolls back partial preparation and removes every temporary table', async () => {
+    const { db } = harness;
+    const before = await liveChecksums(db);
+    let oids: number[] = [];
+    await expect(db.transaction(tx => prepareCandidate(tx, async () => {
+      await tx.execute(sql`INSERT INTO eve_types SELECT * FROM public.eve_types LIMIT 1`);
+      await recordSdeState(tx, { [SDE_META_KEY_VERSION]: 'partial' });
+      const tables = await tx.execute<{ oid: number }>(sql`
+        SELECT oid FROM pg_class WHERE relnamespace = pg_my_temp_schema() AND relkind = 'r'
+      `);
+      oids = tables.map(row => row.oid);
+      throw new Error('Interrupted preparation');
+    }))).rejects.toThrow('Interrupted preparation');
+    expect(oids).toHaveLength(candidateTables.length);
+    expect(await liveChecksums(db)).toEqual(before);
+    const ids = sql.join(oids.map(id => sql`${id}`), sql`, `);
+    expect(await db.execute(sql`SELECT FROM pg_class WHERE oid IN (${ids})`)).toHaveLength(0);
+  });
+
+  it('preserves concurrent snapshots and restores the original identity and derived data', async () => {
+    const { db } = harness;
+    const original = await snapshot(db);
+    expect(original).toMatchObject({
+      name: first, version: first, total_quantity: '9007199254740993', station: 'Known station', average: 50,
+    });
+    await db.transaction(async reader => {
+      expect(await snapshot(reader)).toEqual(original);
+      await db.transaction(async writer => {
+        await writer.execute(sql`SET LOCAL lock_timeout = '1s'`);
+        await install(writer);
+        expect(await snapshot(db)).toEqual(original);
+      });
+      expect(await snapshot(reader)).toEqual(original);
+    }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
+    expect(await snapshot(db)).toMatchObject({
+      name: second, version: second, tree_json: [second], total_quantity: '9', station: 'Known station', average: 50,
+    });
+
+    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');
+    expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBe(first);
+    await db.transaction(restoreCandidate);
+    expect(await snapshot(db)).toEqual(original);
+    expect(await getSdeMetaValue(db, SDE_BLOCKED_FINGERPRINT)).toBe(fingerprint(second));
+    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('2');
+    expect(await db.execute(sql`SELECT FROM sde_rollback_data`)).toHaveLength(0);
+    await expect(db.transaction(restoreCandidate)).rejects.toThrow('No retained');
+  });
+
+  it.each(['zip', second])('restores the immediate predecessor after replacing %s', async release => {
+    const { db } = harness;
+    await db.transaction(tx => prepareCandidate(tx, async () => {
+      await populate(tx, release);
+      if (release === 'zip') await recordSdeState(tx, { [SDE_META_KEY_FINGERPRINT]: '' });
+      await tx.execute(sql`UPDATE eve_types SET name = 'Before reimport'`);
+    }));
+    const previous = await snapshot(db);
+    expect(previous).toMatchObject({ name: 'Before reimport', version: release });
+    await db.transaction(install);
+    expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBe(release);
+    await db.transaction(restoreCandidate);
+    expect(await snapshot(db)).toEqual(previous);
+  });
+
+  it('discards an older backup when repairing an incomplete installation', async () => {
+    const { db } = harness;
+    await db.transaction(install);
+    await db.execute(sql`DELETE FROM blueprint_trees`);
+    await db.transaction(install);
+    expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBeNull();
+    expect(await db.execute(sql`SELECT FROM sde_rollback_data`)).toHaveLength(0);
+  });
+
+  it.each(['incomplete', 'invalid', 'asset failure', 'foreign key', 'late failure'])(
+    'keeps the active release and discards the candidate on %s', async stage => {
+      const { db } = harness;
+      const original = await snapshot(db);
+      if (stage === 'invalid') vi.mocked(validateSde).mockRejectedValueOnce(new Error(stage));
+      if (stage === 'asset failure') vi.mocked(prepareUniverseAssets).mockRejectedValueOnce(new Error(stage));
+      await expect(db.transaction(async tx => {
+        if (stage === 'foreign key') {
+          await tx.execute(sql`ALTER TABLE market_history ADD FOREIGN KEY (type_id) REFERENCES eve_types(id) ON DELETE CASCADE`);
+        }
+        if (stage === 'incomplete') return prepareCandidate(tx, async () => undefined);
+        await install(tx);
+        if (stage === 'late failure') throw new Error(stage);
+      })).rejects.toThrow(stage === 'incomplete' ? 'Incomplete SDE' : stage);
+      expect(await snapshot(db)).toEqual(original);
+      expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBeNull();
+      expect(await getSdeMetaValue(db, SDE_GENERATION)).toBeNull();
+    },
+  );
+
+  it('refuses a rollback whose saved identity no longer matches the retained release', async () => {
+    const { db } = harness;
+    await db.transaction(install);
+    const active = await snapshot(db);
+    await recordSdeState(db, { [SDE_PREVIOUS_RELEASE]: 'different' });
+    await expect(db.transaction(restoreCandidate)).rejects.toThrow('identity mismatch');
+    expect(await snapshot(db)).toEqual(active);
+  });
+
+  it('retains the backup and active release if rollback is interrupted', async () => {
+    const { db } = harness;
+    await db.transaction(install);
+    const active = await snapshot(db);
+    const generation = await getSdeMetaValue(db, SDE_GENERATION);
+    await expect(db.transaction(async tx => {
+      await restoreCandidate(tx);
+      throw new Error('interrupted');
+    })).rejects.toThrow('interrupted');
+    expect(await snapshot(db)).toEqual(active);
+    expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe(generation);
+    expect(await getSdeMetaValue(db, SDE_PREVIOUS_RELEASE)).toBe(first);
+    expect(await getSdeMetaValue(db, SDE_BLOCKED_FINGERPRINT)).toBeNull();
+  });
+});

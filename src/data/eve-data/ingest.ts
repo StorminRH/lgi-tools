@@ -15,7 +15,7 @@ import { isBlueprintActivitiesDocument } from './activities';
 import { boolOf, dogmaAttributePairs, intOrNull, localizedEn, numOrNull, strOrNull } from './coerce';
 import { emitIndustryRules, parseIndustryRules } from './industry-rules';
 import { makeBatchInserter, streamJsonl } from './sde-io';
-import { emitUniverseNeon, parseUniverse } from './universe';
+import { emitUniverseNeon, parseUniverse, type UniverseDataset } from './universe';
 
 export type IngestSummary = {
   categoriesWritten: number;
@@ -56,10 +56,11 @@ async function streamInsert<T extends Record<string, unknown>>(
 export async function runIngest(
   db: AnyPgDb,
   paths: SdeJsonlPaths,
+  preparedUniverse?: UniverseDataset,
 ): Promise<IngestSummary> {
   const start = Date.now();
 
-  const universe = await parseUniverse(paths);
+  const universe = preparedUniverse ?? await parseUniverse(paths);
   const industryRules = await parseIndustryRules(paths);
 
   const summary: IngestSummary = {

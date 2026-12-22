@@ -234,11 +234,11 @@ export async function getSiteSearchIndex(): Promise<SiteSearchEntry[]> {
   );
 }
 
-/** The scanner's catalogue, priced like the sites list and cleared by the same price writes. */
+/** The scanner's catalogue uses the same price and SDE inputs as the sites list. */
 export async function getScannerSiteIndex(): Promise<SiteSearchEntry[]> {
   'use cache: remote';
   cacheLife('max');
-  cacheTag(MARKET_PRICES_TAG);
+  cacheTag(MARKET_PRICES_TAG, SDE_CACHE_TAG);
   const priced = await listPricedSiteDetails();
   return priced.map((site) => ({
     id: site.id,
@@ -263,7 +263,7 @@ async function getSiteDetail(id: number): Promise<SiteDetail | null> {
 
 /**
  * The whole catalogue priced from the stored Forge order books, cached
- * across instances until a price write clears the tag. It only aggregates
+ * across instances until a price write or SDE publication. It only aggregates
  * stored prices and never refreshes them, and every price write clears
  * MARKET_PRICES_TAG, so it lives until then rather than until the earliest
  * book expires: one of those has nearly always expired, and the entry
@@ -272,16 +272,16 @@ async function getSiteDetail(id: number): Promise<SiteDetail | null> {
 export async function listPricedSiteDetails(): Promise<SiteDetail[]> {
   'use cache: remote';
   cacheLife('max');
-  cacheTag(MARKET_PRICES_TAG);
+  cacheTag(MARKET_PRICES_TAG, SDE_CACHE_TAG);
   const raw = await listSiteDetails();
   return withColdStartRetry(() => overlayLivePrices(raw));
 }
 
-/** One site priced the same way, under the same tag. */
+/** One site priced the same way, under the same tags. */
 export async function getPricedSiteDetail(id: number): Promise<SiteDetail | null> {
   'use cache: remote';
   cacheLife('max');
-  cacheTag(MARKET_PRICES_TAG);
+  cacheTag(MARKET_PRICES_TAG, SDE_CACHE_TAG);
   const raw = await getSiteDetail(id);
   if (!raw) return null;
   const [priced] = await withColdStartRetry(() => overlayLivePrices([raw]));

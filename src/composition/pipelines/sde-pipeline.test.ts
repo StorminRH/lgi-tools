@@ -1,3 +1,4 @@
+import type { UniverseDataset } from '@/data/eve-data/universe';
 import type { SdeJsonlPaths } from '@/data/eve-data/sde-tables';
 import { expect, test, vi } from 'vitest';
 import type { PostgresJsDb } from '@/lib/db-types';
@@ -16,7 +17,7 @@ vi.mock('@/data/eve-data/queries', () => ({ listTrackedTypeIds: mocks.listTracke
 vi.mock('@/data/market-prices/queries', () => ({ listMissingTypeIds: mocks.listMissingTypeIds }));
 vi.mock('@/data/market-prices/ingest', () => ({ seedPlaceholderPrices: mocks.seedPlaceholderPrices }));
 
-import { runSdePipeline } from './sde-pipeline';
+import { runSdePipeline, seedTrackedTypes } from './sde-pipeline';
 
 test('seeds placeholder prices for the ingested tracked types that have no price row', async () => {
   const db = {} as PostgresJsDb;
@@ -29,11 +30,11 @@ test('seeds placeholder prices for the ingested tracked types that have no price
   // Another writer seeded type 36 between the missing-row read and the insert.
   mocks.seedPlaceholderPrices.mockResolvedValue(1);
 
-  await expect(runSdePipeline(db, {} as SdeJsonlPaths)).resolves.toEqual({
+  await expect(runSdePipeline(db, {} as SdeJsonlPaths, {} as UniverseDataset)).resolves.toEqual({
     ingest,
     resolve,
-    seed: { tracked: 3, missing: 2, inserted: 1 },
   });
+  await expect(seedTrackedTypes(db)).resolves.toEqual({ tracked: 3, missing: 2, inserted: 1 });
 
   expect(mocks.listMissingTypeIds).toHaveBeenCalledWith(db, [34, 35, 36]);
   expect(mocks.seedPlaceholderPrices).toHaveBeenCalledWith(db, [35, 36]);

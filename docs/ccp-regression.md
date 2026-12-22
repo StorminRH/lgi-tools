@@ -28,6 +28,10 @@ Do not publish auth storage, traces, raw session responses or environment files.
 
 Record the branch, build, pass counts, visual differences, timings and limitations on #735. Live CCP login, personal ESI data, hosted caches and deployed Convex still need staging verification. The baseline adds no runtime code, tables or monitoring. Reverting the test commit removes it. Reseeding clears the disposable pilot's map.
 
+## Publication replay
+
+Use a separate disposable database for the [publication and rollback drill](sde-http.md#rollback-and-cache-recovery). Compare the stored build, installed release, original import timestamp, price rows, Atlas versions and hashes before and after rollback. Run `pnpm exec vitest run sde-publication.db sde-refresh.db sde-invalidation.db sde-validation.db` to exercise interruption, reader isolation, held updates and cache recovery. The database comparison below expects the same inputs on both branches.
+
 ## Database comparison
 
 Run `pnpm test:ccp-hashes` on an idle, fully imported local PostgreSQL 16 database. It prints each output's row count and SHA-256 digest and exits unsuccessfully if the report differs from the reference below. For later builds, compare the printed reports from both branches on the same release. A raw CI seed lacks the blueprint outputs.

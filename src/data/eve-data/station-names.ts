@@ -1,35 +1,28 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
-import { eveNpcStations } from './schema';
 import { chunk } from '@/lib/array';
-import type { AnyPgDb } from '@/lib/db-types';
+import type { UniverseDataset } from './universe';
 import { postUniverseNames } from './universe-names';
 
 const ESI_UNIVERSE_NAMES_POST_MAX = 1000;
 
-export async function resolveNpcStationNames(db: AnyPgDb): Promise<{ resolved: number }> {
-  const rows = await db
-    .select({ id: eveNpcStations.id })
-    .from(eveNpcStations)
-    .where(and(eq(eveNpcStations.industryCapable, true), isNull(eveNpcStations.name)));
-  const ids = rows.map((r) => r.id);
-  if (ids.length === 0) return { resolved: 0 };
-
+/** Enrich the parsed candidate before opening the database import transaction. */
+export async function resolveNpcStationNames(
+  stations: UniverseDataset['stations'],
+): Promise<{ resolved: number }> {
+  const unnamed = stations.filter(station => station.industryCapable && station.name == null);
   let resolved = 0;
-  for (const batch of chunk(ids, ESI_UNIVERSE_NAMES_POST_MAX)) {
+  for (const batch of chunk(unnamed, ESI_UNIVERSE_NAMES_POST_MAX)) {
     try {
-      const named = await fetchStationNames(batch);
-      if (named.length === 0) continue;
-      const values = sql.join(
-        named.map((n) => sql`(${n.id}, ${n.name})`),
-        sql`, `,
-      );
-      await db.execute(sql`
-        UPDATE ${eveNpcStations} AS s
-        SET name = v.name
-        FROM (VALUES ${values}) AS v(id, name)
-        WHERE s.id = v.id::integer
-      `);
-      resolved += named.length;
+      const requested = new Map(batch.map(station => [station.id, station]));
+      const posted = await postUniverseNames([...requested.keys()]);
+      if (!posted.ok) throw new Error(`ESI /universe/names/ ${posted.status}`);
+
+      for (const row of posted.data) {
+        const station = requested.get(row.id);
+        if (!station || row.category !== 'station' || !row.name.trim()) continue;
+        station.name = row.name;
+        requested.delete(row.id);
+        resolved++;
+      }
     } catch (err) {
       console.warn(
         `Station-name resolution skipped a batch of ${batch.length}: ${String(err)}`,
@@ -37,12 +30,4 @@ export async function resolveNpcStationNames(db: AnyPgDb): Promise<{ resolved: n
     }
   }
   return { resolved };
-}
-
-async function fetchStationNames(ids: number[]): Promise<{ id: number; name: string }[]> {
-  const posted = await postUniverseNames(ids);
-  if (!posted.ok) throw new Error(`ESI /universe/names/ ${posted.status}`);
-  return posted.data
-    .filter((row) => row.category === 'station')
-    .map((row) => ({ id: row.id, name: row.name }));
 }

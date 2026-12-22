@@ -15,6 +15,7 @@ import {
   eveTypes,
   industryBlueprints,
 } from './schema';
+import { bumpSdeGeneration } from './sde-state';
 import { makeBatchInserter } from './sde-io';
 import type { BlueprintActivities, TreeNode } from './types';
 
@@ -297,19 +298,13 @@ export function hashResolverInputs(
     .digest('hex');
 }
 
-type ResolverInputRow = {
-  blueprintTypeId: number;
-  activities: BlueprintActivities;
-  published: boolean | null;
-};
-
 /**
  * The resolver's one read: every blueprint's activities, left-joined to its
  * own type for the published flag (null when the type row is missing). The
  * input hash, the indexes and the blueprint id list all come from these rows,
  * so the stored hash describes exactly the rows the trees were built from.
  */
-async function readResolverInputs(db: AnyPgDb): Promise<ResolverInputRow[]> {
+export async function readResolverInputs(db: AnyPgDb) {
   return db
     .select({
       blueprintTypeId: industryBlueprints.blueprintTypeId,
@@ -418,9 +413,9 @@ export async function resolveAllTrees(db: AnyPgDb): Promise<ResolveSummary> {
   const computedAt = new Date();
 
   const { flatWritten, treeWritten } = await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`TRUNCATE TABLE ${blueprintFlatMaterials}, ${blueprintTrees}`,
-    );
+    // Deployment can rebuild these directly when the algorithm changes.
+    await tx.delete(blueprintFlatMaterials);
+    await tx.delete(blueprintTrees);
 
     const flat = makeBatchInserter<FlatMaterialRow>(FLAT_BATCH_SIZE, async (batch) => {
       await tx.insert(blueprintFlatMaterials).values(batch);
@@ -441,6 +436,7 @@ export async function resolveAllTrees(db: AnyPgDb): Promise<ResolveSummary> {
 
     assertNoResolverCycles(resolver.stats());
     await setSdeMetaValue(tx, SDE_META_KEY_TREE_HASH, hashAfter);
+    await bumpSdeGeneration(tx);
     return { flatWritten: flat.written(), treeWritten: tree.written() };
   });
 

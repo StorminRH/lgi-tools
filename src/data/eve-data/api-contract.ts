@@ -41,6 +41,7 @@ const entityNamesResponseSchema = z.object({
   pending: z.array(z.number()).optional(),
 });
 export type SdePipelineSummary = {
+  phaseMs: Record<'download' | 'prepare' | 'validate' | 'assets' | 'retain' | 'replace', number>;
   ingest: IngestSummary;
   resolve: ResolveSummary;
   seed: {
