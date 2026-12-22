@@ -1,4 +1,5 @@
 import { isExpired } from '@/data/esi-store';
+import type { AffiliationRefreshOutcome } from './affiliation';
 import { recordCorpAccessDecision, type CachedAffiliation } from './affiliation-store';
 
 export type CorpAccessReason = 'member' | 'not_member';
@@ -19,16 +20,22 @@ export interface UserCorpAccess {
   readonly refreshTransientFailure: boolean;
 }
 
+/** What a refresh just learned, for the request that ran it. */
+export type RefreshEvidence = Pick<AffiliationRefreshOutcome, 'transientFailure' | 'verifiedIds'>;
+
+const NO_REFRESH: RefreshEvidence = { transientFailure: false, verifiedIds: new Set() };
+
 export function createCorpAccessSnapshot(
   userId: string,
   affiliations: readonly CachedAffiliation[],
-  refreshTransientFailure = false,
+  refresh: RefreshEvidence = NO_REFRESH,
   resolvedAt = Date.now(),
 ): UserCorpAccess {
   const members: Record<number, number[]> = {};
   for (const row of affiliations) {
-    // An affiliation past CCP's expiry grants nothing until a refresh renews it.
-    if (row.sharedAccessEligible && row.corporationId !== null && !isExpired(row.expiresAt?.getTime() ?? null, resolvedAt)) {
+    // An affiliation past CCP's expiry grants nothing, unless this request has just had it from CCP.
+    const current = refresh.verifiedIds.has(row.characterId) || !isExpired(row.expiresAt?.getTime() ?? null, resolvedAt);
+    if (row.sharedAccessEligible && row.corporationId !== null && current) {
       (members[row.corporationId] ??= []).push(row.characterId);
     }
   }
@@ -40,7 +47,7 @@ export function createCorpAccessSnapshot(
     authorizedCharacterIds: Object.freeze(affiliations.filter((row) => row.sharedAccessEligible).map((row) => row.characterId)),
     corporationIds: Object.freeze(Object.keys(members).map(Number).sort((a, b) => a - b)),
     characterIdsByCorporation: Object.freeze(members),
-    refreshTransientFailure,
+    refreshTransientFailure: refresh.transientFailure,
   });
 }
 

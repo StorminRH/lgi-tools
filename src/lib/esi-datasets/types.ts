@@ -41,7 +41,9 @@ export type EsiHolder =
  * the row itself (the server status). `specCacheSeconds` is CCP's published
  * cache time from the OpenAPI spec (x-server-cache-ttl, or x-client-cache-ttl
  * where the server cache is event-based); an answer that names no lifetime falls
- * back to it, and null means such an answer is due at once.
+ * back to it, and null means such an answer is due at once. `grantsAccess`
+ * marks a route whose unexpired answer lets someone see or change shared
+ * data; one that arrives already expired is never held for later requests.
  */
 export type EsiRouteDeclaration = {
   route: string;
@@ -51,6 +53,7 @@ export type EsiRouteDeclaration = {
   mode?: 'stored' | 'pass-through' | 'convex';
   conditional?: false;
   keepBody?: true;
+  grantsAccess?: true;
 };
 
 export type EsiDatasetCommon = {

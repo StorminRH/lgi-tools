@@ -10,9 +10,11 @@ import { refreshAffiliationsWithOutcome } from '@/platform/auth/affiliation';
 import type { AffiliationFetchResult } from '@/platform/auth/affiliation-source';
 import * as affiliationStore from '@/platform/auth/affiliation-store';
 import { getUserAffiliations, readPendingMapAccessChanges } from '@/platform/auth/affiliation-store';
+import { resolveUserCorpAccess } from './corp-access';
 import { computeMapAccessClaims } from './map-access-projection';
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }));
+vi.mock('next/server', () => ({ after: vi.fn() }));
 vi.mock('@/platform/auth/affiliation-source', () => ({ fetchAffiliations: mocks.fetch }));
 
 const harness = await createDbTestHarness({
@@ -91,7 +93,7 @@ describe.skipIf(!harness.reachable)('affiliation refresh ordering (real Postgres
       }
       newer.resolve(response(NEW_CORPORATION));
       await expect(newerRefresh).resolves.toEqual({
-        refreshed: 1, accessChanged: true, transientFailure: false,
+        refreshed: 1, accessChanged: true, transientFailure: false, verifiedIds: new Set(),
       });
       const pending = await readPendingMapAccessChanges();
       expect(pending).toEqual([{ mapId: MAP_ID, version: expect.any(String) }]);
@@ -100,7 +102,7 @@ describe.skipIf(!harness.reachable)('affiliation refresh ordering (real Postgres
         vi.setSystemTime(new Date(NEWER_STARTED_AT.getTime() + 5_000));
         older.resolve(response(OLD_CORPORATION));
         await expect(olderRefresh).resolves.toEqual({
-          refreshed: 0, accessChanged: false, transientFailure: false,
+          refreshed: 0, accessChanged: false, transientFailure: false, verifiedIds: new Set(),
         });
       }
       expect(await getUserAffiliations('member')).toEqual([{
@@ -130,11 +132,11 @@ describe.skipIf(!harness.reachable)('affiliation refresh ordering (real Postgres
     const secondRefresh = refreshAffiliationsWithOutcome([CHARACTER_ID]);
     second.resolve(response(NEW_CORPORATION));
     await expect(secondRefresh).resolves.toEqual({
-      refreshed: 1, accessChanged: true, transientFailure: false,
+      refreshed: 1, accessChanged: true, transientFailure: false, verifiedIds: new Set(),
     });
     first.resolve(response(OLD_CORPORATION));
     await expect(firstRefresh).resolves.toEqual({
-      refreshed: 0, accessChanged: false, transientFailure: false,
+      refreshed: 0, accessChanged: false, transientFailure: false, verifiedIds: new Set(),
     });
     expect((await getUserAffiliations('member'))[0]).toMatchObject({
       corporationId: NEW_CORPORATION, refreshedAt: STARTED_AT,
@@ -142,5 +144,25 @@ describe.skipIf(!harness.reachable)('affiliation refresh ordering (real Postgres
     await expect(computeMapAccessClaims(MAP_ID)).resolves.toEqual([
       { userId: 'creator', roles: ['admin'] },
     ]);
+  });
+
+  it('lets an already expired answer serve only the request that fetched it, so a transfer or a failed check shuts the next one out', async () => {
+    const observe = vi.spyOn(affiliationStore, 'captureAffiliationObservedAt');
+    const request = (seconds: number, corporationId: number | null) => {
+      const at = STARTED_AT.getTime() + seconds * 1000;
+      vi.setSystemTime(at);
+      observe.mockResolvedValueOnce(new Date(at).toISOString().replace('T', ' ').replace('Z', ''));
+      // What postStoredBatch stamps on an affiliation answer with no life left.
+      const stamp = { expiresAt: at, lastModified: null, checkedAt: at };
+      mocks.fetch.mockResolvedValueOnce(corporationId === null
+        ? { rows: [], transientFailure: true, answers: [] }
+        : { ...response(corporationId), answers: [{ characterIds: [CHARACTER_ID], stamp }] });
+      return resolveUserCorpAccess('member');
+    };
+
+    expect((await request(0, OLD_CORPORATION)).corporationIds).toEqual([OLD_CORPORATION]);
+    expect(await request(10, null)).toMatchObject({ corporationIds: [], refreshTransientFailure: true });
+    expect((await request(20, NEW_CORPORATION)).corporationIds).toEqual([NEW_CORPORATION]);
+    expect(mocks.fetch).toHaveBeenCalledTimes(3);
   });
 });

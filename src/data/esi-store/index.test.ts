@@ -480,6 +480,40 @@ describe('readStoredAuthed', () => {
   });
 });
 
+describe('an answer that came back late', () => {
+  const SERVER_KEY: EsiStoreKey = { route: '/status/', holder: { kind: 'global' } };
+  const slowly = (ms: number, answer: () => unknown) => async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+    return answer();
+  };
+  const http = (ms: number) => new Date(NOW + ms).toUTCString();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('times each public answer from its own arrival and orders its write by when the batch asked', async () => {
+    rows(null, null);
+    esiFetchMock
+      .mockImplementationOnce(slowly(6_000, () => response(200, { Date: http(6_000), Expires: http(10_000) }, {})))
+      .mockImplementationOnce(slowly(6_000, () => response(200, { Expires: http(10_000) }, {})));
+    const [first, second] = await fetchStoredMany([PRICE_KEY, SERVER_KEY], { parse: (body) => body, concurrency: 1 });
+    expect(first).toMatchObject({ kind: 'fresh', meta: { expiresAt: NOW + 10_000, checkedAt: NOW } });
+    // This one's Expires had passed by the time it arrived, so it is rechecked after the status route's 30 s.
+    expect(second).toMatchObject({ kind: 'fresh', meta: { expiresAt: NOW + 42_000, checkedAt: NOW } });
+  });
+
+  it('leaves an authed answer its whole recheck after a call that outlasted a minute', async () => {
+    rows(null);
+    readEsiAuthedMock.mockImplementationOnce(slowly(70_000, () => ({ kind: 'fresh', body: {}, etag: null, expiresAt: 0 })));
+    await expect(readStoredAuthed(SKILLS_KEY, TOKEN)).resolves.toMatchObject({ meta: { expiresAt: NOW + 130_000, checkedAt: NOW } });
+  });
+});
+
 describe('postStored', () => {
   it('answers unchanged while unexpired and otherwise posts the body and returns the meta', async () => {
     rows(stored(NOW + 1));
@@ -564,11 +598,11 @@ describe('pass-through authed reads', () => {
 });
 
 describe('postStoredBatch', () => {
-  it('stamps an answer that may not be cached ahead of the check, so the request that asked can still use it', async () => {
+  it('stamps an affiliation answer that may not be cached as due at once, so no later request is let in on it', async () => {
     for (const cacheControl of ['no-cache', 'max-age=0']) {
       esiFetchMock.mockResolvedValueOnce(response(200, { 'Cache-Control': cacheControl }, []));
       const { stamp } = await postStoredBatch('/characters/affiliation/', [91]);
-      expect(stamp).toMatchObject({ checkedAt: NOW, expiresAt: NOW + 60_000 });
+      expect(stamp).toMatchObject({ checkedAt: NOW, expiresAt: NOW });
     }
   });
 

@@ -242,6 +242,26 @@ describe.skipIf(!harness.reachable)('ESI response store against Postgres', () =>
     vi.mocked(Date.now).mockRestore();
   });
 
+  it('keeps the ETag through a no-store 304, and rechecks an old row that had no life left once a minute', async () => {
+    const at = (ms: number) => vi.spyOn(Date, 'now').mockReturnValue(NOW + ms);
+    const calls = fetchSpy.mock.calls.length;
+    await commit([{ key: CORP_JOBS_KEY, expiresAt: NOW - 5, etags: ['"a"'], lastModified: null, checkedAt: NOW }], { tag: 'eve:corp_jobs' });
+    const refresh = async (ms: number, headers: Record<string, string> = {}) => {
+      at(ms);
+      fetchSpy.mockResolvedValueOnce(response(304, headers));
+      await readStoredAuthed(CORP_JOBS_KEY, 'token');
+      expect(new Headers(fetchSpy.mock.calls.at(-1)?.[1]?.headers).get('If-None-Match')).toBe('"a"');
+      at(ms + 59_999);
+      await expect(readStoredAuthed(CORP_JOBS_KEY, 'token')).resolves.toEqual({ kind: 'unchanged', expiresAt: NOW + ms + 60_000 });
+    };
+    await refresh(0);
+    await refresh(60_000);
+    await refresh(120_000, { 'Cache-Control': 'no-store' });
+    await refresh(180_000);
+    expect(fetchSpy.mock.calls.length - calls).toBe(4);
+    vi.mocked(Date.now).mockRestore();
+  });
+
   it('shares the downtime halt across requests through the status row, and lifts it at 11:30 UTC', async () => {
     const downtime = Date.parse('2026-10-12T11:05:00Z');
     const haltUntil = Date.parse('2026-10-12T11:30:00Z');

@@ -294,6 +294,20 @@ test('holds no ETag from a no-store answer, and none for a paged read with one s
   await expect(readEsiPagedAuthed('/characters/1/assets/', TOKEN, [])).resolves.toMatchObject({ kind: 'fresh', items: [1, 2], etags: [] });
 });
 
+test.each([
+  { name: 'one page is expired and the other has ten seconds', lives: ['no-cache', 'max-age=10'], seconds: 10 },
+  { name: 'the same pages come the other way round', lives: ['max-age=10', 'no-cache'], seconds: 10 },
+  { name: 'one page is expired and the other outlasts the recheck', lives: ['no-cache', 'max-age=600'], seconds: null },
+  { name: 'every page is expired', lives: ['no-cache', 'max-age=0'], seconds: null },
+])('a paged read is due when its first page is, when $name', async ({ lives, seconds }) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-22T12:00:00Z') });
+  const fetchSpy = stubFetch();
+  for (const life of lives) fetchSpy.mockResolvedValueOnce(mockResponse(200, { 'X-Pages': '2', 'Cache-Control': life }, []));
+  const read = await readEsiPagedAuthed('/characters/1/assets/', TOKEN, []);
+  expect(read).toMatchObject({ kind: 'fresh', expiresAt: seconds === null ? 0 : Date.now() + seconds * 1000 });
+  vi.useRealTimers();
+});
+
 test('treats a non-array body as a contract error', async () => {
   const fetchSpy = stubFetch();
   fetchSpy.mockResolvedValueOnce(mockResponse(200, { ETag: '"p1"', 'X-Pages': '1' }, { not: 'an array' }));

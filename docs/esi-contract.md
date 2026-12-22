@@ -42,9 +42,17 @@ The date is part of an asset snapshot's `request_hash` and `source_version`. Bot
 | Names none | After the published time in `entries.ts`. Market history publishes none and is due at once | After its own pace: online 60 s, location and ship 5 s |
 | Is already expired | After 60 s, or the published time if shorter | After the same pace |
 
-The 60 seconds apply only to answers CCP gave no life. Without them the page's own check-backs would start the refresh again each time, and a corporation membership would expire before the request that asked for it could use it. The cost is that a second view within the minute shows stored data without asking.
+Freshness counts from when the answer came back, however long the call waited. The time we asked is kept beside it and only orders the writes.
 
-A 304 that names no lifetime keeps the stored answer's own when that is shorter than the published time. A `no-store` answer leaves no ETag, so the next ask is unconditional. The data read from it is still stored, as are the status record and the encrypted asset snapshot. They are LGI's records, not a response cache.
+The 60 seconds apply only to answers CCP gave no life. Without them the page's own check-backs would start the refresh again each time. The cost is that a second view within the minute shows stored data without asking.
+
+Affiliation and corporation roles are the exception (`grantsAccess` in `entries.ts`), because the same expiry says who may still be let in. An answer that arrives already expired counts for the request that fetched it and no other. The next request asks CCP again, and a failed check grants nothing.
+
+When several answers are taken together, such as the pages of one read or the refusals of several members, the soonest due one decides.
+
+In the Neon store, a 304 that names no lifetime keeps the stored answer's own when that is shorter than the published time. That can run over by as long as the first call took. If the stored answer had no life left, it follows the last row of the table.
+
+A `no-store` 200 leaves no ETag, so the ask after it is unconditional. A `no-store` 304 leaves the ETag already held, in Neon and in Convex: the next ask is conditional and still returns correct data. The data read is stored either way, as are the status record and the encrypted asset snapshot. They are LGI's records, not a response cache.
 
 A 403 follows the same table, for the refusing user alone. So does a 503 or 504 from the status route, which means Tranquility is down. Any other failure records nothing and the next view retries. The tracker retries failures on its own schedule.
 
@@ -65,5 +73,7 @@ An unauthenticated call to a personal route returns 401 with no freshness header
 - Record Cache-Control, Date, Age and Expires on skills, skill queue, location, online and ship, for a 200 and a 304.
 - Change the skill queue in game and confirm the next view after the stored time shows it.
 - Track a pilot through a jump, a ship change, a logout and a login. Compare calls per minute with the previous release.
+- Record the same headers on affiliation and roles. If CCP marks them uncacheable, each request makes its own check, so compare call counts.
+- Move a pilot out of a corporation, or remove a role, and confirm access ends once the stored answer runs out.
 - Grant a pilot the Director role after a refusal and confirm corporation assets recover.
 - Open the character sheet, corporation holdings, assets and jobs, with and without the Director role.

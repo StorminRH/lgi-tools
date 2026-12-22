@@ -1,5 +1,5 @@
 import { mapConcurrent } from '@/lib/fan-out';
-import { answerExpiry, heldValidator } from './freshness';
+import { answerExpiry, heldValidator, soonestExpiry } from './freshness';
 import { esiPageCount, intHeader } from './headers';
 import { esiFetch, esiUrl, type EsiFetchOptions } from './index';
 import { esiAuthInit, esiJsonPostInit } from './request-init';
@@ -198,12 +198,11 @@ function finalizeFresh(pages: [PageFetch, ...PageFetch[]]): EsiPagedRead {
     responseHeaders.push(page.responseHeaders);
     windows.push(page.expiresAt);
   }
-  const present = windows.filter((w): w is number => w !== null);
   return {
     kind: 'fresh',
     items,
     etags: allEtags ? etags : [],
-    expiresAt: present.length > 0 ? Math.min(...present) : null,
+    expiresAt: soonestExpiry(windows, Date.now()),
     responseHeaders,
     ...pageCacheHeaders(pages[0]),
   };

@@ -11,20 +11,20 @@ function row(characterId: number, corporationId: number | null, expiresAt: Date 
 }
 
 test('groups unexpired members, drops expired, unrecorded and null corps, treats the expiry instant as expired, and freezes the snapshot', () => {
-  const members = createCorpAccessSnapshot('u1', [row(101, 2000), row(102, 2000), row(103, null)], false, NOW.getTime());
+  const members = createCorpAccessSnapshot('u1', [row(101, 2000), row(102, 2000), row(103, null)], undefined, NOW.getTime());
   expect(members.allCharacterIds).toEqual([101, 102, 103]);
   expect(members.corporationIds).toEqual([2000]);
   expect(members.characterIdsByCorporation[2000]).toEqual([101, 102]);
   expect(members.refreshTransientFailure).toBe(false);
   expect(members.resolvedAt).toBe(NOW.getTime());
 
-  const stale = createCorpAccessSnapshot('u1', [row(101, 2000, EXPIRED), row(102, null), row(103, 3000), row(104, 4000, null)], false, NOW.getTime());
+  const stale = createCorpAccessSnapshot('u1', [row(101, 2000, EXPIRED), row(102, null), row(103, 3000), row(104, 4000, null)], undefined, NOW.getTime());
   expect(stale.allCharacterIds).toEqual([101, 102, 103, 104]);
   expect(stale.corporationIds).toEqual([3000]);
   expect(stale.characterIdsByCorporation[2000]).toBeUndefined();
   expect(stale.characterIdsByCorporation[3000]).toEqual([103]);
 
-  const boundary = createCorpAccessSnapshot('u1', [row(101, 2000, NOW)], false, NOW.getTime());
+  const boundary = createCorpAccessSnapshot('u1', [row(101, 2000, NOW)], undefined, NOW.getTime());
   expect(boundary.corporationIds).toEqual([]);
 
   expect(Object.isFrozen(members)).toBe(true);
@@ -34,15 +34,23 @@ test('groups unexpired members, drops expired, unrecorded and null corps, treats
   expect(Object.isFrozen(members.characterIdsByCorporation[2000])).toBe(true);
 });
 
+test('grants an expired affiliation only to the request that has just verified it', () => {
+  const rows = [row(101, 2000, EXPIRED), row(102, 3000, EXPIRED), row(103, null, EXPIRED)];
+  const verifying = createCorpAccessSnapshot('u1', rows, { transientFailure: true, verifiedIds: new Set([101, 103]) }, NOW.getTime());
+  expect(verifying.corporationIds).toEqual([2000]);
+  expect(verifying.refreshTransientFailure).toBe(true);
+  expect(createCorpAccessSnapshot('u1', rows, undefined, NOW.getTime()).corporationIds).toEqual([]);
+});
+
 test('excludes disconnected shared principals while retaining personal identity and another valid corp member', () => {
   const alice = { ...row(101, 2000), sharedAccessEligible: false };
   const bob = row(102, 2000);
-  const snapshot = createCorpAccessSnapshot('u1', [alice, bob], false, NOW.getTime());
+  const snapshot = createCorpAccessSnapshot('u1', [alice, bob], undefined, NOW.getTime());
   expect(snapshot.allCharacterIds).toEqual([101, 102]);
   expect(snapshot.authorizedCharacterIds).toEqual([102]);
   expect(snapshot.characterIdsByCorporation[2000]).toEqual([102]);
   expect(snapshot.corporationIds).toEqual([2000]);
-  const disconnected = createCorpAccessSnapshot('u1', [alice], false, NOW.getTime());
+  const disconnected = createCorpAccessSnapshot('u1', [alice], undefined, NOW.getTime());
   expect(disconnected.allCharacterIds).toEqual([101]);
   expect(disconnected.authorizedCharacterIds).toEqual([]);
   expect(disconnected.corporationIds).toEqual([]);

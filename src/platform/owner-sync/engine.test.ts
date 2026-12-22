@@ -520,6 +520,7 @@ describe('runOwnerSync — settled refusals are recorded as the owner\'s answer'
   const corpMembers = (...ids: number[]) => vi.fn(async () => ids.map((id) => ownerFixture(id, { corporationId: 5000 })));
 
   it('records needs_role for a corp until the earliest 403 Expires, after the gate state', async () => {
+    const soonest = Date.now() + 40_000;
     const saveGateState = vi.fn(async () => {});
     const recordRefusal = vi.fn(async () => {});
     const d = makeDescriptor({
@@ -527,8 +528,8 @@ describe('runOwnerSync — settled refusals are recorded as the owner\'s answer'
       enumerate: corpMembers(1, 2, 3),
       corpAxis: corpAxis(vi.fn(async () => ['Director'])),
       fetchAndPlan: vi.fn(async (_owner, accessToken): Promise<PersistVerdict<Save>> => {
-        if (accessToken === 'tok-1') return { kind: 'needs_role', expiresAt: 9_000 };
-        return accessToken === 'tok-2' ? { kind: 'needs_role', expiresAt: 4_000 } : { kind: 'needs_role' };
+        if (accessToken === 'tok-1') return { kind: 'needs_role', expiresAt: Date.now() + 90_000 };
+        return accessToken === 'tok-2' ? { kind: 'needs_role', expiresAt: soonest } : { kind: 'needs_role' };
       }),
       saveGateState,
       recordRefusal,
@@ -539,8 +540,25 @@ describe('runOwnerSync — settled refusals are recorded as the owner\'s answer'
     expect(results).toEqual([
       { kind: 'failed_permanent', target: { ownerType: 'corporation', ownerId: 5000 }, code: 'needs_role' },
     ]);
-    expect(recordRefusal).toHaveBeenCalledExactlyOnceWith('corp:u:5000', 4_000);
+    expect(recordRefusal).toHaveBeenCalledExactlyOnceWith('corp:u:5000', soonest);
     expect(vi.mocked(recordRefusal).mock.invocationCallOrder[0]).toBeGreaterThan(saveGateState.mock.invocationCallOrder[0]!);
+  });
+
+  it.each([['first', true], ['last', false]])('keeps a ten second refusal when an already expired one comes %s', async (_order, expiredFirst) => {
+    const inTenSeconds = Date.now() + 10_000;
+    const recordRefusal = vi.fn(async () => {});
+    const d = makeDescriptor({
+      characterAxis: undefined,
+      enumerate: corpMembers(1, 2),
+      corpAxis: corpAxis(vi.fn(async () => ['Director'])),
+      fetchAndPlan: vi.fn(async (_owner, accessToken): Promise<PersistVerdict<Save>> =>
+        ({ kind: 'needs_role', expiresAt: (accessToken === 'tok-1') === expiredFirst ? 0 : inTenSeconds })),
+      recordRefusal,
+    });
+
+    await runOwnerSync(d, 'u');
+
+    expect(recordRefusal).toHaveBeenCalledExactlyOnceWith('corp:u:5000', inTenSeconds);
   });
 
   it('records needs_role with no Expires when ESI sent none, so the route\'s spec cache time applies', async () => {

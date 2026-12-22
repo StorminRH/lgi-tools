@@ -24,6 +24,14 @@ export function isEventCached(path: string): boolean {
  */
 const ALREADY_EXPIRED = 0;
 
+/**
+ * How long an answer with no life left stands before it is asked for again,
+ * unless its route publishes a shorter time. It outlasts the check-backs of
+ * the view that asked (see live-dataset). It never touches an answer CCP
+ * gave a lifetime.
+ */
+export const RECHECK_SECONDS = 60;
+
 /** RFC 9111's ceiling for a delta-seconds value. */
 const MAX_DELTA_SECONDS = 2 ** 31;
 
@@ -85,7 +93,21 @@ export function answerExpiry(path: string, headers: Headers, now: number): numbe
   return expiresAt !== null && expiresAt <= now ? ALREADY_EXPIRED : expiresAt;
 }
 
-/** The ETag to send back next time; a `no-store` answer leaves none, so the next ask is unconditional. */
+/**
+ * The one expiry of several answers taken together, such as the pages of a
+ * read: the soonest any of them is due. One already expired counts as due
+ * after its recheck, not as sooner than a lifetime that ends before that.
+ * Answers that settle nothing are left out; null when none settles anything.
+ */
+export function soonestExpiry(expiries: readonly (number | null)[], now: number): number | null {
+  const named = expiries.filter((expiry): expiry is number => expiry !== null);
+  if (named.length === 0) return null;
+  const soonest = Math.min(...named.filter((expiry) => expiry > now));
+  const anyExpired = named.some((expiry) => expiry <= now);
+  return anyExpired && soonest >= now + RECHECK_SECONDS * 1000 ? ALREADY_EXPIRED : soonest;
+}
+
+/** The ETag to send back next time; a `no-store` 200 leaves none, so the ask after it is unconditional. */
 export function heldValidator(headers: Headers): string | null {
   return directivesOf(headers.get('Cache-Control')).has('no-store') ? null : entityTag(headers);
 }

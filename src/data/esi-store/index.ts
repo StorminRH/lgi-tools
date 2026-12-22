@@ -27,7 +27,7 @@ import { httpDateMs } from '@/platform/esi/headers';
 import { esiJsonPostInit } from '@/platform/esi/request-init';
 import { mapConcurrent } from '@/lib/fan-out';
 import type { OwnerWrite, SaveOutcome } from '@/platform/owner-sync';
-import { earliestExpiry, expiryFor, isExpired, unchangedExpiry } from './expiry';
+import { earliestExpiry, expiryFor, isExpired, unchangedExpiry, type AnswerTimes } from './expiry';
 import { esiHalted } from './halt';
 import { resolvePath } from './key';
 import {
@@ -59,7 +59,7 @@ import type {
 
 export { haltOf, noteStatusOutcome, STATUS_KEY } from './downtime';
 export type { DowntimeHalt } from './downtime';
-export { expiryFor, isExpired, untilExpires } from './expiry';
+export { isExpired, untilExpires } from './expiry';
 export { storedRowJoin } from './rows';
 export type {
   EsiAnswerStamp,
@@ -126,15 +126,15 @@ function metaOf(
   declaration: EsiRouteDeclaration,
   answer: AnswerHeaders,
   etags: readonly string[],
-  checkedAt: number,
+  times: AnswerTimes,
   body?: unknown,
 ): EsiResponseMeta {
   return {
     key,
-    expiresAt: expiryFor(answer.expiresAt, declaration.specCacheSeconds, checkedAt),
+    expiresAt: expiryFor(answer.expiresAt, declaration, times),
     etags,
     lastModified: httpDateMs(answer.lastModified ?? null),
-    checkedAt,
+    checkedAt: times.checkedAt,
     ...(body === undefined ? {} : { body }),
   };
 }
@@ -146,7 +146,7 @@ async function settleUnchanged(
   answer: AnswerHeaders,
   { row, checkedAt }: Pick<Prepared, 'row' | 'checkedAt'>,
 ): Promise<StoredUnchanged> {
-  const record = unchangedRecord(key, declaration, answer, row, checkedAt);
+  const record = unchangedRecord(key, declaration, answer, row, receivedNow(checkedAt));
   await recordUnchangedMany([record]);
   return unchanged(record.expiresAt);
 }
@@ -157,18 +157,23 @@ function unchangedRecord(
   declaration: EsiRouteDeclaration,
   answer: AnswerHeaders,
   row: StoredRow | null,
-  checkedAt: number,
+  times: AnswerTimes,
 ): UnchangedRecord {
   return {
     key,
-    expiresAt: unchangedExpiry(answer.expiresAt, declaration.specCacheSeconds, row, checkedAt),
+    expiresAt: unchangedExpiry(answer.expiresAt, declaration, row, times),
     lastModified: httpDateMs(answer.lastModified ?? null),
-    checkedAt,
+    checkedAt: times.checkedAt,
   };
 }
 
-function responseAnswer(path: string, res: Response, checkedAt: number): AnswerHeaders {
-  return { expiresAt: answerExpiry(path, res.headers, checkedAt), lastModified: res.headers.get('Last-Modified') };
+/** The times of an answer that has just come back to a call asked at `checkedAt`. */
+function receivedNow(checkedAt: number): AnswerTimes {
+  return { checkedAt, receivedAt: Date.now() };
+}
+
+function responseAnswer(path: string, res: Response, { receivedAt }: AnswerTimes): AnswerHeaders {
+  return { expiresAt: answerExpiry(path, res.headers, receivedAt), lastModified: res.headers.get('Last-Modified') };
 }
 
 function etagsOf(etag: string | null): string[] {
@@ -204,10 +209,11 @@ async function callPublic<T>(call: PublicCall, init: StoredFetchInit<T>, checked
   const headers: Record<string, string> = etag === undefined ? {} : { 'If-None-Match': etag };
   const path = resolvePath(key);
   const res = await esiFetch(esiUrl(path), { headers }, fetchOptions(init.interactive));
+  const times = receivedNow(checkedAt);
   logAnswer(key, res.status, res.headers.get('x-esi-cache-status'));
-  const answer = responseAnswer(path, res, checkedAt);
+  const answer = responseAnswer(path, res, times);
   if (res.status === 304) {
-    const record = unchangedRecord(key, declaration, answer, row, checkedAt);
+    const record = unchangedRecord(key, declaration, answer, row, times);
     return { answer: unchanged(record.expiresAt), unchanged: record };
   }
   if (res.status !== 200) {
@@ -216,7 +222,7 @@ async function callPublic<T>(call: PublicCall, init: StoredFetchInit<T>, checked
   }
   const body: unknown = await res.json();
   const value = init.parse(body, res.headers);
-  const meta = metaOf(key, declaration, answer, etagsOf(heldValidator(res.headers)), checkedAt, declaration.keepBody === true ? body : undefined);
+  const meta = metaOf(key, declaration, answer, etagsOf(heldValidator(res.headers)), times, declaration.keepBody === true ? body : undefined);
   return { answer: { kind: 'fresh', value, meta } };
 }
 
@@ -330,12 +336,13 @@ export async function postStoredBatch(route: EsiRoute, body: unknown, opts?: Esi
   if (await esiHalted(key, checkedAt)) throw new EsiServerError(503, 'halted for daily downtime');
   const path = resolvePath(key);
   const res = await esiFetch(esiUrl(path), esiJsonPostInit(body), opts);
+  const times = receivedNow(checkedAt);
   logAnswer(key, res.status, res.headers.get('x-esi-cache-status'));
-  const answer = responseAnswer(path, res, checkedAt);
+  const answer = responseAnswer(path, res, times);
   return {
     res,
     stamp: {
-      expiresAt: expiryFor(answer.expiresAt, declaration.specCacheSeconds, checkedAt),
+      expiresAt: expiryFor(answer.expiresAt, declaration, times),
       lastModified: httpDateMs(answer.lastModified ?? null),
       checkedAt,
     },
@@ -373,7 +380,7 @@ async function settleAuthed(
   logAnswer(key, read.kind === 'error' ? read.code : read.kind, read.kind === 'error' ? null : read.cacheStatus);
   if (read.kind === 'error') return read;
   if (read.kind === 'unchanged') return settleUnchanged(key, prepared.declaration, read, prepared);
-  const meta = metaOf(key, prepared.declaration, read, etagsOf(read.etag), prepared.checkedAt);
+  const meta = metaOf(key, prepared.declaration, read, etagsOf(read.etag), receivedNow(prepared.checkedAt));
   return { kind: 'fresh', body: read.body, etag: read.etag, meta };
 }
 
@@ -401,7 +408,7 @@ async function settlePaged(key: EsiStoreKey, prepared: Prepared, read: EsiPagedR
   logAnswer(key, read.kind === 'error' ? read.code : read.kind, read.kind === 'error' ? null : read.cacheStatus);
   if (read.kind === 'error') return read;
   if (read.kind === 'unchanged') return settleUnchanged(key, prepared.declaration, read, prepared);
-  const meta = metaOf(key, prepared.declaration, read, read.etags, prepared.checkedAt);
+  const meta = metaOf(key, prepared.declaration, read, read.etags, receivedNow(prepared.checkedAt));
   return { kind: 'fresh', items: read.items, etags: read.etags, responseHeaders: read.responseHeaders, meta };
 }
 
@@ -479,12 +486,12 @@ export function storedRow(key: EsiStoreKey): Promise<StoredRow | null> {
  * carries no ETag, so the first read after it is unconditional.
  */
 export function refusalMeta(key: EsiStoreKey, expiresAt: number | null, checkedAt: number): EsiResponseMeta {
-  return metaOf(key, storedDeclaration(key), { expiresAt }, [], checkedAt);
+  return metaOf(key, storedDeclaration(key), { expiresAt }, [], receivedNow(checkedAt));
 }
 
 /** The meta of a 5xx that is itself an answer: Tranquility down behind a 503. */
 export function serverErrorMeta(key: EsiStoreKey, error: EsiServerError, checkedAt: number): EsiResponseMeta {
-  return refusalMeta(key, answerExpiry(resolvePath(key), new Headers(error.esiHeaders), checkedAt), checkedAt);
+  return refusalMeta(key, answerExpiry(resolvePath(key), new Headers(error.esiHeaders), Date.now()), checkedAt);
 }
 
 /** The refusal metas for those of `keys` whose stored answer has expired, each on the row `refusalRow` names. */

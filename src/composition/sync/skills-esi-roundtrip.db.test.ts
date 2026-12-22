@@ -106,6 +106,11 @@ describe.skipIf(!harness.reachable)('skills from ESI through Postgres to the nex
     expect((await viewAt(90_000)).refreshing).toBe(true);
     expect(fetch).toHaveBeenCalledTimes(5);
     expect(new URL(String(fetch.mock.calls[4]?.[0])).pathname).toBe('/characters/101/skillqueue/');
+    expect((await viewAt(119_999)).refreshing).toBe(false);
+    expect((await viewAt(120_000)).refreshing).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(6);
+    expect(new URL(String(fetch.mock.calls[5]?.[0])).pathname).toBe('/characters/101/skills/');
+    expect(new Headers(fetch.mock.calls[5]?.[1]?.headers).get('If-None-Match')).toBe('"skills-2"');
   });
 
   it.each([

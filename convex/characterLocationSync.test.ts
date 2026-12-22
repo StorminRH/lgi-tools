@@ -623,7 +623,11 @@ test('skips location and ship for an offline pilot, paces at the online window, 
   expect((await readDoc(t))?.solarSystemId).toBe(SYSTEM_A);
 });
 
-/** Runs the tracker back to back for `seconds`, each run at the time the last one asked for, and counts the reads. */
+/**
+ * Runs the tracker back to back for `seconds`, each run as soon as the last
+ * one's expiries allow, and counts the reads. This is the most a pilot can
+ * cost: production adds jitter when every pilot is offline.
+ */
 async function track(
   headers: Partial<Record<'online' | 'location' | 'ship', Record<string, string>>>,
   { seconds = 66, offline = [] as number[], pilots = [101], jumping = false, unchanged = false } = {},
@@ -673,14 +677,14 @@ test.each<{ name: string; online: Record<string, string>; location?: Record<stri
   { name: 'max-age=0', online: { 'Cache-Control': 'max-age=0' } },
   { name: 'a spent Age', online: { 'Cache-Control': 'max-age=60', Age: '60' } },
   { name: 'no Cache-Control', online: {} },
-])('probes online once a minute and location every five seconds under $name', async ({ online, location = online }) => {
+])('probes online at most once a minute and location every five seconds under $name', async ({ online, location = online }) => {
   const own = { online, location };
   const pace = { 'online 101': 2, 'location 101': 14, 'ship 101': 1 };
   await expect(track(own)).resolves.toMatchObject({ reads: pace });
   await expect(track(own, { unchanged: true })).resolves.toMatchObject({ reads: pace });
 });
 
-test('leaves an offline pilot at one online probe a minute, alone or beside an active one', async () => {
+test('leaves an offline pilot at no more than one online probe a minute, alone or beside an active one', async () => {
   const headers = { online: { 'Cache-Control': 'no-cache' }, location: { 'Cache-Control': 'no-cache' } };
   const alone = await track(headers, { offline: [101] });
   expect(alone.reads).toEqual({ 'online 101': 2 });
