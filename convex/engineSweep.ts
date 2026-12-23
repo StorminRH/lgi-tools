@@ -31,7 +31,7 @@ export const sweep = internalMutation({
     const deleted = abandoned.deleted + retired.deleted;
     const capped = abandoned.capped || retired.capped;
     if (capped) {
-      await ctx.scheduler.runAfter(0, internal.engineSweep.sweep, {});
+      await ctx.scheduler.runAfter(0, internal.cronRuns.run, { job: 'convex:sync-engine-retention' });
     }
     return { deleted, capped };
   },

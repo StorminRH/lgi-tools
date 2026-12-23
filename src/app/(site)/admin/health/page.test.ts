@@ -4,6 +4,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { postedForms } from '@/lib/__tests__/posted-forms';
 import { sdeAdminFormSchema } from '@/data/eve-data/api-contract';
+import { CONVEX_JOBS } from '@/data/job-runs/convex-jobs';
 import { DAILY_JOBS } from '@/config/daily-jobs';
 import { splitCronOutcomes } from '@/data/telemetry/cron-stats';
 import type { SdeOperations } from '@/data/eve-data/sde-operations';
@@ -19,6 +20,7 @@ const m = vi.hoisted(() => ({
   events: vi.fn(),
   operations: vi.fn(),
   jobRuns: vi.fn(),
+  convexRuns: vi.fn(),
   failures: vi.fn(),
 }));
 
@@ -40,6 +42,7 @@ vi.mock('../shared-reads', () => ({
   getEsiClientErrorsShared: m.clientErrors,
   getSdeOperationsShared: m.operations,
   readJobRunsShared: m.jobRuns,
+  readConvexJobRunsShared: m.convexRuns,
   getJobFailuresShared: m.failures,
 }));
 vi.mock('@/data/domain-events/queries', () => ({ listRecentDomainEvents: m.events }));
@@ -82,6 +85,7 @@ function stubReads() {
     { action: 'cron_prices', outcome: 'refreshed', count: 7, avgDurationMs: 900 },
   ]));
   m.jobRuns.mockResolvedValue(new Map());
+  m.convexRuns.mockResolvedValue([]);
   m.failures.mockResolvedValue([]);
   m.priceRefreshDays.mockResolvedValue([]);
   m.outcomeStats.mockResolvedValue([]);
@@ -234,7 +238,7 @@ test('names every job, and shows a failure under its own job', async () => {
     { ...failure, scope: 'cron:sde', reason: 'Database error 42P01', count: 1_200 },
   ]);
   const html = await page();
-  for (const { label } of DAILY_JOBS) expect(html).toContain(`>${label}</span>`);
+  for (const { label } of [...DAILY_JOBS, ...CONVEX_JOBS]) expect(html).toContain(`>${label}</span>`);
   expect(html).toContain('>A request timed out</span>');
   expect(html).toContain('run · esi.evetech.net · TimeoutError · last 2026-12-23 12:28');
   expect(html).toContain('>Database error 42P01</span>');
@@ -249,4 +253,15 @@ test('keeps job statuses when only the failure history cannot be read', async ()
   const html = await page();
   expect(html).toContain('Failure history unavailable.');
   expect(html).toContain('>Price cron</span>');
+});
+
+test('marks only the Convex jobs unavailable when Convex cannot be asked', async () => {
+  stubReads();
+  const error = silenceConsolePrefixes('error', ['[admin] convex-jobs section unavailable']);
+  onTestFinished(() => { error.mockRestore(); });
+  m.convexRuns.mockRejectedValue(new Error('offline'));
+  const html = await page();
+  expect(html).toContain('>Map chain purge</span>');
+  expect(html).toContain('>unavailable</span>');
+  expect(html).toContain('aria-label="Price cron runs: 7 refreshed"');
 });

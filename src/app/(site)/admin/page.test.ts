@@ -38,6 +38,7 @@ const NOW = new Date('2026-09-26T12:00:00Z');
 const SIGNALS: AdminSignals = {
   now: NOW,
   crons: healthyCrons(NOW),
+  convexJobs: [],
   budget: { effectiveRemaining: 87, selfCount: 2, echo: 90, source: 'shared' },
   fallback: { esi: 100, fallback: 0, perDay: [] },
   budgetExhaustions: 0,

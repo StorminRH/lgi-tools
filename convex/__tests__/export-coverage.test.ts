@@ -19,11 +19,13 @@ import { finishSync, JUMP_CONTINUITY_MS } from '../characterLocationApply';
 import { purgeForUser as purgeLocationForUser } from '../characterLocationPurge';
 import { syncInputs } from '../characterLocationReads';
 import convexApp from '../convex.config';
+import { latest, run } from '../cronRuns';
 import crons from '../crons';
 import { currentUser, heartbeat, expirePresence } from '../engine';
 import { chainDispatch, onSyncComplete } from '../engineComplete';
 import { leave } from '../engineLeave';
 import { sweep } from '../engineSweep';
+import { send } from '../failureReports';
 import http from '../http';
 import { mergeUserState as httpMergeUserState, snapshotMergeTracking as httpSnapshotMergeTracking, restoreMergeTracking as httpRestoreMergeTracking, listExpiredTrackingReceipts as httpListExpiredTrackingReceipts, deleteExpiredTrackingReceipts as httpDeleteExpiredTrackingReceipts } from '../httpAccountMerge';
 import { purgeOnline } from '../httpEngine';
@@ -137,6 +139,9 @@ test('keeps leftover files and named wrappers on the test graph', () => {
     authConfig,
     convexApp,
     crons,
+    latest,
+    run,
+    send,
     http,
     purgeOnline,
     httpJumpEvidence,

@@ -17,6 +17,10 @@ const EXCLUSIONS = new Map<string, string>([
     'Machine-to-machine; already accounted for by the calling capability.',
   ],
   [
+    'src/app/api/internal/failure-report/route.ts',
+    'Machine-to-machine; stores a Convex job failure, which is itself the record.',
+  ],
+  [
     'src/app/api/telemetry/route.ts',
     'The beacon that writes the telemetry table — instrumenting it would recurse.',
   ],
@@ -66,6 +70,7 @@ describe('capability coverage', () => {
       'src/app/api/auth/[...all]/route.ts',
       'src/app/api/dev/synthetic-pilot/route.ts',
       'src/app/api/internal/eve-token/route.ts',
+      'src/app/api/internal/failure-report/route.ts',
       'src/app/api/telemetry/route.ts',
     ]);
     for (const [relative, reason] of EXCLUSIONS) {

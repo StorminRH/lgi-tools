@@ -1,3 +1,4 @@
+import { readConvexError } from './convex-error';
 import { errorChainSome, isNeonColdStartError, isTimeoutError } from './error-chain';
 
 /** What a failure is, in words safe to store and show. */
@@ -33,6 +34,7 @@ const TRANSIENT_CODES = new Set([
 const DATABASE_ERRORS = new Set(['PostgresError', 'NeonDbError']);
 /** SQLSTATE classes for bad data, broken constraints and invalid statements. */
 const REJECTED_STATEMENT = /^(?:22|23|42)[A-Z0-9]{3}$/;
+const ERROR_CODE = /^[A-Z0-9_]{2,40}$/;
 const SQLSTATE = /^[A-Z0-9]{5}$/;
 const ERROR_NAME = /^[A-Za-z][A-Za-z0-9]{1,60}$/;
 
@@ -56,6 +58,8 @@ function firstDescribed(error: unknown, describe: (node: unknown) => Described):
 }
 
 function describeRefusal(node: unknown): Described {
+  const refusal = readConvexError(node)?.code;
+  if (refusal !== undefined && ERROR_CODE.test(refusal)) return { reason: `Refused with ${refusal}`, retryable: true };
   const { name, status } = asNode(node);
   if (name === 'EsiBudgetExhaustedError') return { reason: 'ESI calls are paused or over their limit', retryable: true };
   if (name === 'EsiContractError' || name === 'ZodError') {
@@ -97,7 +101,6 @@ export function describeFailure(error: unknown): FailureReason {
   return unexpectedReason(error);
 }
 
-const ERROR_CODE = /^[A-Z0-9_]{2,40}$/;
 const MAX_CAUSE_DEPTH = 5;
 
 /**

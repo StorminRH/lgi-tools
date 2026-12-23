@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { CONVEX_JOBS } from '@/data/job-runs/convex-jobs';
 import { DAILY_JOBS } from '@/config/daily-jobs';
 import type { JobRecord } from '@/data/job-runs/records';
 import type { CronLastRun, UsageAction } from '@/data/telemetry/types';
@@ -13,6 +14,7 @@ import {
   type AdminSignals,
   type CronSignals,
   withJobRecord,
+  deriveConvexJobStatus,
   deriveJobStatus,
 } from './signals';
 import { SECTION_LOAD_FAILED } from './load-section';
@@ -32,6 +34,7 @@ function signals(overrides: Partial<AdminSignals> = {}): AdminSignals {
   return {
     now: NOW,
     crons: HEALTHY,
+    convexJobs: [],
     budget: { effectiveRemaining: 87, selfCount: 2, echo: 90, source: 'shared' },
     fallback: { esi: 100, fallback: 0, perDay: [] },
     budgetExhaustions: 0,
@@ -145,6 +148,7 @@ test('deriveStatusGroups reports a healthy budget and lists only the scheduled t
   expect(groups[2]!.lines.map((line) => line.id)).toEqual([
     'cron-prices', 'cron-sde', 'cron-gsc', 'cron-net-worth',
     'cron-industry-indices', 'cron-wh-statics', 'cron-purge-maps', 'cron-housekeeping',
+    'convex-sync-engine-retention', 'convex-map-chain-purge', 'convex-map-signature-purge', 'convex-map-ceiling-collapse',
   ]);
 });
 
@@ -280,4 +284,24 @@ test('withJobRecord explains a failed latest run and says whether it will be tri
     });
   }
   expect(described({ attempts: 0, reason: 'Waiting for cron:prices' }).note).toBe('Waiting for cron:prices · next try 2026-12-23 13:15 UTC');
+});
+
+test("deriveConvexJobStatus reads a Convex job's latest run, and the overview lists it with the other jobs", () => {
+  const collapse = CONVEX_JOBS.find(({ everyHours }) => everyHours === 1)!;
+  const run = (hours: number, over: { failedAttempts?: number; reason?: string; retryAt?: number } = {}) => ({
+    job: collapse.name, startedAt: hoursAgo(hours).getTime(), failedAttempts: 0, reason: null, retryAt: null, ...over,
+  });
+  const failed = { failedAttempts: 2, reason: 'A request timed out' };
+  const statusOf = (runs: Parameters<typeof deriveConvexJobStatus>[0]) => deriveConvexJobStatus(runs, collapse, NOW);
+  expect(statusOf([])).toEqual({ level: 'neutral', value: 'no runs yet' });
+  expect(statusOf([run(0.5)])).toMatchObject({ level: 'green', value: 'healthy' });
+  expect(statusOf([run(30)])).toMatchObject({ level: 'red', value: 'stale' });
+  expect(statusOf([run(0.1, { ...failed, retryAt: NOW.getTime() + 60_000 })])).toMatchObject({ level: 'amber', value: 'retrying' });
+  expect(statusOf([run(1, failed)])).toEqual({
+    level: 'red', value: 'failing', note: 'A request timed out · 2 attempts · 1h ago',
+  });
+
+  const alerts = signals({ convexJobs: [run(1, failed)] });
+  expect(attention(alerts).map((item) => item.title)).toEqual([`${collapse.label}: failing`]);
+  expect(line(signals({ convexJobs: SECTION_LOAD_FAILED }), 'convex-map-chain-purge').value).toBe('unavailable');
 });

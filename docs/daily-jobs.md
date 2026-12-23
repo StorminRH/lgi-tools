@@ -39,6 +39,16 @@ Discord (`DISCORD_ALERT_WEBHOOK_URL`) gets one message when nothing will retry t
 
 The admin health page lists every job with its latest state, its next try or last failure, and its failures in the chosen period. [daily-jobs.ts](../src/config/daily-jobs.ts) is that list. The registry test fails when it differs from the declarations.
 
+## Convex jobs
+
+Convex runs four jobs of its own on the map data: sync engine retention, map chain purge and map signature purge daily, and map ceiling collapse hourly. [convex-jobs.ts](../src/data/job-runs/convex-jobs.ts) lists them, and each one goes through the runner in [cronRuns.ts](../convex/cronRuns.ts).
+
+The runner starts the job as a nested transaction. When the job throws, only the job's own writes are undone. The runner records the failure, then tries again after 5 minutes and after another 20. A job that has more to do schedules the runner again, so its next batch is covered too.
+
+Convex sends each failure to `/api/internal/failure-report`, which stores it as the same `job_failure` event and sends the same Discord alert when the tries are used up. A job that stays broken alerts once a day. One map or connection that fails inside a job is reported too, but does not fail the run. If the app cannot be reached, the failure is only in the Convex log and in the job's row in `cronRuns`.
+
+The health page asks Convex for that table and lists these jobs below the Vercel ones. A new job must be added to the list, the runner and `convex/crons.ts`; types and [cronRuns.test.ts](../convex/cronRuns.test.ts) fail when one is missing.
+
 ## Checking a job
 
 ```sql
