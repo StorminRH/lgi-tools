@@ -96,10 +96,10 @@ describe('the count of cold-start retries', () => {
     const settled = await readAfter(failures, backoffMs);
     expect(settled).toHaveBeenCalledExactlyOnceWith(answer);
 
-    // The response has gone. Next now runs what the request left, and keeps the server alive until it settles.
-    expect(afterMock).toHaveBeenCalledOnce();
+    // Next holds a promise apart from its queued callbacks, whose cache expiries wait for each other.
+    expect(afterMock).toHaveBeenCalledExactlyOnceWith(expect.any(Promise));
     const held = vi.fn();
-    const task = (afterMock.mock.calls[0]![0] as () => Promise<void>)().then(held);
+    const task = (afterMock.mock.calls[0]![0] as Promise<void>).then(held);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(held).not.toHaveBeenCalled();
     if (end === 'stored') insert.resolve();
