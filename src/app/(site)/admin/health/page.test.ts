@@ -139,6 +139,21 @@ test('admin health renders each titled card, scheduled tasks at #scheduled, with
   expect(html).toContain('No failures recorded this period.');
 });
 
+test('a missed price update is visible even when yesterday’s sweep succeeded', async () => {
+  stubReads();
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T14:30:00Z') });
+  onTestFinished(() => { vi.useRealTimers(); });
+  const yesterday = new Date('2026-12-22T12:07:00Z');
+  m.lastCronRuns.mockResolvedValue([{ action: 'cron_prices', timestamp: yesterday, outcome: 'refreshed' }]);
+  m.jobRuns.mockResolvedValue(new Map([['cron:prices', {
+    job: 'cron:prices', startedAt: yesterday, finishedAt: yesterday, trigger: 'primary',
+    result: 'complete', reason: null, attempts: 1, lastSuccessAt: yesterday,
+  }]]));
+  const html = await page();
+  expect(html).toMatch(/>Price cron<\/span><span[^>]*>next run 2026-12-23 15:15 UTC<\/span>/);
+  expect(html).toContain('text-tone-orange">missed</span>');
+});
+
 test('admin health marks only the failed detail of a service level unavailable', async () => {
   stubReads();
   const error = silenceConsolePrefixes('error', ['[admin] sli-details.esi-4xx section unavailable']);

@@ -22,7 +22,7 @@ let claims: (RunClaim | undefined)[];
 
 function record(job: string, result: JobRun['result'], clock = '12:28') {
   runs.set(job, {
-    job, result, startedAt: new Date(`2026-12-23T${clock}:00Z`), trigger: 'primary',
+    job, claimId: null, result, startedAt: new Date(`2026-12-23T${clock}:00Z`), trigger: 'primary',
     finishedAt: result === 'running' ? null : new Date(`2026-12-23T${clock}:00Z`), attempts: 1, reason: null, lastSuccessAt: null,
   });
 }
@@ -59,7 +59,7 @@ beforeEach(() => {
   order = [];
   claims = [];
   recordJobGivenUp.mockReset().mockImplementation(async ({ job, trigger, startedAt }, reason) => {
-    runs.set(job, { job, trigger, startedAt, result: 'retryable', finishedAt: null, attempts: 0, reason, lastSuccessAt: null });
+    runs.set(job, { job, claimId: null, trigger, startedAt, result: 'retryable', finishedAt: null, attempts: 0, reason, lastSuccessAt: null });
     return true;
   });
   alertJobStopped.mockReset().mockResolvedValue(undefined);
@@ -76,6 +76,15 @@ it('requires the cron secret', async () => {
   const response = await defineRecoveryRoute([job('a')])(new Request('http://localhost/api/cron/recover'));
   expect(response.status).toBe(401);
   expect(readJobRuns).not.toHaveBeenCalled();
+});
+
+it('leaves a late batch time to start its remaining steps before recovering them', async () => {
+  record('prices', 'running', '12:35');
+  vi.setSystemTime('2026-12-23T12:36:00Z');
+  const indices = job('indices');
+  expect((await recover(job('prices'), indices)).steps).toEqual({ prices: 'skipped', indices: 'skipped' });
+  vi.setSystemTime('2026-12-23T12:41:00Z');
+  expect((await recover(indices)).steps).toEqual({ indices: 'ok' });
 });
 
 it('reruns failed, dead and missing jobs and leaves the rest alone', async () => {

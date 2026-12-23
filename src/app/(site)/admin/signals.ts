@@ -109,7 +109,7 @@ function unavailableLine(id: string, label: string): StatusLine {
   return { id, label, ...UNAVAILABLE };
 }
 
-const RETRYING: ReadonlySet<JobRecord['state']> = new Set(['Retry pending', 'Interrupted', 'Missed']);
+const RETRYING: ReadonlySet<JobRecord['state']> = new Set(['Retry pending', 'Interrupted']);
 
 /**
  * A job's status with what its own record adds: that it is running now, or
@@ -117,6 +117,10 @@ const RETRYING: ReadonlySet<JobRecord['state']> = new Set(['Retry pending', 'Int
  */
 export function withJobRecord(status: SubsystemStatus, record: JobRecord | null, now: Date): SubsystemStatus {
   if (!record) return status;
+  // A missed run has no attempts or failure of its own. The stored details belong to an earlier run.
+  if (record.state === 'Missed') {
+    return { level: status.level === 'red' ? 'red' : 'amber', value: 'missed', note: `next run ${formatUtcMinute(record.next)}` };
+  }
   const ago = formatRelativeTime(record.startedAt, now.getTime(), 'd');
   if (record.state === 'Running') return { level: 'neutral', value: 'running', note: `started ${ago}` };
   if (record.reason === null) return status;

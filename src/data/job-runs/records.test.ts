@@ -5,7 +5,7 @@ import { describeJobRun, describeSdeRun } from './records';
 const startedAt = new Date('2026-12-23T12:07:00Z');
 const NOW = new Date('2026-12-23T12:30:00Z').getTime();
 const run = (changes: Partial<JobRun>): JobRun => ({
-  job: 'cron:prices', trigger: 'primary', result: 'complete', reason: null, attempts: 1,
+  job: 'cron:prices', claimId: null, trigger: 'primary', result: 'complete', reason: null, attempts: 1,
   startedAt, finishedAt: null, lastSuccessAt: null, ...changes,
 });
 
