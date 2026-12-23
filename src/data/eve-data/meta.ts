@@ -3,6 +3,7 @@ import { cacheLife, cacheTag } from 'next/cache';
 import { db } from '@/db';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import {
+  SDE_ASSET_IDENTITY,
   SDE_CACHE_TAG,
   SDE_INSTALLED_RELEASE,
   SDE_STATUS,
@@ -35,7 +36,7 @@ export async function getCachedSdeVersion() {
 
 export async function readSdeVersion(database: AnyPgDb) {
   const rows = await database.select().from(eveDataMeta).where(inArray(eveDataMeta.key, [
-    SDE_META_KEY_VERSION, SDE_META_KEY_LATEST_PUBLISHED, SDE_INSTALLED_RELEASE, SDE_STATUS,
+    SDE_META_KEY_VERSION, SDE_META_KEY_LATEST_PUBLISHED, SDE_INSTALLED_RELEASE, SDE_ASSET_IDENTITY, SDE_STATUS,
   ]));
   const meta = new Map(rows.map(row => [row.key, row]));
   const ingested = meta.get(SDE_META_KEY_VERSION);
@@ -45,6 +46,7 @@ export async function readSdeVersion(database: AnyPgDb) {
     ingestedAt: ingested?.updatedAt ?? null,
     latestPublished: meta.get(SDE_META_KEY_LATEST_PUBLISHED)?.value ?? null,
     installedRelease: meta.get(SDE_INSTALLED_RELEASE)?.value,
+    assetIdentity: meta.get(SDE_ASSET_IDENTITY)?.value,
     current: status === undefined ? undefined : status === 'current',
   };
 }

@@ -548,10 +548,10 @@ export async function recordRefusalFor(userId: string, keys: readonly EsiStoreKe
 /**
  * Records what committed 200s said, many rows a statement, without touching
  * the cache: for a cron or script outside a request, which clears its own
- * tag when it has one.
+ * tag when it has one. False once any key kept an answer asked for later.
  */
-export async function recordMetas(metas: readonly EsiResponseMeta[]): Promise<void> {
-  await recordResponses(metas);
+export async function recordMetas(metas: readonly EsiResponseMeta[]): Promise<boolean> {
+  return recordResponses(metas);
 }
 
 /**

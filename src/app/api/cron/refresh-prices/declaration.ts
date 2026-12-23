@@ -2,12 +2,30 @@ import { BULK_THRESHOLD } from '@/data/market-prices/constants';
 import { emitDomainEvent } from '@/data/domain-events/queries';
 import type { CronRefreshPricesResponse } from '@/data/market-prices/api-contract';
 import { refreshStalePrices } from '@/data/market-prices/cache';
+import type { RefreshSummary } from '@/data/market-prices/ingest';
 import { MARKET_PRICES_TAG } from '@/data/market-prices/keys';
 import { readPriceSourceHealth } from '@/data/market-prices/source-health';
-import type { CronRouteDeclaration } from '@/composition/pipelines/cron-gate';
+import type { CronRouteDeclaration, CronRunOutcome } from '@/composition/pipelines/cron-gate';
 import { alertPriceSourceDegradation } from '@/lib/alerts';
 import { bestEffort } from '@/lib/best-effort';
 import { expireNow } from '@/lib/cache-expiry';
+
+/**
+ * ESI went into maintenance before or during the sweep. What it did price is
+ * published, but the run counts as failed, so net worth is not revalued from
+ * prices this sweep never read. It is ESI's outage, not a degraded source.
+ */
+function pausedSweep(summary: RefreshSummary, lastUpdatedAt: Date): CronRunOutcome<CronRefreshPricesResponse> {
+  const { fetched, written } = summary;
+  if (written > 0) expireNow(MARKET_PRICES_TAG);
+  return {
+    outcome: 'paused',
+    failed: true,
+    workDone: written > 0,
+    telemetry: { ...readPriceSourceHealth(summary).counts, requested: summary.requested, written },
+    body: { cached: false, lastUpdatedAt: lastUpdatedAt.toISOString(), fetched, written },
+  };
+}
 
 export const refreshPricesDeclaration: CronRouteDeclaration<CronRefreshPricesResponse> = {
   name: 'cron:prices',
@@ -38,6 +56,7 @@ export const refreshPricesDeclaration: CronRouteDeclaration<CronRefreshPricesRes
     }
 
     const { summary } = result;
+    if (summary.paused) return pausedSweep(summary, result.lastUpdatedAt);
     // A halted region dump has no usable pages. Per-type conditional
     // reads can legitimately return no prices when all books are current.
     if (summary.requested >= BULK_THRESHOLD && summary.fetched === 0) {

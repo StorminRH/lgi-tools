@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BULK_THRESHOLD, PER_TYPE_CONCURRENCY } from './constants';
 import { fetchStoredMany } from '@/data/esi-store';
 import { EsiBudgetExhaustedError, EsiServerError } from '@/platform/esi';
-import { computeDepth, computeSide, fetchPricesFromSource, fetchPricesPerType } from './source';
+import { computeDepth, computeSide, fetchPricesFromSource as fetchSweep, fetchPricesPerType } from './source';
 import type { RawMarketPrice } from './types';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 
@@ -52,6 +52,10 @@ vi.mock('./source-fallback', () => ({
 import { esiFetch } from '@/platform/esi';
 import { fetchPricesFromFuzzwork } from './source-fallback';
 
+/** The cron's read, with `priced` naming the types that already hold a stored price. */
+const readPriced = vi.fn(async (_held: number[]): Promise<ReadonlySet<number>> => new Set());
+const fetchPricesFromSource = (typeIds: number[]) => fetchSweep(typeIds, readPriced);
+
 const JITA_44 = 60003760;
 const JITA_SYSTEM = 30000142;
 
@@ -95,6 +99,7 @@ function fuzzworkRow(typeId: number): RawMarketPrice {
 beforeEach(() => {
   vi.mocked(esiFetch).mockReset();
   vi.mocked(fetchPricesFromFuzzwork).mockReset();
+  readPriced.mockReset();
   h.batchConcurrency.length = 0;
 });
 
@@ -682,7 +687,7 @@ describe('fetchPricesPerType — the page-view path', () => {
     const answer = await fetchPricesPerType([34, 35], new Set([34]));
 
     expect(vi.mocked(fetchPricesFromFuzzwork)).toHaveBeenCalledExactlyOnceWith([35]);
-    expect(answer).toEqual({ prices: [], budgetExhausted: false, metaByType: new Map(), renewed: new Map() });
+    expect(answer).toEqual({ prices: [], budgetExhausted: false, metaByType: new Map(), renewed: new Map(), paused: true });
   });
 
   it('passes through a 304 expiry separately from new rows and metadata to commit', async () => {
@@ -700,6 +705,59 @@ describe('fetchPricesPerType — the page-view path', () => {
     vi.mocked(fetchPricesFromFuzzwork).mockRejectedValue(failure);
 
     await expect(fetchPricesFromSource([34, 35])).rejects.toBe(failure);
+  });
+});
+
+describe('fetchPricesFromSource — a maintenance pause', () => {
+  const paused = () => new EsiBudgetExhaustedError(100, 'maintenance', 300);
+  const bulk = Array.from({ length: BULK_THRESHOLD }, (_, i) => 1000 + i);
+
+  it.each([
+    ['per type', [1000, 1001, 1002]],
+    ['the region dump', bulk],
+  ])('keeps stored prices when it stops %s, and asks Fuzzwork only for placeholders', async (_, ids) => {
+    vi.mocked(esiFetch).mockRejectedValue(paused());
+    readPriced.mockImplementation(async (held) => new Set(held.filter((id) => id !== 1001)));
+    vi.mocked(fetchPricesFromFuzzwork).mockResolvedValue([fuzzworkRow(1001)]);
+
+    const answer = await fetchPricesFromSource(ids);
+
+    expect(readPriced).toHaveBeenCalledExactlyOnceWith(ids);
+    expect(fetchPricesFromFuzzwork).toHaveBeenCalledExactlyOnceWith([1001]);
+    expect(answer).toMatchObject({ paused: true, budgetExhausted: false });
+    expect(answer.prices.map((price) => [price.typeId, price.source])).toEqual([[1001, 'fuzzwork-fallback']]);
+    expect([...answer.metaByType.keys()]).toEqual([1001]);
+  });
+
+  it.each([['per type', [1000, 1001]], ['the region dump', bulk]])('asks nobody when every type it held back %s has a price', async (_, ids) => {
+    vi.mocked(esiFetch).mockRejectedValue(paused());
+    readPriced.mockImplementation(async (held) => new Set(held));
+    expect(await fetchPricesFromSource(ids)).toMatchObject({ prices: [], paused: true });
+    expect(fetchPricesFromFuzzwork).not.toHaveBeenCalled();
+  });
+
+  it('keeps what ESI priced before the pause on the per-type path, and still falls back for a server error', async () => {
+    vi.mocked(esiFetch)
+      .mockResolvedValueOnce(ordersResponse([{ type_id: 1000, is_buy_order: false, price: 5, volume_remain: 10 }]))
+      .mockRejectedValueOnce(new EsiServerError(502))
+      .mockRejectedValue(paused());
+    readPriced.mockImplementation(async (held) => new Set(held));
+    vi.mocked(fetchPricesFromFuzzwork).mockResolvedValue([fuzzworkRow(1001)]);
+
+    const answer = await fetchPricesFromSource([1000, 1001, 1002]);
+
+    expect(readPriced).toHaveBeenCalledExactlyOnceWith([1002]);
+    expect(fetchPricesFromFuzzwork).toHaveBeenCalledExactlyOnceWith([1001]);
+    expect(answer.prices.map((price) => [price.typeId, price.source])).toEqual([[1000, 'esi'], [1001, 'fuzzwork-fallback']]);
+    expect(answer.paused).toBe(true);
+  });
+
+  it('drops a region dump the pause cut short, rather than publish half an order book', async () => {
+    vi.mocked(esiFetch)
+      .mockResolvedValueOnce(ordersResponse([{ type_id: 1000, is_buy_order: false, price: 5, volume_remain: 10 }], '3'))
+      .mockRejectedValue(paused());
+    readPriced.mockImplementation(async (held) => new Set(held));
+    expect(await fetchPricesFromSource(bulk)).toEqual({ prices: [], budgetExhausted: false, metaByType: new Map(), paused: true });
   });
 });
 

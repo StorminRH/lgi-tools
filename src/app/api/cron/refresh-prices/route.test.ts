@@ -112,6 +112,27 @@ describe('GET /api/cron/refresh-prices', () => {
     expect(revalidateTagMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { size: 'small', requested: 10, written: 0 },
+    { size: 'bulk', requested: BULK_THRESHOLD, written: 2 },
+  ])('fails a paused $size sweep that wrote $written rows, without calling the source degraded', async ({ requested, written }) => {
+    refreshStalePricesMock.mockResolvedValue({
+      status: 'refreshed',
+      lastUpdatedAt: new Date('2026-05-30T12:00:00Z'),
+      summary: { ...REFRESHED_SUMMARY, requested, fetched: written, written, esiCount: 0, fuzzworkFallbackCount: written, paused: true },
+    });
+    const { GET } = await import('./route');
+    // The daily batch revalues net worth only after a price step that answered ok.
+    expect((await GET(cronRequest(ROUTE))).status).toBe(500);
+    expect(logUsageEventMock).toHaveBeenCalledExactlyOnceWith({
+      action: 'cron_prices',
+      metadata: expect.objectContaining({ outcome: 'paused', requested, written }),
+    });
+    expect(revalidateTagMock).toHaveBeenCalledTimes(written > 0 ? 1 : 0);
+    expect(emitDomainEventMock).not.toHaveBeenCalled();
+    expect(alertMock).not.toHaveBeenCalled();
+  });
+
   it('records a clean refresh as cron_prices/refreshed with counts (O-2) and no degradation', async () => {
     refreshStalePricesMock.mockResolvedValue({
       status: 'refreshed',

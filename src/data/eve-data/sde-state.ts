@@ -1,7 +1,7 @@
 import { inArray, sql } from 'drizzle-orm';
 import type { AnyPgDb } from '@/lib/db-types';
 import {
-  SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT, SDE_INVALIDATED_GENERATION,
+  SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT, SDE_INVALIDATED_GENERATION, SDE_INVALIDATED_STATUS,
   SDE_META_KEY_LATEST_PUBLISHED, SDE_META_KEY_VERSION, SDE_PUBLISHED_RELEASE, SDE_STATUS,
 } from './constants';
 import type { SdeManifest } from './http-manifest';
@@ -87,11 +87,32 @@ export function publication(manifest: SdeManifest, status: 'pending' | 'failed' 
   };
 }
 
+/** What is live and what caches were last expired for. `displayed` is all that
+ * readers show of the status: whether the installation is current. */
 export async function readSdeGenerations(db: AnyPgDb) {
   const rows = await db.select().from(eveDataMeta)
-    .where(inArray(eveDataMeta.key, [SDE_GENERATION, SDE_INVALIDATED_GENERATION]));
+    .where(inArray(eveDataMeta.key, [SDE_GENERATION, SDE_INVALIDATED_GENERATION, SDE_STATUS, SDE_INVALIDATED_STATUS]));
   const meta = new Map(rows.map(row => [row.key, row.value]));
-  return { generation: meta.get(SDE_GENERATION), invalidated: meta.get(SDE_INVALIDATED_GENERATION) };
+  const status = meta.get(SDE_STATUS);
+  return {
+    generation: meta.get(SDE_GENERATION), invalidated: meta.get(SDE_INVALIDATED_GENERATION),
+    displayed: status === undefined ? undefined : String(status === 'current'),
+    invalidatedStatus: meta.get(SDE_INVALIDATED_STATUS),
+  };
+}
+
+export type SdeGenerations = Partial<Awaited<ReturnType<typeof readSdeGenerations>>>;
+
+/** Which cached reads are out of date: everything built from the data, or only the status. */
+export function pendingSdeExpiry({ generation, invalidated, displayed, invalidatedStatus }: SdeGenerations) {
+  if (generation && generation !== invalidated) return 'data';
+  return displayed !== undefined && displayed !== invalidatedStatus ? 'status' : null;
+}
+
+/** A status that changed again since `observed` was read stays pending. */
+export async function recordExpiredStatus(db: AnyPgDb, observed: string | undefined): Promise<void> {
+  if (observed === undefined || (await readSdeGenerations(db)).displayed !== observed) return;
+  await recordSdeState(db, { [SDE_INVALIDATED_STATUS]: observed });
 }
 
 /** Response cleanup can outlive the ingest lock. Serialize with the writer

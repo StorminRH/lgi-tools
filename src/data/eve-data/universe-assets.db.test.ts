@@ -1,7 +1,8 @@
 import { sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
-import { SDE_GENERATION, SDE_META_KEY_VERSION } from './constants';
+import { systemDirectoryEndpoint } from './api-contract';
+import { SDE_ASSET_IDENTITY, SDE_GENERATION, SDE_META_KEY_VERSION } from './constants';
 import * as meta from './meta';
 import {
   dgmAttributeTypes,
@@ -315,6 +316,24 @@ describe.skipIf(!harness.reachable)('universe asset database reads', () => {
     await meta.setSdeMetaValue(db, 'sde_installed_release', '20261218T111834Z');
     expect(await db.transaction(ensureUniverseAssets)).toBe(true);
     expect((await getAdjacencyGraph()).version).toBe('3444265+20261218T111834Z+u6');
+  });
+
+  it('gives two ZIPs of one build their own URLs, and a rollback its original one', async () => {
+    const { db } = harness;
+    await meta.setSdeMetaValue(db, 'sde_version', '9'.repeat(19));
+    await meta.setSdeMetaValue(db, 'sde_installed_release', 'zip');
+    const install = async (identity: string, name: string) => {
+      await meta.setSdeMetaValue(db, SDE_ASSET_IDENTITY, identity);
+      await db.update(eveSolarSystems).set({ name });
+      expect(await db.transaction(ensureUniverseAssets)).toBe(true);
+      const { version, systems } = await getSystemDirectory();
+      expect(systems[0]?.name).toBe(name);
+      return systemDirectoryEndpoint.responses[200].schema.parse({ version, systems }).version;
+    };
+    const first = await install('a1b2c3d4e5f6', 'First');
+    const second = await install('0f1e2d3c4b5a', 'Second');
+    expect(second).not.toBe(first);
+    expect(await install('a1b2c3d4e5f6', 'First')).toBe(first);
   });
 
   it('requires a new format whenever a stored payload changes', async () => {

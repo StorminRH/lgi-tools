@@ -97,7 +97,8 @@ export async function restoreCandidate(tx: AnyPgDb) {
 
   await clearBackup(tx);
   await recordSdeState(tx, {
-    [SDE_STATUS]: 'held', [SDE_BLOCKED_FINGERPRINT]: active.fingerprint ?? '',
+    // A ZIP has no fingerprint to hold, so the hold from an earlier rollback stands.
+    [SDE_STATUS]: 'held', [SDE_BLOCKED_FINGERPRINT]: active.fingerprint || active.blocked || '',
     // The restored names are older than the last weekly check, so it is due again.
     [SDE_STATION_NAMES_CHECKED]: '',
   });

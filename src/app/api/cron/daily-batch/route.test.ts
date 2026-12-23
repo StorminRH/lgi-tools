@@ -3,7 +3,7 @@ import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 
 const h = vi.hoisted(() => {
   const order: string[] = [];
-  const workByName = new Map<string, () => Promise<void>>();
+  const workByName = new Map<string, () => Promise<void | { failed: true }>>();
   const declaration = (name: string) => ({
     name,
     action: 'cron_prices',
@@ -13,8 +13,8 @@ const h = vi.hoisted(() => {
     lock: { mode: 'none', justification: 'test step is lock-free' },
     work: async () => {
       order.push(name);
-      await workByName.get(name)?.();
-      return { outcome: 'idle', workDone: false, body: {} };
+      const result = await workByName.get(name)?.();
+      return { outcome: 'idle', workDone: false, body: {}, ...result };
     },
   });
   return { order, workByName, declaration, logUsageEvent: vi.fn() };
@@ -71,6 +71,13 @@ describe('GET /api/cron/daily-batch', () => {
     await expect(response.json()).resolves.toMatchObject({
       steps: expect.arrayContaining([{ name: 'cron:wh-statics', status: 'skipped' }]),
     });
+  });
+
+  it('skips the net-worth revalue when a maintenance pause cut the price sweep short', async () => {
+    vi.setSystemTime(new Date('2026-09-29T12:20:00Z'));
+    h.workByName.set('cron:prices', async () => ({ failed: true }));
+    await GET(cronRequest(ROUTE));
+    expect(h.order).toEqual(['cron:purge-maps', 'cron:prices', 'cron:industry-indices', 'cron:housekeeping']);
   });
 
   it('skips the net-worth revalue when the price sweep fails', async () => {

@@ -125,8 +125,14 @@ const h = vi.hoisted(() => {
       return 'OK';
     }
 
-    async del(key: string): Promise<number> {
-      return store.delete(key) ? 1 : 0;
+    /** SET_PAUSE_LUA, the one script sent outside a pipeline. */
+    async eval(_script: string, [pause, seen]: string[], args: string[]): Promise<number> {
+      const [observedAt, seenTtl, until, ttl] = args;
+      if (Number(getVal(seen!) ?? 0) > Number(observedAt)) return 0;
+      setVal(seen!, observedAt!, Number(seenTtl));
+      if (ttl === '0') store.delete(pause!);
+      else setVal(pause!, until!, Number(ttl));
+      return 1;
     }
 
     async mget(...keys: string[]): Promise<(string | null)[]> {
@@ -504,12 +510,15 @@ describe('RedisScoreboard', () => {
     vi.unstubAllEnvs();
     for (const sb of [redis, createMemoryScoreboard()]) {
       expect((await sb.preDispatch(TEST_URL)).pausedFor).toBeUndefined();
-      await sb.setPause!(300);
+      expect(await sb.setPause!(300, 1_000)).toBe(true);
       vi.advanceTimersByTime(100_000);
       expect((await sb.preDispatch(TEST_URL)).pausedFor).toBe(200);
-      await sb.setPause!(null);
+      expect(await sb.setPause!(null, 999)).toBe(false);
+      expect((await sb.preDispatch(TEST_URL)).pausedFor).toBe(200);
+      expect(await sb.setPause!(null, 2_000)).toBe(true);
+      expect(await sb.setPause!(300, 1_999)).toBe(false);
       expect((await sb.preDispatch(TEST_URL)).pausedFor).toBeUndefined();
-      await sb.setPause!(300);
+      expect(await sb.setPause!(300, 2_000)).toBe(true);
       vi.advanceTimersByTime(300_000);
       expect((await sb.preDispatch(TEST_URL)).pausedFor).toBeUndefined();
 

@@ -9,6 +9,7 @@ import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
 import { parseSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-data/http-manifest';
 import { InvalidSdeCandidate, SdeSuperseded } from '@/data/eve-data/sde-failure';
 import { readSdeAttempt, saveSdeAttempt } from '@/data/eve-data/sde-operations';
+import { readSdeVersion } from '@/data/eve-data/meta';
 import { eveDataMeta } from '@/data/eve-data/schema';
 import { bumpSdeGeneration, decide, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
 import { SDE_JSONL_NAMES, SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
@@ -438,6 +439,47 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect(mocks.downloadSdeJsonl).not.toHaveBeenCalled();
     expect((await refresh({ policy: 'force' })).status).toBe('reingested');
     expect((await refresh()).status).toBe('up-to-date');
+  });
+
+  it('keeps holding rejected content through a ZIP import and a second rollback', async () => {
+    const db = harness.db as PostgresJsDb;
+    await seedInstalled();
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    await refresh();
+    await rollbackSde(db);
+    await installFromZip(db);
+    expect((await rollbackSde(db)).installed).toBe(initial.release);
+    expect(await readSdeState(db)).toMatchObject({ blocked: changed.fingerprint, status: 'held' });
+    vi.clearAllMocks();
+    expect((await refresh()).status).toBe('held');
+    expect(mocks.downloadSdeJsonl).not.toHaveBeenCalled();
+    expect((await refresh({ policy: 'force' })).status).toBe('reingested');
+    expect(await readSdeState(db)).toMatchObject({ blocked: '', installed: changed.release });
+  });
+
+  it('names each ZIP installation of a build separately and restores the name with it', async () => {
+    const db = harness.db as PostgresJsDb;
+    await seedInstalled();
+    const identity = async () => {
+      const { version, installedRelease, assetIdentity } = await readSdeVersion(db);
+      return { version, installedRelease, assetIdentity };
+    };
+    const http = await identity();
+    expect(http.assetIdentity).toBe('');
+    mocks.getSdeManifest.mockResolvedValue(equivalent);
+    expect((await refresh()).status).toBe('acknowledged');
+    expect(await identity()).toEqual(http);
+
+    await installFromZip(db);
+    const first = await identity();
+    await installFromZip(db);
+    const second = await identity();
+    expect(first).toEqual({ version: initial.build, installedRelease: 'zip', assetIdentity: expect.stringMatching(/^[0-9a-f]{12}$/) });
+    expect(second).toEqual({ ...first, assetIdentity: expect.not.stringMatching(first.assetIdentity!) });
+    await rollbackSde(db);
+    expect(await identity()).toEqual(first);
+    expect((await refresh()).status).toBe('reingested');
+    expect((await identity()).assetIdentity).toBe('');
   });
 
   it('restores nothing when the installation is no longer the one that was confirmed', async () => {

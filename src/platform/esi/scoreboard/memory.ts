@@ -59,6 +59,7 @@ class MemoryScoreboard implements EsiScoreboard {
   private groupOfPath = new Map<string, string>();
   private groupEchoes = new Map<string, GroupEcho>();
   private pause: Expiring | undefined;
+  private pauseObservedAt = 0;
   private statusCheck: Expiring | undefined;
 
   private writeEchoIfLower(value: number, ttlSeconds: number): void {
@@ -113,8 +114,11 @@ class MemoryScoreboard implements EsiScoreboard {
     return state;
   }
 
-  async setPause(seconds: number | null): Promise<void> {
+  async setPause(seconds: number | null, observedAt: number): Promise<boolean> {
+    if (observedAt < this.pauseObservedAt) return false;
+    this.pauseObservedAt = observedAt;
     this.pause = seconds === null ? undefined : { expiresAt: Date.now() + seconds * 1000 };
+    return true;
   }
 
   async claimStatusCheck(seconds: number): Promise<boolean> {

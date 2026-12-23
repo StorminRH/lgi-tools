@@ -1,7 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import type { SdePipelineSummary } from '@/data/eve-data/api-contract';
 import {
-  SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
+  SDE_ASSET_IDENTITY, SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT,
   SDE_META_KEY_VERSION, SDE_STATUS,
 } from '@/data/eve-data/constants';
 import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
@@ -65,6 +66,8 @@ async function install(
       [SDE_META_KEY_VERSION]: files.build,
       [SDE_INSTALLED_RELEASE]: manifest?.release ?? 'zip',
       [SDE_META_KEY_FINGERPRINT]: manifest?.fingerprint ?? '',
+      // Atlas URLs are immutable, and nothing a ZIP carries identifies its content.
+      [SDE_ASSET_IDENTITY]: manifest ? '' : randomBytes(6).toString('hex'),
     };
     const status = manifest ? publication(manifest, 'current') : { [SDE_STATUS]: 'unverified' };
     if (rawOnly) {

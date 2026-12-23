@@ -123,10 +123,14 @@ export const SDE_VERSION_CACHE_TAG = 'sde-version';
 // sde_version and its updated_at remain the installed build and last import time.
 export const SDE_META_KEY_FINGERPRINT = 'sde_table_fingerprint';
 export const SDE_INSTALLED_RELEASE = 'sde_installed_release';
+/** Tells ZIP installations of one build apart in Atlas URLs. Empty for an HTTP release, which names itself. */
+export const SDE_ASSET_IDENTITY = 'sde_asset_identity';
 export const SDE_PUBLISHED_RELEASE = 'sde_published_release';
 export const SDE_STATUS = 'sde_status';
 export const SDE_GENERATION = 'sde_generation';
 export const SDE_INVALIDATED_GENERATION = 'sde_invalidated_generation';
+/** The status readers were last made to read again: see readSdeGenerations. */
+export const SDE_INVALIDATED_STATUS = 'sde_invalidated_status';
 /** When every held station name was last read back from ESI. */
 export const SDE_STATION_NAMES_CHECKED = 'sde_station_names_checked';
 export const SDE_PREVIOUS_RELEASE = 'sde_previous_release';

@@ -52,7 +52,8 @@ vi.mock('@/db', () => ({
 
 vi.mock('@/db/direct-database', () => ({ directDatabase: () => ({}) }));
 
-vi.mock('@/data/eve-data/sde-state', () => ({
+vi.mock('@/data/eve-data/sde-state', async importOriginal => ({
+  ...await importOriginal<typeof import('@/data/eve-data/sde-state')>(),
   readSdeGenerations: (...args: unknown[]) => readGenerations(...args),
 }));
 
@@ -136,6 +137,14 @@ describe('/api/cron/refresh-sde', () => {
       action: 'cron_sde_cache', metadata: expect.objectContaining({ outcome: 'cache-only' }),
     });
     expect(refreshSdeMock).not.toHaveBeenCalled();
+  });
+
+  it('expires the displayed status on an up-to-date check after a manual acknowledgement', async () => {
+    readGenerations.mockResolvedValueOnce({ displayed: 'true', invalidatedStatus: 'false' });
+    refreshSdeMock.mockResolvedValue({ ...CURRENT, status: 'up-to-date' });
+    await run();
+    expect(revalidateTagMock).toHaveBeenCalledExactlyOnceWith(SDE_VERSION_CACHE_TAG, { expire: 0 });
+    expect(afterMock).toHaveBeenCalledOnce();
   });
 
   it('requires cron authorization for manual expiry', async () => {
