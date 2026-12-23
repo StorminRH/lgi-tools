@@ -33,7 +33,7 @@ async function HealthContent({ searchParams }: { searchParams: HealthSearchParam
         title="Scheduled tasks"
         name="scheduled-tasks"
         anchor={SCHEDULED_TASKS_ANCHOR}
-        rows={8}
+        rows={12}
         reveal={2}
         load={() => loadScheduledTasks(range)}
       >

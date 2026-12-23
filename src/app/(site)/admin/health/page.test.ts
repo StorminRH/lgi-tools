@@ -19,6 +19,7 @@ const m = vi.hoisted(() => ({
   events: vi.fn(),
   operations: vi.fn(),
   jobRuns: vi.fn(),
+  convexRuns: vi.fn(),
   failures: vi.fn(),
 }));
 
@@ -40,6 +41,7 @@ vi.mock('../shared-reads', () => ({
   getEsiClientErrorsShared: m.clientErrors,
   getSdeOperationsShared: m.operations,
   readJobRunsShared: m.jobRuns,
+  readConvexJobRunsShared: m.convexRuns,
   getFeatureFailuresShared: m.failures,
 }));
 vi.mock('@/data/domain-events/queries', () => ({ listRecentDomainEvents: m.events }));
@@ -82,6 +84,7 @@ function stubReads() {
     { action: 'cron_prices', outcome: 'refreshed', count: 7, avgDurationMs: 900 },
   ]));
   m.jobRuns.mockResolvedValue(new Map());
+  m.convexRuns.mockResolvedValue([]);
   m.failures.mockResolvedValue([]);
   m.priceRefreshDays.mockResolvedValue([]);
   m.outcomeStats.mockResolvedValue([]);

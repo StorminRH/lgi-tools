@@ -5,10 +5,14 @@ import {
   LOCATION_CADENCE_FLOOR_MS,
   minCacheWindow,
 } from '@/lib/sync-engine';
+import { classifyFailure, type FailureDetail } from '@/lib/failure-reason';
+import { reportFailure } from '@/lib/failure-report';
+import { EsiBudgetExhaustedError } from '@/platform/esi';
 import type { Doc } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import { clearAccessLeases, leaseWriteValidator, writeAccessLeases } from './characterLocationAccess';
 import { characterSyncResultFields } from './lib/characterSync';
+import { failureDetailFields, sendFailure } from './lib/failures';
 import { uniqueByUserCharacter } from './lib/indexedQuery';
 import { dropUnsyncedCharacterCaches } from './lib/locationCaches';
 import { applyCoverageSet, clearCoverageForUser } from './lib/locationCoverage';
@@ -46,7 +50,8 @@ export const syncOutcomeValidator = v.union(
     rlGroup: v.union(v.string(), v.null()),
     rlRemaining: v.union(v.number(), v.null()),
   }),
-  v.object({ kind: v.literal('failed'), error: v.string() }),
+  // `failure` is missing only from runs started before it existed.
+  v.object({ kind: v.literal('failed'), error: v.string(), failure: v.optional(v.object(failureDetailFields)) }),
 );
 
 type SyncOutcome = Infer<typeof syncOutcomeValidator>;
@@ -79,7 +84,8 @@ export const finishSync = internalMutation({
     const stamp = {
       ...(args.outcome.kind === 'success'
         ? await applySuccess(ctx, args.userId, args.outcome, state, now)
-        : recordFailure(args.outcome.error)),
+        : { minExpiresAt: null }),
+      failing: await reportRunFailure(ctx, args.outcome, state.failing === true),
       lastRunAt: now,
     };
     const next = { ...state, ...stamp };
@@ -113,17 +119,6 @@ async function applySuccess(
   );
   await applyCoverageSet(ctx, userId, outcome.trackedCharacterIds, coveredCharacterIds);
   await dropUnsyncedCharacterCaches(ctx, userId, state.syncedCharacterIds, outcome.trackedCharacterIds);
-  if (outcome.runError !== null) {
-    console.warn(
-      JSON.stringify({
-        scope: 'location:sync',
-        outcome: 'partial',
-        error: outcome.runError.slice(0, 500),
-        rlGroup: outcome.rlGroup,
-        rlRemaining: outcome.rlRemaining,
-      }),
-    );
-  }
   return {
     minExpiresAt: minCacheWindow(windows),
     syncedCharacterIds: outcome.trackedCharacterIds,
@@ -132,11 +127,30 @@ async function applySuccess(
   };
 }
 
-function recordFailure(error: string): Partial<LocationSyncState> {
-  console.error(
-    JSON.stringify({ scope: 'location:sync', outcome: 'failed', error: error.slice(0, 500) }),
-  );
-  return { minExpiresAt: null };
+const UNDESCRIBED: FailureDetail = {
+  service: null, errorClass: 'Error', reason: 'The location run failed', retryable: true,
+};
+
+/** What stopped a run, whole or part way, or null when it read everything. A run only stops part way when ESI refuses it. */
+function runFailure(outcome: SyncOutcome): { error: string; detail: FailureDetail } | null {
+  if (outcome.kind === 'failed') return { error: outcome.error, detail: outcome.failure ?? UNDESCRIBED };
+  if (outcome.runError === null) return null;
+  return { error: outcome.runError, detail: classifyFailure(new EsiBudgetExhaustedError(0)) };
+}
+
+/**
+ * Reports the first failure of a streak and returns whether this run failed.
+ * A run repeats every few seconds for each watching user, so reporting every
+ * one would add a request to the app for each during an outage.
+ */
+async function reportRunFailure(ctx: MutationCtx, outcome: SyncOutcome, alreadyFailing: boolean): Promise<boolean> {
+  const failure = runFailure(outcome);
+  if (failure === null) return false;
+  if (!alreadyFailing) {
+    await reportFailure('location-sync', 'run', failure.error.slice(0, 500));
+    await sendFailure(ctx, { scope: 'location-sync', step: 'run', attempts: null, ...failure.detail });
+  }
+  return true;
 }
 
 /**

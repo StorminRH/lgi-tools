@@ -10,6 +10,7 @@ import {
   type HeldOnlineState,
 } from '@/data/location-tracking/online-probe';
 import { errorMessage } from '@/lib/failure';
+import { classifyFailure } from '@/lib/failure-reason';
 import { isBudgetRefusal } from '@/platform/esi';
 import { readEsiAuthed, type RlSnapshot } from '@/platform/esi/authed-read';
 import { characterLocationPath, characterOnlinePath, characterShipPath } from '@/platform/esi/paths';
@@ -76,7 +77,7 @@ export const syncUser = internalAction({
     try {
       outcome = await runLocationSync(ctx, userId, leases);
     } catch (error) {
-      outcome = { kind: 'failed', error: errorMessage(error) };
+      outcome = { kind: 'failed', error: errorMessage(error), failure: classifyFailure(error) };
     }
     await ctx.runMutation(internal.characterLocationApply.finishSync, {
       userId,

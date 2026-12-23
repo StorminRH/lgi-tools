@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
 import { readEnv } from '@/lib/env';
+import { MissingConfigError } from '@/lib/failure-reason';
 import { eveTokenEndpoint } from '@/platform/auth/api-contract';
 import { serviceFetch } from '@/platform/auth/service-client';
 import { readAppOrigin } from './deploymentEnv';
@@ -19,7 +20,7 @@ export function requireSyncEnv(): SyncEnv {
   const siteUrl = readAppOrigin();
   const secret = readEnv('CONVEX_SERVICE_SECRET');
   if (siteUrl === undefined || secret === undefined) {
-    throw new Error('SITE_URL and CONVEX_SERVICE_SECRET must be set on this Convex deployment');
+    throw new MissingConfigError('SITE_URL and CONVEX_SERVICE_SECRET must be set on this Convex deployment');
   }
   return { siteUrl, secret };
 }

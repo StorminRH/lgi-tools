@@ -11,6 +11,7 @@ function signals(overrides: Partial<AdminSignals> = {}): AdminSignals {
   return {
     now: NOW,
     crons: healthyCrons(NOW),
+    convexJobs: [],
     budget: { effectiveRemaining: 87, selfCount: 2, echo: 90, source: 'shared' },
     fallback: { esi: 100, fallback: 0, perDay: [] },
     budgetExhaustions: 0,

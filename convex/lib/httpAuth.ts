@@ -2,6 +2,8 @@ import type { z } from 'zod';
 import type { PublicHttpAction } from 'convex/server';
 import { bearerMatches } from '@/lib/bearer';
 import { readEnv } from '@/lib/env';
+import { MissingConfigError } from '@/lib/failure-reason';
+import { reportFailure } from '@/lib/failure-report';
 import { httpAction, type ActionCtx } from '../_generated/server';
 
 async function readJsonBody(req: Request): Promise<unknown | null> {
@@ -18,7 +20,7 @@ export function authorizedAction(
   return httpAction(async (ctx, req) => {
     const secret = readEnv('CONVEX_SERVICE_SECRET');
     if (secret === undefined) {
-      console.error('[httpAuth] CONVEX_SERVICE_SECRET is not set on this Convex deployment');
+      await reportFailure('http-auth', 'configuration', new MissingConfigError('CONVEX_SERVICE_SECRET is not set'));
       return new Response('Service authentication is not configured', { status: 500 });
     }
     if (!(await bearerMatches(req.headers.get('authorization'), secret))) {

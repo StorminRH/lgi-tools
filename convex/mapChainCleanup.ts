@@ -3,7 +3,7 @@ import { MAP_CHAIN_UNDO_WINDOW_MS } from '@/data/maps/chain-contract';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
-import { errorCode } from './lib/errorCode';
+import { reportMapFailure } from './lib/failures';
 import {
   deleteIndexedBatch,
   queryMapSignatureActivity,
@@ -128,13 +128,9 @@ async function settleExpiredConnection(
       return 'branch_removed';
     }
   } catch (error) {
-    console.error(JSON.stringify({
-      scope: 'map:chain-purge',
-      outcome: 'settle-failed',
-      mapId: connection.mapId,
-      connectionId: connection._id,
-      error: errorCode(error),
-    }));
+    await reportMapFailure(ctx, 'convex:map-chain-purge', 'settle connection', error, {
+      subject: `connection ${connection._id} on map ${connection.mapId}`,
+    });
     await setRemovedPurgeAfter(ctx, connection, now + MAP_CHAIN_UNDO_WINDOW_MS);
     return 'retry';
   }
@@ -249,7 +245,7 @@ export const purgeExpiredChainTombstones = internalMutation({
   handler: async (ctx) => {
     const result = await purgeExpiredChainTombstonesAt(ctx, Date.now());
     if (result.hasMore && madeProgress(result)) {
-      await ctx.scheduler.runAfter(0, internal.mapChainCleanup.purgeExpiredChainTombstones, {});
+      await ctx.scheduler.runAfter(0, internal.cronRuns.run, { job: 'convex:map-chain-purge' });
     }
     return result;
   },
