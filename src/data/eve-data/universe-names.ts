@@ -20,10 +20,13 @@ export type UniverseNameRow = {
 export async function postUniverseNames(
   ids: readonly number[],
   opts?: EsiFetchOptions,
+  signal?: AbortSignal,
 ): Promise<
   { readonly ok: true; readonly data: UniverseNameRow[] } | { readonly ok: false; readonly status: number }
 > {
-  const res = await esiPassThrough('/universe/names/', undefined, esiJsonPostInit(ids), opts);
+  const init = esiJsonPostInit(ids);
+  if (signal) init.signal = signal;
+  const res = await esiPassThrough('/universe/names/', undefined, init, opts);
   if (!res.ok) return { ok: false, status: res.status };
   const data: unknown = await res.json();
   if (!Array.isArray(data)) throw new Error('ESI /universe/names/ response was malformed');

@@ -8,7 +8,7 @@ import { persistHistory } from './ingest';
 import { historyKey, MARKET_HISTORY_TAG } from './keys';
 import { getStoredHistory } from './queries';
 import { fetchHistoryFromSource } from './source';
-import type { MarketHistoryInputs, RawHistory } from './types';
+import type { HistoryDailyRow, MarketHistoryInputs, RawHistory } from './types';
 
 export interface HistoryDegradation {
   fetched: number;
@@ -26,7 +26,7 @@ export interface LiveHistoryMetrics {
 const SCOPE = 'market-history/refresh-on-view';
 
 export interface LiveHistoryResult {
-  inputs: Map<number, MarketHistoryInputs>;
+  inputs: Map<number, MarketHistoryInputs & { expiresAt: number | null }>;
   degraded: HistoryDegradation;
   metrics: LiveHistoryMetrics;
 }
@@ -61,26 +61,42 @@ export async function getLiveHistory(
   degraded.budgetExhausted = budgetExhausted;
   degraded.fetched = results.length;
 
-  const freshByType = new Map(results.map((r) => [r.typeId, r.rows]));
-  const staleSet = new Set(staleIds);
-  const inputs = new Map<number, MarketHistoryInputs>();
-  for (const id of ids) {
-    const rows = freshByType.get(id) ?? stored.get(id) ?? [];
-    if (rows.length > 0) {
-      inputs.set(id, computeHistoryInputs(id, rows));
-      if (freshByType.has(id)) metrics.freshEsi++;
-      else if (staleSet.has(id)) metrics.staleStored++;
-      else metrics.warmStored++;
-    } else {
-      metrics.missing++;
-    }
-  }
+  const inputs = historyInputs(ids, expiries, stored, results, metrics, now);
 
   if (results.length > 0) {
     after(() => runWriteBehind(SCOPE, results.length, () => persistEach(results), onWriteBehind));
   }
 
   return { inputs, degraded, metrics };
+}
+
+function historyInputs(
+  ids: number[],
+  expiries: (number | null)[],
+  stored: Map<number, HistoryDailyRow[]>,
+  results: RawHistory[],
+  metrics: LiveHistoryMetrics,
+  now: number,
+): LiveHistoryResult['inputs'] {
+  const freshByType = new Map(results.map((r) => [r.typeId, r]));
+  const inputs: LiveHistoryResult['inputs'] = new Map();
+  for (const [i, id] of ids.entries()) {
+    const fresh = freshByType.get(id);
+    const rows = fresh?.rows ?? stored.get(id);
+    if (!rows?.length) {
+      metrics.missing++;
+      continue;
+    }
+    const expiry = expiries[i] ?? null;
+    const stale = isExpired(expiry, now);
+    // An expired seed can still be displayed, but cannot suppress a retry.
+    const expiresAt = fresh ? fresh.meta.expiresAt : stale ? null : expiry;
+    inputs.set(id, { ...computeHistoryInputs(id, rows), expiresAt });
+    if (fresh) metrics.freshEsi++;
+    else if (stale) metrics.staleStored++;
+    else metrics.warmStored++;
+  }
+  return inputs;
 }
 
 /**

@@ -42,6 +42,7 @@ export const POST = marketRefreshRoute(
       );
     }
     return apiResponse(refreshHistoryEndpoint, 200, {
+      serverNow: Date.now(),
       inputs: typeIds
         .map((typeId) => inputs.get(typeId))
         .filter((row): row is NonNullable<typeof row> => row !== undefined),

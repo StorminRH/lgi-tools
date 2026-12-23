@@ -1,7 +1,7 @@
 import { ESI_COMPATIBILITY_DATE } from '@/config/esi';
 import { OUTBOUND_USER_AGENT } from '@/config/user-agent';
 import { addDependencyTiming } from '@/lib/dependency-timing';
-import { deferWork } from '@/lib/deferred-work';
+import { currentWorkScope, deferWork } from '@/lib/deferred-work';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 import {
   EsiBudgetExhaustedError,
@@ -11,6 +11,7 @@ import {
 } from './errors';
 import { intHeader } from './headers';
 import {
+  GROUP_ECHO_TTL_SECONDS,
   GROUP_FLOOR_SHARE,
   GROUP_FLOOR_SHARE_INTERACTIVE,
   HISTORY_CALLS_PER_MINUTE,
@@ -71,6 +72,10 @@ interface LocalPath {
 
 /** Per normalized path: when the shared state was last read, what it said, and in what order. */
 const localBlocks = new Map<string, LocalPath>();
+// A slow or failed Redis write must not let a stale preflight lift a
+// restriction that CCP just reported. Keep the same window as Redis.
+const groupByPath = new Map<string, string>();
+const lowGroups = new Map<string, { budget: GroupBudget; until: number }>();
 /** ESI's newest count of errors left, which already includes every error up to that answer. */
 let latestRemain: { value: number; seq: number } | null = null;
 
@@ -95,11 +100,13 @@ export function __resetEsiGateForTests(): void {
   trickleCount = 0;
   localBudget = null;
   localBlocks.clear();
+  groupByPath.clear();
+  lowGroups.clear();
   wave.clear();
   localSeq = 0;
   latestRemain = null;
   localPause = { until: null, seq: 0 };
-  pendingReports = null;
+  pendingReports = new WeakMap();
   scoreboardOverride = null;
   __resetScoreboardForTests();
 }
@@ -163,11 +170,13 @@ async function fetchOrReportNoResponse(
   }
 }
 
-async function safeReport(sb: EsiScoreboard, report: EsiReport): Promise<void> {
+async function safeReport(sb: EsiScoreboard, report: EsiReport, scope: 'global' | 'group'): Promise<void> {
   try {
     await sb.report(report);
   } catch (err) {
-    redisDownUntil = Date.now() + REDIS_RETRY_AFTER_MS;
+    // A successful answer's group balance is already enforced locally.
+    // A failed write of that balance alone must not close unrelated routes.
+    if (scope === 'global') redisDownUntil = Date.now() + REDIS_RETRY_AFTER_MS;
     console.warn('[esi] scoreboard report failed', err);
   }
 }
@@ -196,12 +205,9 @@ interface PendingReports {
   readonly reports: EsiReport[];
 }
 
-let pendingReports: PendingReports | null = null;
-
-function openBatch(sb: EsiScoreboard, now: number): PendingReports | null {
-  const batch = pendingReports;
-  return batch !== null && batch.sb === sb && now - batch.openedAt < REPORT_BATCH_WINDOW_MS ? batch : null;
-}
+// Concurrent route invocations must not depend on each other's after().
+// Hosts without a request scope keep their existing scoreboard-local batches.
+let pendingReports = new WeakMap<object, PendingReports>();
 
 /**
  * Writes a batch as one pipeline. It runs after the response, so a failure
@@ -209,8 +215,8 @@ function openBatch(sb: EsiScoreboard, now: number): PendingReports | null {
  * pre-dispatch read or an error report written before its call returns says
  * the scoreboard is down for every call on this instance.
  */
-async function flushReports(batch: PendingReports): Promise<void> {
-  if (pendingReports === batch) pendingReports = null;
+async function flushReports(owner: object, batch: PendingReports): Promise<void> {
+  if (pendingReports.get(owner) === batch) pendingReports.delete(owner);
   try {
     await writeReports(batch.sb, batch.reports);
   } catch (err) {
@@ -234,14 +240,15 @@ async function writeReports(sb: EsiScoreboard, reports: readonly EsiReport[]): P
  */
 async function deferReport(sb: EsiScoreboard, report: EsiReport): Promise<void> {
   const now = Date.now();
-  const open = openBatch(sb, now);
-  if (open !== null) {
+  const owner = currentWorkScope() ?? sb;
+  const open = pendingReports.get(owner);
+  if (open?.sb === sb && now - open.openedAt < REPORT_BATCH_WINDOW_MS) {
     open.reports.push(report);
     return;
   }
   const batch: PendingReports = { sb, openedAt: now, reports: [report] };
-  pendingReports = batch;
-  await deferWork(() => flushReports(batch));
+  pendingReports.set(owner, batch);
+  await deferWork(() => flushReports(owner, batch));
 }
 
 /**
@@ -251,10 +258,12 @@ async function deferReport(sb: EsiScoreboard, report: EsiReport): Promise<void> 
  */
 async function reportAnswer(sb: EsiScoreboard, report: EsiReport): Promise<void> {
   const lowEcho = report.errorLimitRemain !== null && report.errorLimitRemain < DEFERRED_ECHO_MIN_REMAIN;
-  if (report.status >= 400 || lowEcho) {
-    await safeReport(sb, report);
-    return;
-  }
+  // Even a successful 304 can put a group at its background cutoff.
+  // Other workers need that balance before this request finishes.
+  const lowGroup = report.rlRemaining !== null && report.rlLimit !== null
+    && report.rlRemaining <= report.rlLimit * GROUP_FLOOR_SHARE;
+  if (report.status >= 400 || lowEcho) return safeReport(sb, report, 'global');
+  if (lowGroup) return safeReport(sb, report, 'group');
   await deferReport(sb, report);
 }
 
@@ -320,7 +329,10 @@ function rememberPath(url: string, pre: PreDispatchState, readSeq: number, now: 
     blockedUntil: pre.blockedRetryAfter === null ? null : now + pre.blockedRetryAfter * 1000,
     seq: readSeq,
   };
-  if (pre.groupBudget !== undefined) entry.groupBudget = pre.groupBudget;
+  if (pre.groupBudget !== undefined) {
+    entry.groupBudget = pre.groupBudget;
+    groupByPath.set(path, pre.groupBudget.group);
+  }
   localBlocks.set(path, entry);
   return pathState(entry, now);
 }
@@ -341,7 +353,17 @@ function noteLocalPath(path: string, res: Response): void {
   const group = res.headers.get('X-Ratelimit-Group');
   const remaining = intHeader(res.headers, 'X-Ratelimit-Remaining');
   const limit = intHeader(res.headers, 'X-Ratelimit-Limit');
-  if (group !== null && remaining !== null && limit !== null) entry.groupBudget = { group, remaining, limit };
+  if (group === null || remaining === null || limit === null) return;
+  entry.groupBudget = { group, remaining, limit };
+  groupByPath.set(path, group);
+  rememberLowGroup(entry.groupBudget, Date.now());
+}
+
+function rememberLowGroup(budget: GroupBudget, now: number): void {
+  if (budget.remaining >= budget.limit * GROUP_FLOOR_SHARE) return;
+  const held = lowGroups.get(budget.group);
+  if (held && held.until > now && held.budget.remaining <= budget.remaining) return;
+  lowGroups.set(budget.group, { budget, until: now + GROUP_ECHO_TTL_SECONDS * 1000 });
 }
 
 /**
@@ -480,9 +502,13 @@ function enforcePause(pre: PreDispatchState, resource: string, interactive: bool
  * instance's low bucket slows every other.
  */
 function enforceGroupBudget(pre: PreDispatchState, resource: string, interactive: boolean): void {
-  if (pre.groupBudget === undefined) return;
-  const floor = pre.groupBudget.limit * (interactive ? GROUP_FLOOR_SHARE_INTERACTIVE : GROUP_FLOOR_SHARE);
-  if (pre.groupBudget.remaining < floor) {
+  const group = pre.groupBudget?.group ?? groupByPath.get(resource);
+  const held = group === undefined ? undefined : lowGroups.get(group);
+  const share = interactive ? GROUP_FLOOR_SHARE_INTERACTIVE : GROUP_FLOOR_SHARE;
+  if (held && held.until > Date.now() && held.budget.remaining < held.budget.limit * share) {
+    throwBudgetExhausted(held.budget.remaining, 'group_budget', null, resource);
+  }
+  if (pre.groupBudget && pre.groupBudget.remaining < pre.groupBudget.limit * share) {
     throwBudgetExhausted(pre.groupBudget.remaining, 'group_budget', null, resource);
   }
 }
@@ -580,6 +606,9 @@ export async function dispatch(
   init: RequestInit | undefined,
   liveSb: EsiScoreboard | null,
 ): Promise<Response> {
+  // A deadline can pass while we wait for the scoreboard. A cancelled
+  // request that never left is neither an ESI attempt nor an outage.
+  if (init?.signal?.aborted) throw init.signal.reason;
   const res = await fetchOrReportNoResponse(url, { ...init, headers: buildHeaders(init) }, liveSb);
   noteLocalAnswer(url, res);
   if (liveSb !== null) {

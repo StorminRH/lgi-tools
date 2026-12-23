@@ -5,6 +5,7 @@ import {
   type CapabilityId,
   type CapabilityResult,
 } from '@/data/telemetry/capability';
+import { deferAfterResponse } from '@/lib/after-response';
 import { withCorrelationScope } from '@/transport/correlation';
 
 export function capabilityRoute<TRequest extends Request>(
@@ -43,5 +44,5 @@ export function runCapabilityRoute(
       record(capabilityResultForError(error));
       throw error;
     }
-  });
+  }, deferAfterResponse);
 }

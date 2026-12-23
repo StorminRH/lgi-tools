@@ -49,7 +49,7 @@ interface Asking {
 
 /** One batch. Returns its halves, to be asked instead, when ESI refused it over an id it does not know. */
 async function askBatch(ids: readonly number[], asking: Asking, budget: AbortSignal): Promise<number[][]> {
-  const posted = await withinBudget(postUniverseNames(ids), budget);
+  const posted = await withinBudget(postUniverseNames(ids, undefined, budget), budget);
   if (posted.ok) {
     const requested = new Set(ids);
     for (const row of posted.data) {
