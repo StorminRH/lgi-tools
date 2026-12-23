@@ -5,10 +5,17 @@ import { setWorkDeferrer } from '@/lib/deferred-work';
 import { setFailureSink } from '@/lib/failure-report';
 import { configureNeonColdStartMetricSink } from '@/lib/neon-cold-start-retry';
 
+/**
+ * The retried read waits only briefly for this write. The request also holds
+ * the same write, so a slow one can finish after the response. Outside a
+ * request the read's own wait is all there is.
+ */
 export function registerNeonColdStartTelemetry(): void {
-  configureNeonColdStartMetricSink((metadata) =>
-    recordCostMetric('neon_cold_start_retry', { ...metadata }),
-  );
+  configureNeonColdStartMetricSink((metadata) => {
+    const write = recordCostMetric('neon_cold_start_retry', { ...metadata });
+    deferAfterResponse(() => write);
+    return write;
+  });
 }
 
 /** Lets lower layers move bookkeeping past the response; outside a request scope the caller awaits it instead. */
