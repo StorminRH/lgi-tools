@@ -28,10 +28,9 @@ async function emitMetric(metric: NeonColdStartMetric): Promise<void> {
   const sink = slot.__lgiNeonRetrySink;
   if (!sink) return;
   const write = bestEffort('neon-cold-start-retry', 'telemetry write', null, async () => sink(metric));
-  const waited = Promise.withResolvers<void>();
-  const timer = setTimeout(waited.resolve, METRIC_WAIT_MS);
-  await Promise.race([write, waited.promise]);
-  clearTimeout(timer);
+  const answered = new AbortController();
+  await Promise.race([write, sleep(METRIC_WAIT_MS, answered.signal)]);
+  answered.abort();
 }
 
 function isRetryable(error: unknown, retryTimeouts: boolean): boolean {
