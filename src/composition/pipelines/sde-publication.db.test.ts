@@ -10,6 +10,7 @@ import {
 } from '@/data/eve-data/constants';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
 import { AtlasPreparationError, ensurePlannerAssets, ensureSdeAssets, prepareCandidate, restoreCandidate } from './sde-publication';
+import { isLockTimeout } from '@/data/eve-data/sde-failure';
 import { recordSdeState } from '@/data/eve-data/sde-state';
 import { SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
 import { validateSde } from '@/data/eve-data/sde-validation';
@@ -143,6 +144,18 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
     const failure = await ensureSdeAssets(db).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(AtlasPreparationError);
     expect(failure).toMatchObject({ message: 'Atlas preparation failed', cause: geography });
+    // Another run's long write is not a preparation failure, so the build goes on.
+    vi.mocked(ensureUniverseAssets).mockImplementationOnce(async tx => {
+      await tx.execute(sql`SET LOCAL lock_timeout = '50ms'`);
+      await harness.withIsolatedSession(async client => {
+        await client`SELECT pg_advisory_lock(918273799)`;
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(918273799)`);
+      });
+      return true;
+    });
+    const waited = await ensureSdeAssets(db).catch((error: unknown) => error);
+    expect(isLockTimeout(waited)).toBe(true);
+    expect(waited).not.toBeInstanceOf(AtlasPreparationError);
     vi.mocked(ensureUniverseAssets).mockResolvedValue(false);
     await expect(ensureSdeAssets(db)).resolves.toEqual({ universe: false, planner: false });
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');

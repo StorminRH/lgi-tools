@@ -166,9 +166,14 @@ async function evaluateRelease(db: PostgresJsDb, manifest: SdeManifest, options:
   }
 }
 
-/** Never fetch CCP during rollback. */
-export async function rollbackSde(db: PostgresJsDb, plannerDeadline?: number) {
+/** Never fetch CCP during rollback. `confirmed` is the generation an operator
+ * agreed to replace. Another writer can get in before this takes the lock. */
+export async function rollbackSde(
+  db: PostgresJsDb,
+  { plannerDeadline, confirmed }: { plannerDeadline?: number; confirmed?: string } = {},
+) {
   const restored = await withSdeWrite(db, async tx => {
+    if (confirmed !== undefined && (await getSdeMetaValue(tx, SDE_GENERATION) ?? '0') !== confirmed) throw new SdeSuperseded();
     const phaseMs = await restoreCandidate(tx);
     const seed = await seedTrackedTypes(tx);
     const { build, installed, blocked } = await readSdeState(tx);

@@ -76,6 +76,6 @@ it('blocks only typed contract errors and keeps remote fields out of the reason'
 
 it('names an import another writer overtook and leaves it for the next window', () => {
   expect(classifySdeFailure(new SdeSuperseded())).toEqual({
-    retryable: true, reason: 'Another update changed the installed SDE during the import',
+    retryable: true, reason: 'Another update changed the installed SDE first',
   });
 });

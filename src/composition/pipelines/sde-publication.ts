@@ -8,7 +8,7 @@ import {
 } from '@/data/eve-data/sde-publication';
 import { bumpSdeGeneration, hasSdeData, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
 import { applyStationNames, askPlannedNames, planStationNames } from '@/data/eve-data/station-names';
-import { SdeSuperseded } from '@/data/eve-data/sde-failure';
+import { isLockTimeout, SdeSuperseded } from '@/data/eve-data/sde-failure';
 import { validateSde } from '@/data/eve-data/sde-validation';
 import { prepareBlueprints } from '@/features/industry-planner/prepared-blueprints';
 import { lockSdeWrites, withSdeWrite } from '@/db/sde-session';
@@ -168,13 +168,15 @@ export async function ensureStationNames(db: PostgresJsDb): Promise<boolean> {
 }
 
 /** Scheduled runs never rebuild Atlas payloads for an installed release, so a
- * deployment that cannot prepare them must not go live. */
+ * deployment that cannot prepare them must not go live. Meeting a longer write
+ * by another run is not such a failure. */
 export class AtlasPreparationError extends Error {}
 
 /** Keep the active release, its timestamp and the retained rollback copy intact
  * when only a projection changes. */
 export async function ensureSdeAssets(db: PostgresJsDb) {
   const universe = await refreshAssets(db, ensureUniverseAssets).catch((error: unknown) => {
+    if (isLockTimeout(error)) throw error;
     // As above, keep the payloads in Drizzle's message out of the build log.
     const cause = error instanceof Error ? error.cause ?? error : error;
     throw new AtlasPreparationError('Atlas preparation failed', { cause });

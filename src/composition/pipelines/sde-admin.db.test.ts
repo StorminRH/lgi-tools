@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSdeOperations, readSdeAttempt, saveSdeAttempt } from '@/data/eve-data/sde-operations';
 import { PLANNER_FORMAT } from '@/data/eve-data/planner-assets';
 import { sdeUniverseAssets } from '@/data/eve-data/schema';
+import { SdeSuperseded } from '@/data/eve-data/sde-failure';
 import { recordSdeState } from '@/data/eve-data/sde-state';
 import { configureSdePublication, withSdeWrite } from '@/db/sde-session';
 import type { PostgresJsDb } from '@/lib/db-types';
@@ -144,6 +145,14 @@ describe.skipIf(!harness.reachable)('SDE operator controls', () => {
     expect(await getSdeOperations()).toMatchObject({
       stage: fails ? 'cache' : 'complete', cachePending: true, trigger: 'rollback', held: true,
     });
+  });
+
+  it('asks for a new confirmation when another writer gets in before the restore', async () => {
+    mocks.rollbackSde.mockRejectedValueOnce(new SdeSuperseded());
+    expect(await runAdminSde(rollback)).toBe('stale');
+    expect(mocks.rollbackSde.mock.calls[0]?.[1]).toMatchObject({ confirmed: '8' });
+    expect(await readSdeAttempt(harness.db)).toMatchObject({ result: 'blocked', trigger: 'rollback' });
+    expect(mocks.drainSdeInvalidation).not.toHaveBeenCalled();
   });
 
   it('never automatically retries an unsuccessful rollback or loses the release check before it', async () => {

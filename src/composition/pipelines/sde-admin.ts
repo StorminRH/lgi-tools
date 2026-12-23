@@ -1,7 +1,7 @@
 import type { SdeAdminCommand } from '@/data/eve-data/api-contract';
 import { SDE_PLANNER_CUTOFF_SECONDS } from '@/config/sde';
 import { SDE_GENERATION, SDE_PREVIOUS_RELEASE } from '@/data/eve-data/constants';
-import { classifySdeFailure } from '@/data/eve-data/sde-failure';
+import { classifySdeFailure, SdeSuperseded } from '@/data/eve-data/sde-failure';
 import { isRunning, readSdeAttempt, recoveryPlan, releaseCheck, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
 import { directDatabase } from '@/db/direct-database';
@@ -38,10 +38,10 @@ async function restore(db: PostgresJsDb, command: Rollback) {
   const attempt = await claimRollback(db, command);
   if (typeof attempt === 'string') return attempt;
   try {
-    await rollbackSde(db, plannerDeadline);
+    await rollbackSde(db, { plannerDeadline, confirmed: command.generation });
   } catch (error) {
     await saveSdeAttempt(db, { ...attempt, result: 'blocked', reason: classifySdeFailure(error).reason });
-    return 'failed' as const;
+    return error instanceof SdeSuperseded ? 'stale' as const : 'failed' as const;
   }
   const restored: SdeAttempt = {
     ...attempt, stage: 'complete', result: 'complete', releaseStatus: 'held',

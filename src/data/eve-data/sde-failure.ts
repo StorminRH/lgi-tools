@@ -37,7 +37,12 @@ export class InvalidSdeCandidate extends Error {
 
 /** Another writer changed the installation after this one read it. */
 export class SdeSuperseded extends Error {
-  constructor() { super('The SDE installation changed during the import'); }
+  constructor() { super('The SDE installation changed before this write'); }
+}
+
+/** The write gave up waiting for another one, so it says nothing about the data. */
+export function isLockTimeout(error: unknown): boolean {
+  return errorChainSome(error, node => asRecord(node)?.code === '55P03');
 }
 
 /** Only safe summaries reach persisted state. Driver messages can include SQL,
@@ -58,7 +63,7 @@ export function classifySdeFailure(error: unknown): { retryable: boolean; reason
     return { retryable: true, reason: 'CCP SDE release expired during download' };
   }
   if (errorChainSome(error, node => node instanceof SdeSuperseded)) {
-    return { retryable: true, reason: 'Another update changed the installed SDE during the import' };
+    return { retryable: true, reason: 'Another update changed the installed SDE first' };
   }
   if (errorChainSome(error, incompleteTransfer)) {
     return { retryable: true, reason: 'SDE transfer was interrupted or incomplete' };

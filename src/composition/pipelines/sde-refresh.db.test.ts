@@ -414,6 +414,17 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect((await refresh()).status).toBe('up-to-date');
   });
 
+  it('restores nothing when the installation is no longer the one that was confirmed', async () => {
+    const db = harness.db as PostgresJsDb;
+    await seedInstalled();
+    const confirmed = (await meta(SDE_GENERATION))?.value;
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    await refresh();
+    await expect(rollbackSde(db, { confirmed })).rejects.toBeInstanceOf(SdeSuperseded);
+    expect(await readSdeState(db)).toMatchObject({ installed: changed.release, status: 'current' });
+    expect((await rollbackSde(db, { confirmed: (await meta(SDE_GENERATION))?.value })).installed).toBe(initial.release);
+  });
+
   it('repairs an incomplete installation even when the available fingerprint is held', async () => {
     await seedInstalled();
     mocks.getSdeManifest.mockResolvedValue(changed);
