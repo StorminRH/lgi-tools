@@ -189,7 +189,7 @@ export const ESI_DATASET_ENTRIES = [
     shape: 'global-cron',
     refreshOwner: { kind: 'cron', route: null },
     ...esi([
-      { ...get('/status/', 'global', 30), keepBody: true },
+      { ...get('/status/', 'global', 30), keepBody: true, conditional: false },
     ]),
     waiver: {
       rule: 'global-cron-names-route',
@@ -197,7 +197,7 @@ export const ESI_DATASET_ENTRIES = [
         'Tranquility status is read on view and kept whole in its esi_responses row until CCP\'s Expires; no cron owns it.',
     },
     notes:
-      'The server status document is small, so the response store keeps the body in the row itself and no mirror table exists.',
+      'The server status document is small, so the response store keeps the body in the row itself and no mirror table exists. It is always asked for whole: checks can overlap, and a 304 would renew whatever body an earlier one had stored since.',
     mirrorTables: [],
   },
   {

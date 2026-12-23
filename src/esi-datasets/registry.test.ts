@@ -448,7 +448,7 @@ describe('ESI route declarations', () => {
     const unconditional = esiEntries.flatMap((entry) =>
       entry.routes.filter((route) => route.conditional === false).map((route) => route.route),
     );
-    expect(unconditional).toEqual(['/characters/{character_id}/wallet/journal/']);
+    expect(unconditional.sort()).toEqual(['/characters/{character_id}/wallet/journal/', '/status/']);
   });
 
   it('carries CCP\'s published cache time on every stored route', () => {

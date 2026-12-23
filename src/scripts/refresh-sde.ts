@@ -39,7 +39,7 @@ async function confirmExpiry(db: PostgresJsDb, expected: SdeGenerations): Promis
   for (let attempt = 0; attempt < 10; attempt++) {
     if (attempt) await sleep(200);
     const state = await readSdeGenerations(db);
-    if (state.generation !== expected.generation || state.displayed !== expected.displayed) return false;
+    if (state.generation !== expected.generation || state.statusRevision !== expected.statusRevision) return false;
     if (pendingSdeExpiry(state) === null) return true;
   }
   return false;

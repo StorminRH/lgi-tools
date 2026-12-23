@@ -224,7 +224,7 @@ describe.skipIf(!harness.reachable)('an unscheduled ESI outage', () => {
     };
   }
 
-  it('ignores a maintenance 503 that lands after a newer success, and stays online through the next 304', async () => {
+  it('ignores a maintenance 503 that lands after a newer success, and stays online through the next check', async () => {
     const release = await overtaken(maintenance);
     fetchMock.mockImplementation(async () => online());
     await tabs(1);
@@ -234,7 +234,6 @@ describe.skipIf(!harness.reachable)('an unscheduled ESI outage', () => {
     expect(await esiPausedFor()).toBeNull();
 
     wait(120);
-    fetchMock.mockImplementation(async () => new Response(null, { status: 304 }));
     await tabs(1);
     expect(calls('/status')).toBe(3);
     expect((await storedRow(STATUS_KEY))?.body).toMatchObject({ status: { state: 'online' } });
@@ -254,6 +253,26 @@ describe.skipIf(!harness.reachable)('an unscheduled ESI outage', () => {
     fetchMock.mockImplementation(async () => online());
     await tabs(1);
     expect((await storedRow(STATUS_KEY))?.body).toMatchObject({ status: { state: 'online' } });
+    expect(await esiPausedFor()).toBeNull();
+  });
+
+  it('asks for the whole status, so a check that outlasts a maintenance 503 stores its own answer and ends the pause', async () => {
+    fetchMock.mockImplementationOnce(async () => online());
+    await tabs(1);
+    wait(35);
+
+    const releaseFirst = await overtaken(maintenance);
+    const releaseSecond = await overtaken(online);
+    const [, init] = fetchMock.mock.lastCall as unknown as [string, RequestInit];
+    expect(new Headers(init.headers).has('If-None-Match')).toBe(false);
+
+    await releaseFirst();
+    expect((await storedRow(STATUS_KEY))?.body).toMatchObject({ status: { state: 'offline' } });
+    expect(await esiPausedFor()).not.toBeNull();
+
+    await releaseSecond();
+    expect(calls('/status')).toBe(3);
+    expect(await storedRow(STATUS_KEY)).toMatchObject({ body: { status: { state: 'online' } }, etags: ['"online"'] });
     expect(await esiPausedFor()).toBeNull();
   });
 

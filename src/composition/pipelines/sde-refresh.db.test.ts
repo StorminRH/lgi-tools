@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { SDE_GENERATION, SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION } from '@/data/eve-data/constants';
+import { SDE_GENERATION, SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_STATUS_REVISION } from '@/data/eve-data/constants';
 import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
 import { parseSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-data/http-manifest';
 import { InvalidSdeCandidate, SdeSuperseded } from '@/data/eve-data/sde-failure';
@@ -244,9 +244,11 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
   it('acknowledges an equivalent release without touching the installed build, import time or caches', async () => {
     await seedInstalled();
     const before = await meta(SDE_META_KEY_VERSION);
+    const shown = await meta(SDE_STATUS_REVISION);
     mocks.getSdeManifest.mockResolvedValue(equivalent);
     expect((await refresh()).status).toBe('acknowledged');
     expect((await refresh()).status).toBe('up-to-date');
+    expect(await meta(SDE_STATUS_REVISION)).toEqual(shown);
     expect(await meta(SDE_META_KEY_VERSION)).toEqual(before);
     expect(await readSdeState(harness.db)).toMatchObject({
       installed: initial.release, latest: equivalent.build,
@@ -538,12 +540,15 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
 
   it('clears failure status when CCP withdraws an attempted release without downloading again', async () => {
     await seedInstalled();
+    expect((await meta(SDE_STATUS_REVISION))?.value).toBe('2');
     mocks.hasSdeData.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     mocks.getSdeManifest.mockResolvedValueOnce(changed);
     await expect(refresh()).rejects.toThrow('Incomplete SDE import');
+    expect((await meta(SDE_STATUS_REVISION))?.value).toBe('3');
     vi.clearAllMocks();
 
     expect((await refresh()).status).toBe('acknowledged');
+    expect((await meta(SDE_STATUS_REVISION))?.value).toBe('4');
     expect(mocks.onPublishedChange).toHaveBeenCalledOnce();
     expect(mocks.downloadSdeJsonl).not.toHaveBeenCalled();
     expect(await readSdeState(harness.db)).toMatchObject({

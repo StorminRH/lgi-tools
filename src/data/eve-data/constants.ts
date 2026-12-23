@@ -129,8 +129,9 @@ export const SDE_PUBLISHED_RELEASE = 'sde_published_release';
 export const SDE_STATUS = 'sde_status';
 export const SDE_GENERATION = 'sde_generation';
 export const SDE_INVALIDATED_GENERATION = 'sde_invalidated_generation';
-/** The status readers were last made to read again: see readSdeGenerations. */
-export const SDE_INVALIDATED_STATUS = 'sde_invalidated_status';
+/** Counts every change between current and not current, which is all that readers show of the status. */
+export const SDE_STATUS_REVISION = 'sde_status_revision';
+export const SDE_INVALIDATED_STATUS_REVISION = 'sde_invalidated_status_revision';
 /** When every held station name was last read back from ESI. */
 export const SDE_STATION_NAMES_CHECKED = 'sde_station_names_checked';
 export const SDE_PREVIOUS_RELEASE = 'sde_previous_release';

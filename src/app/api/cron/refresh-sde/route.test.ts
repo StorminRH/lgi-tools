@@ -140,7 +140,7 @@ describe('/api/cron/refresh-sde', () => {
   });
 
   it('expires the displayed status on an up-to-date check after a manual acknowledgement', async () => {
-    readGenerations.mockResolvedValueOnce({ displayed: 'true', invalidatedStatus: 'false' });
+    readGenerations.mockResolvedValueOnce({ statusRevision: '2', invalidatedStatus: '1' });
     refreshSdeMock.mockResolvedValue({ ...CURRENT, status: 'up-to-date' });
     await run();
     expect(revalidateTagMock).toHaveBeenCalledExactlyOnceWith(SDE_VERSION_CACHE_TAG, { expire: 0 });
@@ -269,9 +269,9 @@ describe('/api/cron/refresh-sde', () => {
   });
 
   it('records the status a failed import showed, so a manual acknowledgement still expires it', async () => {
-    readGenerations.mockResolvedValue({ displayed: 'true', invalidatedStatus: 'true' });
+    readGenerations.mockResolvedValue({ statusRevision: '1', invalidatedStatus: '1' });
     refreshSdeMock.mockImplementation(async () => {
-      readGenerations.mockResolvedValue({ displayed: 'false', invalidatedStatus: 'true' });
+      readGenerations.mockResolvedValue({ statusRevision: '2', invalidatedStatus: '1' });
       throw new Error('download');
     });
     expect((await run()).status).toBe(500);

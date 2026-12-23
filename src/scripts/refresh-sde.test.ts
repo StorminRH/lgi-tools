@@ -98,7 +98,7 @@ it('rejects ambiguous rollback and import requests', async () => {
 });
 
 it.each(['held', 'acknowledged'])('skips cache expiry for %s releases that change nothing on display', async status => {
-  command.generations.mockReset().mockResolvedValue({ ...done, displayed: 'true', invalidatedStatus: 'true' });
+  command.generations.mockReset().mockResolvedValue({ ...done, statusRevision: '2', invalidatedStatus: '2' });
   command.refresh.mockResolvedValueOnce({ status });
   runManualSde([]);
   await command.work();
@@ -107,8 +107,8 @@ it.each(['held', 'acknowledged'])('skips cache expiry for %s releases that chang
 
 it('expires a status changed by an acknowledgement and confirms that status', async () => {
   command.generations.mockReset()
-    .mockResolvedValueOnce({ ...done, displayed: 'true', invalidatedStatus: 'false' })
-    .mockResolvedValue({ ...done, displayed: 'true', invalidatedStatus: 'true' });
+    .mockResolvedValueOnce({ ...done, statusRevision: '2', invalidatedStatus: '1' })
+    .mockResolvedValue({ ...done, statusRevision: '2', invalidatedStatus: '2' });
   command.refresh.mockResolvedValueOnce({ status: 'acknowledged' });
   runManualSde([]);
   await command.work();
@@ -119,8 +119,8 @@ it('expires a status changed by an acknowledgement and confirms that status', as
 it('expires the status a failed import recorded, then reports the failure', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   command.generations.mockReset()
-    .mockResolvedValueOnce({ ...done, displayed: 'false', invalidatedStatus: 'true' })
-    .mockResolvedValue({ ...done, displayed: 'false', invalidatedStatus: 'false' });
+    .mockResolvedValueOnce({ ...done, statusRevision: '3', invalidatedStatus: '2' })
+    .mockResolvedValue({ ...done, statusRevision: '3', invalidatedStatus: '3' });
   command.refresh.mockRejectedValueOnce(new Error('Incomplete SDE'));
   runManualSde([]);
   await expect(command.work()).rejects.toThrow('Incomplete SDE');

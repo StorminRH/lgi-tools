@@ -10,7 +10,7 @@ import { getSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-dat
 import { classifySdeFailure, SdeSuperseded } from '@/data/eve-data/sde-failure';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
 import { runIngest, type IngestSummary } from '@/data/eve-data/ingest';
-import { decide, hasSdeData, publication, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
+import { decide, hasSdeData, publication, readSdeState, recordSdeState, recordSdeStatus } from '@/data/eve-data/sde-state';
 import { resolveNpcStationNames } from '@/data/eve-data/station-names';
 import { ensurePlannerAssets, prepareCandidate, publicationTimings, restoreCandidate } from './sde-publication';
 import { parseUniverse } from '@/data/eve-data/universe';
@@ -75,7 +75,8 @@ async function install(
       return await db.transaction(async tx => {
         const ingest = await runIngest(tx, files.paths);
         if (!await hasSdeData(tx, true)) throw new Error('Incomplete SDE import');
-        await recordSdeState(tx, { ...identity, ...status });
+        await recordSdeState(tx, identity);
+        await recordSdeStatus(tx, status);
         return { ingest, remoteVersion: files.build };
       });
     }
@@ -97,7 +98,7 @@ async function install(
         return prepared;
       }, { timer, since });
       const seed = await seedTrackedTypes(tx);
-      await recordSdeState(tx, status);
+      await recordSdeStatus(tx, status);
       if (manifest && (await readSdeState(tx)).blocked === manifest.fingerprint) {
         await recordSdeState(tx, { [SDE_BLOCKED_FINGERPRINT]: '' });
       }
@@ -143,7 +144,7 @@ function ruleOnRelease(db: PostgresJsDb, manifest: SdeManifest, since: string | 
     if (await getSdeMetaValue(tx, SDE_GENERATION) !== since) throw new SdeSuperseded();
     const state = await readSdeState(tx);
     const ruling = rule(state, manifest, await hasSdeData(tx, options.policy === 'seed'), options);
-    if (ruling.record) await recordSdeState(tx, publication(manifest, ruling.record));
+    if (ruling.record) await recordSdeStatus(tx, publication(manifest, ruling.record));
     return { ...ruling, storedVersion: state.build };
   });
 }
@@ -153,7 +154,7 @@ function recordFailure(db: PostgresJsDb, manifest: SdeManifest) {
     const { status, published } = await readSdeState(tx);
     // A rollback or another import may have settled the status since.
     if (status !== 'pending' || published !== manifest.release) return;
-    await recordSdeState(tx, publication(manifest, 'failed'));
+    await recordSdeStatus(tx, publication(manifest, 'failed'));
   });
 }
 
