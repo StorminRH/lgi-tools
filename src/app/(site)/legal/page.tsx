@@ -14,7 +14,7 @@ import { buildPageMetadata } from '@/lib/page-metadata';
 export const metadata = buildPageMetadata({
   title: 'Privacy',
   description:
-    'How LGI.tools handles site usage data and the EVE character data you grant through EVE SSO.',
+    'What LGI.tools collects, who can see your EVE data and how to manage or delete it.',
   canonical: '/legal',
 });
 
@@ -53,114 +53,288 @@ export default function LegalPage() {
         title="Privacy"
         meta={
           <span className={eyebrow()}>
-            Last updated <b className="text-name font-semibold">25 Aug 2026</b>
+            Last updated <b className="text-name font-semibold">22 Dec 2026</b>
           </span>
         }
       />
 
       <div className="pb-16">
         <Prose className="flex flex-col gap-6">
-          <LegalCard title="Site usage" reveal="reveal-1">
-            <p className="mb-7">What the site records about your visit.</p>
+          <div>
+            <p>
+              LGI.tools is an independent EVE Online hobby project developed by Lo-Gang Industries.
+              We don’t sell your data, run ads, share your information with advertisers or track you
+              across unrelated websites.
+            </p>
+            <p>
+              Here’s what we collect, who can see it and how to manage it. For help with your
+              data, email <a href="mailto:lgi.tools@pm.me">lgi.tools@pm.me</a>.
+            </p>
+          </div>
 
-            <LegalSection label="In-house telemetry">
+          <LegalCard title="Your EVE Online data" reveal="reveal-1">
+            <LegalSection label="Signing in and granting access">
               <p>
-                LGI.tools (Lo-Gang Industries) keeps a limited set of data points about how the site is
-                used: which pages and options get used, how visitors move through them, and what brought
-                them here—for example, if you came from Google, Reddit, the EVE forums, etc. That data
-                is held in our{' '}
-                <ExternalLink href="https://neon.com">Neon</ExternalLink>{' '}
-                database on a 180-day retention schedule and is shown on the LGI.tools admin dashboard.
-                We use a random browser ID to count repeat visits and actions such as expanding a site,
-                copying a multibuy list or creating a map. These action events exclude clipboard contents,
-                map IDs and character IDs.
+                You sign in directly with{' '}
+                <ExternalLink href="https://developers.eveonline.com/docs/services/sso/">
+                  EVE Online’s Single Sign-On (SSO)
+                </ExternalLink>
+                . LGI.tools never receives or stores your EVE password.
+              </p>
+              <p>
+                When you authorise a character, EVE shows you the permissions we’re requesting.
+                These permissions, also called scopes, determine which private information we can
+                access through EVE’s official API (ESI).
+              </p>
+              <p>
+                The permissions we request may change as we add, update or retire features. If a
+                feature needs additional permissions, we may ask you to reauthorise your character.
+                Open <strong>Granted access</strong> in{' '}
+                <Link href="/settings/characters">Character Settings</Link> to see what each
+                character has authorised and why.
               </p>
             </LegalSection>
 
-            <LegalSection label="Performance & rate limiting">
+            <LegalSection label="How we use your data">
               <p>
-                Like any website, we handle ordinary request and network information to deliver pages,
-                keep the service running, and prevent abuse. This includes storing your IP address in
-                the rate-limit service{' '}
-                <ExternalLink href="https://upstash.com">Upstash Redis</ExternalLink>{' '}
-                to enforce limits and record whether requests were allowed or blocked. The IP address
-                is not added to our in-house usage log.
+                Depending on the tools you use and the permissions you grant, we retrieve information
+                about your characters, their activities, possessions, finances and corporations.
+                We encrypt the EVE tokens we store to refresh this information between sign-ins.
               </p>
               <p>
-                We also measure page performance anonymously to find and fix slow pages.
+                We save copies so pages load faster, make fewer requests to EVE and stay useful
+                during downtime. Some features keep a history so you can see changes over time,
+                such as your daily net worth.
               </p>
             </LegalSection>
 
-            <LegalSection label="Cookies & local storage">
+            <LegalSection label="Corporation data">
               <p>
-                We store a random visitor ID in your browser&apos;s local storage. It lets us recognize
-                a returning browser and connect page views from the same browser. Clearing this
-                site&apos;s stored data removes it, and the site treats that browser as a first-time
-                visitor again. When you log in, the site also uses a session cookie to keep you signed
-                in.
+                What you can see depends on your linked characters, their corporation membership
+                and roles, and the sharing settings your directors manage in{' '}
+                <Link href="/settings/corporations">Corporation Settings</Link>. Leaving a corporation or
+                deleting your account doesn’t erase shared records that other members can access.
+              </p>
+            </LegalSection>
+
+            <LegalSection label="Character transfers">
+              <p>
+                When we detect a change of ownership, we remove the previous owner’s account link
+                and stored credentials. The new owner must authorise the character separately.
+                We reassess corporation access using the new owner’s linked characters and current
+                roles. If you’re selling a character, we recommend purging its data before the transfer.
               </p>
             </LegalSection>
           </LegalCard>
 
-          <LegalCard title="EVE data" reveal="reveal-2">
-            <p className="mb-7">
-              What signing in shares, why the site needs it, and what control you keep.
-            </p>
-
-            <LegalSection label="What signing in shares">
+          <LegalCard title="Atlas and location tracking" reveal="reveal-2">
+            <LegalSection label="Shared maps">
               <p>
-                When you log in with{' '}
-                <strong>
-                  <ExternalLink href="https://developers.eveonline.com/docs/services/sso/">EVE SSO</ExternalLink>
-                </strong>
-                , EVE tells us who your character is, and you grant LGI.tools access to some of your EVE
-                character data. EVE lists the requested scopes on its consent screen. You can review
-                the granted scopes afterward on your EVE account&apos;s{' '}
-                <ExternalLink href={EVE_AUTHORIZED_APPS_URL}>
-                  Authorized Applications page
-                </ExternalLink>
-                . The <Link href="/settings/characters">Characters settings page</Link> also shows what each linked
-                character has granted.
+                Map owners and admins decide who can view and edit a map. Anyone with access can
+                see the systems, connections, signatures and notes you add. The activity log can
+                show your character or account name alongside recent removals and restores.
               </p>
             </LegalSection>
 
-            <LegalSection label="You stay in control">
+            <LegalSection label="Live tracking">
               <p>
-                You control your data. The <strong>Purge</strong> control on your{' '}
-                <Link href="/settings/account">Account settings page</Link>{' '}
-                deletes the private EVE data stored for one character and removes LGI.tools access to
-                it. Deleting your entire account removes the account, its sessions and linked
-                characters, along with the rest of any account-specific data. Public or
-                corporation-shared EVE records are not private account data and are not removed by this
-                control. For example, if you had access to a corporation&apos;s structures as a member
-                of that corp and you delete your character from LGI.tools, there is an audit record
-                saved for that corporation showing you had access at one point.
+                You choose which characters to track on each map. While tracking is on, people
+                with access to that map can see your character, current and previous systems,
+                docking location, ship type and when the location was last updated.
+              </p>
+              <p>
+                Atlas uses this information to show pilot locations and map connections as you
+                travel. To stop sharing updates, choose <strong>Stop tracking</strong> for that
+                character on each map. Closing the tab doesn’t turn tracking off. Your previous
+                contributions stay on the map.
+              </p>
+            </LegalSection>
+          </LegalCard>
+
+          <LegalCard title="Site usage and feedback" reveal="reveal-3">
+            <LegalSection label="Understanding how pilots use LGI.tools">
+              <p>
+                We use our admin dashboard to see which tools pilots use, how often they return
+                and where they encounter problems. We record page visits, selected actions,
+                referring websites and campaign tags. Page addresses include query parameters,
+                which can contain search terms, filters or map IDs.
+              </p>
+              <p>
+                A random browser ID connects visits and actions from the same browser. When you’re
+                signed in, we can also associate page views and some activity with your character
+                and account. For example, we count how often pilots copy a Multibuy list without
+                recording the contents of their clipboard.
               </p>
             </LegalSection>
 
-            <LegalSection label="Corporation audit records">
+            <LegalSection label="Performance and security">
               <p>
-                Corporation-access audit records are retained for 400 days. They contain the user,
-                character, and corporation identifiers involved in an access decision, the
-                allow-or-deny result, and the reason. They let LGI.tools investigate and verify past
-                access decisions; they are not used for analytics.
+                We use page addresses, loading times, browser and device information, and request
+                performance to diagnose errors and improve reliability. We also process IP addresses
+                and browser information to manage sessions and prevent abuse. We limit requests
+                by IP address or, for some actions, by account.
               </p>
             </LegalSection>
 
-            <LegalSection label="Character transfer detection">
+            <LegalSection label="Cookies and browser storage">
               <p>
-                Each time a character logs in, we check whether it has changed hands in the game, such
-                as through a sale on the{' '}
-                <ExternalLink href="https://forums.eveonline.com/c/marketplace/character-bazaar/60">Character Bazaar</ExternalLink>
-                . If it has, we remove the previous owner&apos;s account link and stored credentials
-                before the login completes. The new pilot is then treated as a different LGI.tools user
-                and cannot enter the previous pilot&apos;s account. Corporation access is checked
-                separately against the new account&apos;s current linked characters, corporation
-                membership, and roles, so the new pilot does not inherit the previous owner&apos;s
-                corporation access.
+                We use cookies and browser storage to keep you signed in and remember preferences,
+                recent searches and blueprints, and your visitor ID. When you see an announcement,
+                we record that on your account if you’re signed in or in a cookie if you’re a guest.
+              </p>
+              <p>
+                Clearing site data in your browser resets your visitor ID and may sign you out
+                or clear preferences and local history. It doesn’t erase records on our servers.
               </p>
             </LegalSection>
 
+            <LegalSection label="Feedback and support">
+              <p>
+                The Feedback button creates an issue in Linear with your title, message, category,
+                the page address including any query parameters, and the LGI.tools version.
+                We include your display name if you’re signed in. Otherwise, the report is labelled
+                anonymous.
+              </p>
+              <p>
+                Please leave passwords, tokens and sensitive details out of feedback. Issues you
+                open on <ExternalLink href="https://github.com/StorminRH/lgi-tools/issues">GitHub</ExternalLink>{' '}
+                are public. For privacy requests, email us directly.
+              </p>
+            </LegalSection>
+          </LegalCard>
+
+          <LegalCard title="Where your data goes" reveal="reveal-4">
+            <LegalSection label="Services we use">
+              <ul className="space-y-2">
+                <li>
+                  <p>
+                    <ExternalLink href="https://developers.eveonline.com/">EVE Online</ExternalLink>{' '}
+                    handles sign-in and provides game and character data.
+                  </p>
+                </li>
+                <li>
+                  <p>
+                    <ExternalLink href="https://vercel.com/">Vercel</ExternalLink>{' '}
+                    hosts the site, delivers pages and helps us monitor performance.
+                  </p>
+                </li>
+                <li>
+                  <p>
+                    <ExternalLink href="https://neon.com/">Neon</ExternalLink>{' '}
+                    stores account information, EVE data, settings and usage records.
+                  </p>
+                </li>
+                <li>
+                  <p>
+                    <ExternalLink href="https://www.convex.dev/">Convex</ExternalLink>{' '}
+                    runs shared Atlas maps and processes location data and temporary EVE access tokens for live tracking.
+                  </p>
+                </li>
+                <li>
+                  <p>
+                    <ExternalLink href="https://upstash.com/">Upstash</ExternalLink>{' '}
+                    stores temporary counters to limit requests and protect the site.
+                  </p>
+                </li>
+                <li>
+                  <p>
+                    <ExternalLink href="https://linear.app/">Linear</ExternalLink>{' '}
+                    stores feedback, bug reports and feature requests.
+                  </p>
+                </li>
+              </ul>
+            </LegalSection>
+
+            <LegalSection label="How long we keep information">
+              <p>
+                We keep account and linked character data while we need it to provide your tools.
+                You can remove it using the controls below. We schedule routine cleanup for the
+                following records.
+              </p>
+              <ul className="my-4 space-y-2">
+                <li>
+                  <p>
+                    <strong>7 days</strong> for Atlas activity such as removing or restoring branches and signatures.
+                  </p>
+                </li>
+                <li>
+                  <p>
+                    <strong>30 days</strong> to recover a deleted map from Trash. Its creator can request permanent deletion sooner.
+                  </p>
+                </li>
+                <li>
+                  <p>
+                    <strong>180 days</strong> for site usage and activity logs.
+                  </p>
+                </li>
+                <li>
+                  <p>
+                    <strong>400 days</strong> for corporation access audits, EVE authorisation status changes and corporation asset sync summaries.
+                  </p>
+                </li>
+              </ul>
+              <p>
+                Corporation audits help us investigate access decisions. They can include the
+                account, character and corporation IDs, when access was allowed or denied, and why.
+              </p>
+              <p>
+                Sign-in sessions last seven days and can renew while you’re active. Browser
+                preferences and visitor IDs remain until cleared or replaced. Scheduled cleanup
+                can take additional time to finish.
+              </p>
+            </LegalSection>
+          </LegalCard>
+
+          <LegalCard title="Managing and deleting your data" reveal="reveal-5">
+            <LegalSection label="Unlink a character">
+              <p>
+                <Link href="/settings/characters">Character Settings</Link> lets you disconnect
+                a character if you have another one linked. Unlinking can leave previously saved
+                information in place. If you want to erase that data, use <strong>Purge</strong>{' '}
+                while the character is still linked.
+              </p>
+            </LegalSection>
+
+            <LegalSection label="Purge a character">
+              <p>
+                In <Link href="/settings/account">Account Settings</Link>, choose <strong>Purge</strong>{' '}
+                to remove a character’s private EVE data and credentials. This also removes entire
+                days from your net worth history if their totals included that character.
+              </p>
+              <p><strong>Purging your last linked character also deletes your LGI.tools account.</strong></p>
+            </LegalSection>
+
+            <LegalSection label="Delete your account">
+              <p>
+                Choose <strong>Delete account</strong> in <Link href="/settings/account">Account Settings</Link>{' '}
+                to remove your account, sessions, linked characters, personal settings and maps you own.
+              </p>
+              <p>
+                Public game data, shared corporation records, audit and operational logs, and
+                contributions to other people’s maps may remain. Deleting your account doesn’t
+                automatically remove usage records linked only to your browser ID or feedback sent to Linear.
+              </p>
+            </LegalSection>
+
+            <LegalSection label="Revoke EVE authorisation">
+              <p>
+                You can withdraw access through EVE Online’s{' '}
+                <ExternalLink href={EVE_AUTHORIZED_APPS_URL}>Authorized Applications</ExternalLink>{' '}
+                page. This stops future access through that authorisation. It doesn’t erase
+                information LGI.tools has already stored.
+              </p>
+            </LegalSection>
+
+            <LegalSection label="Privacy requests">
+              <p>
+                Email <a href="mailto:lgi.tools@pm.me">lgi.tools@pm.me</a> with questions or
+                to request a copy, correction or deletion of your data. We may need to verify
+                that you own the account before we can help.
+              </p>
+            </LegalSection>
+          </LegalCard>
+
+          <LegalCard title="Credits and source code" reveal="reveal-6">
             <LegalSection label="Community data credits">
               <p>
                 Per-system wormhole statics are refreshed from{' '}
@@ -171,32 +345,13 @@ export default function LegalPage() {
                 .
               </p>
             </LegalSection>
-          </LegalCard>
-
-          <LegalCard title="Our privacy stance" reveal="reveal-3">
-
-            <LegalSection label="What we never do">
-              <p>
-                We never sell your data—the usage records or the EVE data—and we never provide it to
-                anyone for their own advertising, marketing, or profiling. LGI.tools relies on
-                third-party infrastructure and{' '}
-                <ExternalLink href="https://developers.eveonline.com/docs/services/esi/overview/">EVE&apos;s official APIs</ExternalLink>{' '}
-                to operate, so those services process only the data necessary to deliver and protect
-                the site.
-              </p>
-              <p>
-                There is no advertising anywhere on LGI.tools: no ad networks, no cross-site tracking,
-                and no device fingerprinting.
-              </p>
-            </LegalSection>
 
             <LegalSection label="Open-source licensing">
               <p>
-                LGI.tools is open-source under the{' '}
-                <ExternalLink href="https://github.com/StorminRH/lgi-tools/blob/main/LICENSE">MIT License</ExternalLink>
-                , with full source at{' '}
-                <ExternalLink href="https://github.com/StorminRH/lgi-tools">github.com/StorminRH/lgi-tools</ExternalLink>
-                , so every claim on this page is auditable.
+                LGI.tools is open source under the{' '}
+                <ExternalLink href="https://github.com/StorminRH/lgi-tools/blob/main/LICENSE">MIT License</ExternalLink>.
+                You can review the code on{' '}
+                <ExternalLink href="https://github.com/StorminRH/lgi-tools">GitHub</ExternalLink>.
               </p>
             </LegalSection>
           </LegalCard>
