@@ -4,6 +4,8 @@ import type { PriceSourceCounts } from '@/lib/alerts';
 import { chunk } from '@/lib/array';
 import type { AnyPgDb } from '@/lib/db-types';
 import { excluded, excludedSet } from '@/lib/db-upsert';
+import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
+import { readPricedTypeIds } from './queries';
 import { marketPrices } from './schema';
 import { fetchPricesFromSource } from './source';
 import type { RawMarketPrice } from './types';
@@ -15,6 +17,8 @@ export interface RefreshSummary extends PriceSourceCounts {
   requested: number;
   written: number;
   durationMs: number;
+  /** ESI's maintenance pause held types back, so their stored prices are not from this sweep. */
+  paused?: boolean;
 }
 
 export async function refreshPrices(
@@ -32,7 +36,10 @@ export async function refreshPrices(
       budgetExhausted: false,
     };
   }
-  const { prices: raw, budgetExhausted, metaByType } = await fetchPricesFromSource(typeIds);
+  const { prices: raw, budgetExhausted, metaByType, paused } = await fetchPricesFromSource(
+    typeIds,
+    (held) => withColdStartRetry(() => readPricedTypeIds(db, held)),
+  );
   const summary = await persistPrices(db, raw, {
     requested: typeIds.length,
     budgetExhausted,
@@ -43,7 +50,7 @@ export async function refreshPrices(
   });
   // Outside a request, so the cron clears its own tag once it has run.
   await recordMetas([...metaByType.values()]);
-  return summary;
+  return paused ? { ...summary, paused } : summary;
 }
 
 /** Each ESI-priced type expires when CCP said; an answer with no expiry at all is due at once. */

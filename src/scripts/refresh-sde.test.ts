@@ -20,16 +20,22 @@ vi.mock('./script-runtime', () => ({
 }));
 vi.mock('@/composition/pipelines/sde-refresh', () => ({ rollbackSde: command.rollback, installFromZip: command.zip, refreshSde: command.refresh }));
 vi.mock('@/composition/pipelines/sde-pipeline', () => ({ summarizeMarketPricesRowCount: vi.fn() }));
-vi.mock('@/data/eve-data/sde-state', () => ({ readSdeGenerations: command.generations }));
+vi.mock('@/data/eve-data/sde-state', async importOriginal => ({
+  ...await importOriginal<typeof import('@/data/eve-data/sde-state')>(),
+  readSdeGenerations: command.generations,
+}));
 vi.mock('@/lib/fetch-with-timeout', () => ({ fetchWithTimeout: command.post }));
 vi.mock('@/lib/retry', () => ({ sleep: vi.fn() }));
+
+const done = { generation: '2', invalidated: '2' };
+const pending = { generation: '2', invalidated: '1' };
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.stubEnv('SDE_DEPLOYMENT_URL', 'http://localhost:3000/');
   vi.stubEnv('CRON_SECRET', 'test-cron');
   vi.stubEnv('VERCEL_AUTOMATION_BYPASS_SECRET', 'test-bypass');
-  command.generations.mockResolvedValue({ generation: '2', invalidated: '2' });
+  command.generations.mockReset().mockResolvedValueOnce(pending).mockResolvedValue(done);
   command.post.mockResolvedValue(Response.json({ status: 'cache-only' }));
   command.rollback.mockResolvedValue({ status: 'rolled-back' });
   command.refresh.mockResolvedValue({ status: 'up-to-date' });
@@ -45,10 +51,11 @@ it.each([
   { args: [], policy: 'automatic', keepCache: false },
   { args: ['--force', '--keep-cache'], policy: 'force', keepCache: true },
 ])('runs the shared SDE decision for $args', async ({ args, ...options }) => {
+  command.generations.mockReset().mockResolvedValue(done);
   runManualSde(args);
   await command.work();
   expect(command.refresh).toHaveBeenCalledExactlyOnceWith(command.db, options);
-  expect(command.generations).not.toHaveBeenCalled();
+  expect(command.generations).toHaveBeenCalledOnce();
   expect(command.post).not.toHaveBeenCalled();
 });
 
@@ -63,14 +70,13 @@ it('runs ZIP recovery separately', async () => {
 
 it('fails manual refresh when CCP is unreachable', async () => {
   command.refresh.mockResolvedValueOnce({ status: 'remote-unreachable' });
+  command.generations.mockReset().mockResolvedValue(done);
   runManualSde([]);
   await expect(command.work()).rejects.toThrow('manifest unavailable');
 });
 
 it('rolls back without checking CCP', async () => {
-  command.generations
-    .mockResolvedValueOnce({ generation: '2', invalidated: '1' })
-    .mockResolvedValueOnce({ generation: '2', invalidated: '1' });
+  command.generations.mockReset().mockResolvedValueOnce(pending).mockResolvedValueOnce(pending).mockResolvedValue(done);
   runManualSde(['--rollback']);
   await command.work();
   expect(command.rollback).toHaveBeenCalledExactlyOnceWith(command.db);
@@ -91,11 +97,35 @@ it('rejects ambiguous rollback and import requests', async () => {
   expect(command.rollback).not.toHaveBeenCalled();
 });
 
-it.each(['held', 'acknowledged'])('skips cache expiry for %s releases', async status => {
+it.each(['held', 'acknowledged'])('skips cache expiry for %s releases that change nothing on display', async status => {
+  command.generations.mockReset().mockResolvedValue({ ...done, statusRevision: '2', invalidatedStatus: '2' });
   command.refresh.mockResolvedValueOnce({ status });
   runManualSde([]);
   await command.work();
   expect(command.post).not.toHaveBeenCalled();
+});
+
+it('expires a status changed by an acknowledgement and confirms that status', async () => {
+  command.generations.mockReset()
+    .mockResolvedValueOnce({ ...done, statusRevision: '2', invalidatedStatus: '1' })
+    .mockResolvedValue({ ...done, statusRevision: '2', invalidatedStatus: '2' });
+  command.refresh.mockResolvedValueOnce({ status: 'acknowledged' });
+  runManualSde([]);
+  await command.work();
+  expect(command.post).toHaveBeenCalledOnce();
+  expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Expired.'));
+});
+
+it('expires the status a failed import recorded, then reports the failure', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  command.generations.mockReset()
+    .mockResolvedValueOnce({ ...done, statusRevision: '3', invalidatedStatus: '2' })
+    .mockResolvedValue({ ...done, statusRevision: '3', invalidatedStatus: '3' });
+  command.refresh.mockRejectedValueOnce(new Error('Incomplete SDE'));
+  runManualSde([]);
+  await expect(command.work()).rejects.toThrow('Incomplete SDE');
+  expect(command.post).toHaveBeenCalledOnce();
+  expect(warn).toHaveBeenCalledExactlyOnceWith('SDE caches: Expired.');
 });
 
 it.each(['https://staging.lgi.tools', 'https://lgi.tools'])('expires a forced publication on %s', async origin => {
@@ -150,7 +180,7 @@ it.each([
   { generation: '2', invalidated: '1', reads: 11 },
   { generation: '3', invalidated: '3', reads: 2 },
 ])('only confirms this publication and bounds polling at $reads reads', async ({ reads, ...state }) => {
-  command.generations.mockResolvedValueOnce({ generation: '2' }).mockResolvedValue(state);
+  command.generations.mockReset().mockResolvedValueOnce({ generation: '2' }).mockResolvedValue(state);
   runManualSde(['--rollback']);
   await command.work();
   expect(command.generations).toHaveBeenCalledTimes(reads);

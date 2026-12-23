@@ -56,6 +56,9 @@ describe('GET /api/universe/assets', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     await expect(response.json()).resolves.toEqual({ version: '3444265+20261217T111834Z+u6' });
+
+    getCachedSdeVersionMock.mockResolvedValue({ version: VERSION, installedRelease: 'zip', assetIdentity: 'a1b2c3d4e5f6' });
+    await expect((await GET()).json()).resolves.toEqual({ version: '3444265+zip+a1b2c3d4e5f6+u6' });
   });
 
   it('returns a no-store 503 problem when no SDE version is present', async () => {

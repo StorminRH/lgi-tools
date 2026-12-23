@@ -41,16 +41,18 @@ type Settled =
 type Answer = Settled | { readonly kind: 'unchanged' };
 
 /**
- * One status read through the store, with no retries: a 503 or 504 is an
- * answer (Tranquility is down) and a 4xx, timeout, budget refusal or
- * malformed body says nothing about the server.
+ * One whole status read through the store, never a 304, with no retries: a
+ * 503 or 504 is an answer (Tranquility is down) and a 4xx, timeout, budget
+ * refusal or malformed body says nothing about the server. `unchanged` means that ESI
+ * was not asked. Either answer carries `checkedAt`, so the stored row and
+ * the shared pause put overlapping checks in the same order.
  */
 async function askEsi(checkedAt: number): Promise<Answer> {
   try {
     const result = await fetchStored(STATUS_KEY, { parse: parseServerStatus });
     if (result.kind === 'unchanged') return { kind: 'unchanged' };
     if (result.kind === 'error') return { kind: 'failed' };
-    return { kind: 'answered', status: result.value, meta: result.meta };
+    return { kind: 'answered', status: result.value, meta: { ...result.meta, checkedAt } };
   } catch (error) {
     if (error instanceof EsiServerError && DOWN_STATUSES.has(error.status)) {
       return { kind: 'down', meta: serverErrorMeta(STATUS_KEY, error, checkedAt), maintenance: MAINTENANCE.test(error.body ?? '') };
@@ -88,16 +90,17 @@ function pauseFor(answer: Settled, confirmed: boolean, checkedAt: number): { exp
 }
 
 /**
- * Records an answer, then sets or ends the pause. In that order: a pause set
- * beside an older online row would outlast a recovery that ESI answers with
- * a 304 to that row's ETag.
+ * Records an answer, then sets or ends the pause. In that order, so a check
+ * whose row was not stored leaves the pause alone too. An answer that a later
+ * check has overtaken changes neither. Every success ends the pause, even one this check did not
+ * see, so that a slower check's older pause cannot start after it.
  */
-async function settle(answer: Exclude<Settled, { kind: 'failed' }>, held: StatusRecord, paused: boolean, confirmed: boolean, checkedAt: number): Promise<void> {
+async function settle(answer: Exclude<Settled, { kind: 'failed' }>, held: StatusRecord, confirmed: boolean, checkedAt: number): Promise<void> {
   const pause = pauseFor(answer, confirmed, checkedAt);
   const record = answeredRecord(answer, held, checkedAt);
-  await recordMetas([pause === null ? record : { ...record, expiresAt: pause.expiresAt }]);
-  if (pause !== null) await setEsiPause(pause.seconds);
-  else if (answer.kind === 'answered' && paused) await setEsiPause(null);
+  if (!(await recordMetas([pause === null ? record : { ...record, expiresAt: pause.expiresAt }]))) return;
+  if (pause !== null) await setEsiPause(pause.seconds, checkedAt);
+  else if (answer.kind === 'answered') await setEsiPause(null, checkedAt);
 }
 
 /**
@@ -123,7 +126,7 @@ export async function refreshServerStatusOnView(): Promise<void> {
   if (answer.kind === 'unchanged') return;
   const row = await storedRow(STATUS_KEY);
   const held = statusRecordOf(row?.body);
-  if (answer.kind !== 'failed') return settle(answer, held, paused, paused || downBefore(row, held, checkedAt), checkedAt);
+  if (answer.kind !== 'failed') return settle(answer, held, paused || downBefore(row, held, checkedAt), checkedAt);
   if (row === null || held.halt.failures.length === 0) return;
   const record: StatusRecord = { status: held.status, halt: noteStatusOutcome(held.halt, 'failed', checkedAt) };
   await recordMetas([{ key: STATUS_KEY, ...row, body: record }]);

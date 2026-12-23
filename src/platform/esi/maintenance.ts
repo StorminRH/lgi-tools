@@ -12,15 +12,16 @@ export async function esiPausedFor(): Promise<number | null> {
   return state?.pausedFor ?? null;
 }
 
-export async function setEsiPause(seconds: number | null): Promise<void> {
-  noteLocalPause(seconds);
+/** Sets or ends the pause, unless a check made after `observedAt` has already done so. */
+export async function setEsiPause(seconds: number | null, observedAt: number = Date.now()): Promise<void> {
+  let applied = true;
   try {
-    await getScoreboard()?.setPause?.(seconds);
-    // A read that began during the write saw the state before it, so take the pause again ahead of that read.
-    noteLocalPause(seconds);
+    applied = (await getScoreboard()?.setPause?.(seconds, observedAt)) ?? true;
   } catch (error) {
     console.warn('[esi] scoreboard pause write failed', error);
   }
+  // After the write, since a read that began during it saw the state before.
+  if (applied) noteLocalPause(seconds, observedAt);
 }
 
 /** Whether this caller may check `/status/` now. Without shared state every caller may, as before. */

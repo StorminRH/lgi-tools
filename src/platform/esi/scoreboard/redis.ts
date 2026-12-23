@@ -15,8 +15,11 @@ import {
   keyHistoryCount,
   KEY_ERROR_ECHO,
   KEY_PAUSE,
+  KEY_PAUSE_OBSERVED,
   KEY_STATUS_CHECK,
   normalizeEsiPath,
+  PAUSE_OBSERVED_TTL_SECONDS,
+  SET_PAUSE_LUA,
   WRITE_IF_LOWER_LUA,
 } from './keys';
 import { summarizeReports, type ErrorEcho, type ReportBatch } from './report-batch';
@@ -141,9 +144,15 @@ class RedisScoreboard implements EsiScoreboard {
     return Number(count);
   }
 
-  async setPause(seconds: number | null): Promise<void> {
-    if (seconds === null) await this.redis.del(KEY_PAUSE);
-    else await this.redis.set(KEY_PAUSE, String(Math.floor(Date.now() / 1000) + seconds), { ex: seconds });
+  /** The compare and both writes run as one script, so overlapping checks settle by when each was made. */
+  async setPause(seconds: number | null, observedAt: number): Promise<boolean> {
+    const ttl = seconds ?? 0;
+    const applied = await this.redis.eval<string[], number>(
+      SET_PAUSE_LUA,
+      [KEY_PAUSE, KEY_PAUSE_OBSERVED],
+      [observedAt, PAUSE_OBSERVED_TTL_SECONDS, Math.floor(Date.now() / 1000) + ttl, ttl].map(String),
+    );
+    return applied === 1;
   }
 
   /** SET NX: the first caller takes the check, and the key runs out on its own. */

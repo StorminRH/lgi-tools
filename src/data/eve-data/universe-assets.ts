@@ -7,7 +7,7 @@ import type { AnyPgDb } from '@/lib/db-types';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import { adjacencyEndpoint, systemDirectoryEndpoint, wormholeCodexEndpoint } from './api-contract';
 import { asRecord } from './coerce';
-import { SDE_CACHE_TAG, SDE_INSTALLED_RELEASE, SDE_META_KEY_VERSION } from './constants';
+import { SDE_ASSET_IDENTITY, SDE_CACHE_TAG, SDE_INSTALLED_RELEASE, SDE_META_KEY_VERSION } from './constants';
 import type { SystemSearchEntry } from './systems-search';
 import { prepareHubDistances } from './trade-hubs';
 import { readSdeVersion } from './meta';
@@ -68,8 +68,13 @@ export interface SystemDirectoryEntry {
 // including hub order. The golden check in universe-assets.db.test.ts fails until it does.
 export const UNIVERSE_FORMAT = '+u6';
 
-export function composeUniverseAssetVersion(sdeVersion: string, installedRelease: string | undefined): string {
-  return (installedRelease ? `${sdeVersion}+${installedRelease}` : sdeVersion) + UNIVERSE_FORMAT;
+/** `assetIdentity` separates two ZIPs of one build, which share a release name but not always their content. */
+export function composeUniverseAssetVersion(
+  sdeVersion: string,
+  installedRelease: string | null | undefined,
+  assetIdentity: string | null | undefined,
+): string {
+  return [sdeVersion, installedRelease, assetIdentity].filter(Boolean).join('+') + UNIVERSE_FORMAT;
 }
 
 export type AdjacencyEntry = [
@@ -250,9 +255,9 @@ function requireDogmaNumber(
 }
 
 async function requireUniverseAssetVersion(database: AnyPgDb): Promise<string> {
-  const { version, installedRelease } = await readSdeVersion(database);
+  const { version, installedRelease, assetIdentity } = await readSdeVersion(database);
   if (version === null) throw new Error('SDE metadata has no sde_version row.');
-  return composeUniverseAssetVersion(version, installedRelease);
+  return composeUniverseAssetVersion(version, installedRelease, assetIdentity);
 }
 
 async function readSystems(database: AnyPgDb): Promise<SystemDirectoryAsset['systems']> {
@@ -389,18 +394,21 @@ async function currentAsset<T extends { version: string }>(
   read: (database: AnyPgDb) => Promise<T>,
 ): Promise<T> {
   const release = alias(eveDataMeta, 'release');
+  const identity = alias(eveDataMeta, 'identity');
   const [asset] = await db
     .select({
       build: eveDataMeta.value,
       installed: release.value,
+      identity: identity.value,
       version: sdeUniverseAssets.version,
       payload: sdeUniverseAssets.payload,
     })
     .from(sdeUniverseAssets)
     .innerJoin(eveDataMeta, eq(eveDataMeta.key, SDE_META_KEY_VERSION))
     .leftJoin(release, eq(release.key, SDE_INSTALLED_RELEASE))
+    .leftJoin(identity, eq(identity.key, SDE_ASSET_IDENTITY))
     .where(eq(sdeUniverseAssets.name, name));
-  if (asset && asset.version === composeUniverseAssetVersion(asset.build, asset.installed ?? undefined)
+  if (asset && asset.version === composeUniverseAssetVersion(asset.build, asset.installed, asset.identity)
     && asRecord(asset.payload)?.version === asset.version) {
     // The writer validates each named payload against the public endpoint.
     return asset.payload as T;

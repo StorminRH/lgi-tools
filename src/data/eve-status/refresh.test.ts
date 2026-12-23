@@ -54,7 +54,7 @@ beforeEach(() => {
   h.fetchStored.mockReset();
   h.isDue.mockReset().mockResolvedValue(true);
   h.storedRow.mockReset().mockResolvedValue(null);
-  h.recordMetas.mockReset().mockResolvedValue(undefined);
+  h.recordMetas.mockReset().mockResolvedValue(true);
   h.revalidateTag.mockReset();
   h.serverErrorMeta.mockReset().mockImplementation((_key, _error, checkedAt: number) => meta(checkedAt));
 });

@@ -6,7 +6,7 @@ import { getSdeMetaValue } from '@/data/eve-data/meta';
 import {
   activateCandidate, beginCandidate, clearBackup, keepStationNames, restoreRows, retainActive,
 } from '@/data/eve-data/sde-publication';
-import { bumpSdeGeneration, hasSdeData, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
+import { bumpSdeGeneration, hasSdeData, readSdeState, recordSdeStatus } from '@/data/eve-data/sde-state';
 import { applyStationNames, askPlannedNames, planStationNames } from '@/data/eve-data/station-names';
 import { SdeSuperseded } from '@/data/eve-data/sde-failure';
 import { validateSde } from '@/data/eve-data/sde-validation';
@@ -96,8 +96,9 @@ export async function restoreCandidate(tx: AnyPgDb) {
   await validateCandidate(tx, live, timer, previous);
 
   await clearBackup(tx);
-  await recordSdeState(tx, {
-    [SDE_STATUS]: 'held', [SDE_BLOCKED_FINGERPRINT]: active.fingerprint ?? '',
+  await recordSdeStatus(tx, {
+    // A ZIP has no fingerprint to hold, so the hold from an earlier rollback stands.
+    [SDE_STATUS]: 'held', [SDE_BLOCKED_FINGERPRINT]: active.fingerprint || active.blocked || '',
     // The restored names are older than the last weekly check, so it is due again.
     [SDE_STATION_NAMES_CHECKED]: '',
   });

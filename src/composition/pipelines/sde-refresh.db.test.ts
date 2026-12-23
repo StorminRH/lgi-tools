@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { SDE_GENERATION, SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION } from '@/data/eve-data/constants';
+import { SDE_GENERATION, SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_STATUS_REVISION } from '@/data/eve-data/constants';
 import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
 import { parseSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-data/http-manifest';
 import { InvalidSdeCandidate, SdeSuperseded } from '@/data/eve-data/sde-failure';
 import { readSdeAttempt, saveSdeAttempt } from '@/data/eve-data/sde-operations';
+import { readSdeVersion } from '@/data/eve-data/meta';
 import { eveDataMeta } from '@/data/eve-data/schema';
 import { bumpSdeGeneration, decide, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
 import { SDE_JSONL_NAMES, SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
@@ -243,9 +244,11 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
   it('acknowledges an equivalent release without touching the installed build, import time or caches', async () => {
     await seedInstalled();
     const before = await meta(SDE_META_KEY_VERSION);
+    const shown = await meta(SDE_STATUS_REVISION);
     mocks.getSdeManifest.mockResolvedValue(equivalent);
     expect((await refresh()).status).toBe('acknowledged');
     expect((await refresh()).status).toBe('up-to-date');
+    expect(await meta(SDE_STATUS_REVISION)).toEqual(shown);
     expect(await meta(SDE_META_KEY_VERSION)).toEqual(before);
     expect(await readSdeState(harness.db)).toMatchObject({
       installed: initial.release, latest: equivalent.build,
@@ -440,6 +443,47 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect((await refresh()).status).toBe('up-to-date');
   });
 
+  it('keeps holding rejected content through a ZIP import and a second rollback', async () => {
+    const db = harness.db as PostgresJsDb;
+    await seedInstalled();
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    await refresh();
+    await rollbackSde(db);
+    await installFromZip(db);
+    expect((await rollbackSde(db)).installed).toBe(initial.release);
+    expect(await readSdeState(db)).toMatchObject({ blocked: changed.fingerprint, status: 'held' });
+    vi.clearAllMocks();
+    expect((await refresh()).status).toBe('held');
+    expect(mocks.downloadSdeJsonl).not.toHaveBeenCalled();
+    expect((await refresh({ policy: 'force' })).status).toBe('reingested');
+    expect(await readSdeState(db)).toMatchObject({ blocked: '', installed: changed.release });
+  });
+
+  it('names each ZIP installation of a build separately and restores the name with it', async () => {
+    const db = harness.db as PostgresJsDb;
+    await seedInstalled();
+    const identity = async () => {
+      const { version, installedRelease, assetIdentity } = await readSdeVersion(db);
+      return { version, installedRelease, assetIdentity };
+    };
+    const http = await identity();
+    expect(http.assetIdentity).toBe('');
+    mocks.getSdeManifest.mockResolvedValue(equivalent);
+    expect((await refresh()).status).toBe('acknowledged');
+    expect(await identity()).toEqual(http);
+
+    await installFromZip(db);
+    const first = await identity();
+    await installFromZip(db);
+    const second = await identity();
+    expect(first).toEqual({ version: initial.build, installedRelease: 'zip', assetIdentity: expect.stringMatching(/^[0-9a-f]{12}$/) });
+    expect(second).toEqual({ ...first, assetIdentity: expect.not.stringMatching(first.assetIdentity!) });
+    await rollbackSde(db);
+    expect(await identity()).toEqual(first);
+    expect((await refresh()).status).toBe('reingested');
+    expect((await identity()).assetIdentity).toBe('');
+  });
+
   it('restores nothing when the installation is no longer the one that was confirmed', async () => {
     const db = harness.db as PostgresJsDb;
     await seedInstalled();
@@ -496,12 +540,15 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
 
   it('clears failure status when CCP withdraws an attempted release without downloading again', async () => {
     await seedInstalled();
+    expect((await meta(SDE_STATUS_REVISION))?.value).toBe('2');
     mocks.hasSdeData.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     mocks.getSdeManifest.mockResolvedValueOnce(changed);
     await expect(refresh()).rejects.toThrow('Incomplete SDE import');
+    expect((await meta(SDE_STATUS_REVISION))?.value).toBe('3');
     vi.clearAllMocks();
 
     expect((await refresh()).status).toBe('acknowledged');
+    expect((await meta(SDE_STATUS_REVISION))?.value).toBe('4');
     expect(mocks.onPublishedChange).toHaveBeenCalledOnce();
     expect(mocks.downloadSdeJsonl).not.toHaveBeenCalled();
     expect(await readSdeState(harness.db)).toMatchObject({

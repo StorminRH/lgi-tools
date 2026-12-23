@@ -23,12 +23,12 @@ it.each([
   ['clears', 300, null],
 ])('holds the pause it %s against a shared read that began during the write', async (_, before, after) => {
   const shared = createMemoryScoreboard();
-  await shared.setPause!(before);
+  await shared.setPause!(before, 0);
   const write = Promise.withResolvers<void>();
   const setShared = shared.setPause!.bind(shared);
-  shared.setPause = async (seconds) => {
+  shared.setPause = async (seconds, observedAt) => {
     await write.promise;
-    await setShared(seconds);
+    return setShared(seconds, observedAt);
   };
   __setScoreboardForTests(shared);
 
@@ -38,4 +38,14 @@ it.each([
   await pausing;
 
   expect(await esiPausedFor()).toBe(after);
+});
+
+it('takes the pause from the check made last, not the one written last', async () => {
+  __setScoreboardForTests(createMemoryScoreboard());
+  await setEsiPause(null, 20);
+  await setEsiPause(300, 10);
+  expect(await esiPausedFor()).toBeNull();
+  await setEsiPause(300, 30);
+  await setEsiPause(null, 20);
+  expect(await esiPausedFor()).toBe(300);
 });

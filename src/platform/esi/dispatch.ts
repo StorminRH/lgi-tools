@@ -79,8 +79,8 @@ const lowGroups = new Map<string, { budget: GroupBudget; until: number }>();
 /** ESI's newest count of errors left, which already includes every error up to that answer. */
 let latestRemain: { value: number; seq: number } | null = null;
 
-/** The maintenance pause as this process last read or set it, by the same newest-wins order. */
-let localPause: { until: number | null; seq: number } = { until: null, seq: 0 };
+/** The maintenance pause as this process last read or set it, by the same newest-wins order, and when the last check to set it was made. */
+let localPause: { until: number | null; seq: number; observedAt: number } = { until: null, seq: 0, observedAt: 0 };
 
 let scoreboardOverride: EsiScoreboard | 'unavailable' | null = null;
 
@@ -105,7 +105,7 @@ export function __resetEsiGateForTests(): void {
   wave.clear();
   localSeq = 0;
   latestRemain = null;
-  localPause = { until: null, seq: 0 };
+  localPause = { until: null, seq: 0, observedAt: 0 };
   pendingReports = new WeakMap();
   scoreboardOverride = null;
   __resetScoreboardForTests();
@@ -279,14 +279,15 @@ function pathState(path: LocalPath, now: number): Omit<PreDispatchState, 'effect
   return state;
 }
 
-/** Takes a pause this process has just set or cleared, ahead of any read already under way. */
-export function noteLocalPause(seconds: number | null): void {
-  localPause = { until: seconds === null ? null : Date.now() + seconds * 1000, seq: ++localSeq };
+/** Takes a pause this process has just set or cleared, ahead of any read already under way, unless a later check set it. */
+export function noteLocalPause(seconds: number | null, observedAt: number): void {
+  if (observedAt < localPause.observedAt) return;
+  localPause = { until: seconds === null ? null : Date.now() + seconds * 1000, seq: ++localSeq, observedAt };
 }
 
 function rememberPause(pre: PreDispatchState, readSeq: number, now: number): void {
   if (localPause.seq > readSeq) return;
-  localPause = { until: pre.pausedFor === undefined ? null : now + pre.pausedFor * 1000, seq: readSeq };
+  localPause = { ...localPause, until: pre.pausedFor === undefined ? null : now + pre.pausedFor * 1000, seq: readSeq };
 }
 
 function pauseState(now: number): Pick<PreDispatchState, 'pausedFor'> {

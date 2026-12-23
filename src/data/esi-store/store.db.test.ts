@@ -105,16 +105,16 @@ describe.skipIf(!harness.reachable)('ESI response store against Postgres', () =>
   it('moves the expiry on a 304 and keeps the ETags and body', async () => {
     const later = new Date(NOW + 600_000).toUTCString();
     await commit(
-      [{ key: STATUS_KEY, expiresAt: NOW - 1, etags: ['"s1"'], lastModified: NOW - 5000, checkedAt: NOW - 30_000, body: { players: 3 } }],
-      { tag: 'eve:eve_status' },
+      [{ key: PRICE_KEY, expiresAt: NOW - 1, etags: ['"s1"'], lastModified: NOW - 5000, checkedAt: NOW - 30_000, body: { players: 3 } }],
+      { tag: 'eve:market_prices' },
     );
     fetchSpy.mockResolvedValueOnce(response(304, { Expires: later }));
 
-    await expect(fetchStored(STATUS_KEY, AS_IS)).resolves.toEqual({ kind: 'unchanged', expiresAt: Date.parse(later) });
+    await expect(fetchStored(PRICE_KEY, AS_IS)).resolves.toEqual({ kind: 'unchanged', expiresAt: Date.parse(later) });
 
     const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
     expect(new Headers(init.headers).get('If-None-Match')).toBe('"s1"');
-    const row = await rowOf(STATUS_KEY);
+    const row = await rowOf(PRICE_KEY);
     expect(row).toMatchObject({ etags: ['"s1"'], body: { players: 3 } });
     expect(row?.expiresAt?.getTime()).toBe(Date.parse(later));
     expect(row?.lastModified?.getTime()).toBe(NOW - 5000);

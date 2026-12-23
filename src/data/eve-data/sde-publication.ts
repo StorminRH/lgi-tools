@@ -1,7 +1,7 @@
 import { eq, inArray, sql } from 'drizzle-orm';
 import type { AnyPgDb } from '@/lib/db-types';
 import {
-  SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH,
+  SDE_ASSET_IDENTITY, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH,
   SDE_META_KEY_VERSION, SDE_PREVIOUS_RELEASE,
 } from './constants';
 import { eveDataMeta, sdeRollbackData } from './schema';
@@ -11,7 +11,7 @@ import { SDE_REFERENCE_TABLES } from './sde-tables';
 const DATA = [...SDE_REFERENCE_TABLES, 'blueprint_trees', 'blueprint_flat_materials'];
 const ACTIVE = [...DATA, 'sde_universe_assets'];
 const IDENTITY = [
-  SDE_META_KEY_VERSION, SDE_INSTALLED_RELEASE, SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH,
+  SDE_META_KEY_VERSION, SDE_INSTALLED_RELEASE, SDE_ASSET_IDENTITY, SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH,
 ];
 const keys = sql.join(IDENTITY.map(key => sql`${key}`), sql`, `);
 

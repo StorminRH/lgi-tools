@@ -37,7 +37,8 @@ export type EsiHolder =
  * routes always call and record nothing; `convex` routes belong to the map
  * tracker, which keeps its own schedule, and the store refuses them.
  * `conditional: false` never sends If-None-Match (the wallet journal is
- * digested, never stored raw). `keepBody` keeps small whole documents in
+ * digested, never stored raw, and overlapping server status checks can
+ * replace the body a 304 would vouch for). `keepBody` keeps small whole documents in
  * the row itself (the server status). `specCacheSeconds` is CCP's published
  * cache time from the OpenAPI spec (x-server-cache-ttl, or x-client-cache-ttl
  * where the server cache is event-based); an answer that names no lifetime falls

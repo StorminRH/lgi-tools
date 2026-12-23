@@ -26,7 +26,7 @@ const ONLINE = { players: 20_000, server_version: '1', start_time: '2026-12-22T1
 const fetchMock = vi.fn<(url: string) => Promise<Response>>();
 
 const maintenance = () => new Response('{"error":"ESI is currently in maintenance mode. Please try again later."}', { status: 503 });
-const online = () => Response.json(ONLINE);
+const online = () => Response.json(ONLINE, { headers: { ETag: '"online"' } });
 const calls = (part: string) => fetchMock.mock.calls.filter(([url]) => String(url).includes(part)).length;
 const names = (interactive = false) =>
   esiPassThrough('/universe/names/', undefined, esiJsonPostInit([1]), interactive ? { interactive: true } : undefined);
@@ -205,6 +205,75 @@ describe.skipIf(!harness.reachable)('an unscheduled ESI outage', () => {
     }
     expect(await esiPausedFor()).toBeNull();
     expect(calls('/status')).toBeLessThanOrEqual(4);
+  });
+
+  /** Starts a check whose answer is held back, then lets the shared status slot run out so a second check can overtake it. */
+  async function overtaken(answer: () => Response) {
+    const asked = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<Response>();
+    fetchMock.mockImplementationOnce(() => {
+      asked.resolve();
+      return held.promise;
+    });
+    const check = refreshServerStatusOnView();
+    await asked.promise;
+    wait(31);
+    return async () => {
+      held.resolve(answer());
+      await check;
+    };
+  }
+
+  it('ignores a maintenance 503 that lands after a newer success, and stays online through the next check', async () => {
+    const release = await overtaken(maintenance);
+    fetchMock.mockImplementation(async () => online());
+    await tabs(1);
+    await release();
+    expect(calls('/status')).toBe(2);
+    expect((await storedRow(STATUS_KEY))?.body).toMatchObject({ status: { state: 'online' } });
+    expect(await esiPausedFor()).toBeNull();
+
+    wait(120);
+    await tabs(1);
+    expect(calls('/status')).toBe(3);
+    expect((await storedRow(STATUS_KEY))?.body).toMatchObject({ status: { state: 'online' } });
+    expect(await esiPausedFor()).toBeNull();
+  });
+
+  it('keeps the pause when a success asked for earlier lands after it, until a newer success', async () => {
+    const release = await overtaken(online);
+    fetchMock.mockImplementation(async () => maintenance());
+    await tabs(1);
+    await release();
+    expect(calls('/status')).toBe(2);
+    expect((await storedRow(STATUS_KEY))?.body).toMatchObject({ status: { state: 'offline' } });
+    expect(await esiPausedFor()).not.toBeNull();
+
+    wait(61);
+    fetchMock.mockImplementation(async () => online());
+    await tabs(1);
+    expect((await storedRow(STATUS_KEY))?.body).toMatchObject({ status: { state: 'online' } });
+    expect(await esiPausedFor()).toBeNull();
+  });
+
+  it('asks for the whole status, so a check that outlasts a maintenance 503 stores its own answer and ends the pause', async () => {
+    fetchMock.mockImplementationOnce(async () => online());
+    await tabs(1);
+    wait(35);
+
+    const releaseFirst = await overtaken(maintenance);
+    const releaseSecond = await overtaken(online);
+    const [, init] = fetchMock.mock.lastCall as unknown as [string, RequestInit];
+    expect(new Headers(init.headers).has('If-None-Match')).toBe(false);
+
+    await releaseFirst();
+    expect((await storedRow(STATUS_KEY))?.body).toMatchObject({ status: { state: 'offline' } });
+    expect(await esiPausedFor()).not.toBeNull();
+
+    await releaseSecond();
+    expect(calls('/status')).toBe(3);
+    expect(await storedRow(STATUS_KEY)).toMatchObject({ body: { status: { state: 'online' } }, etags: ['"online"'] });
+    expect(await esiPausedFor()).toBeNull();
   });
 
   it('lets the pause run out when nobody checks', async () => {

@@ -93,8 +93,12 @@ export interface EsiScoreboard {
    * trip. A scoreboard without it has each answer reported alone.
    */
   reportMany?(reports: readonly EsiReport[]): Promise<void>;
-  /** Holds background calls back on every instance for `seconds`, or lets them go again. It runs out by itself. */
-  setPause?(seconds: number | null): Promise<void>;
+  /**
+   * Holds background calls back on every instance for `seconds`, or lets them
+   * go again. It runs out by itself. False, changing nothing, when a check
+   * made after `observedAt` (epoch ms) has already set or ended the pause.
+   */
+  setPause?(seconds: number | null, observedAt: number): Promise<boolean>;
   /** Takes the one status check allowed in the next `seconds`: true for a single caller across every instance. */
   claimStatusCheck?(seconds: number): Promise<boolean>;
 }
