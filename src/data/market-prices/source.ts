@@ -18,8 +18,9 @@ import {
 import { esiPageCount } from '@/platform/esi/headers';
 import { dedupe, getOrInsertComputed } from '@/lib/array';
 import { bestEffort } from '@/lib/best-effort';
-import { isTimeoutError } from '@/lib/error-chain';
+import { isNoAnswerError } from '@/lib/error-chain';
 import { mapConcurrent } from '@/lib/fan-out';
+import { NO_RETRIES, type RetryBudget } from '@/lib/retry-budget';
 import {
   computeDepth,
   computeSide,
@@ -193,24 +194,23 @@ function requireDumpPage(result: StoredManyAnswer<DumpPage>) {
 
 async function fetchViaEsiRegionDump(
   typeIds: number[],
+  retry: RetryBudget,
 ): Promise<{ prices: RawMarketPrice[]; meta: EsiResponseMeta }> {
   const wanted = new Set(typeIds);
   const buckets = new Map<number, OrderBucket>();
 
-  // One extra GET across the whole dump. A stalled page must not replay
-  // completed pages or multiply the timeout by the number of workers.
-  let retryAvailable = true;
+  // Each stalled page is asked for once more, on its own, so it never replays
+  // completed pages. The run's budget caps how many pages may do so.
   const readPage = async (page: number) => {
     try {
       let result = await fetchDumpPage(page, wanted);
-      if (retryAvailable && result.kind === 'failed' && isTimeoutError(result.error)) {
-        retryAvailable = false;
+      if (result.kind === 'failed' && isNoAnswerError(result.error) && retry.take()) {
         result = await fetchDumpPage(page, wanted);
       }
       return requireDumpPage(result);
     } catch (error) {
-      // A terminal failure also closes the retry window for in-flight pages.
-      retryAvailable = false;
+      // The dump has failed, so pages still in flight must not ask again.
+      retry.close();
       throw error;
     }
   };
@@ -374,9 +374,9 @@ async function pricePausedDump(unique: number[], readPriced: ReadPriced): Promis
   return { prices: fb.prices, budgetExhausted: false, metaByType: new Map(fb.metas), paused: true };
 }
 
-async function fetchViaBulk(unique: number[], readPriced: ReadPriced): Promise<SourcePrices> {
+async function fetchViaBulk(unique: number[], readPriced: ReadPriced, retry: RetryBudget): Promise<SourcePrices> {
   try {
-    const { prices, meta } = await fetchViaEsiRegionDump(unique);
+    const { prices, meta } = await fetchViaEsiRegionDump(unique, retry);
     return { prices, budgetExhausted: false, metaByType: fanOutDumpMeta(prices, meta) };
   } catch (err) {
     if (err instanceof DumpUnavailable) return { prices: [], budgetExhausted: false, metaByType: new Map() };
@@ -406,10 +406,15 @@ async function fetchViaBulk(unique: number[], readPriced: ReadPriced): Promise<S
  * comes back in neither list; a Fuzzwork row's meta has no ETag and no
  * expiry, so it clears the type's old ETag and leaves it due. Under a
  * maintenance pause both paths keep every stored price and set `paused`.
+ * `retry` is the run's allowance for dump pages that got no answer.
  */
-export async function fetchPricesFromSource(typeIds: number[], readPriced: ReadPriced): Promise<SourcePrices> {
+export async function fetchPricesFromSource(
+  typeIds: number[],
+  readPriced: ReadPriced,
+  retry: RetryBudget = NO_RETRIES,
+): Promise<SourcePrices> {
   if (typeIds.length === 0) return { prices: [], budgetExhausted: false, metaByType: new Map() };
   const unique = dedupe(typeIds);
-  if (unique.length >= BULK_THRESHOLD) return fetchViaBulk(unique, readPriced);
+  if (unique.length >= BULK_THRESHOLD) return fetchViaBulk(unique, readPriced, retry);
   return pricePerType(unique, fallbackPrices, readPriced);
 }

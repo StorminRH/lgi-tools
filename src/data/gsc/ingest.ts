@@ -4,6 +4,7 @@ import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
 import { excludedSet } from '@/lib/db-upsert';
 import { errorMessage } from '@/lib/failure';
 import { daysBefore, isoDay } from '@/lib/iso-date';
+import { NO_RETRIES, type RetryBudget } from '@/lib/retry-budget';
 import {
   GSC_INSPECTION_BATCH_SIZE,
   GSC_INSPECTION_URL_LIMIT,
@@ -12,7 +13,7 @@ import {
   isGscConfigured,
 } from './constants';
 import { gscSearchAnalytics, gscSitemaps, gscUrlInspection } from './schema';
-import { inspectUrl, listSitemaps, querySearchAnalytics, siteUrl } from './source';
+import { inspectUrl, isPassingGscFailure, listSitemaps, querySearchAnalytics, siteUrl } from './source';
 import type {
   GscDimension,
   GscSyncSummary,
@@ -175,7 +176,7 @@ export async function inspectUrlsInBatches(
   urls: string[],
   syncedAt: Date,
   sitemapUrlCount: number,
-  inspect: (url: string) => Promise<IndexStatusApiResult | null> = inspectUrl,
+  inspect: (url: string) => Promise<IndexStatusApiResult | null>,
 ): Promise<InspectionBatchResult> {
   const records: UrlInspectionRecord[] = [];
   const errors: string[] = [];
@@ -230,12 +231,16 @@ async function syncSearchAnalytics(
   startDate: string,
   endDate: string,
   syncedAt: Date,
+  retry: RetryBudget,
 ): Promise<SurfaceResult> {
   try {
     const perPull = await Promise.all(
       SEARCH_PULLS.map(async (pull) =>
         searchRowsToRecords(
-          await querySearchAnalytics({ startDate, endDate, dimensions: pull.apiDimensions }),
+          await retry.run(
+            () => querySearchAnalytics({ startDate, endDate, dimensions: pull.apiDimensions }),
+            isPassingGscFailure,
+          ),
           pull.storage,
           syncedAt,
         ),
@@ -249,9 +254,9 @@ async function syncSearchAnalytics(
   }
 }
 
-async function syncSitemaps(db: AnyPgDb, syncedAt: Date): Promise<SurfaceResult> {
+async function syncSitemaps(db: AnyPgDb, syncedAt: Date, retry: RetryBudget): Promise<SurfaceResult> {
   try {
-    const entries = await listSitemaps();
+    const entries = await retry.run(listSitemaps, isPassingGscFailure);
     if (entries.length === 0) return { count: 0, error: null };
     const rows = entries.map((e) => sitemapToRecord(e, syncedAt));
     await db
@@ -283,6 +288,7 @@ async function syncUrlInspections(
   db: AnyPgDb,
   syncedAt: Date,
   sitemapUrls: string[],
+  retry: RetryBudget,
 ): Promise<{ count: number; errors: string[] }> {
   try {
     const urls = prepareInspectionUrls(sitemapUrls, siteUrl());
@@ -295,7 +301,8 @@ async function syncUrlInspections(
       urls,
       stored.map((row) => row.url),
     );
-    const result = await inspectUrlsInBatches(missing, syncedAt, urls.length);
+    const result = await inspectUrlsInBatches(missing, syncedAt, urls.length, (url) =>
+      retry.run(() => inspectUrl(url), isPassingGscFailure));
 
     await upsertUrlInspectionRecords(db, result.records);
     return { count: result.records.length, errors: result.errors };
@@ -304,7 +311,11 @@ async function syncUrlInspections(
   }
 }
 
-export async function syncGsc(database: PostgresJsDb, sitemapUrls: string[]): Promise<GscSyncSummary> {
+export async function syncGsc(
+  database: PostgresJsDb,
+  sitemapUrls: string[],
+  retry: RetryBudget = NO_RETRIES,
+): Promise<GscSyncSummary> {
   const start = Date.now();
   if (!isGscConfigured()) {
     return {
@@ -322,9 +333,9 @@ export async function syncGsc(database: PostgresJsDb, sitemapUrls: string[]): Pr
   const endDate = isoDay(syncedAt);
   const startDate = isoDay(daysBefore(syncedAt, GSC_WINDOW_DAYS));
 
-  const search = await syncSearchAnalytics(database, startDate, endDate, syncedAt);
-  const sitemap = await syncSitemaps(database, syncedAt);
-  const urls = await syncUrlInspections(database, syncedAt, sitemapUrls);
+  const search = await syncSearchAnalytics(database, startDate, endDate, syncedAt, retry);
+  const sitemap = await syncSitemaps(database, syncedAt, retry);
+  const urls = await syncUrlInspections(database, syncedAt, sitemapUrls, retry);
 
   const errors = [search.error, sitemap.error, ...urls.errors].filter(
     (e): e is string => e !== null,

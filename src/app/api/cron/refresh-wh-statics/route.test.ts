@@ -23,6 +23,8 @@ vi.mock('@/data/telemetry/log', () => ({
   logUsageEvent: (input: unknown) => logUsageEventMock(input),
 }));
 
+vi.mock('@/data/job-runs/queries', () => ({ startJobRun: async () => 1, finishJobRun: async () => {} }));
+
 vi.mock('@/db', () => ({
   directClient: { reserve: () => reserveMock() },
 }));
@@ -81,7 +83,7 @@ test('finishes an unchanged or unavailable probe before the lock and records eac
     const response = await GET(cronRequest(ROUTE));
 
     expect(await response.json()).toEqual(body);
-    expect(probeMock).toHaveBeenCalledWith(directDatabaseMock);
+    expect(probeMock).toHaveBeenCalledWith(directDatabaseMock, expect.objectContaining({ run: expect.any(Function) }));
     expect(reserveMock).not.toHaveBeenCalled();
     expect(recordChangedMock).not.toHaveBeenCalled();
     expect(logUsageEventMock).toHaveBeenCalledWith({

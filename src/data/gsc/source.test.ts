@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GSC_SCOPE, URL_INSPECTION_ENDPOINT } from './constants';
-import { inspectUrl } from './source';
+import { describeFailure } from '@/lib/failure-reason';
+import { inspectUrl, isPassingGscFailure } from './source';
 
 const authState = vi.hoisted(() => ({ options: null as Record<string, unknown> | null }));
 
@@ -53,6 +54,18 @@ describe('inspectUrl', () => {
         }),
       }),
     );
+  });
+
+  it.each([
+    [503, true, 'A service answered HTTP 503'],
+    [429, false, 'A service answered HTTP 429'],
+    [403, false, 'Access refused (HTTP 403)'],
+  ])('says whether a %s may pass, and names it without the URL or the answer', async (status, passing, reason) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('secret detail', { status })));
+    const error = await inspectUrl('https://lgi.tools/sites/3').catch((caught: unknown) => caught);
+    expect(isPassingGscFailure(error)).toBe(passing);
+    expect(describeFailure(error).reason).toBe(reason);
+    expect(isPassingGscFailure(new DOMException('x', 'TimeoutError'))).toBe(true);
   });
 
   it('bounds both outbound legs: the API request and the SDK token fetch', async () => {

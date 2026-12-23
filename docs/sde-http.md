@@ -25,7 +25,9 @@ For a targeted inspection, use the manifest's `tables.<table>.record.urlTemplate
 
 ## Scheduled recovery
 
-Production keeps the SDE check at 11:30 UTC, GSC at 11:32 and the daily batch at 11:36. Four independent daily entries in [vercel.json](../vercel.json) call the same authenticated `GET /api/cron/recover-sde` at **11:45, 12:15, 13:15 and 15:15 UTC**. Vercel [supports multiple schedules for one path](https://vercel.com/docs/schedules/cron-jobs/manage-cron-jobs). Staging needs manual cron requests.
+The recovery route serves every daily job. This section covers the SDE, which keeps its own attempt record. [Daily jobs](daily-jobs.md) covers the rest.
+
+Production keeps the SDE check at 11:30 UTC, GSC at 11:32 and the daily batch at 11:36. Four independent daily entries in [vercel.json](../vercel.json) call the same authenticated `GET /api/cron/recover` at **11:45, 12:15, 13:15 and 15:15 UTC**. Vercel [supports multiple schedules for one path](https://vercel.com/docs/schedules/cron-jobs/manage-cron-jobs). Staging needs manual cron requests.
 
 The connected project reports that rolling releases require an upgrade to Pro or Enterprise. That identifies Hobby by exclusion under [Vercel’s cron plan table](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing). Delivery precision is **one hour**. The 11:30 primary and 11:45 recovery may arrive in either order between 11:00 and 11:59 UTC. An early primary can publish, but CCP may not have released the day's data yet, so only a check from 11:30 UTC on settles the day. These entries provide up to four retries, with no guarantee of four deliveries after their target minutes.
 
@@ -35,7 +37,7 @@ The current attempt is stored under the `sde_refresh_attempt` key in `eve_data_m
 
 - Temporary network and database errors, transfer interruptions, timeouts and `remote-unreachable` outcomes are eligible for the next window. A missed window does not create extra retries. After an attempt in the final window, the next automatic opportunity is tomorrow at 11:30 UTC.
 - Only typed CCP manifest or row schema violations and invalid publication candidates stop same-day automatic checks. Unknown failures retry within the same four windows. Stored reasons exclude SQL, payloads and driver messages. Review the failed stage, validation checks or blueprint draw seed before retrying. The ordinary daily job still runs the following day.
-- Recovery never replays the daily batch, reprices existing holdings or rewrites historical valuations. The publication transaction seeds newly tracked types with immediately stale placeholders so they qualify for normal pricing. Net worth still depends on a successful price refresh.
+- SDE recovery never replays the daily batch, reprices existing holdings or rewrites historical valuations. The same delivery may then rerun a price sweep or a net worth revalue that failed on its own account. The publication transaction seeds newly tracked types with immediately stale placeholders so they qualify for normal pricing. Net worth still depends on a successful price refresh.
 
 ## SDE lock and transaction limits
 

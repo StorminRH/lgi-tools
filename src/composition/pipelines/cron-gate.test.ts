@@ -23,19 +23,35 @@ vi.mock('@/db/advisory-lock', () => ({
 vi.mock('@/data/telemetry/log', () => ({
   logUsageEvent: (input: unknown) => logUsageEventMock(input),
 }));
+const jobRuns = vi.hoisted(() => ({
+  startJobRun: vi.fn(),
+  finishJobRun: vi.fn(),
+  recordJobWaiting: vi.fn(),
+}));
+vi.mock('@/data/job-runs/queries', () => jobRuns);
 vi.mock('next/server', () => ({
   connection: (...args: unknown[]) => connectionMock(...args),
   after: (fn: () => unknown) => fn(),
 }));
 
 import {
-  cronBatchStep,
+  cronJob,
   defineCronBatchRoute,
   defineCronRoute,
   type CronRouteDeclaration,
 } from './cron-gate';
+import type { JobRetryPolicy } from './job-tracking';
 
 const ROUTE = '/api/cron/example';
+
+const SELF_MANAGED: JobRetryPolicy = {
+  requests: { mode: 'none', justification: 'test' },
+  laterToday: { mode: 'self', justification: 'test' },
+};
+const RECOVERED: JobRetryPolicy = {
+  requests: { retries: 1, withinMs: 1_000 },
+  laterToday: { mode: 'recover', primary: '11:36', needsSeconds: 60 },
+};
 
 describe('defineCronRoute', () => {
   beforeEach(() => {
@@ -60,6 +76,7 @@ describe('defineCronRoute', () => {
       action: 'cron_prices',
       capability: 'cron.refresh-prices' as const,
       wakeClass: 'batch',
+      retry: SELF_MANAGED,
       record: { policy: 'noteworthy' },
       lock: { mode: 'none', justification: 'test route is lock-free' },
       work,
@@ -98,6 +115,7 @@ describe('defineCronRoute', () => {
       action: 'cron_prices',
       capability: 'cron.refresh-prices' as const,
       wakeClass: 'batch',
+      retry: SELF_MANAGED,
       record: {
         policy: 'always',
         justification: 'daily test batch records every run',
@@ -147,6 +165,7 @@ describe('defineCronRoute', () => {
       action: 'cron_prices',
       capability: 'cron.refresh-prices' as const,
       wakeClass: 'batch',
+      retry: SELF_MANAGED,
       record: {
         policy: 'always',
         justification: 'daily test batch records every run',
@@ -185,6 +204,7 @@ describe('defineCronRoute', () => {
       action: 'cron_map_purge',
       capability: 'cron.purge-maps' as const,
       wakeClass: 'idle-silent',
+      retry: SELF_MANAGED,
       record: { policy: 'noteworthy' },
       lock: {
         key: 17,
@@ -208,6 +228,7 @@ describe('defineCronRoute', () => {
       action: 'cron_prices',
       capability: 'cron.refresh-prices' as const,
       wakeClass: 'batch',
+      retry: SELF_MANAGED,
       record: { policy: 'noteworthy' },
       lock: { mode: 'none', justification: 'test route is lock-free' },
       work: async (ctx) => {
@@ -234,6 +255,7 @@ describe('defineCronRoute', () => {
       action: 'cron_sde',
       capability: 'cron.refresh-sde' as const,
       wakeClass: 'batch',
+      retry: SELF_MANAGED,
       record: {
         policy: 'always',
         justification: 'daily test batch records every run',
@@ -275,6 +297,7 @@ describe('defineCronRoute', () => {
       action: 'cron_map_purge',
       capability: 'cron.purge-maps' as const,
       wakeClass: 'idle-silent',
+      retry: SELF_MANAGED,
       record: { policy: 'noteworthy' },
       lock: { mode: 'none', justification: 'watchdog has no Neon lock' },
       work: async () => ({
@@ -314,6 +337,7 @@ describe('defineCronRoute', () => {
       action: 'cron_map_purge',
       capability: 'cron.purge-maps' as const,
       wakeClass: 'idle-silent',
+      retry: SELF_MANAGED,
       record: { policy: 'noteworthy' },
       lock: { mode: 'none', justification: 'watchdog has no Neon lock' },
       work: async () => {
@@ -342,6 +366,7 @@ describe('defineCronRoute', () => {
       action: 'cron_prices',
       capability: 'cron.refresh-prices' as const,
       wakeClass: 'batch',
+      retry: SELF_MANAGED,
       record: { policy: 'noteworthy' },
       lock: { mode: 'none', justification: 'test route is lock-free' },
       work: async (ctx) => {
@@ -391,6 +416,7 @@ describe('defineCronRoute capability recording', () => {
       action: 'cron_prices',
       capability: 'cron.refresh-prices' as const,
       wakeClass: 'batch',
+      retry: SELF_MANAGED,
       record: { policy: 'noteworthy' },
       lock: { mode: 'none', justification: 'test' },
       work: async () => ({ outcome: 'refreshed', workDone: true, body: { status: 'ok' } }),
@@ -416,12 +442,13 @@ describe('defineCronRoute capability recording', () => {
       action: 'cron_housekeeping',
       capability: 'cron.housekeeping' as const,
       wakeClass: 'batch',
+      retry: SELF_MANAGED,
       record: { policy: 'noteworthy' },
       lock: { mode: 'none', justification: 'test' },
       work: async () => ({
         outcome: 'partial',
         workDone: false,
-        failed: true,
+        failure: { reason: 'Unfinished cleanup: session', retryable: true },
         telemetry: { failedTasks: 1 },
         body: { status: 'partial' },
       }),
@@ -463,6 +490,7 @@ describe('defineCronBatchRoute', () => {
       action: 'cron_prices',
       capability: 'cron.refresh-prices' as const,
       wakeClass: 'batch',
+      retry: SELF_MANAGED,
       record: { policy: 'always', justification: 'test batch records every run' },
       lock: { mode: 'none', justification: 'test step is lock-free' },
       work: async () => {
@@ -474,7 +502,7 @@ describe('defineCronBatchRoute', () => {
 
   it('rejects an unauthenticated request before any step', async () => {
     const work = vi.fn(async () => {});
-    const GET = defineCronBatchRoute([cronBatchStep(step('cron:a', work))]);
+    const GET = defineCronBatchRoute([cronJob(step('cron:a', work))]);
 
     const response = await GET(new Request('http://localhost/api/cron/example'));
 
@@ -485,12 +513,12 @@ describe('defineCronBatchRoute', () => {
   it('runs steps in order and keeps going past a failed step', async () => {
     const order: string[] = [];
     const GET = defineCronBatchRoute([
-      cronBatchStep(step('cron:a', async () => { order.push('a'); })),
-      cronBatchStep(step('cron:b', async () => {
+      cronJob(step('cron:a', async () => { order.push('a'); })),
+      cronJob(step('cron:b', async () => {
         order.push('b');
         throw new Error('step exploded');
       })),
-      cronBatchStep(step('cron:c', async () => { order.push('c'); })),
+      cronJob(step('cron:c', async () => { order.push('c'); })),
     ]);
 
     const response = await GET(cronRequest(ROUTE));
@@ -514,11 +542,14 @@ describe('defineCronBatchRoute', () => {
   it('skips a step whose required step failed, and runs it when that step succeeds', async () => {
     const work = vi.fn(async () => {});
     const a = step('cron:a', async () => { throw new Error('a failed'); });
-    const GET = defineCronBatchRoute([cronBatchStep(a), cronBatchStep(step('cron:b', work), undefined, a)]);
+    const GET = defineCronBatchRoute([cronJob(a), cronJob({ ...step('cron:b', work), requires: a })]);
 
     const response = await GET(cronRequest(ROUTE));
 
     expect(work).not.toHaveBeenCalled();
+    expect(jobRuns.recordJobWaiting).toHaveBeenCalledWith(
+      { job: 'cron:b', trigger: 'primary', startedAt: expect.any(Date) }, 'cron:a',
+    );
     await expect(response.json()).resolves.toEqual({
       steps: [
         { name: 'cron:a', status: 'failed' },
@@ -527,7 +558,7 @@ describe('defineCronBatchRoute', () => {
     });
 
     const passing = step('cron:a', async () => {});
-    const next = defineCronBatchRoute([cronBatchStep(passing), cronBatchStep(step('cron:b', work), undefined, passing)]);
+    const next = defineCronBatchRoute([cronJob(passing), cronJob({ ...step('cron:b', work), requires: passing })]);
     await expect((await next(cronRequest(ROUTE))).json()).resolves.toEqual({
       steps: [
         { name: 'cron:a', status: 'ok' },
@@ -540,7 +571,7 @@ describe('defineCronBatchRoute', () => {
   it('skips a step that is not due', async () => {
     const work = vi.fn(async () => {});
     const GET = defineCronBatchRoute([
-      cronBatchStep(step('cron:a', work), () => false),
+      cronJob({ ...step('cron:a', work), due: () => false }),
     ]);
 
     const response = await GET(cronRequest(ROUTE));
@@ -550,5 +581,87 @@ describe('defineCronBatchRoute', () => {
     await expect(response.json()).resolves.toEqual({
       steps: [{ name: 'cron:a', status: 'skipped' }],
     });
+  });
+});
+
+describe('job records', () => {
+  const start = { job: 'cron:test', trigger: 'primary', startedAt: expect.any(Date) };
+
+  beforeEach(() => {
+    withAdvisoryLockMock.mockReset();
+    logUsageEventMock.mockReset().mockResolvedValue(undefined);
+    connectionMock.mockReset().mockResolvedValue(undefined);
+    jobRuns.startJobRun.mockReset().mockResolvedValue(2);
+    jobRuns.finishJobRun.mockReset().mockResolvedValue(undefined);
+    vi.stubEnv('CRON_SECRET', TEST_CRON_SECRET);
+    silenceConsolePrefixes('log', ['{"scope":"cron:']);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  function job(overrides: Partial<CronRouteDeclaration<{ status: string }>> = {}) {
+    return defineCronRoute<{ status: string }>({
+      name: 'cron:test',
+      action: 'cron_prices',
+      capability: 'cron.refresh-prices',
+      wakeClass: 'batch',
+      retry: RECOVERED,
+      record: { policy: 'always', justification: 'test' },
+      lock: { mode: 'none', justification: 'test' },
+      work: async () => ({ outcome: 'refreshed', workDone: true, body: { status: 'ok' } }),
+      ...overrides,
+    });
+  }
+
+  it('records the start before the work and the end after it, with the attempt in telemetry', async () => {
+    const GET = job({
+      work: async ({ retry }) => {
+        expect(jobRuns.startJobRun).toHaveBeenCalledWith(start);
+        expect(jobRuns.finishJobRun).not.toHaveBeenCalled();
+        expect([retry.take(), retry.take()]).toEqual([true, false]);
+        return { outcome: 'refreshed', workDone: true, body: { status: 'ok' } };
+      },
+    });
+    expect((await GET(cronRequest(ROUTE))).status).toBe(200);
+    expect(jobRuns.finishJobRun).toHaveBeenCalledExactlyOnceWith(start, { result: 'complete', reason: null });
+    expect(logUsageEventMock).toHaveBeenCalledWith({
+      action: 'capability_outcome',
+      metadata: expect.objectContaining({ retry: { attempt: 2, maxAttempts: 5, rateLimited: false } }),
+    });
+  });
+
+  it('records why a thrown or partial failure happened and whether a repeat can help', async () => {
+    const thrown = job({ work: async () => { throw new DOMException('https://secret', 'TimeoutError'); } });
+    await expect(thrown(cronRequest(ROUTE))).rejects.toThrow('https://secret');
+    expect(jobRuns.finishJobRun).toHaveBeenLastCalledWith(start, { result: 'retryable', reason: 'A request timed out' });
+
+    const failure = { reason: 'Access refused (HTTP 403)', retryable: false };
+    const partial = job({ work: async () => ({ outcome: 'partial', workDone: true, failure, body: { status: 'x' } }) });
+    expect((await partial(cronRequest(ROUTE))).status).toBe(500);
+    expect(jobRuns.finishJobRun).toHaveBeenLastCalledWith(start, { result: 'blocked', reason: failure.reason });
+  });
+
+  it('leaves the job owed when another run holds its lock', async () => {
+    withAdvisoryLockMock.mockResolvedValue({ busy: true });
+    await job({ lock: { key: 17, busyBody: () => ({ status: 'busy' }) } })(cronRequest(ROUTE));
+    expect(jobRuns.finishJobRun).toHaveBeenCalledWith(start, {
+      result: 'retryable', reason: 'Another run was still in progress',
+    });
+  });
+
+  it('leaves the record to the run that holds it when two overlap', async () => {
+    jobRuns.startJobRun.mockResolvedValue(null);
+    expect((await job()(cronRequest(ROUTE))).status).toBe(200);
+    expect(jobRuns.finishJobRun).not.toHaveBeenCalled();
+  });
+
+  it('still runs the job and records its end when the start cannot be written', async () => {
+    silenceConsolePrefixes('error', ['[cron:test] job start record failed']);
+    jobRuns.startJobRun.mockRejectedValue(new Error('no database'));
+    expect((await job()(cronRequest(ROUTE))).status).toBe(200);
+    expect(jobRuns.finishJobRun).toHaveBeenCalledOnce();
   });
 });

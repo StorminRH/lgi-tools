@@ -104,14 +104,14 @@ const CRON_ENTRIES: readonly IdempotencyEntry[] = [
       'A run claims the attempt record under the ADVISORY_LOCKS.sdeIngest transaction lock, so an overlapping delivery answers busy. Publication takes the same lock and refuses a decision made on an older generation. Repeated releases with the same installed table fingerprint skip ingestion.',
   },
   {
-    id: 'cron/recover-sde',
+    id: 'cron/recover',
     workKind: 'vercel-cron',
-    cronPath: '/api/cron/recover-sde',
-    module: 'src/app/api/cron/recover-sde/declaration.ts',
-    redeliverySource: 'Four scheduled recovery windows may overlap an earlier attempt or a manual operation.',
+    cronPath: '/api/cron/recover',
+    module: 'src/app/api/cron/recover/declaration.ts',
+    redeliverySource: 'Four scheduled recovery deliveries may overlap an earlier attempt, a late primary run or a manual operation.',
     verdict: 'key-protected',
     evidence:
-      'The attempt record, claimed under the SDE advisory lock, admits one run at a time. Recovery rechecks the saved attempt and current window before deciding whether another import is needed.',
+      "Each delivery reads what every job recorded and reruns only one that failed, died or never arrived. A job whose recorded run is still within its time limit is not due. If two starts race, the upsert on job_runs' primary key gives the record to one of them, and each job's own protection listed here covers the overlap. The SDE claims its own attempt record under the ingest lock and rechecks the current window.",
   },
   {
     id: 'cron/refresh-sde-cache',

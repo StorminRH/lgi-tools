@@ -2,6 +2,7 @@ import 'server-only';
 
 import { JWT } from 'google-auth-library';
 import { requireEnv } from '@/lib/env';
+import { isNoAnswerError } from '@/lib/error-chain';
 import {
   fetchWithTimeout,
   OUTBOUND_FETCH_TIMEOUT_MS,
@@ -45,6 +46,19 @@ export function siteUrl(): string {
   return requireEnv('GSC_SITE_URL');
 }
 
+/** Google refused or failed a request. The message is for the server log only: it holds the URL and Google's answer. */
+class GscRequestError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = 'GscRequestError';
+  }
+}
+
+/** No answer, or a 5xx: Google may answer the same request a moment later. */
+export function isPassingGscFailure(error: unknown): boolean {
+  return isNoAnswerError(error) || (error instanceof GscRequestError && error.status >= 500);
+}
+
 async function authedFetch(url: string, init?: RequestInit): Promise<Response> {
   const { token } = await getJwt().getAccessToken();
   if (!token) throw new Error('Failed to obtain a Google access token');
@@ -54,7 +68,7 @@ async function authedFetch(url: string, init?: RequestInit): Promise<Response> {
   });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw new Error(`GSC ${res.status} ${res.statusText} for ${url}: ${body.slice(0, 300)}`);
+    throw new GscRequestError(res.status, `GSC ${res.status} ${res.statusText} for ${url}: ${body.slice(0, 300)}`);
   }
   return res;
 }

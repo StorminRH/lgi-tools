@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createRetryBudget } from '@/lib/retry-budget';
 import { OUTBOUND_USER_AGENT } from '@/config/user-agent';
 import {
   WH_STATICS_FEED_URL,
@@ -87,5 +88,17 @@ describe('fetchStaticsFeed', () => {
       status: 'unavailable',
       reason: 'anoik.is request failed: signal timed out',
     });
+  });
+
+  it('asks once more when the feed gives no answer and the run allows it', async () => {
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValue(new Response(null, { status: 304 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(fetchStaticsFeed(null, createRetryBudget({ retries: 1, withinMs: 1_000 }))).resolves.toEqual({
+      status: 'unchanged',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

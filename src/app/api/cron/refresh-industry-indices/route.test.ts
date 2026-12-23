@@ -20,6 +20,8 @@ vi.mock('@/data/telemetry/log', () => ({
   logUsageEvent: (input: unknown) => logUsageEventMock(input),
 }));
 
+vi.mock('@/data/job-runs/queries', () => ({ startJobRun: async () => 1, finishJobRun: async () => {} }));
+
 vi.mock('@/db', () => ({
   directClient: { reserve: (...args: unknown[]) => reserveMock(...args) },
 }));
@@ -67,7 +69,7 @@ describe('GET /api/cron/refresh-industry-indices', () => {
     const { GET } = await import('./route');
     const response = await GET(cronRequest(ROUTE));
 
-    expect(refreshIndustryIndicesMock).toHaveBeenCalledWith(dbMock);
+    expect(refreshIndustryIndicesMock).toHaveBeenCalledWith(dbMock, expect.objectContaining({ run: expect.any(Function) }));
     expect(await response.json()).toEqual({
       status: 'refreshed',
       costIndices: { ok: true, written: 7 },

@@ -2,6 +2,7 @@ import 'server-only';
 
 import { OUTBOUND_USER_AGENT } from '@/config/user-agent';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
+import { NO_RETRIES, type RetryBudget } from '@/lib/retry-budget';
 import {
   WH_STATICS_FEED_URL,
   WH_STATICS_FETCH_TIMEOUT_MS,
@@ -19,16 +20,14 @@ export type StaticsFeedResult =
 
 export async function fetchStaticsFeed(
   knownEtag: string | null,
+  retry: RetryBudget = NO_RETRIES,
 ): Promise<StaticsFeedResult> {
   const headers = new Headers({ 'User-Agent': OUTBOUND_USER_AGENT });
   if (knownEtag !== null) headers.set('If-None-Match', knownEtag);
 
   try {
-    const response = await fetchWithTimeout(
-      WH_STATICS_FEED_URL,
-      { headers },
-      WH_STATICS_FETCH_TIMEOUT_MS,
-    );
+    const response = await retry.run(() =>
+      fetchWithTimeout(WH_STATICS_FEED_URL, { headers }, WH_STATICS_FETCH_TIMEOUT_MS));
     if (response.status === 304) return { status: 'unchanged' };
     if (response.status !== 200) {
       return {
