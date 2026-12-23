@@ -14,9 +14,13 @@ export const announcementKinds = {
   maintenance: { label: 'Maintenance', tone: 'orange', Icon: AlertIcon },
 } as const;
 
-export function showAnnouncement(post: AnnouncementContent, id: string) {
+/** `onClose` runs when the reader closes the post, not when it is removed for them. */
+export function showAnnouncement(post: AnnouncementContent, id: string, onClose?: () => void) {
   const { label, tone, Icon } = announcementKinds[post.kind];
-  const close = () => toast.dismiss(id);
+  const close = () => {
+    onClose?.();
+    toast.dismiss(id);
+  };
   toast.custom(() => (
     <div className="flex w-80 max-w-full flex-col gap-3">
       <div className="flex items-center justify-between gap-3">

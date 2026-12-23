@@ -16,6 +16,15 @@ type Snapshot = Pick<Announcement, 'revision' | 'audience' | 'expiresAt'>;
 // cleanup removes at once is shown again on the next visit.
 const SEEN_AFTER_MS = 2_000;
 
+/** Records the post as seen after that time, or at once when `now` is called. Null for a guest, whose cookie does this. */
+function trackSeen(userId: string | null, revision: number) {
+  if (!userId) return null;
+  const send = () => postBeacon(seenAnnouncementEndpoint, { userId, revision });
+  const timer = setTimeout(send, SEEN_AFTER_MS);
+  const cancel = () => clearTimeout(timer);
+  return { cancel, now: () => { cancel(); send(); } };
+}
+
 // A receipt for a newer post also covers an older one, so a delayed response
 // can neither show an old post nor roll the receipt back.
 function guestHasSeen(revision: number) {
@@ -51,11 +60,11 @@ export function AnnouncementVisit({ audience, revision, expiresAt }: Pick<Announ
       if (signal.aborted || document.hidden || Date.now() >= post.expiresAt) return;
       if (!userId && guestHasSeen(post.revision)) return;
       const id = `announcement-${post.revision}`;
-      showAnnouncement(post, id);
+      const seen = trackSeen(userId, post.revision);
+      showAnnouncement(post, id, seen?.now);
       const cancel = onAnnouncementExpiry(post.expiresAt, () => toast.dismiss(id));
-      const seen = userId ? setTimeout(() => postBeacon(seenAnnouncementEndpoint, { userId, revision: post.revision }), SEEN_AFTER_MS) : undefined;
       clear = () => {
-        clearTimeout(seen);
+        seen?.cancel();
         cancel();
         toast.dismiss(id);
       };

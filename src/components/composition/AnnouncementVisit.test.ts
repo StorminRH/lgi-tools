@@ -116,6 +116,18 @@ test('a member post counts as seen only after it has stayed on screen', async ()
   expect(h.postBeacon.mock.calls).toEqual([[seenAnnouncementEndpoint, { userId: 'pilot', revision: 4 }]]);
 });
 
+test('a member post closed early counts as seen once', async () => {
+  memberPage();
+  h.apiFetch.mockResolvedValue({ ok: true, data: { announcement: post(4) } });
+  rt.render(AnnouncementVisit, post(4));
+  await vi.advanceTimersByTimeAsync(100);
+  const { children } = h.custom.mock.calls[0]![0]().props;
+  children.at(-1).props.onClick();
+  expect(h.postBeacon.mock.calls).toEqual([[seenAnnouncementEndpoint, { userId: 'pilot', revision: 4 }]]);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(h.postBeacon).toHaveBeenCalledTimes(1);
+});
+
 test('a member post removed at once is not counted as seen', async () => {
   memberPage();
   h.apiFetch.mockResolvedValue({ ok: true, data: { announcement: post(4) } });
