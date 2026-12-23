@@ -10,6 +10,7 @@ import {
 } from '@/data/eve-data/constants';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
 import { AtlasPreparationError, ensurePlannerAssets, ensureSdeAssets, prepareCandidate, restoreCandidate } from './sde-publication';
+import { SdeLockBusy } from '@/db/sde-session';
 import { recordSdeState } from '@/data/eve-data/sde-state';
 import { SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
 import { validateSde } from '@/data/eve-data/sde-validation';
@@ -27,6 +28,8 @@ vi.mock('@/features/industry-planner/prepared-blueprints', () => ({
     return true;
   }),
 }));
+// Test files share one database, and an advisory lock covers all of it.
+vi.mock('@/db/lock-keys', () => ({ ADVISORY_LOCKS: { sdeIngest: 918_273_703 } }));
 vi.mock('@/data/eve-data/sde-validation', () => ({ validateSde: vi.fn() }));
 vi.mock('@/data/eve-data/universe-assets', () => ({ prepareUniverseAssets: vi.fn(), ensureUniverseAssets: vi.fn() }));
 
@@ -141,6 +144,13 @@ describe.skipIf(!harness.reachable)('SDE publication', () => {
     const failure = await ensureSdeAssets(db).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(AtlasPreparationError);
     expect(failure).toMatchObject({ message: 'Atlas preparation failed', cause: geography });
+    // Another run's long write is not a preparation failure, so the build goes on.
+    const busy = new SdeLockBusy();
+    vi.mocked(ensureUniverseAssets).mockRejectedValueOnce(busy);
+    await expect(ensureSdeAssets(db)).rejects.toBe(busy);
+    // A lock wait inside the preparation is one.
+    vi.mocked(ensureUniverseAssets).mockRejectedValueOnce(Object.assign(new Error('table'), { code: '55P03' }));
+    await expect(ensureSdeAssets(db)).rejects.toBeInstanceOf(AtlasPreparationError);
     vi.mocked(ensureUniverseAssets).mockResolvedValue(false);
     await expect(ensureSdeAssets(db)).resolves.toEqual({ universe: false, planner: false });
     expect(await getSdeMetaValue(db, SDE_GENERATION)).toBe('1');

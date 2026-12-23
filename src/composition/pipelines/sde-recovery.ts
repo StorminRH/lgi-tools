@@ -2,7 +2,8 @@ import { SDE_PLANNER_CUTOFF_SECONDS } from '@/config/sde';
 import type { CronRefreshSdeResponse } from '@/data/eve-data/api-contract';
 import { SDE_VERSION_CACHE_TAG } from '@/data/eve-data/constants';
 import { classifySdeFailure } from '@/data/eve-data/sde-failure';
-import { readSdeAttempt, recoveryPlan, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
+import { isRunning, readSdeAttempt, recoveryPlan, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
+import { busyIfLocked, withSdeWrite } from '@/db/sde-session';
 import { expireNow } from '@/lib/cache-expiry';
 import type { PostgresJsDb } from '@/lib/db-types';
 import type { CronRunOutcome } from './cron-gate';
@@ -77,8 +78,10 @@ async function attemptCheck(
   attempt: SdeAttempt,
   plannerDeadline: number,
 ): Promise<CronRunOutcome<CronRefreshSdeResponse>> {
-  await saveSdeAttempt(db, attempt);
   try {
+    // A completed check can still have lost its after() acknowledgement. Expiry
+    // and the release check come first, so a slow rebuild cannot hold them up.
+    await drainSdeInvalidation(db);
     return await checkRelease(db, attempt, plannerDeadline);
   } catch (error) {
     const { reason, retryable } = classifySdeFailure(error);
@@ -101,28 +104,42 @@ async function repairRelease(db: PostgresJsDb, plannerDeadline: number): Promise
   return stations || planner;
 }
 
-/** The caller already holds sdeIngest. Recovery always re-evaluates the live
- * manifest and installation. Never replay the batch or restore a backup here. */
+/** One run at a time: the record of a start, made under the ingest lock, keeps
+ * others out while this one downloads without holding the lock. */
+function claimCheck(db: PostgresJsDb, trigger: SdeAttempt['trigger']): Promise<SdeAttempt | 'busy' | 'not-due'> {
+  return withSdeWrite(db, async tx => {
+    const previous = await readSdeAttempt(tx);
+    const now = Date.now();
+    if (isRunning(previous, now)) return 'busy';
+    const plan = recoveryPlan(previous, now);
+    if (trigger === 'recovery' && !plan.due) return 'not-due';
+    const attempt: SdeAttempt = {
+      trigger, stage: 'manifest', startedAt: new Date(now).toISOString(),
+      lastSuccess: previous?.lastSuccess ?? null, attempts: plan.attempts + 1,
+      result: 'running', reason: null, releaseStatus: null,
+    };
+    await saveSdeAttempt(tx, attempt);
+    return attempt;
+  });
+}
+
+/** Recovery always re-evaluates the live manifest and installation. Never
+ * replay the batch or restore a backup here. */
 export async function runSdeCheck(
   db: PostgresJsDb,
   trigger: Exclude<SdeAttempt['trigger'], 'rollback'>,
 ): Promise<CronRunOutcome<CronRefreshSdeResponse>> {
   const plannerDeadline = performance.now() + SDE_PLANNER_CUTOFF_SECONDS * 1000;
-  const previous = await readSdeAttempt(db);
-  const now = Date.now();
-  const plan = recoveryPlan(previous, now);
-  // A completed check can still have lost its after() acknowledgement. Expiry
-  // and the release check come first, so a slow rebuild cannot hold them up.
-  await drainSdeInvalidation(db);
-  if (trigger === 'recovery' && !plan.due) {
+  const claim = await claimCheck(db, trigger).catch(busyIfLocked);
+  if (claim === 'busy') {
+    return { outcome: 'busy', workDone: false, body: { status: 'busy', message: 'Another SDE ingest in flight' } };
+  }
+  if (claim === 'not-due') {
+    await drainSdeInvalidation(db);
     return { outcome: 'skipped', workDone: await repairRelease(db, plannerDeadline), body: { status: 'skipped' } };
   }
 
-  const outcome = await attemptCheck(db, {
-    trigger, stage: 'manifest', startedAt: new Date(now).toISOString(),
-    lastSuccess: previous?.lastSuccess ?? null, attempts: plan.attempts + 1,
-    result: 'running', reason: null, releaseStatus: null,
-  }, plannerDeadline);
+  const outcome = await attemptCheck(db, claim, plannerDeadline);
   // An import has just made its own attempt.
   if (outcome.outcome !== 'reingested') await repairRelease(db, plannerDeadline);
   return outcome;

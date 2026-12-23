@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { ExpiredSdeRelease } from './http-download';
 import { SdeContractError } from './sde-contract-error';
 import { parseSdeManifest, SdeUnavailable } from './http-manifest';
-import { classifySdeFailure, InvalidSdeCandidate } from './sde-failure';
+import { classifySdeFailure, InvalidSdeCandidate, SdeSuperseded } from './sde-failure';
 
 const sensitive = 'sensitive SQL, parameters, URL or payload';
 const dbFailure = (cause: Error) => new DrizzleQueryError('select $1', [sensitive], cause);
@@ -71,5 +71,11 @@ it('blocks only typed contract errors and keeps remote fields out of the reason'
   expect(() => parseSdeManifest({ release: sensitive })).toThrow(SdeContractError);
   expect(classifySdeFailure(new Error(sensitive, { cause: new SdeContractError(sensitive) }))).toEqual({
     retryable: false, reason: 'CCP SDE manifest or row failed schema validation',
+  });
+});
+
+it('names an import another writer overtook and leaves it for the next window', () => {
+  expect(classifySdeFailure(new SdeSuperseded())).toEqual({
+    retryable: true, reason: 'Another update changed the installed SDE first',
   });
 });

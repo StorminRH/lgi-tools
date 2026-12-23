@@ -101,7 +101,7 @@ const CRON_ENTRIES: readonly IdempotencyEntry[] = [
     redeliverySource: VERCEL_CRON_REDELIVERY,
     verdict: 'key-protected',
     evidence:
-      'The ADVISORY_LOCKS.sdeIngest session advisory lock covers the release check and full import. Repeated releases with the same installed table fingerprint skip ingestion.',
+      'A run claims the attempt record under the ADVISORY_LOCKS.sdeIngest transaction lock, so an overlapping delivery answers busy. Publication takes the same lock and refuses a decision made on an older generation. Repeated releases with the same installed table fingerprint skip ingestion.',
   },
   {
     id: 'cron/recover-sde',
@@ -111,7 +111,7 @@ const CRON_ENTRIES: readonly IdempotencyEntry[] = [
     redeliverySource: 'Four scheduled recovery windows may overlap an earlier attempt or a manual operation.',
     verdict: 'key-protected',
     evidence:
-      'The shared SDE advisory lock serializes attempts. Recovery rechecks the saved attempt and current window before deciding whether another import is needed.',
+      'The attempt record, claimed under the SDE advisory lock, admits one run at a time. Recovery rechecks the saved attempt and current window before deciding whether another import is needed.',
   },
   {
     id: 'cron/refresh-sde-cache',
@@ -120,7 +120,7 @@ const CRON_ENTRIES: readonly IdempotencyEntry[] = [
     redeliverySource: 'The CLI sends one POST with no retry. An operator or the next scheduled GET may repeat expiry.',
     verdict: 'key-protected',
     evidence:
-      'The SDE advisory lock serializes expiry. Repeating a tag expiry is safe and the acknowledgement only records the observed generation while it is still active.',
+      'Repeating a tag expiry is safe, and the acknowledgement is one atomic statement that locks the generation row and records the observed generation only while it is still active.',
   },
   {
     id: 'cron/refresh-wh-statics',
@@ -611,7 +611,7 @@ const ROUTE_ENTRIES: readonly IdempotencyEntry[] = [
     route: 'src/app/api/admin/sde/route.ts',
     verdict: 'key-protected',
     evidence:
-      'Under the shared SDE advisory lock, retry rechecks the active generation and honors rollback holds. Rollback also requires the same retained release and consumes it atomically.',
+      'Both actions check the active generation and claim the shared attempt record under the SDE advisory lock. Retry honors rollback holds. Rollback also requires the same retained release and consumes it atomically under that lock.',
   }),
   adminWhStaticsRoute,
   mapsSignatureEliminationRoute,

@@ -10,9 +10,11 @@ export const SDE_HTTP_TABLES_TIMEOUT_MS = 60_000;
  * `signal`, its abort is forwarded so either it or the timeout can abort the
  * request — the timeout never silently drops a caller's cancellation.
  *
- * On Node the combined signal keeps caller cancellation attached while the
- * body is read, even after the header timer is cleared. Convex lacks the
- * static signal helpers, so retain manual forwarding there.
+ * The timeout ends when the headers arrive. The caller's signal goes on
+ * covering the body, as it does for a plain `fetch`. Convex lacks the static
+ * signal helpers, so forwarding is manual there. It leaves a listener on the
+ * caller's signal, so pass one that lives as long as the request and not as
+ * long as the process.
  */
 export function fetchWithTimeout(
   input: string | URL,
@@ -33,8 +35,10 @@ export function fetchWithTimeout(
     if (callerSignal.aborted) forwardAbort();
     else callerSignal.addEventListener('abort', forwardAbort, { once: true });
   }
-  return fetch(input, { ...init, signal: controller.signal }).finally(() => {
-    clearTimeout(timer);
-    callerSignal?.removeEventListener('abort', forwardAbort);
-  });
+  return fetch(input, { ...init, signal: controller.signal })
+    .catch((error: unknown) => {
+      callerSignal?.removeEventListener('abort', forwardAbort);
+      throw error;
+    })
+    .finally(() => clearTimeout(timer));
 }

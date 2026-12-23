@@ -11,7 +11,7 @@ import type { UniverseDataset } from './universe';
 import { postUniverseNames, SPLIT_POST_LIMIT } from './universe-names';
 
 const ESI_UNIVERSE_NAMES_POST_MAX = 1000;
-/** All the calls of one run together, so names never hold an import, or the lock around it, up for long. */
+/** All the calls of one run together, so names never hold an import up for long. */
 const NAMES_BUDGET_MS = 20_000;
 /** How often names already held are read again, to catch a station CCP renamed. */
 const RECHECK_NAMES_MS = 7 * 24 * 60 * 60 * 1000;
@@ -29,7 +29,7 @@ function stopsBatches(error: unknown): boolean {
   return error instanceof EsiServerError || error instanceof EsiBudgetExhaustedError || isNoAnswerError(error);
 }
 
-/** Rejects once `budget` runs out. The request's own timeout ends when the headers arrive, and a body can stall after that. */
+/** Rejects once `budget` runs out, even while the ESI gate is still deciding and there is no request to cancel yet. */
 async function withinBudget<T>(work: Promise<T>, budget: AbortSignal): Promise<T> {
   const cut = Promise.withResolvers<never>();
   const stop = () => cut.reject(budget.reason);
@@ -156,9 +156,10 @@ export function askPlannedNames(plan: StationNamePlan): Promise<NameAnswers> {
 }
 
 /**
- * Writes the answers to rows still exactly as they were planned: the same
- * release, station and name. Nothing else is touched, the retained rollback
- * copy included, and writing the same answers again changes nothing.
+ * Runs under the ingest lock. Writes the answers to rows still exactly as they
+ * were planned: the same release, station and name. Nothing else is touched,
+ * the retained rollback copy included, and writing the same answers again
+ * changes nothing.
  */
 export async function applyStationNames(
   tx: AnyPgDb,
@@ -166,6 +167,8 @@ export async function applyStationNames(
   { names, unknown }: NameAnswers,
   now: number,
 ): Promise<number> {
+  // A rollback or an import since the question leaves the weekly check to the release now installed.
+  if (await getSdeMetaValue(tx, SDE_INSTALLED_RELEASE) !== plan.release) return 0;
   const changes = [...plan.missing, ...plan.held].flatMap(station => {
     const name = names.get(station.id);
     return name === undefined || name === station.name ? [] : [{ ...station, held: station.name, name }];
@@ -177,7 +180,6 @@ export async function applyStationNames(
     )
     WHERE s.id = n.id AND s.industry_capable AND s.name IS NOT DISTINCT FROM n.held
       AND s.owner_id = n."ownerId" AND s.solar_system_id = n."solarSystemId" AND s.type_id = n."typeId"
-      AND EXISTS (SELECT FROM eve_data_meta WHERE key = ${SDE_INSTALLED_RELEASE} AND value = ${plan.release})
     RETURNING s.id
   `);
   // Settled only once ESI has said something about every held station.

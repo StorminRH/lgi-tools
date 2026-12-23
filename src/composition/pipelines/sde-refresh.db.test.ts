@@ -2,17 +2,18 @@ import { createHash } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { SDE_GENERATION, SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION } from '@/data/eve-data/constants';
 import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
 import { parseSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-data/http-manifest';
-import { InvalidSdeCandidate } from '@/data/eve-data/sde-failure';
+import { InvalidSdeCandidate, SdeSuperseded } from '@/data/eve-data/sde-failure';
 import { readSdeAttempt, saveSdeAttempt } from '@/data/eve-data/sde-operations';
 import { eveDataMeta } from '@/data/eve-data/schema';
-import { decide, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
+import { bumpSdeGeneration, decide, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
 import { SDE_JSONL_NAMES, SDE_REFERENCE_TABLES } from '@/data/eve-data/sde-tables';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
+import { ADVISORY_LOCKS } from '@/db/lock-keys';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
 import { runSdeCheck } from './sde-recovery';
@@ -32,6 +33,8 @@ const mocks = vi.hoisted(() => ({
   onPublishedChange: vi.fn(),
 }));
 
+// Test files share one database, and an advisory lock covers all of it.
+vi.mock('@/db/lock-keys', () => ({ ADVISORY_LOCKS: { sdeIngest: 918_273_701 } }));
 vi.mock('@/data/eve-data/http-manifest', async importOriginal => ({
   ...await importOriginal<typeof import('@/data/eve-data/http-manifest')>(),
   getSdeManifest: mocks.getSdeManifest,
@@ -82,6 +85,14 @@ const equivalent = manifest('20261219T111834Z', 3857800, 'v1');
 
 function refresh(options: RefreshOptions = {}): Promise<RefreshResult> {
   return refreshSde(harness.db as PostgresJsDb, { onPublishedChange: mocks.onPublishedChange, ...options });
+}
+
+/** Whether another session could take the ingest lock right now. */
+async function lockIsFree() {
+  return harness.db.transaction(async tx => {
+    const [row] = await tx.execute(sql`SELECT pg_try_advisory_xact_lock(${ADVISORY_LOCKS.sdeIngest}) AS free`);
+    return row?.free === true;
+  });
 }
 
 async function meta(key: string) {
@@ -154,6 +165,9 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
 
     const completed = await readSdeAttempt(db);
     await saveSdeAttempt(db, { ...completed!, result: 'running', stage: 'publish' });
+    // Nothing tells a lost record from a live run until its time limit has passed.
+    expect((await runSdeCheck(db, 'recovery')).outcome).toBe('busy');
+    vi.setSystemTime('2026-12-20T12:11:00Z');
     expect((await runSdeCheck(db, 'recovery')).outcome).toBe('skipped');
     vi.setSystemTime('2026-12-20T12:15:00Z');
     expect((await runSdeCheck(db, 'recovery')).outcome).toBe('up-to-date');
@@ -267,6 +281,116 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect(mocks.seed).toHaveBeenCalledBefore(mocks.planner);
   });
 
+  it('holds the ingest lock only to write: never to download, ask for names, import or validate', async () => {
+    const db = harness.db as PostgresJsDb;
+    const free: Record<string, boolean> = {};
+    const watch = (step: string, mock: Mock) => {
+      const work = mock.getMockImplementation() ?? (async () => undefined);
+      mock.mockImplementation(async (...args: unknown[]) => {
+        free[step] = await lockIsFree();
+        return work(...args);
+      });
+    };
+    watch('manifest', mocks.getSdeManifest);
+    watch('download', mocks.downloadSdeJsonl);
+    watch('names', mocks.stationNames);
+    watch('import', mocks.runSdePipeline);
+    watch('validate', mocks.validate);
+    watch('assets', mocks.assets);
+    watch('publish', mocks.seed);
+    watch('planner', mocks.planner);
+    vi.setSystemTime('2026-12-20T11:30:00Z');
+    expect((await runSdeCheck(db, 'primary')).outcome).toBe('reingested');
+    expect(free).toEqual({
+      manifest: true, download: true, names: true, import: true, validate: true, assets: true, publish: false, planner: false,
+    });
+    expect(await lockIsFree()).toBe(true);
+  });
+
+  it('lets a rollback made during the download win over the import it rejects', async () => {
+    const db = harness.db as PostgresJsDb;
+    await seedInstalled();
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    await refresh();
+    // The installation needs a repair, and is rolled back while that downloads.
+    const download = mocks.downloadSdeJsonl.getMockImplementation()!;
+    mocks.downloadSdeJsonl.mockImplementationOnce(async release => {
+      await rollbackSde(db);
+      return download(release);
+    });
+    mocks.hasSdeData.mockResolvedValueOnce(false);
+
+    expect((await refresh()).status).toBe('held');
+    expect(mocks.downloadSdeJsonl).toHaveBeenCalledTimes(2);
+    expect(await readSdeState(db)).toMatchObject({
+      installed: initial.release, status: 'held', blocked: changed.fingerprint,
+    });
+  });
+
+  it('discards an import another writer overtook, then decides and imports again from the new state', async () => {
+    const db = harness.db as PostgresJsDb;
+    await seedInstalled();
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    mocks.validate.mockImplementationOnce(async () => { await bumpSdeGeneration(db); });
+    expect((await refresh()).status).toBe('reingested');
+    expect(mocks.runSdePipeline).toHaveBeenCalledTimes(2);
+    expect(mocks.seed).toHaveBeenCalledOnce();
+    expect(await readSdeState(db)).toMatchObject({ installed: changed.release, status: 'current' });
+
+    // Overtaken again and again, it gives up and leaves the installation alone.
+    mocks.validate.mockImplementation(async () => { await bumpSdeGeneration(db); });
+    await expect(refresh({ policy: 'force' })).rejects.toBeInstanceOf(SdeSuperseded);
+    expect(mocks.runSdePipeline).toHaveBeenCalledTimes(4);
+    expect(await readSdeState(db)).toMatchObject({ installed: changed.release, status: 'failed' });
+  });
+
+  it('asks CCP again when another writer installs a newer release while the manifest is being read', async () => {
+    await seedInstalled();
+    mocks.getSdeManifest.mockImplementationOnce(async () => {
+      mocks.getSdeManifest.mockResolvedValue(changed);
+      await refresh();
+      return initial;
+    });
+    expect((await refresh()).status).toBe('up-to-date');
+    expect(mocks.downloadSdeJsonl).toHaveBeenCalledOnce();
+    expect(await readSdeState(harness.db)).toMatchObject({ installed: changed.release, status: 'current' });
+  });
+
+  it('still restarts an expired release when its failure cannot be recorded', async () => {
+    await seedInstalled();
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    mocks.downloadSdeJsonl.mockRejectedValueOnce(new ExpiredSdeRelease());
+    const warn = silenceConsolePrefixes('warn', ['[sde] could not record the failed import']);
+    await harness.db.execute(sql`ALTER TABLE eve_data_meta ADD CONSTRAINT no_failed CHECK (value <> 'failed')`);
+    try {
+      expect((await refresh()).status).toBe('reingested');
+    } finally {
+      await harness.db.execute(sql`ALTER TABLE eve_data_meta DROP CONSTRAINT no_failed`);
+      warn.mockRestore();
+    }
+  });
+
+  it('imports once when two checks start together, and turns a third run away while one is going', async () => {
+    const db = harness.db as PostgresJsDb;
+    vi.setSystemTime('2026-12-20T11:30:00Z');
+    const outcomes = await Promise.all([runSdeCheck(db, 'primary'), runSdeCheck(db, 'retry')]);
+    expect(outcomes.map(({ outcome }) => outcome).sort()).toEqual(['busy', 'reingested']);
+    expect(mocks.downloadSdeJsonl).toHaveBeenCalledOnce();
+    expect(await readSdeAttempt(db)).toMatchObject({ attempts: 1, result: 'complete' });
+  });
+
+  it('leaves the status another import settled when this one fails', async () => {
+    const db = harness.db as PostgresJsDb;
+    await seedInstalled();
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    mocks.downloadSdeJsonl.mockImplementationOnce(async () => {
+      await refresh();
+      throw new Error('late failure');
+    });
+    await expect(refresh()).rejects.toThrow('late failure');
+    expect(await readSdeState(db)).toMatchObject({ installed: changed.release, status: 'current' });
+  });
+
   it.each(['validate', 'assets', 'seed'] as const)('keeps the installed release when %s fails', async stage => {
     await seedInstalled();
     const before = await meta(SDE_META_KEY_VERSION);
@@ -314,6 +438,17 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect(mocks.downloadSdeJsonl).not.toHaveBeenCalled();
     expect((await refresh({ policy: 'force' })).status).toBe('reingested');
     expect((await refresh()).status).toBe('up-to-date');
+  });
+
+  it('restores nothing when the installation is no longer the one that was confirmed', async () => {
+    const db = harness.db as PostgresJsDb;
+    await seedInstalled();
+    const confirmed = (await meta(SDE_GENERATION))?.value;
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    await refresh();
+    await expect(rollbackSde(db, { confirmed })).rejects.toBeInstanceOf(SdeSuperseded);
+    expect(await readSdeState(db)).toMatchObject({ installed: changed.release, status: 'current' });
+    expect((await rollbackSde(db, { confirmed: (await meta(SDE_GENERATION))?.value })).installed).toBe(initial.release);
   });
 
   it('repairs an incomplete installation even when the available fingerprint is held', async () => {

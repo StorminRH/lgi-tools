@@ -54,7 +54,8 @@ const DAY = 1440 * MINUTE;
 const PRIMARY = 11 * 60 + 30;
 const RECOVERY = [11 * 60 + 45, 12 * 60 + 15, 13 * 60 + 15, 15 * 60 + 15];
 
-function isRunning(attempt: SdeAttempt | null, now: number) {
+/** A run that died without a result counts as running until its time limit has passed. */
+export function isRunning(attempt: SdeAttempt | null, now: number) {
   return attempt?.result === 'running'
     && now - Date.parse(attempt.startedAt) < SDE_MAX_DURATION_SECONDS * 1000;
 }
@@ -79,8 +80,8 @@ function within<T extends { startedAt: string }>(attempt: T | null | undefined, 
 }
 
 /** A missing check covers a primary that never ran or could not reach the DB.
- * The ingest lock and the check's start jointly prevent a second run in the
- * same slot. */
+ * A run claims its slot by recording its start under the ingest lock, which
+ * prevents a second run in the same slot. */
 function recoveryWindows(check: SdeAttempt['lastCheck'], midnight: number, now: number) {
   if (check?.result === 'complete' || check?.result === 'blocked') return { due: false, next: undefined };
   const windows = RECOVERY.map(minute => midnight + minute * MINUTE);

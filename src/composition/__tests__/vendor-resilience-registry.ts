@@ -207,9 +207,9 @@ const ccpStaticData = policy({
   timeout: '10s manifest and 60s whole HTTP table batch or ZIP download, including bodies.',
   retryableErrors: 'Expired table URLs, temporary CCP or database outages, timeouts and interrupted transfers or jobs.',
   backoff: 'Restart once from a fresh manifest on HTTP 404 or 410. Scheduled recovery checks at 11:45, 12:15, 13:15 and 15:15 UTC stop on success or a permanent error.',
-  rateLimit: 'Four concurrent table downloads under one SDE advisory lock.',
+  rateLimit: 'Four concurrent table downloads in the one run that holds the attempt record.',
   idempotency:
-    'Read-only download. The ingest it feeds is a full rebuild guarded by an advisory lock, so a repeat converges on the same dataset.',
+    'Read-only download. The ingest it feeds is a full rebuild published under an advisory lock, so a repeat converges on the same dataset.',
   degradation:
     'The deploy-time bootstrap soft-fails so a failed ingest cannot fail a build, and the existing SDE tables keep serving.',
   telemetryFields: "'cron_sde' records release decisions and recovery attempts. Healthy recovery skips are silent.",

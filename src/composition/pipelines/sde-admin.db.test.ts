@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getSdeOperations, readSdeAttempt } from '@/data/eve-data/sde-operations';
+import { getSdeOperations, readSdeAttempt, saveSdeAttempt } from '@/data/eve-data/sde-operations';
 import { PLANNER_FORMAT } from '@/data/eve-data/planner-assets';
 import { sdeUniverseAssets } from '@/data/eve-data/schema';
+import { SdeSuperseded } from '@/data/eve-data/sde-failure';
 import { recordSdeState } from '@/data/eve-data/sde-state';
-import { configureSdePublication } from '@/db/sde-session';
+import { busyIfLocked, configureSdePublication, lockSdeWrites, SdeLockBusy, withSdeWrite } from '@/db/sde-session';
+import type { PostgresJsDb } from '@/lib/db-types';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
-import { ADVISORY_LOCKS, withAdvisoryLock } from '@/db/advisory-lock';
+import { ADVISORY_LOCKS } from '@/db/lock-keys';
 import { runAdminSde } from './sde-admin';
 
 const mocks = vi.hoisted(() => ({ refreshSde: vi.fn(), rollbackSde: vi.fn(), drainSdeInvalidation: vi.fn() }));
+// Test files share one database, and an advisory lock covers all of it.
+vi.mock('@/db/lock-keys', () => ({ ADVISORY_LOCKS: { sdeIngest: 918_273_702 } }));
 vi.mock('./sde-refresh', () => mocks);
 vi.mock('./sde-invalidation', () => mocks);
 vi.mock('./sde-publication', () => ({ ensurePlannerAssets: async () => false, ensureStationNames: async () => false }));
@@ -34,46 +38,74 @@ describe.skipIf(!harness.reachable)('SDE operator controls', () => {
 
   afterEach(() => vi.useRealTimers());
 
-  it('contends with the scheduled ingest and rejects changed form targets after release', async () => {
-    const lock = await withAdvisoryLock(harness.sql, ADVISORY_LOCKS.sdeIngest, () => runAdminSde(rollback));
-    expect(lock).toEqual({ busy: false, result: 'busy' });
+  it.each([
+    ['is still going', '2026-12-20T12:00:00.000Z', 'busy'],
+    ['died and has passed its time limit', '2026-12-20T11:57:59.000Z', 'rolled-back'],
+  ])('answers a rollback by whether the run that started %s', async (_, startedAt, expected) => {
+    await saveSdeAttempt(harness.db, {
+      trigger: 'primary', stage: 'download', startedAt, lastSuccess: null, attempts: 1,
+      result: 'running', reason: null, releaseStatus: null,
+    });
+    expect(await runAdminSde(rollback)).toBe(expected);
+    expect(mocks.rollbackSde).toHaveBeenCalledTimes(expected === 'busy' ? 0 : 1);
+    if (expected === 'busy') expect(await runAdminSde(retry)).toBe('busy');
+    expect(mocks.refreshSde).not.toHaveBeenCalled();
+  });
+
+  it('rejects a form whose target has changed', async () => {
     expect(await runAdminSde({ ...rollback, generation: '7' })).toBe('stale');
     expect(await runAdminSde({ ...rollback, previous: '3857798' })).toBe('stale');
+    expect(await runAdminSde({ ...retry, generation: '7' })).toBe('stale');
     expect(await readSdeAttempt(harness.db)).toBeNull();
     expect(mocks.rollbackSde).not.toHaveBeenCalled();
+    expect(mocks.refreshSde).not.toHaveBeenCalled();
   });
 
-  it('reports only the live holder and admits the next run after an abrupt disconnect', async () => {
-    const key = ADVISORY_LOCKS.sdeIngest;
+  it('shows the live holder, makes the next writer wait for it and lets it in when the holder dies', async () => {
+    const db = harness.db as PostgresJsDb;
+    let written = false;
+    let waiting: Promise<void> | undefined;
     await harness.withIsolatedSession(async client => {
-      // No finally/unlock on this session, as when the process is killed.
-      const [row] = await client`SELECT pg_advisory_lock(${key}), pg_backend_pid() AS pid`;
-      const busy = await withAdvisoryLock(harness.sql, key, async () => 'unexpected');
-      const { holder } = await getSdeOperations();
-      expect(holder).toEqual({
-        pid: row!.pid, backend_start: expect.any(String), state: 'idle', state_change: expect.any(String),
+      // No commit on this session, as when the process is killed.
+      await client`BEGIN`;
+      const [row] = await client`SELECT pg_advisory_xact_lock(${ADVISORY_LOCKS.sdeIngest}), pg_backend_pid() AS pid`;
+      expect((await getSdeOperations()).holder).toEqual({
+        pid: row!.pid, backend_start: expect.any(String), state: 'idle in transaction', state_change: expect.any(String),
       });
-      expect(busy).toEqual({ busy: true, holder });
+      waiting = withSdeWrite(db, async () => { written = true; });
+      await vi.waitFor(async () => {
+        expect(await harness.sql`SELECT FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`).not.toHaveLength(0);
+      });
+      expect(written).toBe(false);
     });
+    await waiting;
+    expect(written).toBe(true);
     await vi.waitFor(async () => expect((await getSdeOperations()).holder).toBeNull());
-    const next = await withAdvisoryLock(harness.sql, key, async session => {
-      const [row] = await session`
-        SELECT current_setting('idle_in_transaction_session_timeout') AS idle,
-          current_setting('idle_session_timeout') AS session,
-          current_setting('statement_timeout') AS statement, current_setting('tcp_keepalives_idle') AS tcp
-      `;
-      return row;
-    });
-    expect(next).toEqual({ busy: false, result: { idle: '1min', session: '330s', statement: '315s', tcp: '30' } });
   });
 
-  it('restores session settings after failed work before reusing the connection', async () => {
+  it('tells a lock another writer kept from every other failure', async () => {
+    let waited: unknown;
     await harness.withIsolatedSession(async client => {
-      await client`SET statement_timeout = '17s'`;
-      await expect(withAdvisoryLock(client, ADVISORY_LOCKS.sdeIngest, async () => {
-        throw new Error('failed import');
-      })).rejects.toThrow('failed import');
-      expect(await client`SHOW statement_timeout`).toMatchObject([{ statement_timeout: '17s' }]);
+      await client`SELECT pg_advisory_lock(${ADVISORY_LOCKS.sdeIngest})`;
+      waited = await (harness.db as PostgresJsDb).transaction(async tx => {
+        await tx.execute(`SET LOCAL lock_timeout = '50ms'`);
+        await lockSdeWrites(tx);
+      }).catch((error: unknown) => error);
+    });
+    expect(waited).toBeInstanceOf(SdeLockBusy);
+    expect(busyIfLocked(waited)).toBe('busy');
+    const other = new Error('connection');
+    expect(() => busyIfLocked(other)).toThrow(other);
+  });
+
+  it('bounds the wait for the lock and every statement under it, for that transaction alone', async () => {
+    const read = `SELECT current_setting('lock_timeout') AS lock, current_setting('statement_timeout') AS statement,
+      current_setting('idle_in_transaction_session_timeout') AS idle, current_setting('tcp_keepalives_idle') AS tcp`;
+    await harness.withIsolatedSession(async (client, session) => {
+      const [before] = await client.unsafe(read);
+      const inside = await withSdeWrite(session as PostgresJsDb, async tx => (await tx.execute(read))[0]);
+      expect(inside).toEqual({ lock: '1min', statement: '315s', idle: '1min', tcp: '30' });
+      expect((await client.unsafe(read))[0]).toEqual(before);
     });
   });
 
@@ -128,6 +160,14 @@ describe.skipIf(!harness.reachable)('SDE operator controls', () => {
     expect(await getSdeOperations()).toMatchObject({
       stage: fails ? 'cache' : 'complete', cachePending: true, trigger: 'rollback', held: true,
     });
+  });
+
+  it('asks for a new confirmation when another writer gets in before the restore', async () => {
+    mocks.rollbackSde.mockRejectedValueOnce(new SdeSuperseded());
+    expect(await runAdminSde(rollback)).toBe('stale');
+    expect(mocks.rollbackSde.mock.calls[0]?.[1]).toMatchObject({ confirmed: '8' });
+    expect(await readSdeAttempt(harness.db)).toMatchObject({ result: 'blocked', trigger: 'rollback' });
+    expect(mocks.drainSdeInvalidation).not.toHaveBeenCalled();
   });
 
   it('never automatically retries an unsuccessful rollback or loses the release check before it', async () => {
