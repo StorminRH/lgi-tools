@@ -24,6 +24,43 @@ export function singleFlight<K, V>(load: (key: K) => Promise<V>): (key: K) => Pr
   return (key) => shareInFlight(inFlight, key, () => load(key));
 }
 
+interface SharedRead<T> {
+  readonly result: Promise<T>;
+  readonly controller: AbortController;
+  readers: number;
+}
+
+/**
+ * Like singleFlight, for reads that can be cancelled. Each reader brings its
+ * own signal, and the shared request is cancelled only once every reader has
+ * left. One that leaves early still gets the result, so it checks its signal.
+ */
+export function shareCancellable<V>(
+  load: (key: string, signal: AbortSignal) => Promise<V>,
+): (key: string, signal: AbortSignal) => Promise<V> {
+  const inFlight = new Map<string, SharedRead<V>>();
+  const open = (key: string): SharedRead<V> => {
+    const controller = new AbortController();
+    const forget = () => {
+      if (inFlight.get(key) === read) inFlight.delete(key);
+    };
+    const read: SharedRead<V> = { controller, readers: 0, result: load(key, controller.signal).finally(forget) };
+    controller.signal.addEventListener('abort', forget, { once: true });
+    inFlight.set(key, read);
+    return read;
+  };
+  return (key, signal) => {
+    const read = inFlight.get(key) ?? open(key);
+    read.readers += 1;
+    const leave = () => {
+      read.readers -= 1;
+      if (read.readers === 0) read.controller.abort();
+    };
+    signal.addEventListener('abort', leave, { once: true });
+    return read.result.finally(() => signal.removeEventListener('abort', leave));
+  };
+}
+
 /**
  * One call per argument for the life of the returned function. The promise is
  * kept before it settles and never evicted, so a rejection is shared too. Build

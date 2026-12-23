@@ -1,4 +1,5 @@
 import { createClientResource } from '@/lib/client-resource';
+import { singleFlight } from '@/lib/memoize';
 import { apiFetch } from '@/transport/api-client';
 import { apiFailureLabel, apiFetchData } from '@/transport/api-fetch-data';
 import {
@@ -34,9 +35,10 @@ export interface WormholeCodex {
 /** Looks a system up in the loaded universe assets. */
 export type SystemInfoLookup = UniverseAssets['systemInfo'];
 
-async function loadManifestVersion(): Promise<string> {
-  return (await apiFetchData(universeAssetManifestEndpoint, 'universe asset manifest')).version;
-}
+// The assets and the codex load together and share this read. Nothing is kept,
+// so a retry after a stale version asks again.
+const loadManifestVersion = singleFlight<void, string>(async () =>
+  (await apiFetchData(universeAssetManifestEndpoint, 'universe asset manifest')).version);
 
 async function fetchUniverseAssets(
   version: string,

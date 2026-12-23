@@ -599,6 +599,11 @@ const ROUTE_ENTRIES: readonly IdempotencyEntry[] = [
   mutationRoute({
     route: 'src/app/api/announcements/route.ts',
     verdict: 'inherently-idempotent',
+    evidence: 'A visit only reads the current post and the account receipt.',
+  }),
+  mutationRoute({
+    route: 'src/app/api/announcements/seen/route.ts',
+    verdict: 'inherently-idempotent',
     evidence: 'A receipt can only advance once per announcement and account.',
   }),
   corpSharingRoute,

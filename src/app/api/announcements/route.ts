@@ -3,7 +3,7 @@ import { allowAnonymous, runMutationRoute } from '@/app/api/mutation-route';
 import { getCurrentUserId } from '@/composition/session';
 import { GUEST_COOKIE, visitAnnouncementEndpoint, visitSchema } from '@/data/announcements/api-contract';
 import { cachedAnnouncement } from '@/data/announcements/queries';
-import { claimAnnouncement } from '@/platform/auth/announcement-receipt';
+import { hasUnseenAnnouncement } from '@/platform/auth/announcement-receipt';
 import { apiResponse } from '@/transport/api-response';
 import { readJsonBody } from '@/transport/route-body';
 
@@ -17,7 +17,7 @@ async function forVisitor(request: NextRequest, expectedUserId: string | null) {
     return post.audience !== 'members' && !(seen >= post.revision) ? post : null;
   }
   if (post.audience === 'guests') return null;
-  return await claimAnnouncement(userId, post.revision) ? post : null;
+  return await hasUnseenAnnouncement(userId, post.revision) ? post : null;
 }
 
 // authz: public
