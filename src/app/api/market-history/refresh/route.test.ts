@@ -39,6 +39,7 @@ describe('POST /api/market-history/refresh telemetry', () => {
   it('records stale-stored history and the exhausted budget', async () => {
     const response = await POST(postJson(ROUTE, { typeIds: [34] }));
     expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ serverNow: expect.any(Number) });
     // History stays a per-request limit: every request costs one, however many ids it carries.
     expect(checkRateLimitMock).toHaveBeenCalledWith(
       expect.any(Request),

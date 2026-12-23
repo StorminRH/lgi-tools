@@ -141,6 +141,8 @@ export interface SourcePrices {
   prices: RawMarketPrice[];
   budgetExhausted: boolean;
   metaByType: ReadonlyMap<number, EsiResponseMeta>;
+  /** Expiries already recorded by the store for unchanged order books. */
+  renewed?: ReadonlyMap<number, number>;
 }
 
 /** A dump page the store answered without calling (the downtime halt): the dump cannot be read whole this time. */
@@ -231,7 +233,7 @@ function fanOutDumpMeta(prices: readonly RawMarketPrice[], meta: EsiResponseMeta
 
 type TypeRead =
   | { kind: 'priced'; price: RawMarketPrice; meta: EsiResponseMeta }
-  | { kind: 'unchanged' }
+  | { kind: 'unchanged'; expiresAt: number | null }
   | { kind: 'paused' }
   | { kind: 'fallback'; budgetExhausted: boolean };
 
@@ -242,7 +244,7 @@ type TypeRead =
  * a refused call sends the type to Fuzzwork, as before.
  */
 function readOneType(typeId: number, answer: StoredManyAnswer<EsiOrder[]>): TypeRead {
-  if (answer.kind === 'unchanged') return { kind: 'unchanged' };
+  if (answer.kind === 'unchanged') return answer;
   if (answer.kind === 'failed' && isMaintenanceRefusal(answer.error)) return { kind: 'paused' };
   if (answer.kind === 'failed') return { kind: 'fallback', budgetExhausted: isBudgetRefusal(answer.error) };
   if (answer.kind === 'error') return { kind: 'fallback', budgetExhausted: false };
@@ -303,6 +305,7 @@ async function pricePerType(
   const answers = await fetchStoredMany(unique.map(priceKey), { concurrency: PER_TYPE_CONCURRENCY, parse: parseEsiOrders });
   const results: RawMarketPrice[] = [];
   const metaByType = new Map<number, EsiResponseMeta>();
+  const renewed = new Map<number, number>();
   const fallbackNeeded: number[] = [];
   let budgetExhausted = false;
 
@@ -311,6 +314,8 @@ async function pricePerType(
     if (read.kind === 'priced') {
       results.push(read.price);
       metaByType.set(typeId, read.meta);
+    } else if (read.kind === 'unchanged' && read.expiresAt !== null) {
+      renewed.set(typeId, read.expiresAt);
     } else if (read.kind === 'fallback') {
       budgetExhausted ||= read.budgetExhausted;
       fallbackNeeded.push(typeId);
@@ -325,7 +330,7 @@ async function pricePerType(
     for (const [typeId, meta] of fb.metas) metaByType.set(typeId, meta);
   }
 
-  return { prices: results, budgetExhausted, metaByType };
+  return { prices: results, budgetExhausted, metaByType, renewed };
 }
 
 /**

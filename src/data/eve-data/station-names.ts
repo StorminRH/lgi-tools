@@ -29,6 +29,18 @@ function stopsBatches(error: unknown): boolean {
   return error instanceof EsiServerError || error instanceof EsiBudgetExhaustedError || isNoAnswerError(error);
 }
 
+/** Rejects once `budget` runs out, even while the ESI gate is still deciding and there is no request to cancel yet. */
+async function withinBudget<T>(work: Promise<T>, budget: AbortSignal): Promise<T> {
+  const cut = Promise.withResolvers<never>();
+  const stop = () => cut.reject(budget.reason);
+  budget.addEventListener('abort', stop, { once: true });
+  try {
+    return await Promise.race([work, cut.promise]);
+  } finally {
+    budget.removeEventListener('abort', stop);
+  }
+}
+
 interface Asking {
   readonly names: Map<number, string>;
   readonly unknown: Set<number>;
@@ -37,7 +49,7 @@ interface Asking {
 
 /** One batch. Returns its halves, to be asked instead, when ESI refused it over an id it does not know. */
 async function askBatch(ids: readonly number[], asking: Asking, budget: AbortSignal): Promise<number[][]> {
-  const posted = await postUniverseNames(ids, undefined, budget);
+  const posted = await withinBudget(postUniverseNames(ids, undefined, budget), budget);
   if (posted.ok) {
     const requested = new Set(ids);
     for (const row of posted.data) {

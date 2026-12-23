@@ -676,6 +676,53 @@ describe('esiFetch', () => {
       expect(fetchSpy).toHaveBeenCalledOnce();
     });
 
+    it('publishes a low group balance before returning even for a 304 with no error-limit header', async () => {
+      const fake = fakeScoreboard();
+      __setScoreboardForTests(fake);
+      const defer = vi.fn(() => true);
+      setWorkDeferrer(defer);
+      fetchSpy.mockResolvedValueOnce(mockResponse(304, {
+        'X-Ratelimit-Group': 'market-order',
+        'X-Ratelimit-Limit': '12000/15m',
+        'X-Ratelimit-Remaining': '1199',
+      }));
+      await esiFetch(TEST_URL);
+      expect(fake.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 304, rlRemaining: 1199 }));
+      expect(defer).not.toHaveBeenCalled();
+      await expect(esiFetch(TEST_URL)).rejects.toMatchObject({ reason: 'group_budget' });
+    });
+
+    it('keeps a failed group update local without blocking an unrelated route', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const fake = fakeScoreboard();
+      vi.useFakeTimers();
+      fake.report.mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(2_000);
+        throw new Error('redis write timeout');
+      });
+      __setScoreboardForTests(fake);
+      fetchSpy.mockResolvedValueOnce(mockResponse(304, {
+        'X-Ratelimit-Group': 'market-order',
+        'X-Ratelimit-Limit': '12000/15m',
+        'X-Ratelimit-Remaining': '1199',
+      })).mockResolvedValueOnce(mockResponse(200));
+
+      await esiFetch(TEST_URL);
+      expect(warn).toHaveBeenCalledWith('[esi] scoreboard report failed', expect.any(Error));
+      await expect(esiFetch(TEST_URL)).rejects.toMatchObject({ reason: 'group_budget' });
+      expect((await esiFetch(POST_URL, post)).status).toBe(200);
+      vi.advanceTimersByTime(30_000);
+      fake.preDispatch.mockResolvedValueOnce({
+        effectiveRemaining: 100, blockedRetryAfter: null,
+        groupBudget: { group: 'market-order', remaining: 11000, limit: 12000 },
+      });
+      await expect(esiFetch(TEST_URL)).rejects.toMatchObject({ reason: 'group_budget', remaining: 1199 });
+
+      vi.advanceTimersByTime(29_000);
+      fetchSpy.mockResolvedValueOnce(mockResponse(200));
+      expect((await esiFetch(TEST_URL)).status).toBe(200);
+    });
+
     it('writes the echo before returning once ESI reports the budget running low', async () => {
       const fake = fakeScoreboard();
       __setScoreboardForTests(fake);

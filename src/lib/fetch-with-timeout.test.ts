@@ -54,6 +54,19 @@ describe('fetchWithTimeout', () => {
     expect(res.status).toBe(200);
   });
 
+  it('forwards cancellation in runtimes without AbortSignal.any', async () => {
+    const caller = new AbortController();
+    fetchSpy.mockImplementation(abortAwareFetch());
+    vi.stubGlobal('AbortSignal', undefined);
+    try {
+      const pending = fetchWithTimeout('https://example.test/', { signal: caller.signal });
+      caller.abort(new Error('cancelled'));
+      await expect(pending).rejects.toThrow('cancelled');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('honors a caller-provided signal alongside the timeout', async () => {
     fetchSpy.mockImplementation(abortAwareFetch());
     const controller = new AbortController();

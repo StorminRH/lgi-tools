@@ -11,16 +11,10 @@ export const SDE_HTTP_TABLES_TIMEOUT_MS = 60_000;
  * request — the timeout never silently drops a caller's cancellation.
  *
  * The timeout ends when the headers arrive. The caller's signal goes on
- * covering the body, as it does for a plain `fetch`, so pass one that lives
- * as long as the request and not as long as the process.
- *
- * Deliberately built from `AbortController` + `setTimeout` rather than the
- * `AbortSignal.timeout`/`AbortSignal.any` statics: Convex's default runtime
- * implements the controller and timers but not those statics, and this module
- * sits under the ESI gate, which must stay runtime-portable (Decision
- * Record 11) so Convex actions can dispatch through it. Semantics are
- * identical — the timeout rejection is the same `TimeoutError` DOMException,
- * and the timer is cleared as soon as the fetch settles.
+ * covering the body, as it does for a plain `fetch`. Convex lacks the static
+ * signal helpers, so forwarding is manual there. It leaves a listener on the
+ * caller's signal, so pass one that lives as long as the request and not as
+ * long as the process.
  */
 export function fetchWithTimeout(
   input: string | URL,
@@ -32,6 +26,10 @@ export function fetchWithTimeout(
     controller.abort(new DOMException('signal timed out', 'TimeoutError'));
   }, timeoutMs);
   const callerSignal = init?.signal;
+  if (callerSignal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
+    const signal = AbortSignal.any([callerSignal, controller.signal]);
+    return fetch(input, { ...init, signal }).finally(() => clearTimeout(timer));
+  }
   const forwardAbort = () => controller.abort(callerSignal?.reason);
   if (callerSignal != null) {
     if (callerSignal.aborted) forwardAbort();

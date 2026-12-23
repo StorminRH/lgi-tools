@@ -83,3 +83,45 @@ test('publishes nothing on refused or unreachable refreshes, or once unmounted',
   await settle();
   expect(leaving).not.toHaveBeenCalled();
 });
+
+test('replays fresh history on return and requests only due IDs, including at exact expiry', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const now = Date.now();
+    const emit = vi.fn();
+    // This browser's clock is ten minutes behind the server.
+    const serverNow = now + 600_000;
+    const warm = { ...inputsFor(601), expiresAt: serverNow + 5000 };
+    const due = { ...inputsFor(602), expiresAt: null };
+    freshMount();
+    h.apiFetch.mockResolvedValueOnce({ ok: true, data: { serverNow, inputs: [warm, due] } });
+    view([601, 602], true, emit);
+    await settle();
+
+    freshMount();
+    emit.mockClear();
+    h.apiFetch.mockResolvedValueOnce({ ok: true, data: { inputs: [] } });
+    view([601], true, emit);
+    await settle();
+    expect(h.apiFetch).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledExactlyOnceWith(new Map([[601, inputsFor(601)]]));
+
+    freshMount();
+    emit.mockClear();
+    h.apiFetch.mockResolvedValueOnce({ ok: false, kind: 'api', status: 429, error: {} });
+    view([601, 602], true, emit);
+    await settle();
+    expect(h.apiFetch.mock.calls[0]![1].body).toEqual({ typeIds: [602] });
+    expect(emit).toHaveBeenCalledExactlyOnceWith(new Map([[601, inputsFor(601)]]));
+
+    freshMount();
+    vi.setSystemTime(now + 5000);
+    h.apiFetch.mockResolvedValueOnce({ ok: true, data: { inputs: [] } });
+    view([601, 602], true, emit);
+    await settle();
+    expect(h.apiFetch.mock.calls[0]![1].body).toEqual({ typeIds: [601, 602] });
+  } finally {
+    rt.unmount();
+    vi.useRealTimers();
+  }
+});

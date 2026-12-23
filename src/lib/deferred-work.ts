@@ -8,6 +8,22 @@ export type WorkDeferrer = (task: () => Promise<void>) => boolean;
  */
 const slot = globalThis as typeof globalThis & { __lgiWorkDeferrer?: WorkDeferrer | null };
 
+// The route bundle supplies its own request context. Keep the storage and
+// Next imports in the host so other runtimes can still use the ESI gate.
+export interface WorkScope {
+  readonly defer: WorkDeferrer;
+}
+
+let readScope: (() => WorkScope | undefined) | undefined;
+
+export function setWorkScopeReader(reader: () => WorkScope | undefined): void {
+  readScope = reader;
+}
+
+export function currentWorkScope(): WorkScope | undefined {
+  return readScope?.();
+}
+
 export function setWorkDeferrer(next: WorkDeferrer | null): void {
   slot.__lgiWorkDeferrer = next;
 }
@@ -18,6 +34,7 @@ export function setWorkDeferrer(next: WorkDeferrer | null): void {
  * tests, or outside a request scope.
  */
 export async function deferWork(task: () => Promise<void>): Promise<void> {
-  if (slot.__lgiWorkDeferrer?.(task) === true) return;
+  const defer = currentWorkScope()?.defer ?? slot.__lgiWorkDeferrer;
+  if (defer?.(task) === true) return;
   await task();
 }

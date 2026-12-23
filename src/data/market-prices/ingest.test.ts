@@ -61,6 +61,7 @@ describe('refreshPrices — source mix (3.0.10 O-1)', () => {
     expect(summary.fuzzworkFallbackCount).toBe(1);
     expect(summary.budgetExhausted).toBe(true);
     const [rows] = db.insert.mock.results[0]!.value.values.mock.calls[0]!;
+    expect(rows[0]).toMatchObject({ updatedAt: new Date(META.checkedAt), staleAfter: new Date(EXPIRES) });
     expect(rows.map((r: { typeId: number; staleAfter: Date; updatedAt: Date }) => [r.typeId, r.staleAfter.getTime() === EXPIRES || r.staleAfter === r.updatedAt])).toEqual([[1, true], [2, true], [3, true]]);
     expect(recordMetasMock).toHaveBeenCalledWith([META, { ...META, key: priceKey(2) }]);
   });
