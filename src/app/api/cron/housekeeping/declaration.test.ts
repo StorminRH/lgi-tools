@@ -45,12 +45,27 @@ describe('housekeepingDeclaration', () => {
   it('marks a partial run failed so the batch step reports it', async () => {
     runHousekeeping.mockResolvedValue(summary({
       status: 'partial',
-      deletes: [{ task: 'session', deleted: 0, finished: false, error: 'delete from "session" where …' }],
+      deletes: [{ task: 'session', deleted: 0, finished: false, error: { reason: 'Database error 25006', retryable: true } }],
       retries: [{ task: 'tracking_merges', succeeded: 0, failed: 2, deferred: 0, error: null }],
     }));
     await expect(housekeepingDeclaration.work(context, undefined)).resolves.toMatchObject({
       outcome: 'partial',
       failure: { reason: 'Unfinished cleanup: session, tracking_merges', retryable: true },
+    });
+  });
+
+  it('asks for a repeat only when one of the failed tasks can recover', async () => {
+    const broken = { task: 'session', deleted: 0, finished: false, error: { reason: 'Database error 42P01', retryable: false } };
+    runHousekeeping.mockResolvedValue(summary({ status: 'partial', deletes: [broken] }));
+    await expect(housekeepingDeclaration.work(context, undefined)).resolves.toMatchObject({
+      failure: { reason: 'Unfinished cleanup: session', retryable: false },
+    });
+    runHousekeeping.mockResolvedValue(summary({
+      status: 'partial',
+      deletes: [broken, { ...broken, task: 'usage_logs', error: { reason: 'A request timed out', retryable: true } }],
+    }));
+    await expect(housekeepingDeclaration.work(context, undefined)).resolves.toMatchObject({
+      failure: { reason: 'Unfinished cleanup: session, usage_logs', retryable: true },
     });
   });
 });

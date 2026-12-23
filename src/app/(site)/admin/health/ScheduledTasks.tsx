@@ -13,7 +13,7 @@ import { trendSeries } from '../period';
 import { loadSection, SECTION_LOAD_FAILED } from '../load-section';
 import { loadCronSignals } from '../load-signals';
 import { getJobFailuresShared, getPriceRefreshDaysShared, readConvexJobRunsShared } from '../shared-reads';
-import { deriveConvexJobStatus, deriveJobStatus, mapLoaded, type Loaded } from '../signals';
+import { deriveConvexJobStatus, deriveJobStatus, mapLoaded, type CronSignals, type Loaded } from '../signals';
 import { TitledBlock } from '../TitledBlock';
 import { formatDurationMs, toneOutcomes, type TonedOutcome } from './cron-outcomes';
 import { DetailBody, DetailCaption } from './DetailBlocks';
@@ -41,12 +41,13 @@ function OutcomeBars({ outcomes, ariaLabel }: { outcomes: TonedOutcome[]; ariaLa
   );
 }
 
-function shareOf(outcomes: TonedOutcome[]): ShareSegment[] | undefined {
-  if (outcomes.length === 0) return undefined;
+function shareOf(outcomes: Loaded<TonedOutcome[]>): ShareSegment[] | undefined {
+  if (outcomes === SECTION_LOAD_FAILED || outcomes.length === 0) return undefined;
   return outcomes.map((o) => ({ label: o.outcome, value: o.count, tone: o.tone }));
 }
 
-function RunOutcomes({ job, outcomes }: { job: DailyJobEntry; outcomes: TonedOutcome[] }) {
+function RunOutcomes({ job, outcomes }: { job: DailyJobEntry; outcomes: Loaded<TonedOutcome[]> }) {
+  if (outcomes === SECTION_LOAD_FAILED) return <DetailCaption>Run history unavailable.</DetailCaption>;
   if (outcomes.length === 0) return <EmptyState inset>No runs in this period.</EmptyState>;
   return (
     <TitledBlock title="Runs by outcome">
@@ -55,7 +56,8 @@ function RunOutcomes({ job, outcomes }: { job: DailyJobEntry; outcomes: TonedOut
   );
 }
 
-function RefreshVolume({ refreshVolume }: { refreshVolume: RefreshVolumePoint[] }) {
+function RefreshVolume({ refreshVolume }: { refreshVolume: Loaded<RefreshVolumePoint[]> }) {
+  if (refreshVolume === SECTION_LOAD_FAILED) return <DetailCaption>Refresh volume unavailable.</DetailCaption>;
   if (refreshVolume.length === 0) {
     return <EmptyState inset>No price refreshes recorded this period.</EmptyState>;
   }
@@ -78,11 +80,12 @@ function RefreshVolume({ refreshVolume }: { refreshVolume: RefreshVolumePoint[] 
   );
 }
 
-function GscCaption({ configured, lastSyncedAt }: { configured: boolean; lastSyncedAt: Date | null }) {
-  if (!configured) return <EmptyState inset kind="disconnected">Search Console not connected.</EmptyState>;
+function GscCaption({ crons }: { crons: Loaded<CronSignals> }) {
+  if (crons === SECTION_LOAD_FAILED) return null;
+  if (!crons.gscConfigured) return <EmptyState inset kind="disconnected">Search Console not connected.</EmptyState>;
   return (
     <DetailCaption>
-      Google data lags ~2–3 days · last synced {formatUtcMinute(lastSyncedAt, { empty: 'never' })}
+      Google data lags ~2–3 days · last synced {formatUtcMinute(crons.gscLastSyncedAt, { empty: 'never' })}
     </DetailCaption>
   );
 }
@@ -98,33 +101,38 @@ function JobFailures({ failures }: { failures: Loaded<StoredJobFailure[]> }) {
   );
 }
 
-interface JobTask {
+export interface JobTask {
   job: DailyJobEntry;
   status: SubsystemStatus;
-  outcomes: TonedOutcome[];
+  outcomes: Loaded<TonedOutcome[]>;
   failures: Loaded<StoredJobFailure[]>;
 }
 
-interface ConvexTask {
+export interface ConvexTask {
   job: ConvexJobEntry;
   status: SubsystemStatus;
   failures: Loaded<StoredJobFailure[]>;
 }
 
-export type ScheduledTasks = Awaited<ReturnType<typeof loadScheduledTasks>>;
+export interface ScheduledTasks {
+  jobs: JobTask[];
+  convexJobs: ConvexTask[];
+  refreshVolume: Loaded<RefreshVolumePoint[]>;
+  crons: Loaded<CronSignals>;
+}
 
 /** What a job shows above its runs, for the jobs that have more to show. */
 function jobExtra(job: DailyJobEntry, tasks: ScheduledTasks): ReactNode {
   if (job.name === 'cron:prices') return <RefreshVolume refreshVolume={tasks.refreshVolume} />;
-  if (job.name === 'cron:gsc') return <GscCaption configured={tasks.gscConfigured} lastSyncedAt={tasks.lastSyncedAt} />;
+  if (job.name === 'cron:gsc') return <GscCaption crons={tasks.crons} />;
   return null;
 }
 
-/** Every scheduled job's status, runs and failures, as of the range end. */
-export async function loadScheduledTasks(range: DateRange) {
+/** Every scheduled job's status, runs and failures, as of the range end. A failed read marks only what it feeds. */
+export async function loadScheduledTasks(range: DateRange): Promise<ScheduledTasks> {
   const [crons, refreshDays, failures, convexRuns] = await Promise.all([
-    loadCronSignals(range),
-    getPriceRefreshDaysShared(range),
+    loadSection('scheduled-jobs', () => loadCronSignals(range)),
+    loadSection('price-refresh-days', () => getPriceRefreshDaysShared(range)),
     loadSection('job-failures', () => getJobFailuresShared(range)),
     loadSection('convex-jobs', readConvexJobRunsShared),
   ]);
@@ -133,19 +141,16 @@ export async function loadScheduledTasks(range: DateRange) {
     jobs: DAILY_JOBS.map((job): JobTask => ({
       job,
       status: deriveJobStatus(crons, job, range.to),
-      outcomes: toneOutcomes(crons.outcomes[job.action], JOB_OUTCOME_RULES[job.action]),
+      outcomes: mapLoaded(crons, ({ outcomes }) => toneOutcomes(outcomes[job.action], JOB_OUTCOME_RULES[job.action])),
       failures: failuresOf(job.name),
     })),
     convexJobs: CONVEX_JOBS.map((job): ConvexTask => ({
       job,
-      status: convexRuns === SECTION_LOAD_FAILED
-        ? { level: 'neutral', value: 'unavailable' }
-        : deriveConvexJobStatus(convexRuns, job, range.to),
+      status: deriveConvexJobStatus(convexRuns, job, range.to),
       failures: failuresOf(job.name),
     })),
-    refreshVolume: refreshVolumeOf(refreshDays),
-    gscConfigured: crons.gscConfigured,
-    lastSyncedAt: crons.gscLastSyncedAt,
+    refreshVolume: mapLoaded(refreshDays, refreshVolumeOf),
+    crons,
   };
 }
 

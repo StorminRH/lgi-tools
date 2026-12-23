@@ -15,7 +15,7 @@ import { WH_STATICS_SNAPSHOT_RETENTION_DAYS } from '@/data/wh-statics/constants'
 import { pruneWhStaticsSnapshots } from '@/data/wh-statics/queries';
 import { db } from '@/db';
 import type { BatchedDeleteResult } from '@/lib/batched-delete';
-import { describeFailure } from '@/lib/failure-reason';
+import { describeFailure, type FailureReason } from '@/lib/failure-reason';
 import { reportFailure } from '@/lib/failure-report';
 import type { DeadlineBatchResult } from '@/lib/fan-out';
 import { pruneCorpAccessAudit } from '@/platform/auth/affiliation-store';
@@ -41,8 +41,8 @@ export interface HousekeepingDeleteResult {
   readonly task: string;
   readonly deleted: number;
   readonly finished: boolean;
-  /** A safe reason, never the error's own text. */
-  readonly error: string | null;
+  /** A safe reason, never the error's own text, and whether a repeat can help. */
+  readonly error: FailureReason | null;
 }
 
 /**
@@ -51,7 +51,7 @@ export interface HousekeepingDeleteResult {
  */
 export interface HousekeepingRetryResult extends DeadlineBatchResult {
   readonly task: string;
-  readonly error: string | null;
+  readonly error: FailureReason | null;
 }
 
 export interface HousekeepingSummary {
@@ -125,7 +125,7 @@ async function runDelete(
     return { task: task.task, deleted: result.deleted, finished: result.finished, error: null };
   } catch (error) {
     await reportFailure('cron:housekeeping', task.task, error);
-    return { task: task.task, deleted: 0, finished: false, error: describeFailure(error).reason };
+    return { task: task.task, deleted: 0, finished: false, error: describeFailure(error) };
   }
 }
 
@@ -138,7 +138,7 @@ async function runRetry(
     return { task, succeeded, failed, deferred, error: null };
   } catch (error) {
     await reportFailure('cron:housekeeping', task, error);
-    return { task, succeeded: 0, failed: 0, deferred: 0, error: describeFailure(error).reason };
+    return { task, succeeded: 0, failed: 0, deferred: 0, error: describeFailure(error) };
   }
 }
 

@@ -1,11 +1,18 @@
 import type { CronRouteDeclaration } from '@/composition/pipelines/cron-gate';
+import { leadFailure, type FailureReason } from '@/lib/failure-reason';
 import { runHousekeeping, type HousekeepingSummary } from '@/composition/pipelines/housekeeping';
 
-function failedTasks({ deletes, retries }: HousekeepingSummary): string[] {
-  return [
-    ...deletes.filter((result) => result.error !== null),
-    ...retries.filter((result) => result.error !== null || result.failed > 0),
-  ].map((result) => result.task);
+/** An item one of the retry queues could not finish. The queue keeps it, so a repeat can help. */
+const ITEM_FAILED: FailureReason = { reason: 'An item failed', retryable: true };
+
+/** Names the unfinished tasks. A repeat can help when it can for any of them. */
+function unfinishedWork({ deletes, retries }: HousekeepingSummary): FailureReason | undefined {
+  const failed = [
+    ...deletes.map(({ task, error }) => ({ task, error })),
+    ...retries.map(({ task, error, failed: items }) => ({ task, error: error ?? (items > 0 ? ITEM_FAILED : null) })),
+  ].flatMap(({ task, error }) => (error ? [{ task, error }] : []));
+  const lead = leadFailure(failed.map(({ error }) => error));
+  return lead && { reason: `Unfinished cleanup: ${failed.map(({ task }) => task).join(', ')}`, retryable: lead.retryable };
 }
 
 export const housekeepingDeclaration: CronRouteDeclaration<HousekeepingSummary> = {
@@ -36,7 +43,7 @@ export const housekeepingDeclaration: CronRouteDeclaration<HousekeepingSummary> 
       workDone:
         summary.deletes.some((result) => result.deleted > 0)
         || summary.retries.some((result) => result.succeeded > 0),
-      failure: summary.status === 'partial' ? { reason: `Unfinished cleanup: ${failedTasks(summary).join(', ')}`, retryable: true } : undefined,
+      failure: unfinishedWork(summary),
       telemetry: { deletes: summary.deletes, retries: summary.retries },
       body: summary,
     };

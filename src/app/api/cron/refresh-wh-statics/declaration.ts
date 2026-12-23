@@ -36,7 +36,7 @@ export const refreshWhStaticsDeclaration: CronRouteDeclaration<
     busyBody: () => ({ status: 'busy' }),
   },
   preLock: async ({ database, retry }) => {
-    const { feed, baseline } = await probeWhStaticsRefresh(database, retry);
+    const { feed, baseline } = await probeWhStaticsRefresh(database, 'cron:wh-statics', retry);
     if (feed.status === 'unchanged') {
       return {
         done: {
@@ -51,7 +51,7 @@ export const refreshWhStaticsDeclaration: CronRouteDeclaration<
         done: {
           outcome: 'feed-unavailable',
           workDone: false,
-          failure: { reason: feed.reason, retryable: true },
+          failure: { reason: feed.reason, retryable: feed.retryable },
           body: { status: 'feed-unavailable', reason: feed.reason },
         },
       };

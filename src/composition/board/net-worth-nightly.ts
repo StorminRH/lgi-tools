@@ -1,6 +1,6 @@
 import { reportFailure } from '@/lib/failure-report';
 import { runUntilDeadline } from '@/lib/fan-out';
-import { DAY_MS } from '@/lib/iso-date';
+import { readLastRecordedTimes } from '@/features/net-worth/queries';
 import { listUserIdsWithLinkedCharacters } from '@/platform/auth/linked-characters';
 import { recordNetWorthSnapshot } from './board-view';
 
@@ -8,14 +8,15 @@ export interface NetWorthRevalueSummary {
   accounts: number;
   revalued: number;
   failed: number;
-  /** Accounts left for tomorrow because the run reached its deadline. */
+  /** Accounts the run did not reach before its deadline. */
   deferred: number;
 }
 
-/** Starts the list one place further on each UTC day, so a deadline cuts a different tail every night. */
-function rotateByDay<T>(items: readonly T[], now: Date): T[] {
-  const start = items.length === 0 ? 0 : Math.floor(now.getTime() / DAY_MS) % items.length;
-  return [...items.slice(start), ...items.slice(0, start)];
+/** Longest unrecorded first, so a run after one cut short starts with the accounts that one missed. */
+async function accountsInOrder(): Promise<string[]> {
+  const [userIds, recorded] = await Promise.all([listUserIdsWithLinkedCharacters(), readLastRecordedTimes()]);
+  const lastRecorded = (userId: string) => recorded.get(userId)?.getTime() ?? 0;
+  return userIds.toSorted((a, b) => lastRecorded(a) - lastRecorded(b));
 }
 
 /**
@@ -25,7 +26,7 @@ function rotateByDay<T>(items: readonly T[], now: Date): T[] {
  * accounts at the deadline.
  */
 export async function revalueAllNetWorth(deadline: number, now = new Date()): Promise<NetWorthRevalueSummary> {
-  const userIds = rotateByDay(await listUserIdsWithLinkedCharacters(), now);
+  const userIds = await accountsInOrder();
   const { succeeded, failed, deferred } = await runUntilDeadline(
     userIds,
     deadline,

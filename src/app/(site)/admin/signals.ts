@@ -103,8 +103,10 @@ const SOURCES: Record<Exclude<keyof AdminSignals, 'now'>, { label: string; page:
   releases: { label: 'releases', page: PAGE_ACTIONS.health },
 };
 
+const UNAVAILABLE = { level: 'neutral', value: 'unavailable' } as const satisfies SubsystemStatus;
+
 function unavailableLine(id: string, label: string): StatusLine {
-  return { id, label, value: 'unavailable', level: 'neutral' };
+  return { id, label, ...UNAVAILABLE };
 }
 
 const RETRYING: ReadonlySet<JobRecord['state']> = new Set(['Retry pending', 'Interrupted', 'Missed']);
@@ -130,7 +132,8 @@ export function withJobRecord(status: SubsystemStatus, record: JobRecord | null,
 const expectedEveryHours = (job: DailyJobEntry) => ('weekday' in job ? 7 * 24 : 24);
 
 /** One job's status: its run history, and what its own record says about the latest run. */
-export function deriveJobStatus(crons: CronSignals, job: DailyJobEntry, now: Date): SubsystemStatus {
+export function deriveJobStatus(crons: Loaded<CronSignals>, job: DailyJobEntry, now: Date): SubsystemStatus {
+  if (crons === SECTION_LOAD_FAILED) return UNAVAILABLE;
   const history = {
     lastRun: crons.lastRuns.find((run) => run.action === job.action) ?? null,
     outcomes: crons.outcomes[job.action],
@@ -149,10 +152,17 @@ export function deriveJobStatus(crons: CronSignals, job: DailyJobEntry, now: Dat
   return withJobRecord(status, record, now);
 }
 
+/** How late a Convex retry may start before it counts as one that will not. */
+const RETRY_GRACE_MS = 10 * 60_000;
+
 /** A Convex job's status. Convex keeps only the latest run, so there is no history to read. */
-export function deriveConvexJobStatus(runs: readonly ConvexJobRun[], job: ConvexJobEntry, now: Date): SubsystemStatus {
+export function deriveConvexJobStatus(runs: Loaded<readonly ConvexJobRun[]>, job: ConvexJobEntry, now: Date): SubsystemStatus {
+  if (runs === SECTION_LOAD_FAILED) return UNAVAILABLE;
   const run = runs.find((latest) => latest.job === job.name);
   if (!run) return { level: 'neutral', value: 'no runs yet' };
+  if (run.retryAt !== null && now.getTime() > run.retryAt + RETRY_GRACE_MS) {
+    return { level: 'red', value: 'stale', note: `${run.reason} · the retry due ${formatUtcMinute(new Date(run.retryAt))} never ran` };
+  }
   const record = describeConvexRun(run, job);
   const status = deriveCronStatus({
     healthy: ['ran'],

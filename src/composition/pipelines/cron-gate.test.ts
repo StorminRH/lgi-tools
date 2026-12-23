@@ -27,7 +27,7 @@ vi.mock('@/data/telemetry/log', () => ({
 const jobRuns = vi.hoisted(() => ({
   startJobRun: vi.fn(),
   finishJobRun: vi.fn(),
-  recordJobWaiting: vi.fn(),
+  recordJobNotRun: vi.fn(),
 }));
 vi.mock('@/data/job-runs/queries', () => jobRuns);
 const alertJobStopped = vi.hoisted(() => vi.fn());
@@ -551,8 +551,8 @@ describe('defineCronBatchRoute', () => {
     const response = await GET(cronRequest(ROUTE));
 
     expect(work).not.toHaveBeenCalled();
-    expect(jobRuns.recordJobWaiting).toHaveBeenCalledWith(
-      { job: 'cron:b', trigger: 'primary', startedAt: expect.any(Date) }, 'cron:a',
+    expect(jobRuns.recordJobNotRun).toHaveBeenCalledWith(
+      { job: 'cron:b', trigger: 'primary', startedAt: expect.any(Date) }, 'Waiting for cron:a',
     );
     await expect(response.json()).resolves.toEqual({
       steps: [
@@ -627,7 +627,7 @@ describe('job records', () => {
   it('records the start before the work and the end after it, with the attempt in telemetry', async () => {
     const GET = job({
       work: async ({ retry }) => {
-        expect(jobRuns.startJobRun).toHaveBeenCalledWith(start);
+        expect(jobRuns.startJobRun).toHaveBeenCalledWith('cron:test', expect.any(Date), { trigger: 'primary' });
         expect(jobRuns.finishJobRun).not.toHaveBeenCalled();
         expect([retry.take(), retry.take()]).toEqual([true, false]);
         return { outcome: 'refreshed', workDone: true, body: { status: 'ok' } };
@@ -660,7 +660,7 @@ describe('job records', () => {
     onTestFinished(() => { vi.useRealTimers(); });
     const timeout = () => cronJob(declaration({
       name: 'cron:prices', work: async () => { throw new DOMException('https://secret', 'TimeoutError'); },
-    })).run('recovery').catch(() => {});
+    })).run({ trigger: 'recovery', replaces: null }).catch(() => {});
 
     await timeout();
     expect(sink).toHaveBeenLastCalledWith({
@@ -693,10 +693,49 @@ describe('job records', () => {
     });
   });
 
-  it('leaves the record to the run that holds it when two overlap', async () => {
+  it('alerts when the last delivery finds the lock held, because nothing will try again today', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T15:20:00Z') });
+    onTestFinished(() => { vi.useRealTimers(); });
+    withAdvisoryLockMock.mockResolvedValue({ busy: true });
+    const held = cronJob(declaration({ lock: { key: 17, busyBody: () => ({ status: 'busy' }) } }));
+    await expect(held.run({ trigger: 'recovery', replaces: null })).resolves.toBe('skipped');
+    expect(alertJobStopped).toHaveBeenCalledExactlyOnceWith({
+      job: 'cron:test', attempts: 2, reason: 'Another run was still in progress', retryable: true,
+    });
+  });
+
+  it("does no work, and leaves the record alone, when another run has the job", async () => {
+    const work = vi.fn();
     jobRuns.startJobRun.mockResolvedValue(null);
-    expect((await job()(cronRequest(ROUTE))).status).toBe(200);
+    const response = await job({ work })(cronRequest(ROUTE));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ status: 'busy' });
+    expect(work).not.toHaveBeenCalled();
     expect(jobRuns.finishJobRun).not.toHaveBeenCalled();
+    expect(logUsageEventMock).not.toHaveBeenCalled();
+  });
+
+  it('does not let an overlapped job stand in for the success a later job needs', async () => {
+    jobRuns.recordJobNotRun.mockReset().mockResolvedValue(undefined);
+    jobRuns.startJobRun.mockResolvedValueOnce(null);
+    const work = vi.fn();
+    const first = declaration({ name: 'cron:a' });
+    const batch = defineCronBatchRoute([cronJob(first), cronJob(declaration({ name: 'cron:b', requires: first, work }))]);
+    await expect((await batch(cronRequest(ROUTE))).json()).resolves.toEqual({
+      steps: [{ name: 'cron:a', status: 'skipped' }, { name: 'cron:b', status: 'skipped' }],
+    });
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it('takes the word of a job that plans its own reruns on whether it is tried again', async () => {
+    const failure = { reason: 'Unexpected format', retryable: false };
+    const early = (retriesToday: boolean) => job({
+      retry: SELF_MANAGED, work: async () => ({ outcome: 'failed', workDone: true, failure, retriesToday, body: { status: 'x' } }),
+    })(cronRequest(ROUTE));
+    await early(true);
+    expect(alertJobStopped).not.toHaveBeenCalled();
+    await early(false);
+    expect(alertJobStopped).toHaveBeenCalledOnce();
   });
 
   it('still runs the job and records its end when the start cannot be written', async () => {

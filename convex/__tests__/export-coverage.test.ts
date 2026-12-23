@@ -19,7 +19,7 @@ import { finishSync, JUMP_CONTINUITY_MS } from '../characterLocationApply';
 import { purgeForUser as purgeLocationForUser } from '../characterLocationPurge';
 import { syncInputs } from '../characterLocationReads';
 import convexApp from '../convex.config';
-import { latest, run } from '../cronRuns';
+import { clearAlert, latest, run } from '../cronRuns';
 import crons from '../crons';
 import { currentUser, heartbeat, expirePresence } from '../engine';
 import { chainDispatch, onSyncComplete } from '../engineComplete';
@@ -139,6 +139,7 @@ test('keeps leftover files and named wrappers on the test graph', () => {
     authConfig,
     convexApp,
     crons,
+    clearAlert,
     latest,
     run,
     send,

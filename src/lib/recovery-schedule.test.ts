@@ -3,7 +3,7 @@ import { completedToday, planJobRecovery, type JobAttempt } from './recovery-sch
 
 const at = (clock: string, day = '2026-12-23') => new Date(`${day}T${clock}:00Z`);
 const run = (clock: string, result: JobAttempt['result'], trigger: JobAttempt['trigger'] = 'primary'): JobAttempt =>
-  ({ startedAt: at(clock), result, trigger });
+  ({ startedAt: at(clock), result, trigger, finishedAt: result === 'running' ? null : at(clock) });
 const plan = (attempt: JobAttempt | null, clock: string) => {
   const { due, state, next } = planJobRecovery(attempt, '11:36', at(clock).getTime());
   return { due, state, next: next.toISOString().slice(5, 16) };
@@ -34,14 +34,27 @@ describe('a job that ran today', () => {
 
   it('retries a failure at the next delivery, but not within ten minutes of it', () => {
     const failed = run('12:28', 'retryable');
-    expect(plan(failed, '12:37')).toMatchObject({ due: false, state: 'Retry pending' });
+    expect(plan(failed, '12:37')).toEqual({ due: false, state: 'Retry pending', next: '12-23T12:38' });
     expect(plan(failed, '12:38')).toEqual({ due: true, state: 'Retry pending', next: '12-23T12:38' });
     expect(plan(failed, '13:20')).toEqual({ due: true, state: 'Retry pending', next: '12-23T13:20' });
   });
 
   it('counts a run with no result as going for five minutes and as dead after that', () => {
     expect(plan(run('12:28', 'running'), '12:32')).toMatchObject({ due: false, state: 'Running' });
-    expect(plan(run('12:28', 'running'), '12:45')).toMatchObject({ due: true, state: 'Interrupted' });
+    // Nothing was refused, so a dead run does not wait out the ten minutes a failure does.
+    expect(plan(run('12:28', 'running'), '12:33')).toMatchObject({ due: true, state: 'Interrupted' });
+    expect(plan(run('11:36', 'running'), '11:45')).toMatchObject({ due: true, state: 'Interrupted' });
+  });
+
+  it('measures the ten minutes from the end of the run, not its start', () => {
+    const slow = { ...run('12:00', 'retryable'), finishedAt: at('12:04') };
+    expect(plan(slow, '12:13')).toMatchObject({ due: false, next: '12-23T12:14' });
+    expect(plan(slow, '12:14')).toMatchObject({ due: true });
+  });
+
+  it('lets a job that was only waiting run at once', () => {
+    const waiting = { ...run('11:39', 'retryable'), finishedAt: null };
+    expect(plan(waiting, '11:45')).toEqual({ due: true, state: 'Retry pending', next: '12-23T11:45' });
   });
 
   it('is exhausted once the last slot has been used or can no longer arrive', () => {
@@ -49,6 +62,11 @@ describe('a job that ran today', () => {
     expect(plan(run('15:16', 'retryable', 'recovery'), '15:20')).toEqual({ due: false, state: 'Exhausted', next: TOMORROW });
     expect(plan(run('12:07', 'retryable'), '16:30')).toMatchObject({ state: 'Exhausted', next: TOMORROW });
   });
+});
+
+it.each(['15:00', '15:05', '15:15', '15:59'])('owes nothing to a repeat of the last delivery once it ran at %s', (clock) => {
+  expect(plan(run(clock, 'retryable', 'recovery'), '16:12')).toEqual({ due: false, state: 'Exhausted', next: TOMORROW });
+  expect(plan(run(clock, 'running', 'recovery'), '16:12')).toMatchObject({ due: false, state: 'Exhausted' });
 });
 
 it('counts an early run in the 15:00 hour as the last slot, and an earlier one as the slot before it', () => {
@@ -63,10 +81,10 @@ describe('a weekly job', () => {
     return { due, state, next: next.toISOString().slice(5, 16) };
   };
   const monday = (result: JobAttempt['result']): JobAttempt =>
-    ({ startedAt: at('15:16', '2026-12-21'), result, trigger: 'recovery' });
+    ({ startedAt: at('15:16', '2026-12-21'), finishedAt: at('15:17', '2026-12-21'), result, trigger: 'recovery' });
 
   it('is retried on its own day and waits for the next one after that', () => {
-    const failed = { ...monday('retryable'), startedAt: at('12:07', '2026-12-21') };
+    const failed = { ...monday('retryable'), startedAt: at('12:07', '2026-12-21'), finishedAt: at('12:08', '2026-12-21') };
     expect(weekly(failed, '2026-12-21', '13:15')).toEqual({ due: true, state: 'Retry pending', next: '12-21T13:15' });
     expect(weekly(failed, '2026-12-22', '12:40')).toEqual({ due: false, state: 'Exhausted', next: '12-28T11:36' });
     expect(weekly(null, '2026-12-22', '12:40')).toEqual({ due: false, state: 'Missed', next: '12-28T11:36' });

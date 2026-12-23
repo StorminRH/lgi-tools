@@ -9,7 +9,7 @@ import {
 } from '@/data/telemetry/capability';
 import type { UsageAction } from '@/data/telemetry/types';
 import { recordUsageEvent } from '@/data/telemetry/usage-events';
-import { recordJobWaiting } from '@/data/job-runs/queries';
+import { recordJobNotRun, type RunClaim } from '@/data/job-runs/queries';
 import { directClient } from '@/db';
 import { requireCronAuth } from '@/transport/cron';
 import { withCorrelationScope } from '@/transport/correlation';
@@ -21,7 +21,6 @@ import { directDatabase } from '@/db/direct-database';
 import { bestEffort } from '@/lib/best-effort';
 import type { PostgresJsDb } from '@/lib/db-types';
 import { describeFailure, type FailureReason } from '@/lib/failure-reason';
-import type { JobAttempt } from '@/lib/recovery-schedule';
 import { createRetryBudget, NO_RETRIES, type RetryBudget } from '@/lib/retry-budget';
 
 export type CronWakeClass = 'batch' | 'idle-silent';
@@ -45,6 +44,8 @@ export type CronRunOutcome<Body> = {
   body: Body;
   /** The run finished but part of it failed: it records once, answers 500 and is retried later that day if a repeat can help. */
   failure?: FailureReason;
+  /** Whether a failed run is repeated today, from a job that plans its own reruns. */
+  retriesToday?: boolean;
 };
 
 export type CronRouteDeclaration<Body, Pre = void> = {
@@ -157,7 +158,15 @@ async function runWork<Body, Pre>(
   );
 }
 
-type ReportFailure = (failure: FailureReason, error?: unknown) => Promise<void>;
+type ReportFailure = (failure: FailureReason, detail?: { error?: unknown; retriesToday?: boolean }) => Promise<void>;
+
+export type JobStep = Extract<CronBatchStepStatus, 'ok' | 'failed' | 'skipped'>;
+
+/** What a run answers its own route, and what it counts as in a route that runs several jobs. */
+interface JobAnswer {
+  readonly response: Response;
+  readonly step: JobStep;
+}
 
 async function answerRun<Body, Pre>(
   declaration: CronRouteDeclaration<Body, Pre>,
@@ -165,35 +174,40 @@ async function answerRun<Body, Pre>(
   run: TrackedRun,
   durationMs: number,
   report: ReportFailure,
-): Promise<Response> {
+): Promise<JobAnswer> {
   if (outcome.busy) {
     if ('mode' in declaration.lock) throw new Error('A job without a lock cannot be busy');
     await run.settle(LOCK_HELD);
     await emitRun(declaration, { outcome: 'busy', workDone: false }, durationMs, run.attempt);
-    return Response.json(declaration.lock.busyBody(durationMs));
+    await report(LOCK_HELD);
+    return { response: Response.json(declaration.lock.busyBody(durationMs)), step: 'skipped' };
   }
   const { result } = outcome;
   await run.settle(result.failure ?? null);
   if (!result.failure) {
     await emitRun(declaration, result, durationMs, run.attempt);
-    return Response.json(result.body);
+    return { response: Response.json(result.body), step: 'ok' };
   }
   const { reason } = result.failure;
   const telemetry = { ...result.telemetry, reason };
   await emitRun(declaration, { ...result, telemetry }, durationMs, run.attempt, PARTIAL_FAILURE, true);
-  await report(result.failure);
-  return Response.json(result.body, { status: 500 });
+  await report(result.failure, { retriesToday: result.retriesToday });
+  return { response: Response.json(result.body, { status: 500 }), step: 'failed' };
 }
 
 async function runDeclaredCron<Body, Pre>(
   declaration: CronRouteDeclaration<Body, Pre>,
-  trigger: JobAttempt['trigger'] = 'primary',
-): Promise<Response> {
+  claim: RunClaim = { trigger: 'primary' },
+): Promise<JobAnswer> {
   const started = Date.now();
   const { name: job, retry: { laterToday } } = declaration;
-  const run = await trackJobRun(job, laterToday, trigger);
-  const report: ReportFailure = (failure, error) => reportJobFailure({
-    job, trigger, failure, error,
+  const run = await trackJobRun(job, laterToday, claim);
+  if (!run) {
+    console.log(JSON.stringify({ scope: job, outcome: 'busy', trigger: claim.trigger }));
+    return { response: Response.json({ status: 'busy' }), step: 'skipped' };
+  }
+  const report: ReportFailure = (failure, detail) => reportJobFailure({
+    job, trigger: claim.trigger, failure, ...detail,
     primary: laterToday.primary,
     startedAt: new Date(started),
     attempts: run.attempt?.attempt ?? null,
@@ -212,7 +226,7 @@ async function runDeclaredCron<Body, Pre>(
       capabilityResultForError(err),
       true,
     );
-    await report(failure, err);
+    await report(failure, { error: err });
     throw err;
   }
   return answerRun(declaration, outcome, run, Date.now() - started, report);
@@ -224,7 +238,7 @@ export function defineCronRoute<Body, Pre = void>(
   return async (req) => {
     const denied = await requireCronAuth(req);
     if (denied) return denied;
-    return withCorrelationScope(() => runDeclaredCron(declaration));
+    return withCorrelationScope(async () => (await runDeclaredCron(declaration)).response);
   };
 }
 
@@ -235,7 +249,7 @@ export type CronJob = {
   /** An earlier job that must have succeeded, or this one waits. */
   requires?: string;
   laterToday: JobRetryPolicy['laterToday'];
-  run: (trigger?: JobAttempt['trigger']) => Promise<Response>;
+  run: (claim?: RunClaim) => Promise<JobStep>;
 };
 
 export function cronJob<Body, Pre>(declaration: CronRouteDeclaration<Body, Pre>): CronJob {
@@ -244,7 +258,7 @@ export function cronJob<Body, Pre>(declaration: CronRouteDeclaration<Body, Pre>)
     due: declaration.due ?? (() => true),
     requires: declaration.requires?.name,
     laterToday: declaration.retry.laterToday,
-    run: (trigger) => runDeclaredCron(declaration, trigger),
+    run: async (claim) => (await runDeclaredCron(declaration, claim)).step,
   };
 }
 
@@ -253,13 +267,9 @@ function requirementMet(job: CronJob, results: CronBatchResponse['steps']): bool
 }
 
 /** Runs one job in its own correlation scope. A failure is answered, never thrown, so the next job still runs. */
-export async function runCronJob(
-  job: CronJob,
-  trigger: JobAttempt['trigger'],
-): Promise<Extract<CronBatchStepStatus, 'ok' | 'failed'>> {
+export async function runCronJob(job: CronJob, claim: RunClaim): Promise<JobStep> {
   try {
-    const response = await withCorrelationScope(() => job.run(trigger));
-    return response.ok ? 'ok' : 'failed';
+    return await withCorrelationScope(() => job.run(claim));
   } catch (err) {
     console.error(`[${job.name}] batch step failed`, err);
     return 'failed';
@@ -268,10 +278,9 @@ export async function runCronJob(
 
 async function runBatchStep(job: CronJob, results: CronBatchResponse['steps']): Promise<CronBatchStepStatus> {
   if (!job.due(new Date())) return 'skipped';
-  if (requirementMet(job, results)) return runCronJob(job, 'primary');
-  const waitingFor = job.requires ?? '';
+  if (requirementMet(job, results)) return runCronJob(job, { trigger: 'primary' });
   await bestEffort(job.name, 'job waiting record', null, () =>
-    recordJobWaiting({ job: job.name, trigger: 'primary', startedAt: new Date() }, waitingFor));
+    recordJobNotRun({ job: job.name, trigger: 'primary', startedAt: new Date() }, `Waiting for ${job.requires}`));
   return 'skipped';
 }
 

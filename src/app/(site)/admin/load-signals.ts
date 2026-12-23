@@ -23,15 +23,15 @@ import {
 import { loadSection, SECTION_LOAD_FAILED } from './load-section';
 import { deriveSliSignals, type AdminSignals, type CronSignals, type SliReads } from './signals';
 
-/** Each job's own record. A failed SDE read leaves out only the SDE's. */
+/** Each job's own record. A failed read leaves out only its own records, so the run history still shows. */
 async function loadJobRecords(now: number): Promise<Map<DailyJobName, JobRecord>> {
   const [runs, sde] = await Promise.all([
-    readJobRunsShared(),
+    loadSection('admin-signals.job-records', readJobRunsShared),
     loadSection('admin-signals.sde-record', getSdeOperationsShared),
   ]);
   const records = new Map<DailyJobName, JobRecord>();
   for (const job of DAILY_JOBS) {
-    const run = runs.get(job.name);
+    const run = runs === SECTION_LOAD_FAILED ? undefined : runs.get(job.name);
     if (run) records.set(job.name, describeJobRun(run, job, now));
   }
   const sdeRecord = sde === SECTION_LOAD_FAILED ? null : describeSdeRun(sde);

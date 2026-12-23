@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { JobRun } from '@/data/job-runs/queries';
+import type { JobRun, RunClaim } from '@/data/job-runs/queries';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { cronRequest, TEST_CRON_SECRET } from '@/lib/__tests__/route-requests';
 
-const readJobRuns = vi.hoisted(() => vi.fn());
-vi.mock('@/data/job-runs/queries', () => ({ readJobRuns }));
+const { readJobRuns, recordJobNotRun } = vi.hoisted(() => ({ readJobRuns: vi.fn(), recordJobNotRun: vi.fn() }));
+vi.mock('@/data/job-runs/queries', () => ({ readJobRuns, recordJobNotRun }));
 const alertJobStopped = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/alerts', () => ({ alertJobStopped }));
 vi.mock('@/db', () => ({ directClient: {} }));
@@ -12,33 +12,35 @@ vi.mock('@/data/telemetry/log', () => ({ logUsageEvent: vi.fn() }));
 vi.mock('next/server', () => ({ after: vi.fn(), connection: async () => {} }));
 
 import type { CronBatchResponse } from './api-contract';
-import type { CronJob } from './cron-gate';
+import type { CronJob, JobStep } from './cron-gate';
 import { defineRecoveryRoute } from './job-recovery';
 
 const ROUTE = '/api/cron/recover';
 const runs = new Map<string, JobRun>();
 let order: string[];
+let claims: (RunClaim | undefined)[];
 
 function record(job: string, result: JobRun['result'], clock = '12:28') {
   runs.set(job, {
     job, result, startedAt: new Date(`2026-12-23T${clock}:00Z`), trigger: 'primary',
-    finishedAt: null, attempts: 1, reason: null, lastSuccessAt: null,
+    finishedAt: result === 'running' ? null : new Date(`2026-12-23T${clock}:00Z`), attempts: 1, reason: null, lastSuccessAt: null,
   });
 }
 
 /** A job that records what it did, as the gate does. */
-function job(name: string, options: { requires?: string; needsSeconds?: number; due?: boolean; work?: () => void } = {}): CronJob {
+function job(name: string, options: { requires?: string; needsSeconds?: number; due?: boolean; work?: () => void; step?: JobStep } = {}): CronJob {
   return {
     name,
     due: () => options.due ?? true,
     requires: options.requires,
     laterToday: { mode: 'recover', primary: '11:36', needsSeconds: options.needsSeconds ?? 60 },
-    run: async (trigger) => {
-      expect(trigger).toBe('recovery');
+    run: async (claim) => {
+      claims.push(claim);
       order.push(name);
       options.work?.();
-      record(name, 'complete', '13:15');
-      return new Response();
+      if (options.step) return options.step;
+      record(name, 'complete', new Date().toISOString().slice(11, 16));
+      return 'ok';
     },
   };
 }
@@ -55,6 +57,11 @@ beforeEach(() => {
   vi.stubEnv('CRON_SECRET', TEST_CRON_SECRET);
   runs.clear();
   order = [];
+  claims = [];
+  recordJobNotRun.mockReset().mockImplementation(async ({ job, trigger, startedAt }, reason) => {
+    runs.set(job, { job, trigger, startedAt, result: 'retryable', finishedAt: null, attempts: 0, reason, lastSuccessAt: null });
+  });
+  alertJobStopped.mockReset().mockResolvedValue(undefined);
   readJobRuns.mockReset().mockImplementation(async () => new Map(runs));
 });
 
@@ -79,6 +86,8 @@ it('reruns failed, dead and missing jobs and leaves the rest alone', async () =>
     job('failed'), job('dead'), job('done'), job('blocked'), job('missing'), job('not today', { due: false }),
   );
   expect(order).toEqual(['failed', 'dead', 'missing']);
+  // Each run names the record it was planned from, so it cannot replace a newer one.
+  expect(claims.map((claim) => claim?.trigger === 'recovery' && claim.replaces?.result)).toEqual(['retryable', 'running', undefined]);
   expect(steps).toEqual({
     failed: 'ok', dead: 'ok', done: 'skipped', blocked: 'skipped', missing: 'ok', 'not today': 'skipped',
   });
@@ -90,6 +99,60 @@ it('runs a job that was waiting once the job it needs succeeds in the same deliv
   record('net worth', 'retryable');
   await recover(job('prices'), job('net worth', { requires: 'prices' }));
   expect(order).toEqual(['prices', 'net worth']);
+});
+
+it('runs a waiting job in the first delivery that gets its price sweep through, minutes after it began to wait', async () => {
+  vi.setSystemTime(new Date('2026-12-23T11:49:30Z'));
+  record('prices', 'retryable', '11:39');
+  record('net worth', 'retryable', '11:39');
+  runs.set('net worth', { ...runs.get('net worth')!, finishedAt: null, attempts: 0, reason: 'Waiting for prices', startedAt: new Date('2026-12-23T11:47:00Z') });
+  await recover(job('prices'), job('net worth', { requires: 'prices' }));
+  expect(order).toEqual(['prices', 'net worth']);
+});
+
+it('reads the records again after a job another run had already taken', async () => {
+  const taken = job('prices', { step: 'skipped', work: () => record('prices', 'complete', '13:14') });
+  record('prices', 'retryable');
+  await recover(taken, job('net worth', { requires: 'prices' }));
+  expect(order).toEqual(['prices', 'net worth']);
+});
+
+it.each(['15:02', '15:15', '16:10'])('says once, on the last delivery at %s, that a job never got the one it needs', async (clock) => {
+  vi.setSystemTime(new Date(`2026-12-23T${clock}:00Z`));
+  record('prices', 'blocked');
+  await recover(job('prices'), job('net worth', { requires: 'prices' }));
+  const reason = 'Not run: it needs prices, which has not succeeded today';
+  expect(alertJobStopped).toHaveBeenCalledExactlyOnceWith({ job: 'net worth', attempts: null, reason, retryable: true });
+  expect(runs.get('net worth')).toMatchObject({ trigger: 'recovery', reason });
+  // Vercel can deliver a cron twice.
+  await recover(job('prices'), job('net worth', { requires: 'prices' }));
+  expect(alertJobStopped).toHaveBeenCalledOnce();
+});
+
+it.each(['15:02', '15:15', '16:10'])('alerts for every job the last delivery at %s has no time for, without waiting on each alert', async (clock) => {
+  vi.setSystemTime(new Date(`2026-12-23T${clock}:00Z`));
+  let release = () => {};
+  alertJobStopped.mockReturnValue(new Promise<void>((resolve) => { release = resolve; }));
+  const jobs = [
+    job('slow', { work: () => void vi.advanceTimersByTime(240_000) }),
+    job('long', { needsSeconds: 120 }), job('longer', { needsSeconds: 160 }),
+  ];
+  const delivery = recover(...jobs);
+  await vi.waitFor(() => expect(alertJobStopped).toHaveBeenCalledTimes(2));
+  release();
+  expect((await delivery).steps).toEqual({ slow: 'ok', long: 'deferred', longer: 'deferred' });
+  await recover(...jobs);
+  expect(alertJobStopped).toHaveBeenCalledTimes(2);
+});
+
+it("does not quote an earlier day's failure or count its attempts", async () => {
+  vi.setSystemTime(new Date('2026-12-24T15:15:00Z'));
+  record('long', 'retryable');
+  runs.set('long', { ...runs.get('long')!, reason: 'A request timed out', attempts: 5 });
+  await recover(job('slow', { work: () => void vi.advanceTimersByTime(240_000) }), job('long', { needsSeconds: 120 }));
+  expect(alertJobStopped).toHaveBeenCalledExactlyOnceWith({
+    job: 'long', attempts: null, reason: 'Recovery had no time left to run it', retryable: true,
+  });
 });
 
 it('keeps a job waiting while the job it needs still fails, and answers 500', async () => {

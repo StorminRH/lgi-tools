@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { JWT } from 'google-auth-library';
+import type { RetryBudget } from '@/lib/retry-budget';
 import { requireEnv } from '@/lib/env';
 import { isNoAnswerError } from '@/lib/error-chain';
 import {
@@ -77,29 +78,43 @@ function searchAnalyticsUrl(): string {
   return `${WEBMASTERS_V3_BASE}/sites/${encodeURIComponent(siteUrl())}/searchAnalytics/query`;
 }
 
-export async function querySearchAnalytics(args: {
-  startDate: string;
-  endDate: string;
-  dimensions: string[];
-}): Promise<SearchAnalyticsApiRow[]> {
+/** What one sync may use: its repeats, and the time after which it starts nothing new. */
+export interface GscLimits {
+  readonly retry: RetryBudget;
+  readonly deadline: number;
+}
+
+/** One request, repeated if it failed in passing. None starts at or after the deadline. */
+export async function withinLimits<T>({ retry, deadline }: GscLimits, request: () => Promise<T>): Promise<T> {
+  if (Date.now() >= deadline) throw new DOMException('GSC sync time limit reached', 'TimeoutError');
+  return retry.run(request, isPassingGscFailure);
+}
+
+/** Reads every page. Only the page that failed is repeated. */
+export async function querySearchAnalytics(
+  args: { startDate: string; endDate: string; dimensions: string[] },
+  limits: GscLimits,
+): Promise<SearchAnalyticsApiRow[]> {
   const rows: SearchAnalyticsApiRow[] = [];
   let startRow = 0;
   for (;;) {
-    const res = await authedFetch(searchAnalyticsUrl(), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        startDate: args.startDate,
-        endDate: args.endDate,
-        dimensions: args.dimensions,
-        type: 'web',
-        dataState: 'final',
-        rowLimit: SEARCH_ANALYTICS_ROW_LIMIT,
-        startRow,
-      }),
+    const page = await withinLimits(limits, async () => {
+      const res = await authedFetch(searchAnalyticsUrl(), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          startDate: args.startDate,
+          endDate: args.endDate,
+          dimensions: args.dimensions,
+          type: 'web',
+          dataState: 'final',
+          rowLimit: SEARCH_ANALYTICS_ROW_LIMIT,
+          startRow,
+        }),
+      });
+      const body = (await res.json()) as { rows?: SearchAnalyticsApiRow[] };
+      return body.rows ?? [];
     });
-    const body = (await res.json()) as { rows?: SearchAnalyticsApiRow[] };
-    const page = body.rows ?? [];
     rows.push(...page);
     if (page.length < SEARCH_ANALYTICS_ROW_LIMIT) break;
     startRow += SEARCH_ANALYTICS_ROW_LIMIT;

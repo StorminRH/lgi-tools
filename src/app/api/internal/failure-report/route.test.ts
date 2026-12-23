@@ -46,10 +46,11 @@ test('stores a report from Convex and alerts only when the job has stopped', asy
   });
 });
 
-test('still answers when the alert cannot be sent', async () => {
+test('says so when the alert cannot be sent, after storing the report', async () => {
   const errors = silenceConsolePrefixes('error', ['[convex:map-chain-purge] stopped alert failed']);
   h.alert.mockRejectedValue(new Error('discord down'));
-  expect((await POST(postJson(ROUTE, { ...REPORT, stopped: true }, AUTHORIZED))).status).toBe(204);
+  expect((await POST(postJson(ROUTE, { ...REPORT, stopped: true }, AUTHORIZED))).status).toBe(502);
+  expect(sink).toHaveBeenCalledOnce();
   expect(errors).toHaveBeenCalledOnce();
 });
 
@@ -59,6 +60,8 @@ test('refuses a wrong bearer and anything beyond the report fields', async () =>
     { ...REPORT, stopped: false, message: 'raw error text' },
     { ...REPORT, stopped: false, scope: 'Not a scope' },
     { ...REPORT, stopped: false, reason: 'x'.repeat(201) },
+    { ...REPORT, stopped: false, service: 'https://example.com/?token=example' },
+    { ...REPORT, stopped: false, errorClass: 'token=example' },
   ]) {
     expect((await POST(postJson(ROUTE, body, AUTHORIZED))).status).toBe(400);
   }

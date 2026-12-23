@@ -1,4 +1,4 @@
-import { desc, eq, sql } from 'drizzle-orm';
+import { desc, eq, max, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { account } from '@/db/auth-schema';
 import { EVE_PROVIDER_ID } from '@/lib/eve-provider';
@@ -52,6 +52,15 @@ export async function upsertNetWorthDay(userId: string, snapshot: NetWorthDay, r
     WHERE user_id = ${userId} AND day NOT IN (SELECT day FROM kept)
       AND EXISTS (SELECT 1 FROM upserted)
   `);
+}
+
+/** When each account's net worth was last recorded. An account with none is left out. */
+export async function readLastRecordedTimes(): Promise<Map<string, Date>> {
+  const rows = await db
+    .select({ userId: netWorthDays.userId, recordedAt: max(netWorthDays.recordedAt) })
+    .from(netWorthDays)
+    .groupBy(netWorthDays.userId);
+  return new Map(rows.flatMap(({ userId, recordedAt }) => (recordedAt ? [[userId, recordedAt]] : [])));
 }
 
 /** Oldest first, at most the retained window. */

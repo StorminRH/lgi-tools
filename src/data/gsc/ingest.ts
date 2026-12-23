@@ -16,7 +16,9 @@ import {
   isGscConfigured,
 } from './constants';
 import { gscSearchAnalytics, gscSitemaps, gscUrlInspection } from './schema';
-import { inspectUrl, isPassingGscFailure, listSitemaps, querySearchAnalytics, siteUrl } from './source';
+import {
+  inspectUrl, isPassingGscFailure, listSitemaps, querySearchAnalytics, siteUrl, withinLimits, type GscLimits,
+} from './source';
 import type {
   GscDimension,
   GscSyncSummary,
@@ -181,13 +183,40 @@ export async function upsertUrlInspectionRecords(
     });
 }
 
-/** Stops at the deadline, leaving the rest for a later run, so a stalled Google cannot use up the invocation. */
+export type Inspect = (url: string) => Promise<IndexStatusApiResult | null>;
+
+/** One batch, asked for together. A URL that fails is reported and left out. */
+async function inspectBatch(
+  urls: readonly string[],
+  inspect: Inspect,
+  toRecord: (url: string, status: IndexStatusApiResult | null) => UrlInspectionRecord,
+): Promise<InspectionBatchResult> {
+  const records: UrlInspectionRecord[] = [];
+  const failures: FailureReason[] = [];
+  await Promise.all(urls.map(async (url) => {
+    try {
+      records.push(toRecord(url, await inspect(url)));
+    } catch (err) {
+      failures.push(await partFailed('url-inspection', err, url));
+    }
+  }));
+  return { records, failures };
+}
+
+/**
+ * Saves each batch before asking for the next, so a run that is cut off keeps
+ * what it finished. Stops at the deadline, leaving the rest for a later run,
+ * so a stalled Google cannot use up the invocation.
+ */
 export async function inspectUrlsInBatches(
   urls: string[],
   syncedAt: Date,
   sitemapUrlCount: number,
-  inspect: (url: string) => Promise<IndexStatusApiResult | null>,
-  deadline: number,
+  { inspect, save, deadline }: {
+    inspect: Inspect;
+    save: (records: UrlInspectionRecord[]) => Promise<void>;
+    deadline: number;
+  },
 ): Promise<InspectionBatchResult> {
   const records: UrlInspectionRecord[] = [];
   const failures: FailureReason[] = [];
@@ -197,24 +226,11 @@ export async function inspectUrlsInBatches(
       failures.push({ reason: `Time ran out with ${formatCount(left, 'URL')} left to inspect`, retryable: true });
       break;
     }
-    const results = await Promise.all(
-      group.map(async (url): Promise<
-        { ok: true; record: UrlInspectionRecord } | { ok: false; failure: FailureReason }
-      > => {
-        try {
-          return {
-            ok: true,
-            record: indexStatusToRecord(url, await inspect(url), syncedAt, sitemapUrlCount),
-          };
-        } catch (err) {
-          return { ok: false, failure: await partFailed('url-inspection', err, url) };
-        }
-      }),
-    );
-    for (const result of results) {
-      if (result.ok) records.push(result.record);
-      else failures.push(result.failure);
-    }
+    const batch = await inspectBatch(group, inspect, (url, status) =>
+      indexStatusToRecord(url, status, syncedAt, sitemapUrlCount));
+    failures.push(...batch.failures);
+    await save(batch.records);
+    records.push(...batch.records);
   }
   return { records, failures };
 }
@@ -247,16 +263,13 @@ async function syncSearchAnalytics(
   startDate: string,
   endDate: string,
   syncedAt: Date,
-  retry: RetryBudget,
+  limits: GscLimits,
 ): Promise<SurfaceResult> {
   try {
     const perPull = await Promise.all(
       SEARCH_PULLS.map(async (pull) =>
         searchRowsToRecords(
-          await retry.run(
-            () => querySearchAnalytics({ startDate, endDate, dimensions: pull.apiDimensions }),
-            isPassingGscFailure,
-          ),
+          await querySearchAnalytics({ startDate, endDate, dimensions: pull.apiDimensions }, limits),
           pull.storage,
           syncedAt,
         ),
@@ -270,9 +283,9 @@ async function syncSearchAnalytics(
   }
 }
 
-async function syncSitemaps(db: AnyPgDb, syncedAt: Date, retry: RetryBudget): Promise<SurfaceResult> {
+async function syncSitemaps(db: AnyPgDb, syncedAt: Date, limits: GscLimits): Promise<SurfaceResult> {
   try {
-    const entries = await retry.run(listSitemaps, isPassingGscFailure);
+    const entries = await withinLimits(limits, listSitemaps);
     if (entries.length === 0) return { count: 0, failures: [] };
     const rows = entries.map((e) => sitemapToRecord(e, syncedAt));
     await db
@@ -304,9 +317,9 @@ async function syncUrlInspections(
   db: AnyPgDb,
   syncedAt: Date,
   sitemapUrls: string[],
-  retry: RetryBudget,
-  deadline: number,
+  { retry, deadline }: GscLimits,
 ): Promise<SurfaceResult> {
+  let saved = 0;
   try {
     const urls = prepareInspectionUrls(sitemapUrls, siteUrl());
     const inspectionDate = isoDay(syncedAt);
@@ -318,13 +331,17 @@ async function syncUrlInspections(
       urls,
       stored.map((row) => row.url),
     );
-    const result = await inspectUrlsInBatches(missing, syncedAt, urls.length, (url) =>
-      retry.run(() => inspectUrl(url), isPassingGscFailure), deadline);
-
-    await upsertUrlInspectionRecords(db, result.records);
-    return { count: result.records.length, failures: result.failures };
+    const { failures } = await inspectUrlsInBatches(missing, syncedAt, urls.length, {
+      inspect: (url) => retry.run(() => inspectUrl(url), isPassingGscFailure),
+      save: async (records) => {
+        await upsertUrlInspectionRecords(db, records);
+        saved += records.length;
+      },
+      deadline,
+    });
+    return { count: saved, failures };
   } catch (err) {
-    return { count: 0, failures: [await partFailed('url-inspection', err)] };
+    return { count: saved, failures: [await partFailed('url-inspection', err)] };
   }
 }
 
@@ -356,9 +373,10 @@ export async function syncGsc(
   const endDate = isoDay(syncedAt);
   const startDate = isoDay(daysBefore(syncedAt, GSC_WINDOW_DAYS));
 
-  const search = await syncSearchAnalytics(database, startDate, endDate, syncedAt, retry);
-  const sitemap = await syncSitemaps(database, syncedAt, retry);
-  const urls = await syncUrlInspections(database, syncedAt, sitemapUrls, retry, start + GSC_SYNC_LIMIT_MS);
+  const limits: GscLimits = { retry, deadline: start + GSC_SYNC_LIMIT_MS };
+  const search = await syncSearchAnalytics(database, startDate, endDate, syncedAt, limits);
+  const sitemap = await syncSitemaps(database, syncedAt, limits);
+  const urls = await syncUrlInspections(database, syncedAt, sitemapUrls, limits);
 
   const failures = [...search.failures, ...sitemap.failures, ...urls.failures];
   const searchRows = search.count;

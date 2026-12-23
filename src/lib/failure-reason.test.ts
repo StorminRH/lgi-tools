@@ -1,6 +1,7 @@
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { ConvexDoorError } from './convex-http-door';
 import { classifyFailure, describeFailure, nameService } from './failure-reason';
+import { recordFailure, setFailureSink, type FailureReport } from './failure-report';
 
 const named = (name: string, fields: object = {}, message = 'select "secret" from users') =>
   Object.assign(new Error(message), { name, ...fields });
@@ -36,6 +37,24 @@ it.each([
   ['nothing it can tell', new RangeError('secret'), null, 'RangeError'],
 ])('names %s as the service that failed', (_label, error, service, errorClass) => {
   expect(classifyFailure(error)).toMatchObject({ service, errorClass });
+});
+
+it.each([
+  ['directly', (error: Error) => error],
+  ['through a cause', (error: Error) => wrapped(error)],
+])('stores no error name or service that could carry a secret, %s', async (_label, wrap) => {
+  const sink = vi.fn(async (_report: FailureReport) => {});
+  setFailureSink(sink);
+  onTestFinished(() => setFailureSink(null));
+  for (const service of ['https://api.example.com/x?token=example', 'user:token@example.com', 'token=example', 'example token.com']) {
+    await recordFailure('cron:prices', 'run', wrap(named('token=example', { service })));
+    expect(sink).toHaveBeenLastCalledWith({
+      scope: 'cron:prices', step: 'run', attempts: null, service: null,
+      errorClass: 'Error', reason: 'Unexpected Error', retryable: true,
+    });
+  }
+  await recordFailure('cron:prices', 'run', wrap(named('TimeoutError', { service: 'esi.evetech.net' })));
+  expect(sink).toHaveBeenLastCalledWith(expect.objectContaining({ service: 'esi.evetech.net', errorClass: 'TimeoutError' }));
 });
 
 it('names the host a failed request was sent to, and leaves alone what cannot be marked', () => {

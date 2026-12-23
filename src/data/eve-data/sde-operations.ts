@@ -27,7 +27,9 @@ const attemptSchema = z.object({
   reason: z.string().nullable(),
   releaseStatus: z.string().nullable(),
   // Kept by a rollback, which replaces the record without checking CCP.
-  lastCheck: z.object({ startedAt: z.iso.datetime(), result: resultSchema }).nullish(),
+  lastCheck: z.object({
+    startedAt: z.iso.datetime(), result: resultSchema, reason: z.string().nullable().default(null),
+  }).nullish(),
 });
 
 export type SdeAttempt = z.infer<typeof attemptSchema>;
@@ -62,7 +64,7 @@ function describeCheck(check: SdeAttempt['lastCheck'], hasRetry: boolean): Recov
 /** The latest look at CCP's release, whatever an admin has restored since. */
 export function releaseCheck(attempt: SdeAttempt | null): SdeAttempt['lastCheck'] {
   if (attempt?.trigger === 'rollback') return attempt.lastCheck;
-  return attempt && { startedAt: attempt.startedAt, result: attempt.result };
+  return attempt && { startedAt: attempt.startedAt, result: attempt.result, reason: attempt.reason };
 }
 
 /** A missing check covers a primary that never ran or could not reach the DB.
@@ -102,11 +104,13 @@ export function recoveryPlan(attempt: SdeAttempt | null, now: number) {
     if (early && today?.trigger !== 'primary') return primary;
     return next ?? primary + DAY_MS;
   };
+  const nextAt = nextOpportunity();
   return {
     due,
     attempts: today?.attempts ?? 0,
     retryState: retryState(),
-    nextOpportunity: new Date(nextOpportunity()).toISOString(),
+    nextOpportunity: new Date(nextAt).toISOString(),
+    retriesToday: nextAt < midnight + DAY_MS,
   };
 }
 
@@ -126,6 +130,14 @@ function installedData(values: Map<string, string>) {
   };
 }
 
+function lastAttempt(attempt: SdeAttempt | null) {
+  if (!attempt) {
+    return { lastSuccess: null, startedAt: null, lastCheck: null, stage: null, reason: null, trigger: null, releaseStatus: null };
+  }
+  const { lastSuccess, startedAt, stage, reason, trigger, releaseStatus } = attempt;
+  return { lastSuccess, startedAt, lastCheck: releaseCheck(attempt) ?? null, stage, reason, trigger, releaseStatus };
+}
+
 /** Admin-only, uncached and read in one HTTP statement. */
 export async function getSdeOperations() {
   const [row] = await withColdStartRetry(() => db.select({
@@ -137,16 +149,13 @@ export async function getSdeOperations() {
   const attempt = parseAttempt(values.get(ATTEMPT));
   const plan = recoveryPlan(attempt, Date.now());
   const identity = installedData(values);
+  const last = lastAttempt(attempt);
   return {
     ...identity,
+    ...last,
     holder: row?.holder ?? null,
     plannerPending: row?.plannerPending ?? true,
-    lastSuccess: attempt?.lastSuccess ?? null,
-    startedAt: attempt?.startedAt ?? null,
-    stage: attempt?.stage ?? null,
-    reason: attempt?.reason ?? null,
-    trigger: attempt?.trigger ?? null,
-    releaseStatus: identity.held ? 'held' : attempt?.releaseStatus ?? null,
+    releaseStatus: identity.held ? 'held' : last.releaseStatus,
     retryState: plan.retryState,
     nextOpportunity: plan.nextOpportunity,
     attempts: plan.attempts,

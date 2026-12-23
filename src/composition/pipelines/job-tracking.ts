@@ -1,4 +1,4 @@
-import { finishJobRun, startJobRun, type JobSettlement, type JobStart } from '@/data/job-runs/queries';
+import { finishJobRun, startJobRun, type JobSettlement, type RunClaim } from '@/data/job-runs/queries';
 import type { FailureReason } from '@/lib/failure-reason';
 import { DAILY_JOBS, type UtcClock } from '@/config/daily-jobs';
 import { alertJobStopped } from '@/lib/alerts';
@@ -43,21 +43,21 @@ function settlement(failure: FailureReason | null): JobSettlement {
 /**
  * Records that a run started and returns how to record its end. The record
  * never stops the job: if the start cannot be written the run goes ahead and
- * its end is still recorded. A run that overlaps another leaves the record to
- * the one that holds it.
+ * its end is still recorded. Null means another run has the job, so this one
+ * must not do the work again.
  */
 export async function trackJobRun(
   job: string,
   policy: JobRetryPolicy['laterToday'],
-  trigger: JobAttempt['trigger'],
-): Promise<TrackedRun> {
+  claim: RunClaim,
+): Promise<TrackedRun | null> {
   if (policy.mode === 'self') return UNTRACKED;
-  const start: JobStart = { job, trigger, startedAt: new Date() };
+  const start = { job, trigger: claim.trigger, startedAt: new Date() };
   let attempt: number | null | undefined;
   await bestEffort(job, 'job start record', null, async () => {
-    attempt = await startJobRun(start);
+    attempt = await startJobRun(job, start.startedAt, claim);
   });
-  if (attempt === null) return UNTRACKED;
+  if (attempt === null) return null;
   return {
     attempt: attempt === undefined ? null : { attempt, maxAttempts: MAX_ATTEMPTS },
     settle: (failure) => bestEffort(job, 'job end record', null, () => finishJobRun(start, settlement(failure))),
@@ -74,11 +74,15 @@ export interface JobFailure {
   /** What was thrown, when the run did not finish. */
   readonly error?: unknown;
   readonly attempts: number | null;
+  /** Said by a job that plans its own reruns. */
+  readonly retriesToday?: boolean;
 }
 
-function willRetryToday({ primary, trigger, startedAt, failure }: JobFailure): boolean {
+export function willRetryToday({ primary, trigger, startedAt, failure, retriesToday }: JobFailure): boolean {
+  if (retriesToday !== undefined) return retriesToday;
   if (!failure.retryable) return false;
-  return planJobRecovery({ trigger, startedAt, result: 'retryable' }, primary, Date.now()).state !== 'Exhausted';
+  const now = Date.now();
+  return planJobRecovery({ trigger, startedAt, result: 'retryable', finishedAt: new Date(now) }, primary, now).state !== 'Exhausted';
 }
 
 /**

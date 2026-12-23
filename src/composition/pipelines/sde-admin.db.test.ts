@@ -178,7 +178,7 @@ describe.skipIf(!harness.reachable)('SDE operator controls', () => {
     expect(await runAdminSde(rollback)).toBe('failed');
     expect(await runAdminSde(rollback)).toBe('failed');
     expect((await readSdeAttempt(harness.db))?.lastCheck).toEqual({
-      startedAt: '2026-12-20T12:03:00.000Z', result: 'complete',
+      startedAt: '2026-12-20T12:03:00.000Z', result: 'complete', reason: null,
     });
     expect(await getSdeOperations()).toMatchObject({
       retryState: 'Complete', stage: 'restore', reason: 'Unexpected SDE failure',

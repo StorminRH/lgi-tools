@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GSC_SCOPE, URL_INSPECTION_ENDPOINT } from './constants';
 import { describeFailure } from '@/lib/failure-reason';
-import { inspectUrl, isPassingGscFailure } from './source';
+import { createRetryBudget } from '@/lib/retry-budget';
+import { inspectUrl, isPassingGscFailure, querySearchAnalytics } from './source';
 
 const authState = vi.hoisted(() => ({ options: null as Record<string, unknown> | null }));
 
@@ -81,6 +82,25 @@ describe('inspectUrl', () => {
 
     expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
     expect(authState.options?.transporterOptions).toEqual({ timeout: 10_000 });
+  });
+
+  it('repeats only the page of results that failed', async () => {
+    const pages = [
+      () => Response.json({ rows: Array.from({ length: 25_000 }, () => ({})) }),
+      () => { throw new DOMException('x', 'TimeoutError'); },
+      () => Response.json({ rows: [{}] }),
+    ];
+    const startRows: number[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      startRows.push(JSON.parse(init.body as string).startRow);
+      return pages[startRows.length - 1]!();
+    }));
+    const query = { startDate: '2026-12-01', endDate: '2026-12-23', dimensions: ['date'] };
+    const retry = createRetryBudget({ retries: 5, withinMs: 60_000 });
+    await expect(querySearchAnalytics(query, { retry, deadline: Infinity })).resolves.toHaveLength(25_001);
+    expect(startRows).toEqual([0, 25_000, 25_000]);
+    await expect(querySearchAnalytics(query, { retry, deadline: 0 })).rejects.toThrow('GSC sync time limit reached');
+    expect(startRows).toHaveLength(3);
   });
 
   it('returns null for a successful response without index status', async () => {

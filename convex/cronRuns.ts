@@ -74,11 +74,23 @@ export const run = internalMutation({
       const retryAt = retryable ? await scheduleRetry(ctx, job, attempt, startedAt) : null;
       const lastAlert = previous?.alertedAt ?? null;
       const stopped = retryAt === null && (lastAlert === null || startedAt - lastAlert >= ALERT_EVERY_MS);
-      await reportJobFailure(ctx, job, 'run', error, { attempts: attempt, stopped });
+      await reportJobFailure(ctx, job, 'run', error, { attempts: attempt, alertedAt: stopped ? startedAt : null });
       outcome = { failedAttempts: attempt, reason, retryAt, alertedAt: stopped ? startedAt : lastAlert };
     }
     if (previous) await ctx.db.patch('cronRuns', previous._id, { startedAt, ...outcome });
     else await ctx.db.insert('cronRuns', { job, startedAt, ...outcome });
+    return null;
+  },
+});
+
+/** Takes back the stamp of an alert that was not delivered, unless a later one has replaced it. */
+export const clearAlert = internalMutation({
+  args: { job: v.string(), alertedAt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { job, alertedAt }): Promise<null> => {
+    const known = CONVEX_JOBS.find(({ name }) => name === job);
+    const row = known ? await lastRun(ctx.db, known.name) : null;
+    if (row?.alertedAt === alertedAt) await ctx.db.patch('cronRuns', row._id, { alertedAt: null });
     return null;
   },
 });

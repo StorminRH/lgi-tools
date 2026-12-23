@@ -76,7 +76,7 @@ it.each([['retry', 'Complete'], ['rollback', 'Scheduled']] as const)('keeps toda
 it.each(['blocked', 'complete'] as const)('plans recovery from the last release check after a %s rollback', result => {
   const rollback = { ...attempt, trigger: 'rollback' as const, startedAt: '2026-12-20T15:16:00.000Z', result };
   const after = (check: SdeAttempt['result']) => recoveryPlan(
-    { ...rollback, lastCheck: { startedAt: attempt.startedAt, result: check } }, time('15:20'),
+    { ...rollback, lastCheck: { startedAt: attempt.startedAt, result: check, reason: null } }, time('15:20'),
   );
   // The last window stays open until a delivery uses it.
   expect(after('retryable')).toMatchObject({
@@ -87,6 +87,15 @@ it.each(['blocked', 'complete'] as const)('plans recovery from the last release 
   expect(after('blocked')).toMatchObject({ due: false, retryState: 'Needs attention', nextOpportunity: tomorrow });
   expect(recoveryPlan(rollback, time('15:20')).due).toBe(true);
   expect(recoveryPlan({ ...rollback, result: 'running' }, time('15:20')).retryState).toBe('Running');
+});
+
+it('says a failed check is made again today only while a delivery is left to make it', () => {
+  const failed = (clock: string, result: SdeAttempt['result']) => ({ ...attempt, startedAt: new Date(time(clock)).toISOString(), result });
+  // Hobby can bring the primary at 11:05, before the release. Even a blocked check is then made again.
+  expect(recoveryPlan(failed('11:05', 'blocked'), time('11:06')).retriesToday).toBe(true);
+  expect(recoveryPlan(failed('11:45', 'retryable'), time('11:46')).retriesToday).toBe(true);
+  expect(recoveryPlan(failed('11:45', 'blocked'), time('11:46')).retriesToday).toBe(false);
+  expect(recoveryPlan(failed('15:16', 'retryable'), time('15:17')).retriesToday).toBe(false);
 });
 
 it('keeps showing an early check that is still running after 11:30', () => {

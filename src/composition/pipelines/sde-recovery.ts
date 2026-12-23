@@ -72,6 +72,7 @@ async function checkRelease(
   await saveSdeAttempt(db, attempt);
   return {
     ...outcome,
+    retriesToday: recoveryPlan(attempt, Date.now()).retriesToday,
     telemetry: { ...outcome.telemetry, ...telemetry(attempt), sdeRelease: result.manifest?.release ?? null },
   };
 }
@@ -94,6 +95,8 @@ async function attemptCheck(
     await saveSdeAttempt(db, attempt);
     return {
       outcome: 'failed', failure: { reason, retryable }, workDone: true,
+      // An early check that failed is made again after 11:30, whatever stopped it.
+      retriesToday: recoveryPlan(attempt, Date.now()).retriesToday,
       telemetry: telemetry(attempt), body: { status: 'failed' },
     };
   }

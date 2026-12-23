@@ -29,16 +29,16 @@ describe('revalueNetWorthDeclaration', () => {
     await expect(revalueNetWorthDeclaration.work(context, undefined)).resolves.toMatchObject({
       outcome: 'partial',
       workDone: true,
-      failure: { reason: '1 of 2 accounts could not be revalued', retryable: true },
+      failure: { reason: '1 of 2 accounts were not revalued', retryable: true },
     });
   });
 
-  it('marks a run cut short by its deadline partial, though no account failed', async () => {
+  it('fails a run cut short by its deadline, so recovery takes up the accounts it missed', async () => {
     revalueAllNetWorth.mockResolvedValue({ accounts: 3, revalued: 2, failed: 0, deferred: 1 });
     await expect(revalueNetWorthDeclaration.work(context, undefined)).resolves.toMatchObject({
       outcome: 'partial',
       workDone: true,
-      failure: undefined,
+      failure: { reason: '1 of 3 accounts were not revalued', retryable: true },
     });
   });
 

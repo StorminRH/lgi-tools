@@ -1,7 +1,7 @@
 import { CONVEX_JOBS } from '@/data/job-runs/convex-jobs';
 import { failureReportEndpoint, failureReportSchema } from '@/data/telemetry/api-contract';
 import { alertJobStopped } from '@/lib/alerts';
-import { bestEffort } from '@/lib/best-effort';
+import { dependencyUnavailableFailure } from '@/lib/failure';
 import { recordFailureDetail } from '@/lib/failure-report';
 import { checkBearerSecret } from '@/lib/service-auth';
 import { apiFailure, apiResponse } from '@/transport/api-response';
@@ -22,7 +22,12 @@ export async function POST(req: Request): Promise<Response> {
   if (stopped) {
     const { scope, reason, attempts, retryable } = report;
     const job = CONVEX_JOBS.find(({ name }) => name === scope)?.label ?? scope;
-    await bestEffort(scope, 'stopped alert', null, () => alertJobStopped({ job, reason, attempts, retryable }));
+    try {
+      await alertJobStopped({ job, reason, attempts, retryable });
+    } catch (error) {
+      console.error(`[${scope}] stopped alert failed`, error);
+      return apiResponse(failureReportEndpoint, 502, dependencyUnavailableFailure('alert_failed', 502, { cause: error }));
+    }
   }
   return apiResponse(failureReportEndpoint, 204);
 }

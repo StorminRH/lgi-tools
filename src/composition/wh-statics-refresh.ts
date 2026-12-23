@@ -38,10 +38,11 @@ export interface WhStaticsProbe {
 
 export async function probeWhStaticsRefresh(
   database: AnyPgDb,
+  scope: Parameters<typeof fetchStaticsFeed>[1],
   retry?: RetryBudget,
 ): Promise<WhStaticsProbe> {
   const baseline = await getSnapshotProbeBaseline(database);
-  return { feed: await fetchStaticsFeed(baseline.etag, retry), baseline };
+  return { feed: await fetchStaticsFeed(baseline.etag, scope, retry), baseline };
 }
 
 export async function recordChangedWhStaticsFeed(
@@ -86,7 +87,7 @@ export async function recordChangedWhStaticsFeed(
 }
 
 export async function refreshWhStaticsOnDemand(): Promise<WhStaticsRefreshResult> {
-  const { feed, baseline } = await probeWhStaticsRefresh(directDatabase());
+  const { feed, baseline } = await probeWhStaticsRefresh(directDatabase(), 'wh-statics');
   if (feed.status === 'unchanged') return { status: 'unchanged' };
   if (feed.status === 'unavailable') {
     return { status: 'feed-unavailable', reason: feed.reason };

@@ -25,11 +25,12 @@ export const purgeMapsDeclaration: CronRouteDeclaration<CronPurgeMapsResponse> =
   },
   work: async () => {
     const result = await purgeEligibleMaps();
+    const unfinished = result.failed + result.deferred;
     return {
-      outcome: result.failed > 0 ? 'partial' : 'purged',
+      outcome: unfinished > 0 ? 'partial' : 'purged',
       workDone: result.tombstoned > 0,
-      failure: result.failed > 0
-        ? { reason: `${result.failed} of ${result.selected} maps could not be erased`, retryable: true }
+      failure: unfinished > 0
+        ? { reason: `${unfinished} of ${result.selected} maps were not erased`, retryable: true }
         : undefined,
       telemetry: result,
       body: { status: 'purged', ...result },

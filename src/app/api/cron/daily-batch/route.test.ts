@@ -22,7 +22,7 @@ const h = vi.hoisted(() => {
       return { outcome: 'idle', workDone: false, body: {}, ...result };
     },
   });
-  return { order, workByName, declaration, logUsageEvent: vi.fn(), recordJobWaiting: vi.fn(async () => {}) };
+  return { order, workByName, declaration, logUsageEvent: vi.fn(), recordJobNotRun: vi.fn(async () => {}) };
 });
 
 vi.mock('../housekeeping/declaration', () => ({ housekeepingDeclaration: h.declaration('cron:housekeeping') }));
@@ -37,7 +37,7 @@ vi.mock('@/db', () => ({ directClient: {} }));
 vi.mock('@/data/job-runs/queries', () => ({
   startJobRun: async () => 1,
   finishJobRun: async () => {},
-  recordJobWaiting: h.recordJobWaiting,
+  recordJobNotRun: h.recordJobNotRun,
 }));
 vi.mock('@/data/telemetry/log', () => ({
   logUsageEvent: (...args: unknown[]) => h.logUsageEvent(...args),
@@ -88,7 +88,7 @@ describe('GET /api/cron/daily-batch', () => {
     h.workByName.set('cron:prices', async () => ({ failure: { reason: 'ESI was in maintenance', retryable: true } }));
     await GET(cronRequest(ROUTE));
     expect(h.order).toEqual(['cron:purge-maps', 'cron:prices', 'cron:industry-indices', 'cron:housekeeping']);
-    expect(h.recordJobWaiting).toHaveBeenCalledWith(expect.objectContaining({ job: 'cron:net-worth' }), 'cron:prices');
+    expect(h.recordJobNotRun).toHaveBeenCalledWith(expect.objectContaining({ job: 'cron:net-worth' }), 'Waiting for cron:prices');
   });
 
   it('skips the net-worth revalue when the price sweep fails', async () => {

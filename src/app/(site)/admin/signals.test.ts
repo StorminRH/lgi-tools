@@ -300,6 +300,10 @@ test("deriveConvexJobStatus reads a Convex job's latest run, and the overview li
   expect(statusOf([run(1, failed)])).toEqual({
     level: 'red', value: 'failing', note: 'A request timed out · 2 attempts · 1h ago',
   });
+  // A retry Convex lost: hours past its time, the job is stale and not about to run.
+  expect(statusOf([run(5.1, { ...failed, retryAt: hoursAgo(5).getTime() })])).toEqual({
+    level: 'red', value: 'stale', note: 'A request timed out · the retry due 2026-09-26 07:00 UTC never ran',
+  });
 
   const alerts = signals({ convexJobs: [run(1, failed)] });
   expect(attention(alerts).map((item) => item.title)).toEqual([`${collapse.label}: failing`]);

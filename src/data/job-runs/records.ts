@@ -22,20 +22,27 @@ export function describeJobRun(run: JobRun, schedule: { readonly primary: UtcClo
   return { state, next, reason: died ? DIED : run.reason, attempts: run.attempts, startedAt: run.startedAt };
 }
 
-/** Why the SDE's check failed. A rollback shares the record, and its own reason says nothing about a check that finished. */
+/** Why the SDE's latest check of CCP's release failed. */
 function sdeReason(state: RecoveryState, reason: string | null): string | null {
-  if (state === 'Complete') return null;
+  if (state === 'Complete' || state === 'Running') return null;
   return state === 'Interrupted' ? DIED : reason;
 }
 
-/** The SDE keeps its own record; null before its first attempt. */
-export function describeSdeRun(sde: Pick<SdeOperations, 'startedAt' | 'retryState' | 'reason' | 'attempts' | 'nextOpportunity'>): JobRecord | null {
+/**
+ * The SDE keeps its own record; null before its first attempt. An admin's
+ * rollback shares that record, so the reason and the time come from the check
+ * it kept, not from the rollback.
+ */
+export function describeSdeRun(
+  sde: Pick<SdeOperations, 'startedAt' | 'retryState' | 'lastCheck' | 'attempts' | 'nextOpportunity'>,
+): JobRecord | null {
   if (sde.startedAt === null) return null;
+  const check = sde.retryState === 'Running' ? null : sde.lastCheck;
   return {
     state: sde.retryState,
-    reason: sdeReason(sde.retryState, sde.reason),
+    reason: sdeReason(sde.retryState, check?.reason ?? null),
     attempts: sde.attempts,
-    startedAt: new Date(sde.startedAt),
+    startedAt: new Date(check?.startedAt ?? sde.startedAt),
     next: new Date(sde.nextOpportunity),
   };
 }

@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { OUTBOUND_USER_AGENT } from '@/config/user-agent';
-import { describeFailure } from '@/lib/failure-reason';
+import { describeFailure, isAccessRefused } from '@/lib/failure-reason';
 import { reportFailure } from '@/lib/failure-report';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 import { NO_RETRIES, type RetryBudget } from '@/lib/retry-budget';
@@ -18,10 +18,12 @@ export type StaticsFeedResult =
       readonly etag: string | null;
       readonly lastModified: string | null;
     }
-  | { readonly status: 'unavailable'; readonly reason: string };
+  | { readonly status: 'unavailable'; readonly reason: string; readonly retryable: boolean };
 
+/** `scope` is the caller a failure is counted against: the job, or an admin's own refresh. */
 export async function fetchStaticsFeed(
   knownEtag: string | null,
+  scope: 'cron:wh-statics' | 'wh-statics',
   retry: RetryBudget = NO_RETRIES,
 ): Promise<StaticsFeedResult> {
   const headers = new Headers({ 'User-Agent': OUTBOUND_USER_AGENT });
@@ -35,6 +37,7 @@ export async function fetchStaticsFeed(
       return {
         status: 'unavailable',
         reason: `anoik.is returned HTTP ${response.status}`,
+        retryable: !isAccessRefused(response.status),
       };
     }
     return {
@@ -44,10 +47,12 @@ export async function fetchStaticsFeed(
       lastModified: response.headers.get('last-modified'),
     };
   } catch (error) {
-    await reportFailure('cron:wh-statics', 'feed request', error);
+    await reportFailure(scope, 'feed request', error);
+    const { reason, retryable } = describeFailure(error);
     return {
       status: 'unavailable',
-      reason: `anoik.is request failed: ${describeFailure(error).reason}`,
+      reason: `anoik.is request failed: ${reason}`,
+      retryable,
     };
   }
 }

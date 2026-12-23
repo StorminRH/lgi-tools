@@ -91,7 +91,7 @@ test('marks only the capability read that failed', async () => {
   expect(error).toHaveBeenCalledWith('[admin] capability-latency section unavailable', expect.any(Error));
 });
 
-test("collects each job's own record, and leaves out only the SDE's when its read fails", async () => {
+test("collects each job's own record, and leaves out only those whose read fails", async () => {
   vi.stubEnv('GSC_SITE_URL', '');
   m.lastCronRuns.mockResolvedValue([]);
   m.cronOutcomes.mockResolvedValue({});
@@ -99,7 +99,8 @@ test("collects each job's own record, and leaves out only the SDE's when its rea
   const run = { trigger: 'primary', result: 'retryable', reason: 'A request timed out', attempts: 1, startedAt };
   m.jobRuns.mockResolvedValue(new Map([['cron:prices', { job: 'cron:prices', ...run }], ['cron:retired', { job: 'cron:retired', ...run }]]));
   m.sde.mockResolvedValue({
-    startedAt: '2026-09-26T11:30:00.000Z', retryState: 'Exhausted', reason: 'Download timed out', attempts: 5,
+    startedAt: '2026-09-26T11:30:00.000Z', retryState: 'Exhausted', attempts: 5,
+    lastCheck: { startedAt: '2026-09-26T11:30:00.000Z', result: 'retryable', reason: 'Download timed out' },
     nextOpportunity: '2026-09-27T11:30:00.000Z',
   });
 
@@ -108,7 +109,12 @@ test("collects each job's own record, and leaves out only the SDE's when its rea
   expect(records.get('cron:prices')).toMatchObject({ reason: 'A request timed out', attempts: 1, startedAt });
   expect(records.get('cron:sde')).toMatchObject({ state: 'Exhausted', reason: 'Download timed out', attempts: 5 });
 
-  silenceConsolePrefixes('error', ['[admin] admin-signals.sde-record section unavailable']);
+  silenceConsolePrefixes('error', ['[admin] admin-signals.job-records section unavailable', '[admin] admin-signals.sde-record section unavailable']);
   m.sde.mockRejectedValue(new Error('offline'));
   expect([...(await loadCronSignals(RANGE)).records.keys()]).toEqual(['cron:prices']);
+
+  m.jobRuns.mockRejectedValue(new Error('relation "job_runs" does not exist'));
+  const withoutRecords = await loadCronSignals(RANGE);
+  expect(withoutRecords).toMatchObject({ lastRuns: [], outcomes: {} });
+  expect(withoutRecords.records.size).toBe(0);
 });

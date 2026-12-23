@@ -90,6 +90,8 @@ export async function purgeEligibleMaps(
   readonly tombstoned: number;
   readonly deletedDocuments: number;
   readonly failed: number;
+  /** Claimed maps the time limit left for the next run. */
+  readonly deferred: number;
 }> {
   const deadline = Date.now() + MAP_PURGE_WORK_BUDGET_MS;
   const claimMaps = dependencies.claimMaps ?? claimPurgeableMaps;
@@ -114,5 +116,5 @@ export async function purgeEligibleMaps(
       await reportFailure('cron:purge-maps', 'map erase', error, { subject: map.id });
     }
   }
-  return { selected: due.length, tombstoned, deletedDocuments, failed };
+  return { selected: due.length, tombstoned, deletedDocuments, failed, deferred: due.length - tombstoned - failed };
 }

@@ -64,6 +64,7 @@ const operations: SdeOperations = {
   blocked: null, held: false, generation: '9', cachePending: false,
   lastSuccess: '2026-12-17T11:30:00Z', stage: 'download', reason: 'Download timed out',
   retryState: 'Retry pending', nextOpportunity: '2026-12-18T11:45:00Z',
+  lastCheck: { startedAt: '2026-12-18T11:30:00Z', result: 'retryable', reason: 'Download timed out' },
   startedAt: '2026-12-18T11:30:00Z', trigger: 'primary', releaseStatus: 'failed', attempts: 1,
 };
 
@@ -253,6 +254,23 @@ test('keeps job statuses when only the failure history cannot be read', async ()
   const html = await page();
   expect(html).toContain('Failure history unavailable.');
   expect(html).toContain('>Price cron</span>');
+});
+
+test.each([
+  ['the run history', () => m.cronOutcomes, 'scheduled-jobs', 'Run history unavailable.'],
+  ['the price refresh days', () => m.priceRefreshDays, 'price-refresh-days', 'Refresh volume unavailable.'],
+])('keeps the Convex statuses when %s cannot be read', async (_label, read, section, caption) => {
+  stubReads();
+  const error = silenceConsolePrefixes('error', [`[admin] ${section} section unavailable`]);
+  onTestFinished(() => { error.mockRestore(); });
+  read().mockRejectedValue(new Error('offline'));
+  m.convexRuns.mockResolvedValue(CONVEX_JOBS.map(({ name }) => ({
+    job: name, startedAt: NOW - 60_000, failedAttempts: 0, reason: null, retryAt: null,
+  })));
+  const html = await page();
+  expect(html).toContain(caption);
+  expect(html.match(/>healthy<\/span>/g)?.length).toBeGreaterThanOrEqual(CONVEX_JOBS.length);
+  expect(html).not.toContain('Unable to load this section.');
 });
 
 test('marks only the Convex jobs unavailable when Convex cannot be asked', async () => {

@@ -163,6 +163,7 @@ describe('purgeEligibleMaps', () => {
       tombstoned: 0,
       deletedDocuments: 0,
       failed: 0,
+      deferred: 2,
     });
     expect(purgeChain).not.toHaveBeenCalled();
     expect(fenceAccess).not.toHaveBeenCalled();
@@ -193,6 +194,7 @@ describe('purgeEligibleMaps', () => {
       tombstoned: 1,
       deletedDocuments: 9,
       failed: 0,
+      deferred: 1,
     });
     expect(order).toEqual(['fence:map-a', 'purge:map-a', 'tombstone:map-a']);
   });
@@ -245,6 +247,7 @@ describe('purgeEligibleMaps', () => {
       tombstoned: 2,
       deletedDocuments: 18,
       failed: 0,
+      deferred: 0,
     });
     expect(order).toEqual([
       'fence:map-a',
@@ -270,7 +273,7 @@ describe('purgeEligibleMaps', () => {
         tombstoneMap,
         fenceAccess: vi.fn(),
       }),
-    ).resolves.toEqual({ selected: 3, tombstoned: 1, deletedDocuments: 9, failed: 2 });
+    ).resolves.toEqual({ selected: 3, tombstoned: 1, deletedDocuments: 9, failed: 2, deferred: 0 });
     expect(tombstoneMap.mock.calls.map(([mapId]) => mapId)).toEqual(['map-c']);
     expect(errors).toHaveBeenCalledTimes(2);
     expect(errors).toHaveBeenCalledWith('[cron:purge-maps] map erase failed for map-a', failure);

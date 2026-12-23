@@ -4,7 +4,7 @@ import { createDbTestHarness, seedEveAccount, seedUser } from '@/db/__tests__/su
 import { user } from '@/db/auth-schema';
 import { DAY_MS, isoDay, isoDayStartMs } from '@/lib/iso-date';
 import { NET_WORTH_HISTORY_DAYS } from './constants';
-import { getNetWorthHistory, upsertNetWorthDay } from './queries';
+import { getNetWorthHistory, readLastRecordedTimes, upsertNetWorthDay } from './queries';
 import type { NetWorthDay } from './types';
 import { netWorthDays } from './schema';
 import { netWorthPurgeContributor } from './purge';
@@ -102,6 +102,14 @@ describe.skipIf(!harness.reachable)('net_worth_days queries execute against Post
     const rows = await rowsFor(USER);
     expect(rows).toHaveLength(NET_WORTH_HISTORY_DAYS);
     expect(rows.at(-1)).toMatchObject({ day: today, netWorth: 5 });
+  });
+
+  it("reads each account's latest recording across its days", async () => {
+    const later = new Date(RECORDED.getTime() + DAY_MS);
+    expect(await readLastRecordedTimes()).toEqual(new Map());
+    await upsertNetWorthDay(USER, snapshot('2026-09-27', 5), RECORDED);
+    await upsertNetWorthDay(USER, snapshot('2026-09-28', 5), later);
+    expect(await readLastRecordedTimes()).toEqual(new Map([[USER, later]]));
   });
 
   it('reads history oldest first with gaps preserved', async () => {

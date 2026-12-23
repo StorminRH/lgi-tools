@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
+import { setFailureSink, type FailureReport } from '@/lib/failure-report';
 import { createRetryBudget } from '@/lib/retry-budget';
 import { EsiServerError } from '@/platform/esi';
 import { UPSERT_CHUNK_SIZE } from './constants';
@@ -160,6 +162,22 @@ describe('refreshIndustryIndices', () => {
 });
 
 describe('refreshCostIndicesOnView', () => {
+  it("counts a page view's failure apart from the scheduled job's", async () => {
+    const sink = vi.fn(async (_report: FailureReport) => {});
+    setFailureSink(sink);
+    onTestFinished(() => setFailureSink(null));
+    const errors = silenceConsolePrefixes('error', ['[industry-indices]', '[cron:industry-indices]']);
+    onTestFinished(() => { errors.mockRestore(); });
+    fetchCostIndicesMock.mockImplementation(async () => { throw new Error('offline'); });
+    fetchAdjustedPricesMock.mockImplementation(async () => { throw new Error('offline'); });
+
+    await expect(refreshCostIndicesOnView()).resolves.toMatchObject({ ok: false });
+    expect(sink.mock.calls.map(([report]) => report.scope)).toEqual(['industry-indices']);
+    sink.mockClear();
+    await refreshIndustryIndices(defaultDb as never);
+    expect(sink.mock.calls.map(([report]) => report.scope)).toEqual(['cron:industry-indices', 'cron:industry-indices']);
+  });
+
   it('refreshes the cost indices alone, on the request database', async () => {
     fetchCostIndicesMock.mockResolvedValue(fresh([costRow(1)]));
     const insert = vi.fn(() => ({

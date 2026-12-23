@@ -174,14 +174,14 @@ describe('daily inspection orchestration', () => {
     const urls = Array.from({ length: 12 }, (_, index) => `https://lgi.tools/sites/${index}`);
     let active = 0;
     let maxActive = 0;
-    const result = await inspectUrlsInBatches(urls, SYNCED, 12, async (url) => {
+    const result = await inspectUrlsInBatches(urls, SYNCED, 12, { inspect: async (url) => {
       active++;
       maxActive = Math.max(maxActive, active);
       await Promise.resolve();
       active--;
       if (url.endsWith('/7')) throw new Error('quota hiccup');
       return url.endsWith('/9') ? null : { verdict: 'PASS' };
-    }, Infinity);
+    }, save: async () => {}, deadline: Infinity });
 
     expect(maxActive).toBe(5);
     expect(result.records).toHaveLength(11);
@@ -198,10 +198,13 @@ describe('daily inspection orchestration', () => {
   it('keeps what it has at the deadline and leaves the rest to a later run', async () => {
     const urls = Array.from({ length: 12 }, (_, index) => `https://lgi.tools/sites/${index}`);
     const deadline = SYNCED.getTime();
+    const save = vi.fn(async () => {});
     const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(deadline - 1).mockReturnValue(deadline);
-    const result = await inspectUrlsInBatches(urls, SYNCED, 12, async () => ({ verdict: 'PASS' }), deadline);
+    const result = await inspectUrlsInBatches(urls, SYNCED, 12, { inspect: async () => ({ verdict: 'PASS' }), save, deadline });
     clock.mockRestore();
     expect(result.records).toHaveLength(5);
+    // Already saved when the run stopped.
+    expect(save).toHaveBeenCalledExactlyOnceWith(result.records);
     expect(result.failures).toEqual([{ reason: 'Time ran out with 7 URLs left to inspect', retryable: true }]);
   });
 });

@@ -46,6 +46,7 @@ test('register installs the store for job failures', async () => {
   await recordFailure('cron:prices', 'run', Object.assign(new Error('select secret'), { name: 'PostgresError', code: '42P01' }));
   expect(logUsageEvent).toHaveBeenCalledExactlyOnceWith({
     action: 'job_failure',
+    timestamp: expect.any(Date),
     metadata: expect.objectContaining({
       scope: 'cron:prices', step: 'run', service: 'database', errorClass: '42P01', reason: 'Database error 42P01',
     }),

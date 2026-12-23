@@ -1,3 +1,4 @@
+import { GSC_SYNC_LIMIT_MS } from '@/data/gsc/constants';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -215,6 +216,13 @@ describe('job retry registry', () => {
       const dueDays = week.filter(due).map((day) => day.getUTCDay());
       expect(dueDays, name).toEqual(listed.weekday === undefined ? [0, 1, 2, 3, 4, 5, 6] : [listed.weekday]);
     }
+  });
+
+  it('recovers GSC after every other job, with time for all it can take', () => {
+    const gsc = recoverableJobs.at(-1);
+    expect(gsc?.name).toBe('cron:gsc');
+    const { laterToday } = gsc!;
+    expect(laterToday.mode === 'recover' && laterToday.needsSeconds * 1000).toBeGreaterThanOrEqual(GSC_SYNC_LIMIT_MS + 20_000);
   });
 
   it('runs a job only after the one it needs', () => {

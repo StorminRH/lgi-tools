@@ -5,7 +5,7 @@ const MINUTE_MS = 60_000;
 
 /** No cron route may run longer than this, so a run with no result after it has died. */
 export const RUN_LIMIT_MS = 300_000;
-/** A delivery that follows a failure this closely would meet the same fault. */
+/** A delivery that follows the end of a failed run this closely would meet the same fault. */
 const RETRY_GAP_MS = 10 * MINUTE_MS;
 
 const minuteOfDay = (clock: string): number => {
@@ -47,6 +47,8 @@ export function startedWithin<T extends Started>(run: T | null | undefined, from
 export interface JobAttempt extends Started {
   readonly result: RunResult;
   readonly trigger: 'primary' | 'recovery';
+  /** Null while it runs, and for a job that was held back and never started. */
+  readonly finishedAt: string | Date | null;
 }
 
 export interface JobPlan {
@@ -80,6 +82,18 @@ function nextSlot(attempt: JobAttempt | null, from: number, midnight: number, no
   )?.at;
 }
 
+/** When a failed run may be repeated. One that died, or that never started, met no fault to wait out. */
+function repeatFrom(attempt: JobAttempt): number {
+  if (attempt.result === 'running' || attempt.finishedAt === null) return 0;
+  return new Date(attempt.finishedAt).getTime() + RETRY_GAP_MS;
+}
+
+/** Whether a recovery run has already used the day's last slot, so a repeated delivery owes nothing. */
+function usedLastSlot(attempt: JobAttempt, midnight: number): boolean {
+  const last = recoverySlots(midnight).at(-1);
+  return attempt.trigger === 'recovery' && last !== undefined && startMs(attempt) >= last.opens;
+}
+
 /** The latest day a job was due: today, or for a weekly job the last such weekday. */
 function lastDueMidnight(weekday: number | undefined, now: number): number {
   const daysSince = weekday === undefined ? 0 : (new Date(now).getUTCDay() - weekday + 7) % 7;
@@ -111,8 +125,10 @@ export function planJobRecovery(attempt: JobAttempt | null, primary: UtcClock, n
   if (latest?.result === 'complete') return plan('Complete', following);
   if (latest?.result === 'blocked') return plan('Needs attention', following);
   if (latest) {
-    const slot = nextSlot(latest, 0, midnight, now);
-    return plan(failedState(latest, slot !== undefined), Math.max(slot ?? following, now), now - startMs(latest) >= RETRY_GAP_MS);
+    const from = repeatFrom(latest);
+    const slot = nextSlot(latest, from, midnight, now);
+    const due = now >= from && !usedLastSlot(latest, midnight);
+    return plan(failedState(latest, slot !== undefined), Math.max(slot ?? following, now, from), due);
   }
 
   const lateBy = primaryAt + HOUR_MS;

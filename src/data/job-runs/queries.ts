@@ -1,4 +1,4 @@
-import { lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '@/db';
 import { excluded, excludedSet } from '@/lib/db-upsert';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
@@ -6,6 +6,11 @@ import { RUN_LIMIT_MS, utcMidnight, type JobAttempt } from '@/lib/recovery-sched
 import { jobRuns } from './schema';
 
 export type JobRun = typeof jobRuns.$inferSelect;
+
+/** Why a run starts. A recovery run names the record it was planned from, or null when there was none. */
+export type RunClaim =
+  | { readonly trigger: 'primary' }
+  | { readonly trigger: 'recovery'; readonly replaces: JobRun | null };
 
 export interface JobStart {
   readonly job: string;
@@ -33,9 +38,25 @@ export async function readJobRuns(): Promise<Map<string, JobRun>> {
   return new Map(rows.map((row) => [row.job, row]));
 }
 
-/** Records a start and returns the day's attempt number, or null while another run of the job is still going. */
-export async function startJobRun({ job, trigger, startedAt }: JobStart): Promise<number | null> {
-  const died = new Date(startedAt.getTime() - RUN_LIMIT_MS);
+/** The stored run has no result and is past the time limit. */
+function diedBefore(now: Date): SQL | undefined {
+  return and(eq(jobRuns.result, 'running'), lte(jobRuns.startedAt, new Date(now.getTime() - RUN_LIMIT_MS)));
+}
+
+/** The rows a new start may take over. */
+function claimable(startedAt: Date, claim: RunClaim): SQL | undefined {
+  // The same start written twice, after a cold-start retry.
+  const repeated = and(eq(jobRuns.startedAt, startedAt), eq(jobRuns.trigger, claim.trigger));
+  if (claim.trigger === 'primary') return or(ne(jobRuns.result, 'running'), diedBefore(startedAt), repeated);
+  // Recovery planned from an earlier read. A row that has changed since belongs to another run.
+  const planned = claim.replaces;
+  if (planned === null) return repeated;
+  return or(and(eq(jobRuns.startedAt, planned.startedAt), eq(jobRuns.result, planned.result)), repeated);
+}
+
+/** Records a start and returns the day's attempt number, or null when another run has the job. */
+export async function startJobRun(job: string, startedAt: Date, claim: RunClaim): Promise<number | null> {
+  const { trigger } = claim;
   const [row] = await withColdStartRetry(() => db
     .insert(jobRuns)
     .values({ job, trigger, startedAt, result: 'running', attempts: 1 })
@@ -45,29 +66,25 @@ export async function startJobRun({ job, trigger, startedAt }: JobStart): Promis
         ...excludedSet(jobRuns, ['trigger', 'startedAt', 'finishedAt', 'result', 'reason']),
         attempts: attemptsAfter(startedAt, 1),
       },
-      setWhere: or(
-        ne(jobRuns.result, 'running'),
-        lte(jobRuns.startedAt, died),
-        sql`${jobRuns.startedAt} = ${excluded(jobRuns.startedAt)}`,
-      ),
+      setWhere: claimable(startedAt, claim),
     })
     .returning({ attempts: jobRuns.attempts }));
   return row?.attempts ?? null;
 }
 
-async function settle({ job, trigger, startedAt }: JobStart, { result, reason }: JobSettlement, added: 0 | 1): Promise<void> {
+export async function finishJobRun({ job, trigger, startedAt }: JobStart, { result, reason }: JobSettlement): Promise<void> {
   const finishedAt = new Date();
   await withColdStartRetry(() => db
     .insert(jobRuns)
     .values({
-      job, trigger, startedAt, finishedAt, result, reason, attempts: added,
+      job, trigger, startedAt, finishedAt, result, reason, attempts: 1,
       lastSuccessAt: result === 'complete' ? finishedAt : null,
     })
     .onConflictDoUpdate({
       target: jobRuns.job,
       set: {
         ...excludedSet(jobRuns, ['trigger', 'startedAt', 'finishedAt', 'result', 'reason']),
-        attempts: attemptsAfter(startedAt, added),
+        attempts: attemptsAfter(startedAt, 1),
         lastSuccessAt: sql`coalesce(${excluded(jobRuns.lastSuccessAt)}, ${jobRuns.lastSuccessAt})`,
       },
       // A newer run owns the row; a start that could not be recorded is filled in here.
@@ -75,11 +92,25 @@ async function settle({ job, trigger, startedAt }: JobStart, { result, reason }:
     }));
 }
 
-export function finishJobRun(start: JobStart, settlement: JobSettlement): Promise<void> {
-  return settle(start, settlement, 1);
-}
-
-/** The job could not start because one it depends on failed. It stays owed without using up an attempt. */
-export function recordJobWaiting(start: JobStart, waitingFor: string): Promise<void> {
-  return settle(start, { result: 'retryable', reason: `Waiting for ${waitingFor}` }, 0);
+/**
+ * Records why a job that was due did not start. It stays owed without using up
+ * an attempt, and has no end, so nothing makes it wait before the next try. A
+ * run that is going, or that settled the day, keeps the row.
+ */
+export async function recordJobNotRun({ job, trigger, startedAt }: JobStart, reason: string): Promise<void> {
+  await withColdStartRetry(() => db
+    .insert(jobRuns)
+    .values({ job, trigger, startedAt, result: 'retryable', reason, attempts: 0 })
+    .onConflictDoUpdate({
+      target: jobRuns.job,
+      set: {
+        ...excludedSet(jobRuns, ['trigger', 'startedAt', 'finishedAt', 'result', 'reason']),
+        attempts: attemptsAfter(startedAt, 0),
+      },
+      setWhere: or(
+        eq(jobRuns.result, 'retryable'),
+        lt(jobRuns.startedAt, new Date(utcMidnight(startedAt.getTime()))),
+        diedBefore(startedAt),
+      ),
+    }));
 }

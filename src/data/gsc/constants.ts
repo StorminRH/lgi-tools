@@ -18,7 +18,7 @@ export const UPSERT_CHUNK_ROWS = 500;
 export const GSC_INSPECTION_URL_LIMIT = 500;
 export const GSC_INSPECTION_BATCH_SIZE = 5;
 
-/** A sync inspects no more URLs after this long. A normal one takes about 125 seconds, and a later run picks up what is left. */
+/** A sync starts nothing new after this long. A normal one takes about 125 seconds, and a later run picks up what is left. */
 export const GSC_SYNC_LIMIT_MS = 150_000;
 
 /** Google times out or answers 5xx for a handful of URLs on about one night in five. */

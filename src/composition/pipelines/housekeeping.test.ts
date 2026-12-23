@@ -150,7 +150,7 @@ describe('runHousekeeping', () => {
       task: 'usage_logs',
       deleted: 0,
       finished: false,
-      error: 'Unexpected Error',
+      error: { reason: 'Unexpected Error', retryable: true },
     });
     expect(h.order).toContain('market_history');
     expect(h.reconcileTrackingMerges).toHaveBeenCalledOnce();
@@ -191,7 +191,7 @@ describe('runHousekeeping', () => {
       succeeded: 0,
       failed: 0,
       deferred: 0,
-      error: 'Unexpected Error',
+      error: { reason: 'Unexpected Error', retryable: true },
     });
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith('[cron:housekeeping] tracking_merges failed', expect.any(Error));
     errorSpy.mockRestore();

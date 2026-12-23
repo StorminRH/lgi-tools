@@ -28,11 +28,12 @@ export const revalueNetWorthDeclaration: CronRouteDeclaration<NetWorthRevalueSum
   },
   work: async () => {
     const summary = await revalueAllNetWorth(Date.now() + REVALUE_BUDGET_MS);
+    const unfinished = summary.failed + summary.deferred;
     return {
-      outcome: summary.failed > 0 || summary.deferred > 0 ? 'partial' : 'revalued',
+      outcome: unfinished > 0 ? 'partial' : 'revalued',
       workDone: summary.revalued > 0,
-      failure: summary.failed > 0
-        ? { reason: `${summary.failed} of ${summary.accounts} accounts could not be revalued`, retryable: true }
+      failure: unfinished > 0
+        ? { reason: `${unfinished} of ${summary.accounts} accounts were not revalued`, retryable: true }
         : undefined,
       telemetry: { ...summary },
       body: summary,

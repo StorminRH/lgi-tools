@@ -1,6 +1,7 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, lte, sql } from 'drizzle-orm';
 import { APP_VERSION } from '@/config/app-version';
 import { db } from '@/db';
+import { bestEffort } from '@/lib/best-effort';
 import { deferWork } from '@/lib/deferred-work';
 import type { FailureReport, FailureSink } from '@/lib/failure-report';
 import { logUsageEvent } from './log';
@@ -13,23 +14,27 @@ const REPEAT_WINDOW_MS = 60_000;
 
 /**
  * Stores each reported failure as a usage event, after the response when
- * there is one. Repeats inside the window are counted on the next row stored
- * for the same failure. A failed write is only logged: reporting it would
- * write again.
+ * there is one. Repeats inside the window become one row of their own, dated
+ * at the last of them, when the same failure is next stored. A failed write is
+ * only logged: reporting it would write again.
  */
 export function createFailureSink(): FailureSink {
-  const recent = new Map<string, { until: number; repeats: number }>();
+  const recent = new Map<string, { until: number; repeats: number; last: Date }>();
   return async (report: FailureReport) => {
-    const key = [report.scope, report.step, report.reason].join('|');
-    const last = recent.get(key);
-    if (last && Date.now() < last.until) {
-      last.repeats += 1;
+    const key = [report.scope, report.step, report.service, report.errorClass, report.reason].join('|');
+    const now = new Date();
+    const previous = recent.get(key);
+    if (previous && now.getTime() < previous.until) {
+      previous.repeats += 1;
+      previous.last = now;
       return;
     }
-    recent.set(key, { until: Date.now() + REPEAT_WINDOW_MS, repeats: 0 });
-    const metadata = { ...report, count: 1 + (last?.repeats ?? 0), appVersion: APP_VERSION };
-    await deferWork(() => logUsageEvent({ action: 'job_failure', metadata }).catch((error: unknown) => {
-      console.error('[failure-report] write failed', error);
+    recent.set(key, { until: now.getTime() + REPEAT_WINDOW_MS, repeats: 0, last: now });
+    const store = (count: number, timestamp: Date) =>
+      logUsageEvent({ action: 'job_failure', metadata: { ...report, count, appVersion: APP_VERSION }, timestamp });
+    await deferWork(() => bestEffort('failure-report', 'write', null, async () => {
+      if (previous?.repeats) await store(previous.repeats, previous.last);
+      await store(1, now);
     }));
   };
 }
@@ -46,9 +51,10 @@ export interface StoredJobFailure {
   lastSeen: Date;
 }
 
-const MAX_GROUPS = 100;
+/** Kept for each job, so a job that fails in many ways cannot push out another's. */
+const MAX_GROUPS_PER_SCOPE = 25;
 
-/** Every failure in the range, grouped by what failed and why, latest first. */
+/** The failures in the range, grouped by what failed and why, latest first. */
 export async function getJobFailures(range: DateRange): Promise<StoredJobFailure[]> {
   const field = (key: string) => sql<string>`${usageLogs.metadata} ->> ${sql.raw(`'${key}'`)}`;
   const groups = {
@@ -58,12 +64,26 @@ export async function getJobFailures(range: DateRange): Promise<StoredJobFailure
     errorClass: field('errorClass'),
     reason: field('reason'),
   };
-  const lastSeen = sql<Date>`max(${usageLogs.timestamp})`.mapWith(usageLogs.timestamp);
-  return db
-    .select({ ...groups, count: summedInt('count'), lastSeen })
+  const latest = sql`max(${usageLogs.timestamp})`;
+  const grouped = db
+    .select({
+      scope: groups.scope.as('scope'),
+      step: groups.step.as('step'),
+      service: groups.service.as('service'),
+      errorClass: groups.errorClass.as('error_class'),
+      reason: groups.reason.as('reason'),
+      count: summedInt('count').as('seen'),
+      lastSeen: sql<Date>`${latest}`.mapWith(usageLogs.timestamp).as('last_seen'),
+      place: sql<number>`row_number() over (partition by ${groups.scope} order by ${latest} desc)`.as('place'),
+    })
     .from(usageLogs)
     .where(and(inRange(range), eq(usageLogs.action, 'job_failure')))
     .groupBy(...Object.values(groups))
-    .orderBy(desc(lastSeen), groups.scope, groups.step)
-    .limit(MAX_GROUPS);
+    .as('grouped');
+  const { scope, step, service, errorClass, reason, count, lastSeen } = grouped;
+  return db
+    .select({ scope, step, service, errorClass, reason, count, lastSeen })
+    .from(grouped)
+    .where(lte(grouped.place, MAX_GROUPS_PER_SCOPE))
+    .orderBy(desc(lastSeen), scope, step);
 }

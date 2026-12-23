@@ -94,6 +94,9 @@ async function persistAdjustedPrices(
   return written;
 }
 
+/** Who asked for a refresh, so a page view's failure is not counted against the scheduled job. */
+type RefreshScope = 'cron:industry-indices' | 'industry-indices';
+
 /**
  * One dataset: read through the store, write the rows that changed, then
  * commit the answer's expiry and ETag so the next read within it makes no
@@ -101,6 +104,7 @@ async function persistAdjustedPrices(
  * its expiry and writes nothing.
  */
 async function refreshDataset<T>(
+  scope: RefreshScope,
   dataset: string,
   read: () => Promise<SourceRead<T>>,
   persist: (rows: T[]) => Promise<number>,
@@ -112,13 +116,13 @@ async function refreshDataset<T>(
     await commit([source.meta], { tag: INDUSTRY_INDICES_TAG });
     return { ok: true, written };
   } catch (err) {
-    await reportFailure('cron:industry-indices', `${dataset} refresh`, err);
+    await reportFailure(scope, `${dataset} refresh`, err);
     return { ok: false, written: 0, error: describeFailure(err) };
   }
 }
 
-function refreshCostIndices(db: AnyPgDb, updatedAt: Date, retry: RetryBudget = NO_RETRIES): Promise<DatasetResult> {
-  return refreshDataset('cost index', () => retry.run(fetchCostIndices), (rows) => persistCostIndices(db, rows, updatedAt));
+function refreshCostIndices(scope: RefreshScope, db: AnyPgDb, updatedAt: Date, retry: RetryBudget): Promise<DatasetResult> {
+  return refreshDataset(scope, 'cost index', () => retry.run(fetchCostIndices), (rows) => persistCostIndices(db, rows, updatedAt));
 }
 
 /**
@@ -128,7 +132,7 @@ function refreshCostIndices(db: AnyPgDb, updatedAt: Date, retry: RetryBudget = N
  * 304 or the same changed rows.
  */
 export function refreshCostIndicesOnView(): Promise<DatasetResult> {
-  return refreshCostIndices(defaultDb, new Date());
+  return refreshCostIndices('industry-indices', defaultDb, new Date(), NO_RETRIES);
 }
 
 /** The daily backstop: both datasets, each on its own, through the same store reads as a view. */
@@ -140,8 +144,8 @@ export async function refreshIndustryIndices(
   const updatedAt = new Date();
 
   const [costIndices, adjustedPricesResult] = await Promise.all([
-    refreshCostIndices(db, updatedAt, retry),
-    refreshDataset('adjusted price', () => retry.run(fetchAdjustedPrices), (rows) => persistAdjustedPrices(db, rows, updatedAt)),
+    refreshCostIndices('cron:industry-indices', db, updatedAt, retry),
+    refreshDataset('cron:industry-indices', 'adjusted price', () => retry.run(fetchAdjustedPrices), (rows) => persistAdjustedPrices(db, rows, updatedAt)),
   ]);
 
   return {

@@ -120,6 +120,34 @@ test('a job that stays broken alerts once a day, not on every run', async () => 
   expect(alerts()).toBe(2);
 });
 
+test.each([['the app is down', 500], ['Discord did not take it', 502]])('an alert that was not delivered because %s is sent again on the next failure', async (_label, status) => {
+  silenceConsolePrefixes('error', [`[${JOB}] run failed`, '[failure-report] send failed']);
+  const t = convexTest(schema, modules);
+  await seedPoisonedSync(t);
+  const fail = async (hours: number, app: ReturnType<typeof stubApp>) => {
+    vi.setSystemTime(NOW + hours * 3_600_000);
+    await t.mutation(internal.cronRuns.run, { job: JOB });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    return app.mock.calls.filter(([, init]) => JSON.parse(init.body as string).stopped).length;
+  };
+  expect(await fail(0, stubApp(status))).toBe(1);
+  expect(await fail(1, stubApp())).toBe(1);
+  expect(await fail(2, stubApp())).toBe(0);
+});
+
+test('an undelivered alert does not take back a later stamp', async () => {
+  const t = convexTest(schema, modules);
+  await t.run((ctx) => ctx.db.insert('cronRuns', {
+    job: JOB, startedAt: NOW, failedAttempts: 3, reason: 'Unexpected Error', retryAt: null, alertedAt: NOW,
+  }));
+  const stamp = () => t.run(async (ctx) => (await ctx.db.query('cronRuns').collect())[0]?.alertedAt);
+  await t.mutation(internal.cronRuns.clearAlert, { job: JOB, alertedAt: NOW - 1 });
+  await t.mutation(internal.cronRuns.clearAlert, { job: 'convex:unknown', alertedAt: NOW });
+  expect(await stamp()).toBe(NOW);
+  await t.mutation(internal.cronRuns.clearAlert, { job: JOB, alertedAt: NOW });
+  expect(await stamp()).toBeNull();
+});
+
 test('a retry that succeeds clears the failure', async () => {
   stubApp();
   silenceConsolePrefixes('error', [`[${JOB}] run failed`]);
@@ -140,7 +168,7 @@ test('a report the app does not take, or that cannot be sent, is only logged', a
   const errors = silenceConsolePrefixes('error', ['[failure-report] send failed']);
   const t = convexTest(schema, modules);
   const report = {
-    scope: JOB, step: 'run', attempts: 1, stopped: false,
+    scope: JOB, step: 'run', attempts: 1, alertedAt: null,
     service: null, errorClass: 'Error', reason: 'Unexpected Error', retryable: true,
   };
   stubApp(500);

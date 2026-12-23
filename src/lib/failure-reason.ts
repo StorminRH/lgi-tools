@@ -37,6 +37,15 @@ const REJECTED_STATEMENT = /^(?:22|23|42)[A-Z0-9]{3}$/;
 const ERROR_CODE = /^[A-Z0-9_]{2,40}$/;
 const SQLSTATE = /^[A-Z0-9]{5}$/;
 const ERROR_NAME = /^[A-Za-z][A-Za-z0-9]{1,60}$/;
+/** A name this app gives a service, or a host name. Never a URL, which can carry a token. */
+export const SERVICE_NAME = /^(?:database|ESI|Google|Convex|localhost|(?=.{1,100}$)(?:[a-z0-9-]{1,63}\.)+[a-z][a-z0-9-]{1,62})$/;
+/** An error code or an error's name. */
+export const ERROR_CLASS = /^(?:[A-Z0-9_]{2,40}|[A-Za-z][A-Za-z0-9]{1,60})$/;
+
+/** The service refused who is asking, so asking again gets the same answer. */
+export function isAccessRefused(status: number): boolean {
+  return status === 401 || status === 403;
+}
 
 function asNode(node: unknown): ErrorNode {
   return typeof node === 'object' && node !== null ? node : {};
@@ -66,7 +75,7 @@ function describeRefusal(node: unknown): Described {
     return { reason: 'A service answered in an unexpected format', retryable: true };
   }
   if (typeof status !== 'number' || status < 400 || status > 599) return null;
-  const denied = status === 401 || status === 403;
+  const denied = isAccessRefused(status);
   return { reason: denied ? `Access refused (HTTP ${status})` : `A service answered HTTP ${status}`, retryable: !denied };
 }
 
@@ -107,7 +116,8 @@ const MAX_CAUSE_DEPTH = 5;
  * A short, message-free label for an unexpected error, so the admin dashboard
  * can name a cause without storing text that may carry user data: the first
  * error code in the cause chain (a Postgres SQLSTATE such as 23502, or a system
- * code such as ECONNRESET), else the innermost inspected error's name.
+ * code such as ECONNRESET), else the innermost inspected error's name. A name
+ * that does not look like one may be a message, so it becomes `Error`.
  */
 export function errorClassOf(error: unknown): string {
   let current = error;
@@ -118,7 +128,7 @@ export function errorClassOf(error: unknown): string {
     name = current.name;
     current = current.cause;
   }
-  return name;
+  return ERROR_NAME.test(name) ? name : 'Error';
 }
 
 const SERVICES: readonly (readonly [RegExp, string])[] = [
@@ -129,7 +139,7 @@ const SERVICES: readonly (readonly [RegExp, string])[] = [
 
 function serviceNamedBy(node: unknown): string | null {
   const { name, service } = asNode(node);
-  if (typeof service === 'string') return service;
+  if (typeof service === 'string' && SERVICE_NAME.test(service)) return service;
   if (typeof name !== 'string') return null;
   return SERVICES.find(([pattern]) => pattern.test(name))?.[1] ?? null;
 }
