@@ -12,7 +12,7 @@ import { SITE_TYPE_LABEL } from '@/features/wormhole-sites/components/wormhole-s
 import { SITE_TYPE_DISPLAY_ORDER } from '@/features/wormhole-sites/site-type';
 import { formatIskShort } from '@/lib/format/isk';
 import { formatQuantity } from '@/lib/format/number';
-import { Figure, profileScale, ResourceTable, RunProfile, SitePortrait, SiteTags, WaveSequence, WaveTackle } from './parts';
+import { Figure, profileScale, ResourceTable, RunProfile, SitePortrait, SiteTags, WaveList, WaveSequence } from './parts';
 import { Briefing, PilotNotes, RelatedSites } from './SiteGuide';
 import { groupRank, shortEhp, SITE_GROUPS, type ShipBrief, type SiteBrief, type SiteGroup } from './site-brief';
 
@@ -128,18 +128,7 @@ function PressurePanel({ site }: { site: SiteBrief }) {
           <RunProfile site={site} scale={profileScale([site])} className="h-20" />
         </div>
       )}
-      <ul className="px-4 py-2">
-        {site.waves.map((wave) => (
-          <li key={wave.id} className="flex flex-col gap-1.5 border-b border-border-soft py-2.5 last:border-b-0">
-            <span className="flex items-baseline gap-3">
-              <span className="w-20 text-nav font-semibold text-name">{wave.label}</span>
-              <span className="font-data text-ui tabular-nums text-text">{formatQuantity(wave.dps)} DPS</span>
-              <span className="font-data text-ui tabular-nums text-muted">{shortEhp(wave.ehp)} EHP</span>
-            </span>
-            <WaveTackle wave={wave} />
-          </li>
-        ))}
-      </ul>
+      <WaveList waves={site.waves} />
     </SectionPanel>
   );
 }

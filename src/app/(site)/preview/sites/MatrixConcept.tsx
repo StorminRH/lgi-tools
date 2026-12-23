@@ -13,7 +13,7 @@ import { WORMHOLE_CLASSES } from '@/features/wormhole-sites/site-taxonomy';
 import type { SiteType } from '@/features/wormhole-sites/types';
 import { formatIskShort } from '@/lib/format/isk';
 import { formatQuantity } from '@/lib/format/number';
-import { Figure, profileScale, ResourceTable, RunProfile, scrollingSegments, SitePortrait, SiteTags, TackleChips, useHeat, WaveTackle } from './parts';
+import { Figure, profileScale, ResourceTable, RunProfile, scrollingSegments, SitePortrait, SiteTags, TackleChips, useHeat, WaveList } from './parts';
 import { shortEhp, type SiteBrief } from './site-brief';
 import { SiteGuide } from './SiteGuide';
 import { useSiteView } from './use-site-view';
@@ -118,22 +118,6 @@ function HarvestGrid(props: GridProps) {
   ));
 }
 
-function InspectorWaves({ site }: { site: SiteBrief }) {
-  return (
-    <ul>
-      {site.waves.map((wave) => (
-        <li key={wave.id} className="flex flex-col gap-1 border-t border-border-soft px-4 py-2.5">
-          <span className="flex items-baseline justify-between gap-2">
-            <span className="text-ui font-semibold text-name">{wave.label}</span>
-            <span className="font-data text-ui tabular-nums text-text">{formatQuantity(wave.dps)} DPS</span>
-          </span>
-          <WaveTackle wave={wave} />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function Inspector({ site, pinned, full, onPin, onGuide }: { site: SiteBrief; pinned: boolean; full: boolean; onPin: () => void; onGuide: () => void }) {
   return (
     <Card as="section" aria-label={`${site.name} summary`} className="overflow-hidden lg:sticky lg:top-24">
@@ -151,7 +135,7 @@ function Inspector({ site, pinned, full, onPin, onGuide }: { site: SiteBrief; pi
       </div>
       {site.waves.length > 1 && <div className="px-4 pb-4"><RunProfile site={site} scale={profileScale([site])} className="h-12" /></div>}
       {site.resources.length > 0 && <div className="border-t border-border-soft"><ResourceTable site={site} /></div>}
-      <InspectorWaves site={site} />
+      <WaveList waves={site.waves} />
       <div className="flex items-center justify-between gap-2 border-t border-border-soft p-3">
         <Button variant="ghost" size="sm" onClick={onPin} disabled={full && !pinned}>{pinned ? 'Unpin' : 'Pin to compare'}</Button>
         <Button size="sm" onClick={onGuide}>Full guide →</Button>

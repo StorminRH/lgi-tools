@@ -224,13 +224,22 @@ export function triggerText(ship: ShipBrief): string {
   return ship.trigger === 'Trigger' ? ship.name : `${ship.name} (${ship.trigger})`;
 }
 
-/** What a wave does to you, and the ship that brings the next one. */
-export function WaveTackle({ wave }: { wave: WaveBrief }) {
+/** One line per wave: what it does to you, and the ship that brings the next one. */
+export function WaveList({ waves }: { waves: readonly WaveBrief[] }) {
   return (
-    <>
-      <TackleChips tackle={wave.tackle} empty="No tackle" />
-      {wave.trigger && <span className="text-ui text-tone-orange">▼ {triggerText(wave.trigger)}</span>}
-    </>
+    <ul className="px-4 py-2">
+      {waves.map((wave) => (
+        <li key={wave.id} className="flex flex-col gap-1.5 border-b border-border-soft py-2.5 last:border-b-0">
+          <span className="flex items-baseline gap-3">
+            <span className="w-20 text-nav font-semibold text-name">{wave.label}</span>
+            <span className="font-data text-ui tabular-nums text-text">{formatQuantity(wave.dps)} DPS</span>
+            <span className="font-data text-ui tabular-nums text-muted">{shortEhp(wave.ehp)} EHP</span>
+          </span>
+          <TackleChips tackle={wave.tackle} empty="No tackle" />
+          {wave.trigger && <span className="text-ui text-tone-orange">▼ {triggerText(wave.trigger)}</span>}
+        </li>
+      ))}
+    </ul>
   );
 }
 
