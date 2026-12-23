@@ -3,6 +3,7 @@ import { commit } from '@/data/esi-store';
 import { db as defaultDb } from '@/db';
 import { chunk } from '@/lib/array';
 import { excluded, excludedSet } from '@/lib/db-upsert';
+import { NO_RETRIES, type RetryBudget } from '@/lib/retry-budget';
 import { UPSERT_CHUNK_SIZE } from './constants';
 import { INDUSTRY_INDICES_TAG } from './keys';
 import { adjustedPrices, industryCostIndices } from './schema';
@@ -116,8 +117,8 @@ async function refreshDataset<T>(
   }
 }
 
-function refreshCostIndices(db: AnyPgDb, updatedAt: Date): Promise<DatasetResult> {
-  return refreshDataset(fetchCostIndices, (rows) => persistCostIndices(db, rows, updatedAt));
+function refreshCostIndices(db: AnyPgDb, updatedAt: Date, retry: RetryBudget = NO_RETRIES): Promise<DatasetResult> {
+  return refreshDataset(() => retry.run(fetchCostIndices), (rows) => persistCostIndices(db, rows, updatedAt));
 }
 
 /**
@@ -131,13 +132,16 @@ export function refreshCostIndicesOnView(): Promise<DatasetResult> {
 }
 
 /** The daily backstop: both datasets, each on its own, through the same store reads as a view. */
-export async function refreshIndustryIndices(db: AnyPgDb): Promise<RefreshIndicesSummary> {
+export async function refreshIndustryIndices(
+  db: AnyPgDb,
+  retry: RetryBudget = NO_RETRIES,
+): Promise<RefreshIndicesSummary> {
   const start = Date.now();
   const updatedAt = new Date();
 
   const [costIndices, adjustedPricesResult] = await Promise.all([
-    refreshCostIndices(db, updatedAt),
-    refreshDataset(fetchAdjustedPrices, (rows) => persistAdjustedPrices(db, rows, updatedAt)),
+    refreshCostIndices(db, updatedAt, retry),
+    refreshDataset(() => retry.run(fetchAdjustedPrices), (rows) => persistAdjustedPrices(db, rows, updatedAt)),
   ]);
 
   return {

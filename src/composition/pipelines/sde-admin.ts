@@ -2,11 +2,12 @@ import type { SdeAdminCommand } from '@/data/eve-data/api-contract';
 import { SDE_PLANNER_CUTOFF_SECONDS } from '@/config/sde';
 import { SDE_GENERATION, SDE_PREVIOUS_RELEASE } from '@/data/eve-data/constants';
 import { classifySdeFailure, SdeSuperseded } from '@/data/eve-data/sde-failure';
-import { isRunning, readSdeAttempt, recoveryPlan, releaseCheck, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
+import { readSdeAttempt, recoveryPlan, releaseCheck, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
 import { directDatabase } from '@/db/direct-database';
 import { busyIfLocked, withSdeWrite } from '@/db/sde-session';
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
+import { isStillRunning } from '@/lib/recovery-schedule';
 import { drainSdeInvalidation } from './sde-invalidation';
 import { runSdeCheck } from './sde-recovery';
 import { rollbackSde } from './sde-refresh';
@@ -20,7 +21,7 @@ function claimRollback(db: PostgresJsDb, command: Rollback): Promise<SdeAttempt 
     if (await isStale(tx, command) || !previous || command.previous !== previous) return 'stale';
     const last = await readSdeAttempt(tx);
     const now = Date.now();
-    if (isRunning(last, now)) return 'busy';
+    if (isStillRunning(last, now)) return 'busy';
     const attempt: SdeAttempt = {
       trigger: 'rollback', stage: 'restore', startedAt: new Date(now).toISOString(),
       lastSuccess: last?.lastSuccess ?? null, attempts: recoveryPlan(last, now).attempts + 1,

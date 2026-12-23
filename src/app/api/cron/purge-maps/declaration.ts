@@ -8,6 +8,13 @@ export const purgeMapsDeclaration: CronRouteDeclaration<CronPurgeMapsResponse> =
   action: 'cron_map_purge',
   capability: 'cron.purge-maps',
   wakeClass: 'batch',
+  retry: {
+    requests: {
+      mode: 'none',
+      justification: 'each map stays claimed until it is erased, so the next run repeats any call that failed',
+    },
+    laterToday: { mode: 'recover', primary: '11:36', needsSeconds: 75 },
+  },
   record: {
     policy: 'always',
     justification: 'daily grace enforcement intentionally wakes Neon and records every run',

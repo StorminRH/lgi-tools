@@ -1,4 +1,5 @@
 import type { CronRouteDeclaration } from '@/composition/pipelines/cron-gate';
+import { refreshPricesDeclaration } from '../refresh-prices/declaration';
 import { type NetWorthRevalueSummary, revalueAllNetWorth } from '@/composition/board/net-worth-nightly';
 
 /** Leaves the rest of the 300 s daily batch to the steps after it. */
@@ -9,6 +10,14 @@ export const revalueNetWorthDeclaration: CronRouteDeclaration<NetWorthRevalueSum
   action: 'cron_net_worth',
   capability: 'cron.revalue-net-worth',
   wakeClass: 'batch',
+  requires: refreshPricesDeclaration,
+  retry: {
+    requests: {
+      mode: 'none',
+      justification: 'makes no outside request: it reads holdings and prices already stored',
+    },
+    laterToday: { mode: 'recover', primary: '11:36', needsSeconds: 75 },
+  },
   record: {
     policy: 'always',
     justification: 'runs inside the daily batch wake and records every run so a stalled revalue stays visible',
@@ -22,7 +31,9 @@ export const revalueNetWorthDeclaration: CronRouteDeclaration<NetWorthRevalueSum
     return {
       outcome: summary.failed > 0 || summary.deferred > 0 ? 'partial' : 'revalued',
       workDone: summary.revalued > 0,
-      failed: summary.failed > 0,
+      failure: summary.failed > 0
+        ? { reason: `${summary.failed} of ${summary.accounts} accounts could not be revalued`, retryable: true }
+        : undefined,
       telemetry: { ...summary },
       body: summary,
     };

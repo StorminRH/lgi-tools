@@ -12,6 +12,8 @@ const lock = createReservedConnectionMock();
 vi.mock('@/composition/map-purge', () => ({
   purgeEligibleMaps: (...args: unknown[]) => h.purgeEligibleMaps(...args),
 }));
+vi.mock('@/data/job-runs/queries', () => ({ startJobRun: async () => 1, finishJobRun: async () => {} }));
+
 vi.mock('@/db', () => ({
   directClient: { reserve: (...args: unknown[]) => lock.reserve(...args) },
 }));

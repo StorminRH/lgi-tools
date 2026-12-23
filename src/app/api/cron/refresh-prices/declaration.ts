@@ -1,4 +1,4 @@
-import { BULK_THRESHOLD } from '@/data/market-prices/constants';
+import { BULK_THRESHOLD, PRICE_SWEEP_RETRIES } from '@/data/market-prices/constants';
 import { emitDomainEvent } from '@/data/domain-events/queries';
 import type { CronRefreshPricesResponse } from '@/data/market-prices/api-contract';
 import { refreshStalePrices } from '@/data/market-prices/cache';
@@ -20,7 +20,7 @@ function pausedSweep(summary: RefreshSummary, lastUpdatedAt: Date): CronRunOutco
   if (written > 0) expireNow(MARKET_PRICES_TAG);
   return {
     outcome: 'paused',
-    failed: true,
+    failure: { reason: 'ESI was in maintenance', retryable: true },
     workDone: written > 0,
     telemetry: { ...readPriceSourceHealth(summary).counts, requested: summary.requested, written },
     body: { cached: false, lastUpdatedAt: lastUpdatedAt.toISOString(), fetched, written },
@@ -32,6 +32,10 @@ export const refreshPricesDeclaration: CronRouteDeclaration<CronRefreshPricesRes
   action: 'cron_prices',
   capability: 'cron.refresh-prices',
   wakeClass: 'batch',
+  retry: {
+    requests: PRICE_SWEEP_RETRIES,
+    laterToday: { mode: 'recover', primary: '11:36', needsSeconds: 120 },
+  },
   record: {
     policy: 'always',
     justification: 'daily batch wakes Neon by design and preserves skipped refresh history',
@@ -40,8 +44,8 @@ export const refreshPricesDeclaration: CronRouteDeclaration<CronRefreshPricesRes
     mode: 'none',
     justification: 'the sole bulk writer races safely with last-write-wins on-demand refreshes',
   },
-  work: async ({ database, record }) => {
-    const result = await refreshStalePrices(database);
+  work: async ({ database, record, retry }) => {
+    const result = await refreshStalePrices(database, retry);
 
     if (result.status === 'cached') {
       return {

@@ -152,7 +152,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     mocks.getSdeManifest.mockResolvedValue(changed);
     vi.setSystemTime('2026-12-20T11:30:00Z');
     mocks.validate.mockRejectedValueOnce(Object.assign(new Error('DB shutdown'), { code: '57P01' }));
-    expect((await runSdeCheck(db, 'primary')).failed).toBe(true);
+    expect((await runSdeCheck(db, 'primary')).failure).toMatchObject({ retryable: expect.any(Boolean) });
     const failed = await readSdeAttempt(db);
     expect(failed).toMatchObject({ result: 'retryable', stage: 'publish', attempts: 1 });
     expect((await readSdeState(db)).installed).toBe(initial.release);

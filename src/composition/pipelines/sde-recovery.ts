@@ -2,10 +2,11 @@ import { SDE_PLANNER_CUTOFF_SECONDS } from '@/config/sde';
 import type { CronRefreshSdeResponse } from '@/data/eve-data/api-contract';
 import { SDE_VERSION_CACHE_TAG } from '@/data/eve-data/constants';
 import { classifySdeFailure } from '@/data/eve-data/sde-failure';
-import { isRunning, readSdeAttempt, recoveryPlan, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
+import { readSdeAttempt, recoveryPlan, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
 import { busyIfLocked, withSdeWrite } from '@/db/sde-session';
 import { expireNow } from '@/lib/cache-expiry';
 import type { PostgresJsDb } from '@/lib/db-types';
+import { isStillRunning } from '@/lib/recovery-schedule';
 import type { CronRunOutcome } from './cron-gate';
 import { drainSdeInvalidation } from './sde-invalidation';
 import { summarizeMarketPricesRowCount } from './sde-pipeline';
@@ -89,7 +90,7 @@ async function attemptCheck(
     attempt.reason = reason;
     await saveSdeAttempt(db, attempt);
     return {
-      outcome: 'failed', failed: true, workDone: true,
+      outcome: 'failed', failure: { reason, retryable }, workDone: true,
       telemetry: telemetry(attempt), body: { status: 'failed' },
     };
   }
@@ -110,7 +111,7 @@ function claimCheck(db: PostgresJsDb, trigger: SdeAttempt['trigger']): Promise<S
   return withSdeWrite(db, async tx => {
     const previous = await readSdeAttempt(tx);
     const now = Date.now();
-    if (isRunning(previous, now)) return 'busy';
+    if (isStillRunning(previous, now)) return 'busy';
     const plan = recoveryPlan(previous, now);
     if (trigger === 'recovery' && !plan.due) return 'not-due';
     const attempt: SdeAttempt = {

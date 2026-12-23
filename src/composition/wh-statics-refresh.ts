@@ -1,4 +1,5 @@
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
+import type { RetryBudget } from '@/lib/retry-budget';
 import { db, directClient } from '@/db';
 import { ADVISORY_LOCKS, withAdvisoryLock } from '@/db/advisory-lock';
 import { directDatabase } from '@/db/direct-database';
@@ -37,9 +38,10 @@ export interface WhStaticsProbe {
 
 export async function probeWhStaticsRefresh(
   database: AnyPgDb,
+  retry?: RetryBudget,
 ): Promise<WhStaticsProbe> {
   const baseline = await getSnapshotProbeBaseline(database);
-  return { feed: await fetchStaticsFeed(baseline.etag), baseline };
+  return { feed: await fetchStaticsFeed(baseline.etag, retry), baseline };
 }
 
 export async function recordChangedWhStaticsFeed(

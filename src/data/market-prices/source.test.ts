@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BULK_THRESHOLD, PER_TYPE_CONCURRENCY } from './constants';
+import { createRetryBudget } from '@/lib/retry-budget';
+import { BULK_THRESHOLD, PER_TYPE_CONCURRENCY, PRICE_SWEEP_RETRIES } from './constants';
 import { fetchStoredMany } from '@/data/esi-store';
 import { EsiBudgetExhaustedError, EsiServerError } from '@/platform/esi';
 import { computeDepth, computeSide, fetchPricesFromSource as fetchSweep, fetchPricesPerType } from './source';
@@ -54,7 +55,8 @@ import { fetchPricesFromFuzzwork } from './source-fallback';
 
 /** The cron's read, with `priced` naming the types that already hold a stored price. */
 const readPriced = vi.fn(async (_held: number[]): Promise<ReadonlySet<number>> => new Set());
-const fetchPricesFromSource = (typeIds: number[]) => fetchSweep(typeIds, readPriced);
+const fetchPricesFromSource = (typeIds: number[]) =>
+  fetchSweep(typeIds, readPriced, createRetryBudget(PRICE_SWEEP_RETRIES));
 
 const JITA_44 = 60003760;
 const JITA_SYSTEM = 30000142;
@@ -515,20 +517,29 @@ describe('fetchPricesFromSource — bulk path (≥ BULK_THRESHOLD types)', () =>
     expect(esiFetch).not.toHaveBeenCalled();
   });
 
-  it('retries only the timed-out page with one extra request allowed across the dump', async () => {
+  it('asks again for each stalled page on its own, so a wave of stalls no longer ends the sweep', async () => {
+    // 23 December: about nine pages stalled together, and the one shared retry could save only one.
+    const stalled = new Set([1, 3, 4, 7, 9, 12, 13, 15, 16]);
+    vi.mocked(esiFetch).mockImplementation(async (url) => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      if (stalled.delete(page)) throw new Error('fetch failed', { cause: new DOMException('timed out', 'TimeoutError') });
+      return ordersResponse([], '40');
+    });
+    const { prices } = await fetchPricesFromSource(bulkTypeIds());
+    expect(prices.every((price) => price.source === 'esi')).toBe(true);
+    expect(esiFetch).toHaveBeenCalledTimes(40 + 9);
+  });
+
+  it('ends the sweep when one page stalls twice, and never retries without an allowance', async () => {
     const timeout = new DOMException('timed out', 'TimeoutError');
     const fetch = vi.mocked(esiFetch);
-    fetch.mockResolvedValueOnce(ordersResponse([], '2'))
-      .mockRejectedValueOnce(new Error('fetch failed', { cause: timeout }))
-      .mockResolvedValueOnce(ordersResponse([], '2'));
-    await fetchPricesFromSource(bulkTypeIds());
+    fetch.mockResolvedValueOnce(ordersResponse([], '2')).mockRejectedValue(timeout);
+    await expect(fetchPricesFromSource(bulkTypeIds())).rejects.toBe(timeout);
     expect(fetch.mock.calls.map(([url]) => new URL(url).searchParams.get('page'))).toEqual(['1', '2', '2']);
 
-    fetch.mockClear().mockRejectedValueOnce(timeout)
-      .mockResolvedValueOnce(ordersResponse([], '2'))
-      .mockRejectedValueOnce(timeout);
-    await expect(fetchPricesFromSource(bulkTypeIds())).rejects.toBe(timeout);
-    expect(fetch).toHaveBeenCalledTimes(3);
+    fetch.mockClear();
+    await expect(fetchSweep(bulkTypeIds(), readPriced)).rejects.toBe(timeout);
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it('does not retry an in-flight timeout after another page triggered fallback', async () => {

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createRetryBudget } from '@/lib/retry-budget';
 import { EsiServerError } from '@/platform/esi';
 import { UPSERT_CHUNK_SIZE } from './constants';
 import type { RawAdjustedPrice, RawCostIndex } from './types';
@@ -68,6 +69,18 @@ describe('refreshIndustryIndices', () => {
     expect(db.conflicts.every((conflict) => (conflict as { setWhere?: unknown }).setWhere !== undefined)).toBe(true);
     expect(commitMock).toHaveBeenCalledTimes(2);
     expect(commitMock).toHaveBeenCalledWith([META], { tag: 'eve:industry_indices' });
+  });
+
+  it('asks a dataset that got no answer once more, within the allowance the run gives it', async () => {
+    const timeout = new DOMException('timed out', 'TimeoutError');
+    fetchCostIndicesMock.mockRejectedValueOnce(timeout).mockResolvedValue(fresh([costRow(1)]));
+    fetchAdjustedPricesMock.mockRejectedValue(timeout);
+
+    const summary = await refreshIndustryIndices(fakeDb(1).db as never, createRetryBudget({ retries: 2, withinMs: 1_000 }));
+
+    expect(summary).toMatchObject({ costIndices: { ok: true }, adjustedPrices: { ok: false } });
+    expect(fetchCostIndicesMock).toHaveBeenCalledTimes(2);
+    expect(fetchAdjustedPricesMock).toHaveBeenCalledTimes(2);
   });
 
   it('writes nothing and commits nothing for a dataset whose answer was unchanged', async () => {
