@@ -98,7 +98,6 @@ async function emitRun(
   if (
     forceRecord
     || declaration.record.policy === 'always'
-    || outcome.telemetry?.lockHolder
     || outcome.workDone
   ) {
     recordCapabilityOutcome(declaration.capability, {
@@ -169,7 +168,6 @@ async function runDeclaredCron<Body, Pre>(
         declaration,
         {
           outcome: 'busy',
-          telemetry: lockOutcome.holder ? { lockHolder: lockOutcome.holder } : undefined,
           workDone: false,
           body: declaration.lock.busyBody(durationMs),
         },

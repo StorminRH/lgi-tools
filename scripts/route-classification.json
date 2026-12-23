@@ -49,7 +49,7 @@
     "/api/maps/purge-now": "Dynamic authenticated creator-only mutation route: marks an archived map for the next scheduled purge without deleting chain data directly.",
     "/api/cron/purge-maps": "Dynamic daily cron: lock-guarded bounded Neon eligibility scan, resumable Convex map-chain purge, then durable tombstone.",
     "/api/cron/daily-batch": "Dynamic daily cron: runs the map purge, price, industry-index, and Monday wormhole-statics steps in order within one invocation.",
-    "/api/cron/recover-sde": "Authenticated recovery checks the current UTC window and persisted SDE attempt before retrying under the ingest lock.",
+    "/api/cron/recover-sde": "Authenticated recovery checks the current UTC window and persisted SDE attempt before retrying.",
     "/api/maps/create": "Dynamic authenticated mutation route: each request rate-limits one user, commits one Neon map-plus-grants transaction, and drives the one-way Convex access projection.",
     "/api/maps/search-characters": "Dynamic authenticated read route: each request selects an owned linked token for scoped ESI typeahead or uses the public exact-name fallback when no scoped token exists.",
     "/api/maps/signature-elimination": "Dynamic authenticated mutation route: each acting-user trigger reads current Convex map evidence and promoted Neon statics, runs the pure eliminator, and dispatches one transactional assumed-tier write batch.",

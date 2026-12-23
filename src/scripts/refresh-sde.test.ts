@@ -6,8 +6,6 @@ const command = vi.hoisted(() => ({
   refresh: vi.fn(),
   zip: vi.fn(),
   rollback: vi.fn(),
-  lock: vi.fn(),
-  released: vi.fn(),
   generations: vi.fn(),
   post: vi.fn(),
   db: {},
@@ -16,9 +14,6 @@ const command = vi.hoisted(() => ({
 vi.mock('./load-env', () => ({}));
 vi.mock('@/db', () => ({ resolveLockConnectionUrl: () => 'local' }));
 vi.mock('drizzle-orm/postgres-js', () => ({ drizzle: () => command.db }));
-vi.mock('@/db/advisory-lock', () => ({
-  ADVISORY_LOCKS: { sdeIngest: 42 }, withAdvisoryLock: command.lock,
-}));
 vi.mock('./script-runtime', () => ({
   createScriptClient: () => ({}),
   runScript: (main: () => Promise<void>) => command.work.mockImplementation(main),
@@ -34,11 +29,6 @@ beforeEach(() => {
   vi.stubEnv('SDE_DEPLOYMENT_URL', 'http://localhost:3000/');
   vi.stubEnv('CRON_SECRET', 'test-cron');
   vi.stubEnv('VERCEL_AUTOMATION_BYPASS_SECRET', 'test-bypass');
-  command.lock.mockImplementation(async (_client, _key, work) => {
-    const result = await work();
-    command.released();
-    return { busy: false, result };
-  });
   command.generations.mockResolvedValue({ generation: '2', invalidated: '2' });
   command.post.mockResolvedValue(Response.json({ status: 'cache-only' }));
   command.rollback.mockResolvedValue({ status: 'rolled-back' });
@@ -57,28 +47,18 @@ it.each([
 ])('runs the shared SDE decision for $args', async ({ args, ...options }) => {
   runManualSde(args);
   await command.work();
-  expect(command.lock).toHaveBeenCalledExactlyOnceWith({}, 42, expect.any(Function));
   expect(command.refresh).toHaveBeenCalledExactlyOnceWith(command.db, options);
   expect(command.generations).not.toHaveBeenCalled();
   expect(command.post).not.toHaveBeenCalled();
 });
 
-it('runs ZIP recovery separately under the same lock', async () => {
+it('runs ZIP recovery separately', async () => {
   command.zip.mockResolvedValueOnce({ status: 'reingested' });
   runManualSde(['--zip', '--keep-cache']);
   await command.work();
-  expect(command.lock).toHaveBeenCalledOnce();
   expect(command.zip).toHaveBeenCalledExactlyOnceWith(command.db, true);
   expect(command.refresh).not.toHaveBeenCalled();
   expect(command.post).toHaveBeenCalledOnce();
-});
-
-it('leaves the manifest and database alone when another ingestion owns the lock', async () => {
-  command.lock.mockResolvedValueOnce({ busy: true });
-  runManualSde(['--force']);
-  await command.work();
-  expect(command.refresh).not.toHaveBeenCalled();
-  expect(command.post).not.toHaveBeenCalled();
 });
 
 it('fails manual refresh when CCP is unreachable', async () => {
@@ -87,17 +67,15 @@ it('fails manual refresh when CCP is unreachable', async () => {
   await expect(command.work()).rejects.toThrow('manifest unavailable');
 });
 
-it('rolls back under the ingest lock without checking CCP', async () => {
+it('rolls back without checking CCP', async () => {
   command.generations
     .mockResolvedValueOnce({ generation: '2', invalidated: '1' })
     .mockResolvedValueOnce({ generation: '2', invalidated: '1' });
   runManualSde(['--rollback']);
   await command.work();
-  expect(command.lock).toHaveBeenCalledOnce();
   expect(command.rollback).toHaveBeenCalledExactlyOnceWith(command.db);
   expect(command.refresh).not.toHaveBeenCalled();
-  expect(command.generations).toHaveBeenCalledBefore(command.released);
-  expect(command.released).toHaveBeenCalledBefore(command.post);
+  expect(command.generations).toHaveBeenCalledBefore(command.post);
   expect(command.post).toHaveBeenCalledExactlyOnceWith('http://localhost:3000/api/cron/refresh-sde', {
     method: 'POST',
     redirect: 'error',

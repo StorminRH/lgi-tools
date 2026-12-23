@@ -3,7 +3,6 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { AtlasPreparationError } from '@/composition/pipelines/sde-publication';
 import { bootstrapSde } from './sde-bootstrap';
-import { ADVISORY_LOCKS, withAdvisoryLock } from '@/db/advisory-lock';
 import { requireSoftFailLockClient, runScript } from './script-runtime';
 
 const client = requireSoftFailLockClient(
@@ -26,12 +25,7 @@ async function main() {
     return;
   }
 
-  const outcome = await withAdvisoryLock(client, ADVISORY_LOCKS.sdeIngest, () => bootstrapSde(db));
-  if (outcome.busy) {
-    console.log('Skipping SDE auto-ingest (advisory lock held — another ingest in flight).');
-  } else {
-    console.log(JSON.stringify(outcome.result, null, 2));
-  }
+  console.log(JSON.stringify(await bootstrapSde(db), null, 2));
 }
 
 runScript(main, { client, softFail: error => !(error instanceof AtlasPreparationError) });

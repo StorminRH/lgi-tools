@@ -27,6 +27,8 @@ vi.mock('@/features/industry-planner/prepared-blueprints', () => ({
     return true;
   }),
 }));
+// Test files share one database, and an advisory lock covers all of it.
+vi.mock('@/db/lock-keys', () => ({ ADVISORY_LOCKS: { sdeIngest: 918_273_703 } }));
 vi.mock('@/data/eve-data/sde-validation', () => ({ validateSde: vi.fn() }));
 vi.mock('@/data/eve-data/universe-assets', () => ({ prepareUniverseAssets: vi.fn(), ensureUniverseAssets: vi.fn() }));
 

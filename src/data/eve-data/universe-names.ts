@@ -16,7 +16,7 @@ export type UniverseNameRow = {
   readonly category: string | null;
 };
 
-/** One /universe/names/ POST; `opts` marks a lookup a user is waiting on. */
+/** One /universe/names/ POST; `opts` marks a lookup a user is waiting on, and `signal` cancels the call and its answer. */
 export async function postUniverseNames(
   ids: readonly number[],
   opts?: EsiFetchOptions,

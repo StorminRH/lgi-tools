@@ -10,6 +10,7 @@ const { refreshSde, resolveAllTrees, hasSdeData, ensureSdeAssets } = vi.hoisted(
 vi.mock('@/composition/pipelines/sde-publication', () => ({ ensureSdeAssets }));
 vi.mock('@/composition/pipelines/sde-refresh', () => ({ refreshSde }));
 vi.mock('@/data/eve-data/sde-state', () => ({ hasSdeData }));
+vi.mock('@/db/sde-session', () => ({ withSdeWrite: (db: unknown, work: (tx: unknown) => unknown) => work(db) }));
 vi.mock('@/data/eve-data/tree-resolver', () => ({ resolveAllTrees }));
 
 const db = {} as PostgresJsDb;

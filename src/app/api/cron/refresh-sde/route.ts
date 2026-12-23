@@ -6,8 +6,8 @@ import { refreshSdeDeclaration } from './declaration';
 
 /**
  * Runs at the end of CCP's daily downtime, six minutes before the daily
- * batch. Evaluate the current manifest under the SDE advisory lock so a
- * concurrent import cannot make the decision stale.
+ * batch. The decision and the publication each hold the ingest lock, and the
+ * publication refuses a decision that another writer has made stale.
  */
 export const maxDuration: typeof SDE_MAX_DURATION_SECONDS = 300;
 
@@ -22,6 +22,10 @@ export const POST = defineCronRoute<CronRefreshSdeResponse | { status: 'cache-on
   ...refreshSdeDeclaration,
   action: 'cron_sde_cache',
   capability: 'cron.refresh-sde',
+  lock: {
+    mode: 'none',
+    justification: 'repeating an expiry is safe, and only the generation it observed is acknowledged',
+  },
   work: async ({ database }) => ({
     outcome: 'cache-only',
     workDone: await drainSdeInvalidation(database),

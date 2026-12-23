@@ -10,6 +10,8 @@ import type { PostgresJsDb } from '@/lib/db-types';
 import { __resetEsiGateForTests } from '@/platform/esi';
 import { ensureStationNames } from './sde-publication';
 
+// Test files share one database, and an advisory lock covers all of it.
+vi.mock('@/db/lock-keys', () => ({ ADVISORY_LOCKS: { sdeIngest: 918_273_704 } }));
 const harness = await createDbTestHarness({
   schema: 'test_station_name_repair',
   tables: ['eve_npc_stations', 'eve_data_meta', 'sde_rollback_data', 'esi_responses'],
@@ -134,5 +136,17 @@ describe.skipIf(!harness.reachable)('station name repair on an unchanged release
     await ensureStationNames(db);
     expect(await checked()).toBe(new Date(NOW).toISOString());
     expect(await nameOf(STARKMAN)).toBe('Starkman Station');
+  });
+
+  it('leaves the weekly check due when a rollback lands while the names are being read', async () => {
+    const lastWeek = new Date(NOW - 8 * 24 * 60 * 60 * 1000).toISOString();
+    await recordSdeState(db, { [SDE_STATION_NAMES_CHECKED]: lastWeek });
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      await recordSdeState(db, { [SDE_INSTALLED_RELEASE]: '20261210T111834Z', [SDE_STATION_NAMES_CHECKED]: '' });
+      return Response.json((JSON.parse(String(init.body)) as number[]).map(id => named(id, `Renamed ${id}`)));
+    });
+    expect(await ensureStationNames(db)).toBe(false);
+    expect(await nameOf(JITA)).toBe('Jita');
+    expect(await getSdeMetaValue(db, SDE_STATION_NAMES_CHECKED)).toBe('');
   });
 });

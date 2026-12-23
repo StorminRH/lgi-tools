@@ -1,16 +1,17 @@
 import { sql } from 'drizzle-orm';
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
 import type { SdePipelineSummary } from '@/data/eve-data/api-contract';
-import { SDE_BLOCKED_FINGERPRINT, SDE_PREVIOUS_RELEASE, SDE_STATION_NAMES_CHECKED, SDE_STATUS } from '@/data/eve-data/constants';
+import { SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_PREVIOUS_RELEASE, SDE_STATION_NAMES_CHECKED, SDE_STATUS } from '@/data/eve-data/constants';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
 import {
   activateCandidate, beginCandidate, clearBackup, keepStationNames, restoreRows, retainActive,
 } from '@/data/eve-data/sde-publication';
 import { bumpSdeGeneration, hasSdeData, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
 import { applyStationNames, askPlannedNames, planStationNames } from '@/data/eve-data/station-names';
+import { SdeSuperseded } from '@/data/eve-data/sde-failure';
 import { validateSde } from '@/data/eve-data/sde-validation';
 import { prepareBlueprints } from '@/features/industry-planner/prepared-blueprints';
-import { configureSdePublication } from '@/db/sde-session';
+import { lockSdeWrites, withSdeWrite } from '@/db/sde-session';
 import { ensureUniverseAssets, prepareUniverseAssets } from '@/data/eve-data/universe-assets';
 
 // Publication is sequential. Mark each boundary once using a monotonic clock.
@@ -49,15 +50,29 @@ async function validateCandidate(
   await tx.execute(sql`SET LOCAL search_path TO ${live}, pg_temp`);
 }
 
-/** Both callers hold the ingest lock and own the outer transaction, including
- * registration of missing market types. */
-export async function prepareCandidate<T>(tx: AnyPgDb, prepare: () => Promise<T>, timer = publicationTimings()) {
-  const active = await readSdeState(tx);
+/** Takes the lock, then refuses work that was prepared from an older generation. */
+async function claimInstallation(tx: AnyPgDb, since: string | null) {
+  await lockSdeWrites(tx);
+  if (await getSdeMetaValue(tx, SDE_GENERATION) !== since) throw new SdeSuperseded();
+}
+
+/** Builds and validates in private temporary tables, and takes the ingest lock
+ * only to replace the live ones. `since` is the generation the decision to
+ * import was made on. The caller owns the outer transaction, including
+ * registration of missing market types, and its commit frees the lock. */
+export async function prepareCandidate<T>(
+  tx: AnyPgDb,
+  prepare: () => Promise<T>,
+  { timer = publicationTimings(), since }: { timer?: ReturnType<typeof publicationTimings>; since?: string | null } = {},
+) {
+  const generation = since === undefined ? await getSdeMetaValue(tx, SDE_GENERATION) : since;
   const live = await beginCandidate(tx);
   const result = await prepare();
   await keepStationNames(tx, live);
   await validateCandidate(tx, live, timer);
 
+  await claimInstallation(tx, generation);
+  const active = await readSdeState(tx);
   if (active.build && await hasSdeData(tx)) {
     await retainActive(tx, active.installed ?? active.build);
   } else {
@@ -70,7 +85,7 @@ export async function prepareCandidate<T>(tx: AnyPgDb, prepare: () => Promise<T>
   return result;
 }
 
-/** Restore uses only retained data and never reaches out to CCP. */
+/** Runs under the ingest lock. Restore uses only retained data and never reaches out to CCP. */
 export async function restoreCandidate(tx: AnyPgDb) {
   const timer = publicationTimings();
   const previous = await getSdeMetaValue(tx, SDE_PREVIOUS_RELEASE);
@@ -92,8 +107,7 @@ export async function restoreCandidate(tx: AnyPgDb) {
 }
 
 function refreshAssets(db: PostgresJsDb, prepare: (tx: AnyPgDb) => Promise<boolean>) {
-  return db.transaction(async tx => {
-    await configureSdePublication(tx);
+  return withSdeWrite(db, async tx => {
     const changed = await prepare(tx);
     if (changed) await bumpSdeGeneration(tx);
     return changed;
@@ -112,8 +126,8 @@ function plannerCheckpoint(tx: AnyPgDb, deadline: number) {
   };
 }
 
-/** Runs under sdeIngest, after a publication or rollback has committed. The
- * planner can always build a page from the installed release, so a failure here
+/** Runs after a publication or rollback has committed, in a locked write of its
+ * own. The planner can always build a page from the installed release, so a failure here
  * never fails the caller. The next scheduled run tries again. `deadline` is a
  * performance.now() time. Command-line runs and deployments pass none. */
 export async function ensurePlannerAssets(db: PostgresJsDb, deadline?: number): Promise<boolean> {
@@ -127,10 +141,11 @@ export async function ensurePlannerAssets(db: PostgresJsDb, deadline?: number): 
   }
 }
 
-/** Runs under sdeIngest. Reads the installed release's missing station names
- * from ESI, and the held ones once a week, without importing anything. ESI is
- * asked before the transaction opens. A failure never fails the caller: the
- * next scheduled run asks for whatever is still missing. */
+/** Reads the installed release's missing station names from ESI, and the held
+ * ones once a week, without importing anything. ESI is asked before the lock
+ * is taken, so the answers are checked against the installation again. A
+ * failure never fails the caller: the next scheduled run asks for whatever is
+ * still missing. */
 export async function ensureStationNames(db: PostgresJsDb): Promise<boolean> {
   try {
     const plan = await planStationNames(db, Date.now());
@@ -156,8 +171,8 @@ export async function ensureStationNames(db: PostgresJsDb): Promise<boolean> {
  * deployment that cannot prepare them must not go live. */
 export class AtlasPreparationError extends Error {}
 
-/** Deployment already owns sdeIngest. Keep the active release, its timestamp
- * and the retained rollback copy intact when only a projection changes. */
+/** Keep the active release, its timestamp and the retained rollback copy intact
+ * when only a projection changes. */
 export async function ensureSdeAssets(db: PostgresJsDb) {
   const universe = await refreshAssets(db, ensureUniverseAssets).catch((error: unknown) => {
     // As above, keep the payloads in Drizzle's message out of the build log.

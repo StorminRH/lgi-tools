@@ -35,6 +35,11 @@ export class InvalidSdeCandidate extends Error {
   }
 }
 
+/** Another writer changed the installation after this one read it. */
+export class SdeSuperseded extends Error {
+  constructor() { super('The SDE installation changed during the import'); }
+}
+
 /** Only safe summaries reach persisted state. Driver messages can include SQL,
  * parameters and connection details, even when nested below a generic error. */
 export function classifySdeFailure(error: unknown): { retryable: boolean; reason: string } {
@@ -51,6 +56,9 @@ export function classifySdeFailure(error: unknown): { retryable: boolean; reason
   }
   if (errorChainSome(error, node => node instanceof ExpiredSdeRelease)) {
     return { retryable: true, reason: 'CCP SDE release expired during download' };
+  }
+  if (errorChainSome(error, node => node instanceof SdeSuperseded)) {
+    return { retryable: true, reason: 'Another update changed the installed SDE during the import' };
   }
   if (errorChainSome(error, incompleteTransfer)) {
     return { retryable: true, reason: 'SDE transfer was interrupted or incomplete' };

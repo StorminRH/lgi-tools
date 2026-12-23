@@ -1,7 +1,6 @@
 import type { CronRefreshSdeResponse } from '@/data/eve-data/api-contract';
 import type { CronRouteDeclaration } from '@/composition/pipelines/cron-gate';
 import { runSdeCheck } from '@/composition/pipelines/sde-recovery';
-import { ADVISORY_LOCKS } from '@/db/advisory-lock';
 
 export const refreshSdeDeclaration: CronRouteDeclaration<CronRefreshSdeResponse> = {
   name: 'cron:sde',
@@ -13,11 +12,8 @@ export const refreshSdeDeclaration: CronRouteDeclaration<CronRefreshSdeResponse>
     justification: 'daily batch wakes Neon by design and preserves release history',
   },
   lock: {
-    key: ADVISORY_LOCKS.sdeIngest,
-    busyBody: () => ({
-      status: 'busy',
-      message: 'Another SDE ingest in flight',
-    }),
+    mode: 'none',
+    justification: 'the run downloads and asks ESI; it claims the attempt record and takes the ingest lock itself for each write',
   },
   work: ({ database }) => runSdeCheck(database, 'primary'),
 };
