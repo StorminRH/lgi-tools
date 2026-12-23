@@ -57,6 +57,10 @@ const EXEMPT_MUTATIONS = {
     authz: 'service',
     reason: 'service-authenticated internal token vending',
   },
+  'internal/failure-report/route.ts': {
+    authz: 'service',
+    reason: 'service-authenticated job failure reports from Convex',
+  },
   'market-history/refresh/route.ts': {
     authz: 'public',
     reason: 'rate-limited public read-through refresh',

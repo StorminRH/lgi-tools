@@ -45,7 +45,7 @@ const eveEsi = policy({
   wrapper: { module: 'src/platform/esi/index.ts', symbol: 'esiFetch' },
   timeout: '10s per request (OUTBOUND_FETCH_TIMEOUT_MS via fetchWithTimeout).',
   retryableErrors:
-    'The gate never retries. Until a page fails permanently, the market dump allows one extra GET across all pages for a direct or wrapped TimeoutError, through the same budget gate.',
+    'The gate never retries. Inside a daily job, a request that got no answer is asked once more through the same budget gate, from the retry budget that job declares (48 pages within 60s for the market dump, 2 for the industry datasets). A dump page that stalls twice ends the dump.',
   backoff:
     'No client backoff. A CCP 429 becomes a Redis-recorded block on the rate-limit group it names (the normalized path when it names none), a 420 zeroes the error budget, and the pre-dispatch gate refuses calls until the block expires.',
   rateLimit:
@@ -163,7 +163,7 @@ const googleSearchConsole = policy({
   },
   timeout:
     '10s on both legs: the API request through fetchWithTimeout, and the SDK’s own token acquisition through the JWT transporterOptions timeout.',
-  retryableErrors: 'None; a failed sync surfaces to the cron.',
+  retryableErrors: 'A timeout, a dropped connection or a 5xx is asked once more, up to 25 times in the first 150s of a sync. The rest of a failed sync waits for a recovery run, which inspects only the URLs still missing for the day.',
   backoff: 'None.',
   rateLimit: "Google's own quotas; the daily cron makes a bounded number of calls.",
   idempotency:
@@ -234,7 +234,7 @@ const anoikStatics = policy({
   },
   timeout: '10s per request (WH_STATICS_FETCH_TIMEOUT_MS via fetchWithTimeout).',
   retryableErrors:
-    'None. The weekly schedule or an operator-triggered refresh is the next attempt.',
+    'One repeat of a request that got no answer. A run that still fails is repeated by the same Monday recovery runs.',
   backoff: 'None.',
   rateLimit:
     'No app-side limiter; one weekly conditional GET plus explicit operator-triggered requests.',

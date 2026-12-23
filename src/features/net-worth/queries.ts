@@ -1,9 +1,9 @@
 import { desc, eq, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { account } from '@/db/auth-schema';
+import { account, user } from '@/db/auth-schema';
 import { EVE_PROVIDER_ID } from '@/lib/eve-provider';
 import { NET_WORTH_HISTORY_DAYS } from './constants';
-import { netWorthDays } from './schema';
+import { netWorthDays, netWorthRevalues } from './schema';
 import type { NetWorthDay } from './types';
 
 /**
@@ -51,6 +51,21 @@ export async function upsertNetWorthDay(userId: string, snapshot: NetWorthDay, r
     DELETE FROM ${netWorthDays}
     WHERE user_id = ${userId} AND day NOT IN (SELECT day FROM kept)
       AND EXISTS (SELECT 1 FROM upserted)
+  `);
+}
+
+/** When the nightly revalue last finished with each account. One it never reached is left out. */
+export async function readRevaluedTimes(): Promise<Map<string, Date>> {
+  const rows = await db.select().from(netWorthRevalues);
+  return new Map(rows.map(({ userId, revaluedAt }) => [userId, revaluedAt]));
+}
+
+/** Notes that the nightly revalue is done with an account. One deleted meanwhile leaves no note. */
+export async function markRevalued(userId: string, revaluedAt: Date): Promise<void> {
+  await db.execute(sql`
+    INSERT INTO ${netWorthRevalues} (user_id, revalued_at)
+    SELECT id, ${revaluedAt.toISOString()}::timestamptz FROM ${user} WHERE id = ${userId}
+    ON CONFLICT (user_id) DO UPDATE SET revalued_at = excluded.revalued_at
   `);
 }
 

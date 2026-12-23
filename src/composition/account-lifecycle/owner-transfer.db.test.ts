@@ -61,6 +61,7 @@ const harness = await createDbTestHarness({
     'corp_access_audit',
     'user_preferences',
     'net_worth_days',
+    'net_worth_revalues',
     'corp_industry_jobs',
     'corp_industry_job_syncs',
     'esi_responses',

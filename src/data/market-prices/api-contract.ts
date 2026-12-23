@@ -52,5 +52,6 @@ export const refreshPricesEndpoint = defineEndpoint({
 });
 
 export type CronRefreshPricesResponse =
+  | { status: 'busy' }
   | { cached: true; lastUpdatedAt: string | null }
   | { cached: false; lastUpdatedAt: string; fetched: number; written: number };

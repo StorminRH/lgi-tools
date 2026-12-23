@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { fallbackRate, refreshVolume, splitCronOutcomes } from './cron-stats';
+import type { UsageAction } from './types';
 
 test('splitCronOutcomes gives every tracked cron its own list, in the order the rows arrived', () => {
   expect(
@@ -7,7 +8,7 @@ test('splitCronOutcomes gives every tracked cron its own list, in the order the 
       { action: 'cron_prices', outcome: 'refreshed', count: 5, avgDurationMs: 1200.4 },
       { action: 'cron_prices', outcome: 'skipped', count: 2, avgDurationMs: 10.5 },
       { action: 'cron_gsc', outcome: 'synced', count: '1' as unknown as number, avgDurationMs: '800' as unknown as number },
-      { action: 'cron_wh_statics', outcome: 'checked', count: 9, avgDurationMs: 1 },
+      { action: 'cron_retired' as UsageAction, outcome: 'checked', count: 9, avgDurationMs: 1 },
     ]),
   ).toEqual({
     cron_prices: [
@@ -16,6 +17,10 @@ test('splitCronOutcomes gives every tracked cron its own list, in the order the 
     ],
     cron_sde: [],
     cron_gsc: [{ outcome: 'synced', count: 1, avgDurationMs: 800 }],
+    cron_net_worth: [],
+    cron_industry_indices: [],
+    cron_wh_statics: [],
+    cron_map_purge: [],
     cron_housekeeping: [],
   });
 });

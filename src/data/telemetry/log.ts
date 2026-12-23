@@ -9,6 +9,8 @@ export interface UsageEventInput {
   action: UsageAction;
   characterId?: number | null;
   metadata?: Record<string, unknown>;
+  /** When it happened, if not now. */
+  timestamp?: Date;
 }
 
 export async function logUsageEvent(input: UsageEventInput): Promise<void> {
@@ -16,6 +18,7 @@ export async function logUsageEvent(input: UsageEventInput): Promise<void> {
     action: input.action,
     characterId: input.characterId ?? null,
     metadata: input.metadata ?? {},
+    timestamp: input.timestamp,
   });
 }
 

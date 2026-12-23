@@ -70,6 +70,7 @@ describe('purge registry gate', () => {
         'map_blocks',
         'maps',
         'net_worth_days',
+        'net_worth_revalues',
         'owned_asset_syncs',
         'owned_assets',
         'owned_blueprint_syncs',

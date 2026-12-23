@@ -55,7 +55,7 @@ const CRON_ENTRIES: readonly IdempotencyEntry[] = [
     redeliverySource: DAILY_BATCH_ONLY_REDELIVERY,
     verdict: 'inherently-idempotent',
     evidence:
-      "Declares lock mode none: each account's day is one upsert keyed by (user_id, day) from the holdings and prices already in Neon, so a repeat or overlapping run rewrites the same row with the same inputs.",
+      "Declares lock mode none: each account's day is one upsert keyed by (user_id, day) from the holdings and prices already in Neon, so a repeat or overlapping run rewrites the same row with the same inputs. A run leaves out the accounts already done since the day's price sweep.",
   },
   {
     id: 'cron/housekeeping',
@@ -104,14 +104,14 @@ const CRON_ENTRIES: readonly IdempotencyEntry[] = [
       'A run claims the attempt record under the ADVISORY_LOCKS.sdeIngest transaction lock, so an overlapping delivery answers busy. Publication takes the same lock and refuses a decision made on an older generation. Repeated releases with the same installed table fingerprint skip ingestion.',
   },
   {
-    id: 'cron/recover-sde',
+    id: 'cron/recover',
     workKind: 'vercel-cron',
-    cronPath: '/api/cron/recover-sde',
-    module: 'src/app/api/cron/recover-sde/declaration.ts',
-    redeliverySource: 'Four scheduled recovery windows may overlap an earlier attempt or a manual operation.',
+    cronPath: '/api/cron/recover',
+    module: 'src/app/api/cron/recover/declaration.ts',
+    redeliverySource: 'Four scheduled recovery deliveries may overlap an earlier attempt, a late primary run or a manual operation.',
     verdict: 'key-protected',
     evidence:
-      'The attempt record, claimed under the SDE advisory lock, admits one run at a time. Recovery rechecks the saved attempt and current window before deciding whether another import is needed.',
+      "Each delivery reads what every job recorded and reruns only one that failed, died or never arrived. A job whose recorded run is still within its time limit is not due. If two starts race, the upsert on job_runs' primary key gives the record to one of them, and each job's own protection listed here covers the overlap. The SDE claims its own attempt record under the ingest lock and rechecks the current window.",
   },
   {
     id: 'cron/refresh-sde-cache',
@@ -163,7 +163,7 @@ const convexMapSignaturePurge = convexEntry({
   workKind: 'convex-cron',
   module: 'convex/crons.ts',
   redeliverySource:
-    'The daily Convex interval, plus the immediate continuation a full batch schedules, may run again after an earlier bounded batch partially drained expired signature tombstones.',
+    'The daily Convex interval, plus the immediate continuation a full batch schedules, may run again after an earlier bounded batch partially drained expired signature tombstones. cronRuns.run may repeat a failed run twice; a failed run leaves no writes.',
   evidence:
     'The internal mutation ranges only purgeAfter values that are currently expired, deletes each matching document atomically, and reports exact continuation truth; a repeat sees only the remaining indexed range.',
 });
@@ -172,7 +172,7 @@ const convexMapChainPurge = convexEntry({
   workKind: 'convex-cron',
   module: 'convex/crons.ts',
   redeliverySource:
-    'The daily Convex interval, plus the immediate continuation a full batch schedules, may run again after an earlier batch partially drained the expiry ranges.',
+    'The daily Convex interval, plus the immediate continuation a full batch schedules, may run again after an earlier batch partially drained the expiry ranges. cronRuns.run may repeat a failed run twice; a failed run leaves no writes.',
   evidence:
     'The internal mutation atomically deletes only currently expired rows (a purged system with its signature and activity rows), and settles each expired removed connection between live systems once: deleted when still linked, its cut-off branch stamped removed, or pushed a day ahead while a tracked pilot holds it. Every outcome moves the row out of the expired range, so a repeat observes only what is left and cannot repeat a completed write.',
 });
@@ -181,7 +181,7 @@ const convexMapCeilingCollapse = convexEntry({
   workKind: 'convex-cron',
   module: 'convex/crons.ts',
   redeliverySource:
-    'The hourly Convex interval, plus the immediate continuation a full batch that made progress schedules, may run again after an earlier bounded batch collapsed only part of the expired-ceiling range.',
+    'The hourly Convex interval, plus the immediate continuation a full batch that made progress schedules, may run again after an earlier bounded batch collapsed only part of the expired-ceiling range. cronRuns.run may repeat a failed run twice; a failed run leaves no writes.',
   evidence:
     'The internal mutation ranges live rows only (the candidate index leads with the tombstone field, so a collapsed row leaves the range when stamped), re-reads each row before acting so in-batch branch collateral is skipped, and a row whose collapse fails is severed keeping its systems, so it too leaves the range; every collapse routes through the shared-stamp core, and a repeat observes only rows every previous batch left live.',
 });
@@ -190,7 +190,7 @@ const convexSyncEngineRetention = convexEntry({
   workKind: 'convex-cron',
   module: 'convex/crons.ts',
   redeliverySource:
-    'The daily Convex interval cron, plus the immediate continuation a full batch schedules.',
+    'The daily Convex interval cron, plus the immediate continuation a full batch schedules. cronRuns.run may repeat a failed run twice; a failed run leaves no writes.',
   evidence:
     'internal.engineSweep.sweep only deletes rows past the retention window or rows of retired datasets; a repeat or overlapping run finds those rows already gone.',
 });
@@ -566,6 +566,12 @@ const internalEveTokenRoute = mutationRoute({
   evidence:
     'Machine-to-machine token vend. Concurrent vends of a rotating refresh token are resolved by the stored-token row, and the eve_token_refresh_race telemetry records the losing vend rather than corrupting state.',
 });
+const internalFailureReportRoute = mutationRoute({
+  route: 'src/app/api/internal/failure-report/route.ts',
+  verdict: 'accepted-risk',
+  evidence:
+    'Convex sends each job failure once and never repeats a report. A duplicate would add one to a failure count or repeat a Discord alert; no other state changes.',
+});
 const telemetryRoute = mutationRoute({
   route: 'src/app/api/telemetry/route.ts',
   verdict: 'accepted-risk',
@@ -647,6 +653,7 @@ const ROUTE_ENTRIES: readonly IdempotencyEntry[] = [
   authCatchAllRoute,
   syntheticPilotRoute,
   internalEveTokenRoute,
+  internalFailureReportRoute,
   telemetryRoute,
   syncLeaveRoute,
 ];

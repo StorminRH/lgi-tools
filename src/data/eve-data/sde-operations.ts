@@ -1,10 +1,11 @@
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { SDE_MAX_DURATION_SECONDS } from '@/config/sde';
 import { db } from '@/db';
 import { sdeLockHolder } from '@/db/sde-session';
 import type { AnyPgDb } from '@/lib/db-types';
+import { DAY_MS } from '@/lib/iso-date';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
+import { clockOn, isStillRunning, recoverySlots, startedWithin, utcMidnight, type RecoveryState } from '@/lib/recovery-schedule';
 import {
   SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_INVALIDATED_GENERATION,
   SDE_META_KEY_LATEST_PUBLISHED, SDE_META_KEY_VERSION, SDE_PREVIOUS_RELEASE, SDE_PUBLISHED_RELEASE, SDE_STATUS,
@@ -26,7 +27,9 @@ const attemptSchema = z.object({
   reason: z.string().nullable(),
   releaseStatus: z.string().nullable(),
   // Kept by a rollback, which replaces the record without checking CCP.
-  lastCheck: z.object({ startedAt: z.iso.datetime(), result: resultSchema }).nullish(),
+  lastCheck: z.object({
+    startedAt: z.iso.datetime(), result: resultSchema, reason: z.string().nullable().default(null),
+  }).nullish(),
 });
 
 export type SdeAttempt = z.infer<typeof attemptSchema>;
@@ -49,18 +52,9 @@ export function saveSdeAttempt(database: AnyPgDb, attempt: SdeAttempt) {
   return recordSdeState(database, { [ATTEMPT]: JSON.stringify(attempt) });
 }
 
-const MINUTE = 60_000;
-const DAY = 1440 * MINUTE;
-const PRIMARY = 11 * 60 + 30;
-const RECOVERY = [11 * 60 + 45, 12 * 60 + 15, 13 * 60 + 15, 15 * 60 + 15];
+const PRIMARY = '11:30';
 
-/** A run that died without a result counts as running until its time limit has passed. */
-export function isRunning(attempt: SdeAttempt | null, now: number) {
-  return attempt?.result === 'running'
-    && now - Date.parse(attempt.startedAt) < SDE_MAX_DURATION_SECONDS * 1000;
-}
-
-function describeCheck(check: SdeAttempt['lastCheck'], hasRetry: boolean) {
+function describeCheck(check: SdeAttempt['lastCheck'], hasRetry: boolean): RecoveryState {
   if (check?.result === 'complete') return 'Complete';
   if (check?.result === 'blocked') return 'Needs attention';
   if (check?.result === 'running') return 'Interrupted';
@@ -70,13 +64,7 @@ function describeCheck(check: SdeAttempt['lastCheck'], hasRetry: boolean) {
 /** The latest look at CCP's release, whatever an admin has restored since. */
 export function releaseCheck(attempt: SdeAttempt | null): SdeAttempt['lastCheck'] {
   if (attempt?.trigger === 'rollback') return attempt.lastCheck;
-  return attempt && { startedAt: attempt.startedAt, result: attempt.result };
-}
-
-function within<T extends { startedAt: string }>(attempt: T | null | undefined, from: number, now: number): T | null {
-  if (!attempt) return null;
-  const started = Date.parse(attempt.startedAt);
-  return started >= from && started <= now ? attempt : null;
+  return attempt && { startedAt: attempt.startedAt, result: attempt.result, reason: attempt.reason };
 }
 
 /** A missing check covers a primary that never ran or could not reach the DB.
@@ -84,28 +72,28 @@ function within<T extends { startedAt: string }>(attempt: T | null | undefined, 
  * prevents a second run in the same slot. */
 function recoveryWindows(check: SdeAttempt['lastCheck'], midnight: number, now: number) {
   if (check?.result === 'complete' || check?.result === 'blocked') return { due: false, next: undefined };
-  const windows = RECOVERY.map(minute => midnight + minute * MINUTE);
-  const slot = windows.findLast(time => time <= now);
+  const windows = recoverySlots(midnight);
+  const open = windows.findLast(({ opens }) => opens <= now);
   return {
-    due: slot !== undefined && !within(check, slot, now),
-    next: windows.find(time => time > now),
+    due: open !== undefined && !startedWithin(check, open.opens, now),
+    next: windows.find(({ opens }) => opens > now)?.at,
   };
 }
 
 /** An interrupted transaction leaves its last durable stage. */
 export function recoveryPlan(attempt: SdeAttempt | null, now: number) {
-  const midnight = Math.floor(now / DAY) * DAY;
-  const primary = midnight + PRIMARY * MINUTE;
+  const midnight = utcMidnight(now);
+  const primary = clockOn(midnight, PRIMARY);
   const early = now < primary;
-  const today = within(attempt, midnight, now);
-  const checked = within(releaseCheck(attempt), midnight, now);
+  const today = startedWithin(attempt, midnight, now);
+  const checked = startedWithin(releaseCheck(attempt), midnight, now);
   // Hobby can deliver the primary up to 30 minutes early, before CCP publishes
   // the day's release. Only a check from 11:30 on can settle the day.
-  const check = within(checked, primary, now);
+  const check = startedWithin(checked, primary, now);
   const { due, next } = recoveryWindows(check, midnight, now);
 
-  const retryState = () => {
-    if (isRunning(today, now)) return 'Running';
+  const retryState = (): RecoveryState => {
+    if (isStillRunning(today, now)) return 'Running';
     if (early && !checked) return 'Scheduled';
     // From 11:30 an early check that finished is stale. One that died is not.
     return describeCheck(early || checked?.result === 'running' ? checked : check, due || next !== undefined);
@@ -114,13 +102,15 @@ export function recoveryPlan(attempt: SdeAttempt | null, now: number) {
     // An open window accepts the next delivery until midnight.
     if (due) return now;
     if (early && today?.trigger !== 'primary') return primary;
-    return next ?? primary + DAY;
+    return next ?? primary + DAY_MS;
   };
+  const nextAt = nextOpportunity();
   return {
     due,
     attempts: today?.attempts ?? 0,
     retryState: retryState(),
-    nextOpportunity: new Date(nextOpportunity()).toISOString(),
+    nextOpportunity: new Date(nextAt).toISOString(),
+    retriesToday: nextAt < midnight + DAY_MS,
   };
 }
 
@@ -140,6 +130,14 @@ function installedData(values: Map<string, string>) {
   };
 }
 
+function lastAttempt(attempt: SdeAttempt | null) {
+  if (!attempt) {
+    return { lastSuccess: null, startedAt: null, lastCheck: null, stage: null, reason: null, trigger: null, releaseStatus: null };
+  }
+  const { lastSuccess, startedAt, stage, reason, trigger, releaseStatus } = attempt;
+  return { lastSuccess, startedAt, lastCheck: releaseCheck(attempt) ?? null, stage, reason, trigger, releaseStatus };
+}
+
 /** Admin-only, uncached and read in one HTTP statement. */
 export async function getSdeOperations() {
   const [row] = await withColdStartRetry(() => db.select({
@@ -151,16 +149,13 @@ export async function getSdeOperations() {
   const attempt = parseAttempt(values.get(ATTEMPT));
   const plan = recoveryPlan(attempt, Date.now());
   const identity = installedData(values);
+  const last = lastAttempt(attempt);
   return {
     ...identity,
+    ...last,
     holder: row?.holder ?? null,
     plannerPending: row?.plannerPending ?? true,
-    lastSuccess: attempt?.lastSuccess ?? null,
-    startedAt: attempt?.startedAt ?? null,
-    stage: attempt?.stage ?? null,
-    reason: attempt?.reason ?? null,
-    trigger: attempt?.trigger ?? null,
-    releaseStatus: identity.held ? 'held' : attempt?.releaseStatus ?? null,
+    releaseStatus: identity.held ? 'held' : last.releaseStatus,
     retryState: plan.retryState,
     nextOpportunity: plan.nextOpportunity,
     attempts: plan.attempts,

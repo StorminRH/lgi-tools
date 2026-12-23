@@ -1,3 +1,5 @@
+import type { FailureReason } from '@/lib/failure-reason';
+
 export interface GscRange {
   from: Date;
   to: Date;
@@ -49,7 +51,10 @@ export interface GscSyncSummary {
   searchRows: number;
   sitemaps: number;
   urlsInspected: number;
+  /** One safe reason per surface or page that failed. */
   errors: string[];
+  /** Set when any part failed. */
+  failure?: FailureReason;
   durationMs: number;
 }
 

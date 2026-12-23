@@ -1,6 +1,7 @@
 import { convexTest } from 'convex-test';
 import { leaveSyncDoor } from '@/data/convex/leave-contract';
 import * as locationTrackingDoors from '@/data/location-tracking/convex-doors';
+import { convexJobRunsDoor } from '@/data/job-runs/convex-doors';
 import * as mapDoors from '@/data/maps/convex-doors';
 import * as onlineStatusDoors from '@/data/online-status/convex-doors';
 import schema from '../schema';
@@ -13,6 +14,7 @@ export const CONVEX_DOORS = [
   ...Object.values(mapDoors),
   ...Object.values(locationTrackingDoors),
   ...Object.values(onlineStatusDoors),
+  convexJobRunsDoor,
   leaveSyncDoor,
 ];
 

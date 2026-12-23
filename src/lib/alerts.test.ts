@@ -8,7 +8,7 @@ vi.mock('@/lib/discord', () => ({
   postDiscordWebhook: (...args: unknown[]) => postDiscordWebhookMock(...args),
 }));
 
-import { alertPriceSourceDegradation } from './alerts';
+import { alertJobStopped, alertPriceSourceDegradation } from './alerts';
 
 const WEBHOOK = 'https://discord.test/webhook';
 const SENT_AT = '2026-05-04T03:02:01.000Z';
@@ -61,4 +61,19 @@ test('price degradation alert rejects a non-success response so bestEffort logs 
   webhook(WEBHOOK, 503);
 
   await expect(alertPriceSourceDegradation(PRICE_INFO)).rejects.toThrow('returned 503');
+});
+
+test('a stopped job alert says why, and whether it ran out of retries or needs someone', async () => {
+  webhook(WEBHOOK);
+  await alertJobStopped({ job: 'Price cron', reason: 'A request timed out', attempts: 5, retryable: true });
+  expect(postedEmbeds()).toEqual([{
+    title: 'Price cron failed and is out of retries', description: 'A request timed out',
+    fields: [{ name: 'Attempts', value: '5', inline: true }], ...STAMP,
+  }]);
+
+  webhook(WEBHOOK);
+  await alertJobStopped({ job: 'SDE cron', reason: 'Database error 42P01', attempts: null, retryable: false });
+  expect(postedEmbeds()).toEqual([{
+    title: 'SDE cron needs attention', description: 'Database error 42P01', fields: [], ...STAMP,
+  }]);
 });

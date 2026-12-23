@@ -1,9 +1,11 @@
 import './load-env';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { refreshStalePrices } from '../data/market-prices/cache';
+import { PRICE_SWEEP_RETRIES } from '../data/market-prices/constants';
 import { refreshPrices } from '../data/market-prices/ingest';
 import { getPrices } from '../data/market-prices/queries';
 import { resolveLockConnectionUrl } from '@/db';
+import { createRetryBudget } from '@/lib/retry-budget';
 import { parseArgs } from './refresh-prices-args';
 import { createScriptClient, runScript } from './script-runtime';
 
@@ -15,7 +17,7 @@ async function main() {
   const db = drizzle(client);
 
   if (mode.kind === 'explicit') {
-    const summary = await refreshPrices(db, mode.ids);
+    const summary = await refreshPrices(db, mode.ids, createRetryBudget(PRICE_SWEEP_RETRIES));
     console.log('Refresh complete (explicit IDs, no cache).');
     console.log(JSON.stringify(summary, null, 2));
 
@@ -28,7 +30,7 @@ async function main() {
     return;
   }
 
-  const result = await refreshStalePrices(db);
+  const result = await refreshStalePrices(db, createRetryBudget(PRICE_SWEEP_RETRIES));
   if (result.status === 'cached') {
     console.log('Nothing stale — no Fuzzwork call.');
     console.log(JSON.stringify({

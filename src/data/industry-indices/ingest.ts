@@ -3,6 +3,9 @@ import { commit } from '@/data/esi-store';
 import { db as defaultDb } from '@/db';
 import { chunk } from '@/lib/array';
 import { excluded, excludedSet } from '@/lib/db-upsert';
+import { describeFailure, type FailureReason } from '@/lib/failure-reason';
+import { reportFailure } from '@/lib/failure-report';
+import { NO_RETRIES, type RetryBudget } from '@/lib/retry-budget';
 import { UPSERT_CHUNK_SIZE } from './constants';
 import { INDUSTRY_INDICES_TAG } from './keys';
 import { adjustedPrices, industryCostIndices } from './schema';
@@ -16,12 +19,12 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core';
  * (ESI 5xx, budget exhaustion, a contract mismatch) must not block the other —
  * so the route emits health off each. `written` counts the rows that changed:
  * an unchanged row keeps its `updated_at`, and a 304 writes nothing. `error`
- * is the thrown error's class name (e.g. EsiServerError) when ok is false.
+ * is a safe reason (see failure-reason.ts) when ok is false.
  */
 export interface DatasetResult {
   ok: boolean;
   written: number;
-  error?: string;
+  error?: FailureReason;
 }
 
 export interface RefreshIndicesSummary {
@@ -91,6 +94,9 @@ async function persistAdjustedPrices(
   return written;
 }
 
+/** Who asked for a refresh, so a page view's failure is not counted against the scheduled job. */
+type RefreshScope = 'cron:industry-indices' | 'industry-indices';
+
 /**
  * One dataset: read through the store, write the rows that changed, then
  * commit the answer's expiry and ETag so the next read within it makes no
@@ -98,6 +104,8 @@ async function persistAdjustedPrices(
  * its expiry and writes nothing.
  */
 async function refreshDataset<T>(
+  scope: RefreshScope,
+  dataset: string,
   read: () => Promise<SourceRead<T>>,
   persist: (rows: T[]) => Promise<number>,
 ): Promise<DatasetResult> {
@@ -108,16 +116,13 @@ async function refreshDataset<T>(
     await commit([source.meta], { tag: INDUSTRY_INDICES_TAG });
     return { ok: true, written };
   } catch (err) {
-    return {
-      ok: false,
-      written: 0,
-      error: err instanceof Error ? err.constructor.name : 'unknown',
-    };
+    await reportFailure(scope, `${dataset} refresh`, err);
+    return { ok: false, written: 0, error: describeFailure(err) };
   }
 }
 
-function refreshCostIndices(db: AnyPgDb, updatedAt: Date): Promise<DatasetResult> {
-  return refreshDataset(fetchCostIndices, (rows) => persistCostIndices(db, rows, updatedAt));
+function refreshCostIndices(scope: RefreshScope, db: AnyPgDb, updatedAt: Date, retry: RetryBudget): Promise<DatasetResult> {
+  return refreshDataset(scope, 'cost index', () => retry.run(fetchCostIndices), (rows) => persistCostIndices(db, rows, updatedAt));
 }
 
 /**
@@ -127,17 +132,20 @@ function refreshCostIndices(db: AnyPgDb, updatedAt: Date): Promise<DatasetResult
  * 304 or the same changed rows.
  */
 export function refreshCostIndicesOnView(): Promise<DatasetResult> {
-  return refreshCostIndices(defaultDb, new Date());
+  return refreshCostIndices('industry-indices', defaultDb, new Date(), NO_RETRIES);
 }
 
 /** The daily backstop: both datasets, each on its own, through the same store reads as a view. */
-export async function refreshIndustryIndices(db: AnyPgDb): Promise<RefreshIndicesSummary> {
+export async function refreshIndustryIndices(
+  db: AnyPgDb,
+  retry: RetryBudget = NO_RETRIES,
+): Promise<RefreshIndicesSummary> {
   const start = Date.now();
   const updatedAt = new Date();
 
   const [costIndices, adjustedPricesResult] = await Promise.all([
-    refreshCostIndices(db, updatedAt),
-    refreshDataset(fetchAdjustedPrices, (rows) => persistAdjustedPrices(db, rows, updatedAt)),
+    refreshCostIndices('cron:industry-indices', db, updatedAt, retry),
+    refreshDataset('cron:industry-indices', 'adjusted price', () => retry.run(fetchAdjustedPrices), (rows) => persistAdjustedPrices(db, rows, updatedAt)),
   ]);
 
   return {

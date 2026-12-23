@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isNeonColdStartError } from './error-chain';
 import {
   configureNeonColdStartMetricSink,
-  isNeonColdStartError,
   withColdStartRetry,
 } from './neon-cold-start-retry';
 

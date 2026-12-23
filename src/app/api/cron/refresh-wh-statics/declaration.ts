@@ -21,6 +21,11 @@ export const refreshWhStaticsDeclaration: CronRouteDeclaration<
   action: 'cron_wh_statics',
   capability: 'cron.refresh-wh-statics',
   wakeClass: 'batch',
+  due: (now) => now.getUTCDay() === 1,
+  retry: {
+    requests: { retries: 1, withinMs: 30_000 },
+    laterToday: { mode: 'recover', primary: '11:36', needsSeconds: 60 },
+  },
   record: {
     policy: 'always',
     justification:
@@ -30,8 +35,8 @@ export const refreshWhStaticsDeclaration: CronRouteDeclaration<
     key: ADVISORY_LOCKS.whStaticsRefresh,
     busyBody: () => ({ status: 'busy' }),
   },
-  preLock: async ({ database }) => {
-    const { feed, baseline } = await probeWhStaticsRefresh(database);
+  preLock: async ({ database, retry }) => {
+    const { feed, baseline } = await probeWhStaticsRefresh(database, 'cron:wh-statics', retry);
     if (feed.status === 'unchanged') {
       return {
         done: {
@@ -46,7 +51,7 @@ export const refreshWhStaticsDeclaration: CronRouteDeclaration<
         done: {
           outcome: 'feed-unavailable',
           workDone: false,
-          telemetry: { reason: feed.reason },
+          failure: { reason: feed.reason, retryable: feed.retryable },
           body: { status: 'feed-unavailable', reason: feed.reason },
         },
       };

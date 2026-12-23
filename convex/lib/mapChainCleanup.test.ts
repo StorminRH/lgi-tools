@@ -246,13 +246,17 @@ describe('map chain cleanup', () => {
       await expect(purge(t)).resolves.toMatchObject({
         deletedConnections: 0, removedBranches: 0, heldConnections: 0, retryConnections: 1, hasMore: false,
       });
-      expect(error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('MAP_TOO_LARGE'));
+      const settleFailures = () => error.mock.calls.filter(([message]) =>
+        String(message).startsWith('[convex:map-chain-purge] settle connection failed for connection'));
+      expect(settleFailures()).toEqual([
+        [expect.any(String), expect.objectContaining({ data: expect.objectContaining({ code: 'MAP_TOO_LARGE' }) })],
+      ]);
       expect(await get(t, ids.cut)).toMatchObject({
         tombstone: { kind: 'removed', deletedAt: EXPIRED.deletedAt, purgeAfter: NOW + MAP_CHAIN_UNDO_WINDOW_MS },
       });
       expect(await get(t, ids.island)).toMatchObject({ deletedAt: null, purgeAfter: null });
       await t.finishAllScheduledFunctions(vi.runAllTimers);
-      expect(error).toHaveBeenCalledOnce();
+      expect(settleFailures()).toHaveLength(1);
 
       await t.run(async (ctx) => {
         for (const id of ids.fillers) await ctx.db.delete(id);
@@ -290,7 +294,7 @@ describe('map chain cleanup', () => {
     try {
       await expect(purge(t)).resolves.toMatchObject({ deletedConnections: 0, removedBranches: 0, retryConnections: 16, hasMore: true });
       await t.finishAllScheduledFunctions(vi.runAllTimers);
-      expect(error).toHaveBeenCalledTimes(16);
+      expect(error.mock.calls.filter(([message]) => String(message).startsWith('[convex:map-chain-purge]'))).toHaveLength(16);
       expect(await get(t, ids.cut)).toMatchObject({ tombstone: { purgeAfter: NOW + MAP_CHAIN_UNDO_WINDOW_MS } });
       expect(await get(t, ids.island)).toMatchObject({ deletedAt: NOW });
       for (const id of ids.failedCuts) {
