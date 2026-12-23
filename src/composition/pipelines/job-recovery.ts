@@ -1,8 +1,7 @@
 import type { CronBatchResponse, CronBatchStepStatus } from './api-contract';
 import { readJobRuns, type JobRun } from '@/data/job-runs/queries';
 import { completedToday, planJobRecovery, RUN_LIMIT_MS } from '@/lib/recovery-schedule';
-import { requireCronAuth } from '@/transport/cron';
-import { batchResponse, runCronJob, type CronJob } from './cron-gate';
+import { defineCronStepsRoute, runCronJob, type CronJob } from './cron-gate';
 
 /** Left at the end of the invocation for recording outcomes and sending queued cache expiry. */
 const CLOSING_MS = 10_000;
@@ -36,9 +35,7 @@ function holdBack(job: CronJob, jobs: readonly CronJob[], runs: Runs, deadline: 
 export function defineRecoveryRoute<Body extends CronBatchResponse>(
   jobs: readonly CronJob[],
 ): (req: Request) => Promise<Response & { json(): Promise<Body> }> {
-  return async (req) => {
-    const denied = await requireCronAuth(req);
-    if (denied) return denied;
+  return defineCronStepsRoute(async () => {
     const deadline = Date.now() + RUN_LIMIT_MS - CLOSING_MS;
     const steps: CronBatchResponse['steps'] = [];
     let runs: Runs | undefined;
@@ -50,6 +47,6 @@ export function defineRecoveryRoute<Body extends CronBatchResponse>(
       // What just ran may be what a later job waits for.
       if (status === 'ok') runs = undefined;
     }
-    return batchResponse(steps);
-  };
+    return steps;
+  });
 }
