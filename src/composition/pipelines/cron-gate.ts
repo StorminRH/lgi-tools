@@ -18,6 +18,7 @@ import {
   type ReservedConnection,
 } from '@/db/advisory-lock';
 import { directDatabase } from '@/db/direct-database';
+import { deferAfterResponse } from '@/lib/after-response';
 import { bestEffort } from '@/lib/best-effort';
 import type { PostgresJsDb } from '@/lib/db-types';
 import { describeFailure, type FailureReason } from '@/lib/failure-reason';
@@ -236,13 +237,18 @@ async function runDeclaredCron<Body, Pre>(
   return answerRun(declaration, outcome, run, Date.now() - started, report);
 }
 
+/** One run's own scope, so what it leaves until after the response never waits on another run's request. */
+function cronScope<T>(run: () => Promise<T>): Promise<T> {
+  return withCorrelationScope(run, deferAfterResponse);
+}
+
 export function defineCronRoute<Body, Pre = void>(
   declaration: CronRouteDeclaration<Body, Pre>,
 ): (req: Request) => Promise<Response> {
   return async (req) => {
     const denied = await requireCronAuth(req);
     if (denied) return denied;
-    return withCorrelationScope(async () => (await runDeclaredCron(declaration)).response);
+    return cronScope(async () => (await runDeclaredCron(declaration)).response);
   };
 }
 
@@ -270,10 +276,10 @@ function requirementMet(job: CronJob, results: CronBatchResponse['steps']): bool
   return job.requires === undefined || results.find((result) => result.name === job.requires)?.status === 'ok';
 }
 
-/** Runs one job in its own correlation scope. A failure is answered, never thrown, so the next job still runs. */
+/** Runs one job in its own scope. A failure is answered, never thrown, so the next job still runs. */
 export async function runCronJob(job: CronJob, claim: RunClaim): Promise<JobStep> {
   try {
-    return await withCorrelationScope(() => job.run(claim));
+    return await cronScope(() => job.run(claim));
   } catch (err) {
     console.error(`[${job.name}] batch step failed`, err);
     return 'failed';
