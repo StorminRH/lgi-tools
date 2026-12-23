@@ -20,6 +20,7 @@ const afterMock = vi.fn();
 const reserveMock = vi.fn();
 vi.mock('@/db/sde-session', () => ({
   sdeLockHolder: null,
+  busyIfLocked: (error: unknown) => { throw error; },
   withSdeWrite: (db: unknown, work: (tx: unknown) => unknown) => work(db),
 }));
 

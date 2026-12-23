@@ -344,6 +344,32 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     expect(await readSdeState(db)).toMatchObject({ installed: changed.release, status: 'failed' });
   });
 
+  it('asks CCP again when another writer installs a newer release while the manifest is being read', async () => {
+    await seedInstalled();
+    mocks.getSdeManifest.mockImplementationOnce(async () => {
+      mocks.getSdeManifest.mockResolvedValue(changed);
+      await refresh();
+      return initial;
+    });
+    expect((await refresh()).status).toBe('up-to-date');
+    expect(mocks.downloadSdeJsonl).toHaveBeenCalledOnce();
+    expect(await readSdeState(harness.db)).toMatchObject({ installed: changed.release, status: 'current' });
+  });
+
+  it('still restarts an expired release when its failure cannot be recorded', async () => {
+    await seedInstalled();
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    mocks.downloadSdeJsonl.mockRejectedValueOnce(new ExpiredSdeRelease());
+    const warn = silenceConsolePrefixes('warn', ['[sde] could not record the failed import']);
+    await harness.db.execute(sql`ALTER TABLE eve_data_meta ADD CONSTRAINT no_failed CHECK (value <> 'failed')`);
+    try {
+      expect((await refresh()).status).toBe('reingested');
+    } finally {
+      await harness.db.execute(sql`ALTER TABLE eve_data_meta DROP CONSTRAINT no_failed`);
+      warn.mockRestore();
+    }
+  });
+
   it('imports once when two checks start together, and turns a third run away while one is going', async () => {
     const db = harness.db as PostgresJsDb;
     vi.setSystemTime('2026-12-20T11:30:00Z');

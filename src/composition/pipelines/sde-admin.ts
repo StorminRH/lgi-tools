@@ -5,7 +5,7 @@ import { classifySdeFailure, SdeSuperseded } from '@/data/eve-data/sde-failure';
 import { isRunning, readSdeAttempt, recoveryPlan, releaseCheck, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
 import { directDatabase } from '@/db/direct-database';
-import { withSdeWrite } from '@/db/sde-session';
+import { busyIfLocked, withSdeWrite } from '@/db/sde-session';
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
 import { drainSdeInvalidation } from './sde-invalidation';
 import { runSdeCheck } from './sde-recovery';
@@ -35,7 +35,7 @@ function claimRollback(db: PostgresJsDb, command: Rollback): Promise<SdeAttempt 
 // commit, recovery can only expire caches and check the manifest under hold.
 async function restore(db: PostgresJsDb, command: Rollback) {
   const plannerDeadline = performance.now() + SDE_PLANNER_CUTOFF_SECONDS * 1000;
-  const attempt = await claimRollback(db, command);
+  const attempt = await claimRollback(db, command).catch(busyIfLocked);
   if (typeof attempt === 'string') return attempt;
   try {
     await rollbackSde(db, { plannerDeadline, confirmed: command.generation });

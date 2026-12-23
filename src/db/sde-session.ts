@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { SDE_MAX_DURATION_SECONDS } from '@/config/sde';
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
+import { errorChainSome } from '@/lib/error-chain';
 import { ADVISORY_LOCKS } from './lock-keys';
 
 const settings = {
@@ -19,11 +20,25 @@ export function configureSdePublication(tx: AnyPgDb) {
   `);
 }
 
+/** Another writer kept the lock for the whole wait. Says nothing about the data. */
+export class SdeLockBusy extends Error {}
+
+function rethrowLockWait(error: unknown): never {
+  if (!errorChainSome(error, node => (node as { code?: unknown }).code === '55P03')) throw error;
+  throw new SdeLockBusy('Another SDE write is still going', { cause: error });
+}
+
+/** A claim that never got the lock answers as it would for a run in progress. */
+export function busyIfLocked(error: unknown): 'busy' {
+  if (error instanceof SdeLockBusy) return 'busy';
+  throw error;
+}
+
 /** Waits for every other SDE writer to finish, then keeps them out until this
  * transaction ends. Nothing that holds it may call the network: read and ask
  * first, take it, and check that what was read still stands. */
 export async function lockSdeWrites(tx: AnyPgDb): Promise<void> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(${ADVISORY_LOCKS.sdeIngest})`);
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(${ADVISORY_LOCKS.sdeIngest})`).catch(rethrowLockWait);
 }
 
 /** One write to the installed SDE or its records, alone under the lock. */

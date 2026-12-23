@@ -6,7 +6,7 @@ import {
 } from '@/data/eve-data/constants';
 import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
 import { getSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-data/http-manifest';
-import { SdeSuperseded } from '@/data/eve-data/sde-failure';
+import { classifySdeFailure, SdeSuperseded } from '@/data/eve-data/sde-failure';
 import { getSdeMetaValue } from '@/data/eve-data/meta';
 import { runIngest, type IngestSummary } from '@/data/eve-data/ingest';
 import { decide, hasSdeData, publication, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
@@ -132,14 +132,16 @@ function rule(state: State, manifest: SdeManifest, complete: boolean, options: R
   return { status, record: 'pending', announce: true };
 }
 
-/** Rules on the manifest against the installation as it is now. `since` is the
- * generation ruled on, which publication checks again once it holds the lock. */
-function ruleOnRelease(db: PostgresJsDb, manifest: SdeManifest, options: RefreshOptions) {
+/** Rules on the manifest against the installation it was fetched for. A writer
+ * since then may have installed a newer one. `since` is that installation's
+ * generation, which publication checks again once it holds the lock. */
+function ruleOnRelease(db: PostgresJsDb, manifest: SdeManifest, since: string | null, options: RefreshOptions) {
   return withSdeWrite(db, async tx => {
+    if (await getSdeMetaValue(tx, SDE_GENERATION) !== since) throw new SdeSuperseded();
     const state = await readSdeState(tx);
     const ruling = rule(state, manifest, await hasSdeData(tx, options.policy === 'seed'), options);
     if (ruling.record) await recordSdeState(tx, publication(manifest, ruling.record));
-    return { ...ruling, storedVersion: state.build, since: await getSdeMetaValue(tx, SDE_GENERATION) };
+    return { ...ruling, storedVersion: state.build };
   });
 }
 
@@ -152,8 +154,10 @@ function recordFailure(db: PostgresJsDb, manifest: SdeManifest) {
   });
 }
 
-async function evaluateRelease(db: PostgresJsDb, manifest: SdeManifest, options: RefreshOptions): Promise<RefreshResult> {
-  const { status, announce, storedVersion, since } = await ruleOnRelease(db, manifest, options);
+async function evaluateRelease(db: PostgresJsDb, options: RefreshOptions, known?: SdeManifest): Promise<RefreshResult> {
+  const since = await getSdeMetaValue(db, SDE_GENERATION);
+  const manifest = known ?? await getSdeManifest();
+  const { status, announce, storedVersion } = await ruleOnRelease(db, manifest, since, options);
   if (announce) options.onPublishedChange?.();
   const result = { storedVersion, remoteVersion: manifest.build, manifest };
   if (status !== 'import') return { ...result, status };
@@ -161,7 +165,9 @@ async function evaluateRelease(db: PostgresJsDb, manifest: SdeManifest, options:
     const installed = await install(db, manifest, options.policy === 'seed', since, options);
     return { ...result, ...installed, status: 'reingested' };
   } catch (error) {
-    await recordFailure(db, manifest);
+    // The import's own error decides what happens next, whatever recording it does.
+    await recordFailure(db, manifest).catch((failure: unknown) =>
+      console.warn('[sde] could not record the failed import:', classifySdeFailure(failure).reason));
     throw error;
   }
 }
@@ -197,11 +203,10 @@ export async function installFromZip(db: PostgresJsDb, keepCache = false): Promi
 export async function refreshSde(db: PostgresJsDb, options: RefreshOptions = {}): Promise<RefreshResult> {
   const { build } = await readSdeState(db);
   try {
-    const manifest = options.policy === 'seed' ? options.manifest : await getSdeManifest();
-    return await evaluateRelease(db, manifest, options).catch(async error => {
+    const known = options.policy === 'seed' ? options.manifest : undefined;
+    return await evaluateRelease(db, options, known).catch(error => {
       if (!(error instanceof ExpiredSdeRelease || error instanceof SdeSuperseded)) throw error;
-      const fresh = await getSdeManifest();
-      return evaluateRelease(db, fresh, options);
+      return evaluateRelease(db, options);
     });
   } catch (error) {
     if (!(error instanceof SdeUnavailable) || !build) throw error;

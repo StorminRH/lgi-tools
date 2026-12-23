@@ -40,11 +40,6 @@ export class SdeSuperseded extends Error {
   constructor() { super('The SDE installation changed before this write'); }
 }
 
-/** The write gave up waiting for another one, so it says nothing about the data. */
-export function isLockTimeout(error: unknown): boolean {
-  return errorChainSome(error, node => asRecord(node)?.code === '55P03');
-}
-
 /** Only safe summaries reach persisted state. Driver messages can include SQL,
  * parameters and connection details, even when nested below a generic error. */
 export function classifySdeFailure(error: unknown): { retryable: boolean; reason: string } {

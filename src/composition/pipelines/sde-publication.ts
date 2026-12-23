@@ -8,10 +8,10 @@ import {
 } from '@/data/eve-data/sde-publication';
 import { bumpSdeGeneration, hasSdeData, readSdeState, recordSdeState } from '@/data/eve-data/sde-state';
 import { applyStationNames, askPlannedNames, planStationNames } from '@/data/eve-data/station-names';
-import { isLockTimeout, SdeSuperseded } from '@/data/eve-data/sde-failure';
+import { SdeSuperseded } from '@/data/eve-data/sde-failure';
 import { validateSde } from '@/data/eve-data/sde-validation';
 import { prepareBlueprints } from '@/features/industry-planner/prepared-blueprints';
-import { lockSdeWrites, withSdeWrite } from '@/db/sde-session';
+import { lockSdeWrites, SdeLockBusy, withSdeWrite } from '@/db/sde-session';
 import { ensureUniverseAssets, prepareUniverseAssets } from '@/data/eve-data/universe-assets';
 
 // Publication is sequential. Mark each boundary once using a monotonic clock.
@@ -176,7 +176,7 @@ export class AtlasPreparationError extends Error {}
  * when only a projection changes. */
 export async function ensureSdeAssets(db: PostgresJsDb) {
   const universe = await refreshAssets(db, ensureUniverseAssets).catch((error: unknown) => {
-    if (isLockTimeout(error)) throw error;
+    if (error instanceof SdeLockBusy) throw error;
     // As above, keep the payloads in Drizzle's message out of the build log.
     const cause = error instanceof Error ? error.cause ?? error : error;
     throw new AtlasPreparationError('Atlas preparation failed', { cause });

@@ -3,7 +3,7 @@ import type { CronRefreshSdeResponse } from '@/data/eve-data/api-contract';
 import { SDE_VERSION_CACHE_TAG } from '@/data/eve-data/constants';
 import { classifySdeFailure } from '@/data/eve-data/sde-failure';
 import { isRunning, readSdeAttempt, recoveryPlan, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
-import { withSdeWrite } from '@/db/sde-session';
+import { busyIfLocked, withSdeWrite } from '@/db/sde-session';
 import { expireNow } from '@/lib/cache-expiry';
 import type { PostgresJsDb } from '@/lib/db-types';
 import type { CronRunOutcome } from './cron-gate';
@@ -130,7 +130,7 @@ export async function runSdeCheck(
   trigger: Exclude<SdeAttempt['trigger'], 'rollback'>,
 ): Promise<CronRunOutcome<CronRefreshSdeResponse>> {
   const plannerDeadline = performance.now() + SDE_PLANNER_CUTOFF_SECONDS * 1000;
-  const claim = await claimCheck(db, trigger);
+  const claim = await claimCheck(db, trigger).catch(busyIfLocked);
   if (claim === 'busy') {
     return { outcome: 'busy', workDone: false, body: { status: 'busy', message: 'Another SDE ingest in flight' } };
   }

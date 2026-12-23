@@ -4,7 +4,7 @@ import { PLANNER_FORMAT } from '@/data/eve-data/planner-assets';
 import { sdeUniverseAssets } from '@/data/eve-data/schema';
 import { SdeSuperseded } from '@/data/eve-data/sde-failure';
 import { recordSdeState } from '@/data/eve-data/sde-state';
-import { configureSdePublication, withSdeWrite } from '@/db/sde-session';
+import { busyIfLocked, configureSdePublication, lockSdeWrites, SdeLockBusy, withSdeWrite } from '@/db/sde-session';
 import type { PostgresJsDb } from '@/lib/db-types';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import { ADVISORY_LOCKS } from '@/db/lock-keys';
@@ -81,6 +81,21 @@ describe.skipIf(!harness.reachable)('SDE operator controls', () => {
     await waiting;
     expect(written).toBe(true);
     await vi.waitFor(async () => expect((await getSdeOperations()).holder).toBeNull());
+  });
+
+  it('tells a lock another writer kept from every other failure', async () => {
+    let waited: unknown;
+    await harness.withIsolatedSession(async client => {
+      await client`SELECT pg_advisory_lock(${ADVISORY_LOCKS.sdeIngest})`;
+      waited = await (harness.db as PostgresJsDb).transaction(async tx => {
+        await tx.execute(`SET LOCAL lock_timeout = '50ms'`);
+        await lockSdeWrites(tx);
+      }).catch((error: unknown) => error);
+    });
+    expect(waited).toBeInstanceOf(SdeLockBusy);
+    expect(busyIfLocked(waited)).toBe('busy');
+    const other = new Error('connection');
+    expect(() => busyIfLocked(other)).toThrow(other);
   });
 
   it('bounds the wait for the lock and every statement under it, for that transaction alone', async () => {
