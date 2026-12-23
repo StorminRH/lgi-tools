@@ -4,6 +4,8 @@ import { sleep } from '@/lib/retry';
 
 const MAX_ATTEMPTS = 4;
 const BASE_DELAY_MS = 500;
+/** The metric is stored in the database that has just had trouble, so the read waits only this long for it. */
+const METRIC_WAIT_MS = 1_000;
 
 export interface NeonColdStartMetric {
   outcome: 'recovered' | 'exhausted';
@@ -25,7 +27,10 @@ export function configureNeonColdStartMetricSink(
 async function emitMetric(metric: NeonColdStartMetric): Promise<void> {
   const sink = slot.__lgiNeonRetrySink;
   if (!sink) return;
-  await bestEffort('neon-cold-start-retry', 'telemetry write', null, async () => sink(metric));
+  const write = bestEffort('neon-cold-start-retry', 'telemetry write', null, async () => sink(metric));
+  const answered = new AbortController();
+  await Promise.race([write, sleep(METRIC_WAIT_MS, answered.signal)]);
+  answered.abort();
 }
 
 function isRetryable(error: unknown, retryTimeouts: boolean): boolean {

@@ -8,7 +8,7 @@ type Scheduled = { ok: true } | { ok: false; error: unknown };
  * Hands `task` to Next's after(), which keeps the invocation alive until it
  * settles. after() throws instead when there is no request scope to extend.
  */
-function scheduleAfter(task: () => Promise<unknown>): Scheduled {
+function scheduleAfter(task: Promise<unknown> | (() => Promise<unknown>)): Scheduled {
   try {
     after(task);
     return { ok: true };
@@ -34,3 +34,13 @@ export function runAfterResponse(scope: string, label: string, task: () => Promi
  * dropped, unlike runAfterResponse's writes.
  */
 export const deferAfterResponse: WorkDeferrer = (task) => scheduleAfter(task).ok;
+
+/**
+ * Keeps the invocation alive until work that has already started settles.
+ * Next holds a promise on its own, apart from the queued callbacks, so slow
+ * work does not delay the cache expiries those callbacks ask for. Outside a
+ * request there is nothing to keep alive, and the work goes on as it was.
+ */
+export function holdInvocationFor(work: Promise<unknown>): void {
+  scheduleAfter(work);
+}
