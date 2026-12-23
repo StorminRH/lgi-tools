@@ -2,14 +2,19 @@
 
 import { useEffect } from 'react';
 import { toast } from '@/components/ui/toast';
-import { GUEST_COOKIE, visitAnnouncementEndpoint, type Announcement } from '@/data/announcements/api-contract';
+import { GUEST_COOKIE, seenAnnouncementEndpoint, visitAnnouncementEndpoint, type Announcement } from '@/data/announcements/api-contract';
 import { onAnnouncementExpiry } from '@/data/announcements/expiry';
 import { useAuth } from '@/platform/auth/components/AuthProvider';
 import { useReadIdentity } from '@/platform/auth/read-identity';
 import { apiFetch } from '@/transport/api-client';
+import { postBeacon } from '@/transport/beacon';
 import { showAnnouncement } from './AnnouncementToast';
 
 type Snapshot = Pick<Announcement, 'revision' | 'audience' | 'expiresAt'>;
+
+// How long a member's toast stays up before it counts as seen, so one that a
+// cleanup removes at once is shown again on the next visit.
+const SEEN_AFTER_MS = 2_000;
 
 // A receipt for a newer post also covers an older one, so a delayed response
 // can neither show an old post nor roll the receipt back.
@@ -48,7 +53,9 @@ export function AnnouncementVisit({ audience, revision, expiresAt }: Pick<Announ
       const id = `announcement-${post.revision}`;
       showAnnouncement(post, id);
       const cancel = onAnnouncementExpiry(post.expiresAt, () => toast.dismiss(id));
+      const seen = userId ? setTimeout(() => postBeacon(seenAnnouncementEndpoint, { userId, revision: post.revision }), SEEN_AFTER_MS) : undefined;
       clear = () => {
+        clearTimeout(seen);
         cancel();
         toast.dismiss(id);
       };
@@ -61,12 +68,13 @@ export function AnnouncementVisit({ audience, revision, expiresAt }: Pick<Announ
       const result = await apiFetch(visitAnnouncementEndpoint, { body: { userId }, signal });
       const post = result.ok && result.data.announcement;
       if (!post) return;
-      whenVisible(signal, () => {
-        // Serialize the guest cookie check and display across competing tabs.
-        // A storage policy can refuse the lock; the receipt check still runs then.
-        if (!userId && navigator.locks) navigator.locks.request(GUEST_COOKIE, () => display(post)).catch(() => display(post));
-        else display(post);
-      });
+      // Hidden since the visit began: ask again once the tab is seen, as another
+      // tab may have shown the post by then.
+      if (document.hidden) whenVisible(signal, visit);
+      // Serialize the guest cookie check and display across competing tabs.
+      // A storage policy can refuse the lock; the receipt check still runs then.
+      else if (!userId && navigator.locks) navigator.locks.request(GUEST_COOKIE, () => display(post)).catch(() => display(post));
+      else display(post);
     }
 
     const timer = setTimeout(() => {

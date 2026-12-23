@@ -127,6 +127,7 @@
     "/api/admin/sde": "dynamic",
     "/api/admin/wh-statics": "dynamic",
     "/api/announcements": "dynamic",
+    "/api/announcements/seen": "dynamic",
     "/api/auth/[...all]": "dynamic",
     "/api/dev/synthetic-pilot": "dynamic",
     "/api/cron/daily-batch": "dynamic",

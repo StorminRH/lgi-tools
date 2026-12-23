@@ -34,6 +34,7 @@ const PIPELINE_MUTATIONS = [
   'admin/sessions/revoke/route.ts',
   'admin/wh-statics/route.ts',
   'announcements/route.ts',
+  'announcements/seen/route.ts',
   'feedback/route.ts',
   'maps/access/route.ts',
   'maps/create/route.ts',

@@ -1,19 +1,24 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { settle } from '@/lib/__tests__/hook-runtime';
+import { seenAnnouncementEndpoint } from '@/data/announcements/api-contract';
 import { AnnouncementVisit } from './AnnouncementVisit';
 
 const rt = await vi.hoisted(async () => (await import('@/lib/__tests__/hook-runtime')).createHookRuntime());
-const h = vi.hoisted(() => ({ apiFetch: vi.fn(), custom: vi.fn(), dismiss: vi.fn() }));
+const h = vi.hoisted(() => ({ apiFetch: vi.fn(), custom: vi.fn(), dismiss: vi.fn(), postBeacon: vi.fn(), identity: vi.fn() }));
 vi.mock('react', async (original) => ({ ...(await original<typeof import('react')>()), ...rt.react }));
 vi.mock('@/platform/auth/components/AuthProvider', () => ({ useAuth: () => ({ loading: false }) }));
-vi.mock('@/platform/auth/read-identity', () => ({ useReadIdentity: () => null }));
+vi.mock('@/platform/auth/read-identity', () => ({ useReadIdentity: h.identity }));
 vi.mock('@/transport/api-client', () => ({ apiFetch: h.apiFetch }));
+vi.mock('@/transport/beacon', () => ({ postBeacon: h.postBeacon }));
 vi.mock('@/components/ui/toast', () => ({ toast: h }));
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.identity.mockReturnValue(null);
+});
 
-function guestPage(hidden: boolean, cookie = '') {
+function openPage(hidden: boolean, cookie = '') {
   const page = Object.assign(new EventTarget(), { hidden, cookie });
   vi.stubGlobal('document', page);
   onTestFinished(() => {
@@ -34,7 +39,7 @@ const post = (revision: number) => ({
 }) as const;
 
 test('a hidden guest tab waits, shows the shared toast, then skips the next visit through expiry', async () => {
-  const page = guestPage(true);
+  const page = openPage(true);
   const live = post(7);
   h.apiFetch.mockResolvedValue({ ok: true, data: { announcement: live } });
   const render = () => rt.render(AnnouncementVisit, live);
@@ -56,7 +61,7 @@ test('a hidden guest tab waits, shows the shared toast, then skips the next visi
 });
 
 test('a tab first seen after a newer post asks for it, though its page loaded with a post already seen', async () => {
-  const page = guestPage(true, 'lgi_announcement=1');
+  const page = openPage(true, 'lgi_announcement=1');
   h.apiFetch.mockResolvedValue({ ok: true, data: { announcement: post(2) } });
   rt.render(AnnouncementVisit, post(1));
   await settle();
@@ -68,7 +73,7 @@ test('a tab first seen after a newer post asks for it, though its page loaded wi
 });
 
 test('a delayed older post neither shows nor rolls back a newer receipt from another tab', async () => {
-  const page = guestPage(false);
+  const page = openPage(false);
   h.apiFetch.mockImplementation(() => {
     page.cookie = 'lgi_announcement=2';
     return Promise.resolve({ ok: true, data: { announcement: post(1) } });
@@ -81,7 +86,7 @@ test('a delayed older post neither shows nor rolls back a newer receipt from ano
 });
 
 test('a refused Web Lock still shows the post through the receipt check', async () => {
-  const page = guestPage(false);
+  const page = openPage(false);
   const request = vi.fn().mockRejectedValue(new Error('SecurityError: storage access denied'));
   vi.stubGlobal('navigator', { locks: { request } });
   h.apiFetch.mockResolvedValue({ ok: true, data: { announcement: post(3) } });
@@ -91,4 +96,50 @@ test('a refused Web Lock still shows the post through the receipt check', async 
   expect(request).toHaveBeenCalledTimes(1);
   expect(h.custom).toHaveBeenCalledTimes(1);
   expect(page.cookie).toContain('lgi_announcement=3');
+});
+
+function memberPage() {
+  vi.useFakeTimers();
+  onTestFinished(() => { vi.useRealTimers(); });
+  h.identity.mockReturnValue({ userId: 'pilot' });
+  return openPage(false);
+}
+
+test('a member post counts as seen only after it has stayed on screen', async () => {
+  memberPage();
+  h.apiFetch.mockResolvedValue({ ok: true, data: { announcement: post(4) } });
+  rt.render(AnnouncementVisit, post(4));
+  await vi.advanceTimersByTimeAsync(100);
+  expect(h.custom).toHaveBeenCalledTimes(1);
+  expect(h.postBeacon).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(h.postBeacon.mock.calls).toEqual([[seenAnnouncementEndpoint, { userId: 'pilot', revision: 4 }]]);
+});
+
+test('a member post removed at once is not counted as seen', async () => {
+  memberPage();
+  h.apiFetch.mockResolvedValue({ ok: true, data: { announcement: post(4) } });
+  rt.render(AnnouncementVisit, post(4));
+  await vi.advanceTimersByTimeAsync(100);
+  rt.unmount();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(h.custom).toHaveBeenCalledTimes(1);
+  expect(h.dismiss).toHaveBeenCalled();
+  expect(h.postBeacon).not.toHaveBeenCalled();
+});
+
+test('a tab hidden before the answer lands asks again when it is seen', async () => {
+  const page = memberPage();
+  h.apiFetch.mockImplementationOnce(() => {
+    page.hidden = true;
+    return Promise.resolve({ ok: true, data: { announcement: post(4) } });
+  }).mockResolvedValue({ ok: true, data: { announcement: null } });
+  rt.render(AnnouncementVisit, post(4));
+  await vi.advanceTimersByTimeAsync(100);
+  expect(h.custom).not.toHaveBeenCalled();
+  revealed(page);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(h.apiFetch).toHaveBeenCalledTimes(2);
+  expect(h.custom).not.toHaveBeenCalled();
+  expect(h.postBeacon).not.toHaveBeenCalled();
 });
