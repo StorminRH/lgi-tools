@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import {
   indexStatusToRecord,
@@ -181,7 +181,7 @@ describe('daily inspection orchestration', () => {
       active--;
       if (url.endsWith('/7')) throw new Error('quota hiccup');
       return url.endsWith('/9') ? null : { verdict: 'PASS' };
-    });
+    }, Infinity);
 
     expect(maxActive).toBe(5);
     expect(result.records).toHaveLength(11);
@@ -193,6 +193,16 @@ describe('daily inspection orchestration', () => {
     );
     errors.mockRestore();
     expect(result.records.some((row) => row.url.endsWith('/7'))).toBe(false);
+  });
+
+  it('keeps what it has at the deadline and leaves the rest to a later run', async () => {
+    const urls = Array.from({ length: 12 }, (_, index) => `https://lgi.tools/sites/${index}`);
+    const deadline = SYNCED.getTime();
+    const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(deadline - 1).mockReturnValue(deadline);
+    const result = await inspectUrlsInBatches(urls, SYNCED, 12, async () => ({ verdict: 'PASS' }), deadline);
+    clock.mockRestore();
+    expect(result.records).toHaveLength(5);
+    expect(result.failures).toEqual([{ reason: 'Time ran out with 7 URLs left to inspect', retryable: true }]);
   });
 });
 

@@ -43,6 +43,15 @@ it('bounds the daily recovery budget in UTC and resets it before the next primar
   });
 });
 
+it('lets the last delivery come early in its hour, and offers nothing after it', () => {
+  const failed = { ...attempt, startedAt: '2026-12-20T13:16:00.000Z', result: 'retryable' as const };
+  expect(recoveryPlan(failed, time('14:59'))).toMatchObject({ due: false, nextOpportunity: '2026-12-20T15:15:00.000Z' });
+  expect(recoveryPlan(failed, time('15:05')).due).toBe(true);
+  expect(recoveryPlan({ ...failed, startedAt: '2026-12-20T15:05:00.000Z' }, time('15:06'))).toMatchObject({
+    due: false, retryState: 'Exhausted', nextOpportunity: '2026-12-21T11:30:00.000Z',
+  });
+});
+
 it('resets at midnight UTC and rechecks after a primary that ran before the release', () => {
   expect(recoveryPlan(attempt, Date.parse('2026-12-21T00:00:00Z'))).toMatchObject({
     due: false, attempts: 0, retryState: 'Scheduled', nextOpportunity: '2026-12-21T11:30:00.000Z',

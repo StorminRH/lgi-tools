@@ -51,6 +51,33 @@ describe('a job that ran today', () => {
   });
 });
 
+it('counts an early run in the 15:00 hour as the last slot, and an earlier one as the slot before it', () => {
+  expect(plan(run('15:05', 'retryable', 'recovery'), '15:08')).toEqual({ due: false, state: 'Exhausted', next: TOMORROW });
+  expect(plan(run('13:05', 'retryable', 'recovery'), '13:08')).toMatchObject({ state: 'Retry pending', next: '12-23T13:15' });
+});
+
+describe('a weekly job', () => {
+  // 21 December 2026 is a Monday.
+  const weekly = (attempt: JobAttempt | null, day: string, clock: string) => {
+    const { due, state, next } = planJobRecovery(attempt, '11:36', at(clock, day).getTime(), 1);
+    return { due, state, next: next.toISOString().slice(5, 16) };
+  };
+  const monday = (result: JobAttempt['result']): JobAttempt =>
+    ({ startedAt: at('15:16', '2026-12-21'), result, trigger: 'recovery' });
+
+  it('is retried on its own day and waits for the next one after that', () => {
+    const failed = { ...monday('retryable'), startedAt: at('12:07', '2026-12-21') };
+    expect(weekly(failed, '2026-12-21', '13:15')).toEqual({ due: true, state: 'Retry pending', next: '12-21T13:15' });
+    expect(weekly(failed, '2026-12-22', '12:40')).toEqual({ due: false, state: 'Exhausted', next: '12-28T11:36' });
+    expect(weekly(null, '2026-12-22', '12:40')).toEqual({ due: false, state: 'Missed', next: '12-28T11:36' });
+  });
+
+  it('keeps the result of its last day all week', () => {
+    expect(weekly(monday('complete'), '2026-12-27', '18:00')).toEqual({ due: false, state: 'Complete', next: '12-28T11:36' });
+    expect(weekly(monday('blocked'), '2026-12-23', '09:00')).toMatchObject({ due: false, state: 'Needs attention' });
+  });
+});
+
 it('says whether a job another one needs has succeeded today', () => {
   const now = at('12:45').getTime();
   expect(completedToday(run('12:07', 'complete'), '11:36', now)).toBe(true);

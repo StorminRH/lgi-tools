@@ -16,10 +16,16 @@ export interface JobRecord {
 
 const DIED = 'The run stopped before it finished';
 
-export function describeJobRun(run: JobRun, primary: UtcClock, now: number): JobRecord {
-  const { state, next } = planJobRecovery(run, primary, now);
+export function describeJobRun(run: JobRun, schedule: { readonly primary: UtcClock; readonly weekday?: number }, now: number): JobRecord {
+  const { state, next } = planJobRecovery(run, schedule.primary, now, schedule.weekday);
   const died = run.result === 'running' && !isStillRunning(run, now);
   return { state, next, reason: died ? DIED : run.reason, attempts: run.attempts, startedAt: run.startedAt };
+}
+
+/** Why the SDE's check failed. A rollback shares the record, and its own reason says nothing about a check that finished. */
+function sdeReason(state: RecoveryState, reason: string | null): string | null {
+  if (state === 'Complete') return null;
+  return state === 'Interrupted' ? DIED : reason;
 }
 
 /** The SDE keeps its own record; null before its first attempt. */
@@ -27,7 +33,7 @@ export function describeSdeRun(sde: Pick<SdeOperations, 'startedAt' | 'retryStat
   if (sde.startedAt === null) return null;
   return {
     state: sde.retryState,
-    reason: sde.retryState === 'Interrupted' ? DIED : sde.reason,
+    reason: sdeReason(sde.retryState, sde.reason),
     attempts: sde.attempts,
     startedAt: new Date(sde.startedAt),
     next: new Date(sde.nextOpportunity),

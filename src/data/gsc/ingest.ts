@@ -10,6 +10,7 @@ import { NO_RETRIES, type RetryBudget } from '@/lib/retry-budget';
 import {
   GSC_INSPECTION_BATCH_SIZE,
   GSC_INSPECTION_URL_LIMIT,
+  GSC_SYNC_LIMIT_MS,
   GSC_WINDOW_DAYS,
   UPSERT_CHUNK_ROWS,
   isGscConfigured,
@@ -180,15 +181,22 @@ export async function upsertUrlInspectionRecords(
     });
 }
 
+/** Stops at the deadline, leaving the rest for a later run, so a stalled Google cannot use up the invocation. */
 export async function inspectUrlsInBatches(
   urls: string[],
   syncedAt: Date,
   sitemapUrlCount: number,
   inspect: (url: string) => Promise<IndexStatusApiResult | null>,
+  deadline: number,
 ): Promise<InspectionBatchResult> {
   const records: UrlInspectionRecord[] = [];
   const failures: FailureReason[] = [];
-  for (const group of chunk(urls, GSC_INSPECTION_BATCH_SIZE)) {
+  for (const [index, group] of chunk(urls, GSC_INSPECTION_BATCH_SIZE).entries()) {
+    if (Date.now() >= deadline) {
+      const left = urls.length - index * GSC_INSPECTION_BATCH_SIZE;
+      failures.push({ reason: `Time ran out with ${formatCount(left, 'URL')} left to inspect`, retryable: true });
+      break;
+    }
     const results = await Promise.all(
       group.map(async (url): Promise<
         { ok: true; record: UrlInspectionRecord } | { ok: false; failure: FailureReason }
@@ -297,6 +305,7 @@ async function syncUrlInspections(
   syncedAt: Date,
   sitemapUrls: string[],
   retry: RetryBudget,
+  deadline: number,
 ): Promise<SurfaceResult> {
   try {
     const urls = prepareInspectionUrls(sitemapUrls, siteUrl());
@@ -310,7 +319,7 @@ async function syncUrlInspections(
       stored.map((row) => row.url),
     );
     const result = await inspectUrlsInBatches(missing, syncedAt, urls.length, (url) =>
-      retry.run(() => inspectUrl(url), isPassingGscFailure));
+      retry.run(() => inspectUrl(url), isPassingGscFailure), deadline);
 
     await upsertUrlInspectionRecords(db, result.records);
     return { count: result.records.length, failures: result.failures };
@@ -349,7 +358,7 @@ export async function syncGsc(
 
   const search = await syncSearchAnalytics(database, startDate, endDate, syncedAt, retry);
   const sitemap = await syncSitemaps(database, syncedAt, retry);
-  const urls = await syncUrlInspections(database, syncedAt, sitemapUrls, retry);
+  const urls = await syncUrlInspections(database, syncedAt, sitemapUrls, retry, start + GSC_SYNC_LIMIT_MS);
 
   const failures = [...search.failures, ...sitemap.failures, ...urls.failures];
   const searchRows = search.count;

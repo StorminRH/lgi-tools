@@ -57,12 +57,33 @@ export interface JobPlan {
   readonly next: Date;
 }
 
-/** Vercel delivers a daily cron up to an hour late, so a slot stays open that long unless a recovery run has used it. */
+/**
+ * A day's recovery slots, with the earliest moment a run can be that slot's.
+ * Vercel may deliver from the start of the slot's hour until an hour after its
+ * time. While the slot before it can still be arriving late, an early run is
+ * taken to be that one, so only 15:15 opens early.
+ */
+export function recoverySlots(midnight: number): readonly { readonly at: number; readonly opens: number }[] {
+  const times = RECOVERY_SLOTS.map((slot) => clockOn(midnight, slot));
+  return times.map((at, index) => {
+    const previous = times[index - 1];
+    const hour = Math.floor(at / HOUR_MS) * HOUR_MS;
+    return { at, opens: previous === undefined ? at : Math.min(at, Math.max(hour, previous + HOUR_MS)) };
+  });
+}
+
+/** A slot stays open for an hour after its time, unless a recovery run has used it. */
 function nextSlot(attempt: JobAttempt | null, from: number, midnight: number, now: number): number | undefined {
   const used = attempt?.trigger === 'recovery' ? startMs(attempt) : 0;
-  return RECOVERY_SLOTS.map((slot) => clockOn(midnight, slot)).find(
-    (slot) => slot + HOUR_MS > Math.max(now, from) && slot > used,
-  );
+  return recoverySlots(midnight).find(
+    ({ at, opens }) => at + HOUR_MS > Math.max(now, from) && opens > used,
+  )?.at;
+}
+
+/** The latest day a job was due: today, or for a weekly job the last such weekday. */
+function lastDueMidnight(weekday: number | undefined, now: number): number {
+  const daysSince = weekday === undefined ? 0 : (new Date(now).getUTCDay() - weekday + 7) % 7;
+  return utcMidnight(now) - daysSince * DAY_MS;
 }
 
 function failedState(attempt: JobAttempt, open: boolean): RecoveryState {
@@ -74,28 +95,30 @@ function failedState(attempt: JobAttempt, open: boolean): RecoveryState {
  * What the recovery route owes one daily job. A failed or interrupted run is
  * due at the next delivery. A run nobody recorded is due only once its own
  * schedule can no longer deliver it, because Vercel often brings the primary
- * after the first recovery slot and the work would be done twice.
+ * after the first recovery slot and the work would be done twice. A weekly job
+ * is judged by its last due day and is never due on another.
  */
-export function planJobRecovery(attempt: JobAttempt | null, primary: UtcClock, now: number): JobPlan {
-  const midnight = utcMidnight(now);
+export function planJobRecovery(attempt: JobAttempt | null, primary: UtcClock, now: number, weekday?: number): JobPlan {
+  const midnight = lastDueMidnight(weekday, now);
+  const dueToday = midnight === utcMidnight(now);
   const primaryAt = clockOn(midnight, primary);
-  const tomorrow = primaryAt + DAY_MS;
+  const following = primaryAt + (weekday === undefined ? 1 : 7) * DAY_MS;
   // Vercel may also deliver early, but never before the hour itself.
-  const today = startedWithin(attempt, Math.floor(primaryAt / HOUR_MS) * HOUR_MS, now);
-  const plan = (state: RecoveryState, next: number, due = false): JobPlan => ({ due, state, next: new Date(next) });
+  const latest = startedWithin(attempt, Math.floor(primaryAt / HOUR_MS) * HOUR_MS, now);
+  const plan = (state: RecoveryState, next: number, due = false): JobPlan => ({ due: due && dueToday, state, next: new Date(next) });
 
-  if (isStillRunning(today, now)) return plan('Running', nextSlot(today, 0, midnight, now) ?? tomorrow);
-  if (today?.result === 'complete') return plan('Complete', tomorrow);
-  if (today?.result === 'blocked') return plan('Needs attention', tomorrow);
-  if (today) {
-    const slot = nextSlot(today, 0, midnight, now);
-    return plan(failedState(today, slot !== undefined), Math.max(slot ?? tomorrow, now), now - startMs(today) >= RETRY_GAP_MS);
+  if (isStillRunning(latest, now)) return plan('Running', nextSlot(latest, 0, midnight, now) ?? following);
+  if (latest?.result === 'complete') return plan('Complete', following);
+  if (latest?.result === 'blocked') return plan('Needs attention', following);
+  if (latest) {
+    const slot = nextSlot(latest, 0, midnight, now);
+    return plan(failedState(latest, slot !== undefined), Math.max(slot ?? following, now), now - startMs(latest) >= RETRY_GAP_MS);
   }
 
   const lateBy = primaryAt + HOUR_MS;
   if (now < lateBy) return plan('Scheduled', Math.max(primaryAt, now));
   const slot = nextSlot(null, lateBy, midnight, now);
-  return plan('Missed', Math.max(slot ?? tomorrow, now), true);
+  return plan('Missed', Math.max(slot ?? following, now), true);
 }
 
 /** Whether the job finished its work today, for a job that depends on it. */

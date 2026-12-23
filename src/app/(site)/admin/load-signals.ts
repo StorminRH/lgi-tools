@@ -30,9 +30,9 @@ async function loadJobRecords(now: number): Promise<Map<DailyJobName, JobRecord>
     loadSection('admin-signals.sde-record', getSdeOperationsShared),
   ]);
   const records = new Map<DailyJobName, JobRecord>();
-  for (const { name, primary } of DAILY_JOBS) {
-    const run = runs.get(name);
-    if (run) records.set(name, describeJobRun(run, primary, now));
+  for (const job of DAILY_JOBS) {
+    const run = runs.get(job.name);
+    if (run) records.set(job.name, describeJobRun(run, job, now));
   }
   const sdeRecord = sde === SECTION_LOAD_FAILED ? null : describeSdeRun(sde);
   if (sdeRecord) records.set('cron:sde', sdeRecord);

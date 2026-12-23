@@ -13,7 +13,7 @@ Every job declares a `retry` policy in its `declaration.ts`. The type requires b
 
 ## Recovery
 
-`GET /api/cron/recover` is asked for at 11:45, 12:15, 13:15 and 15:15 UTC. It reads `job_runs`, which holds the latest run of each job, and walks the jobs in their usual order.
+`GET /api/cron/recover` is asked for at 11:45, 12:15, 13:15 and 15:15 UTC. It reads `job_runs`, which holds the latest run of each job, and walks the jobs in their usual order, with GSC last because it is the slowest and nothing waits for it.
 
 | Record today | What a delivery does |
 | --- | --- |
@@ -25,13 +25,13 @@ Every job declares a `retry` policy in its `declaration.ts`. The type requires b
 
 Net worth needs that day's prices. When the price sweep fails, net worth is recorded as waiting. It runs in the same delivery that gets prices through.
 
-A job starts only if the invocation has time left for it. Otherwise it stays owed to the next delivery. After the last one, the next attempt is tomorrow's ordinary run.
+A job starts only if the invocation has time left for it. Otherwise it stays owed to the next delivery. After the last one, the next attempt is the job's next ordinary run. Vercel can also deliver early within the hour, so a run from 15:00 on counts as the last one.
 
 Recording never stops a job. If the start cannot be written, the job still runs and its end is recorded. A run that finishes after a newer one has started does not overwrite the newer record. Stored reasons come from `describeFailure`, which names the kind of failure and never copies an error message.
 
 ## When a job fails
 
-A run fails when it throws or when part of its work does not finish: one GSC surface, one industry dataset, one map, one account, one housekeeping task, or an unreachable CCP manifest or statics feed. Whatever succeeded is kept. The run answers 500, its record holds the reason, and recovery treats it like any other failure.
+A run fails when it throws or when part of its work does not finish: one GSC surface, one industry dataset, one map, one account, one housekeeping task, or an unreachable CCP manifest or statics feed. Whatever succeeded is kept. GSC stops inspecting URLs after 150 seconds and leaves the rest to the next run. The run answers 500, its record holds the reason, and recovery treats it like any other failure.
 
 The gate reports every failure through [failure-report.ts](../src/lib/failure-report.ts). That stores a `job_failure` usage event with the job, step, service, kind of error, safe reason and attempts. The raw error goes only to the server log. The same failure within a minute is stored once per server instance, and the next row counts the repeats.
 

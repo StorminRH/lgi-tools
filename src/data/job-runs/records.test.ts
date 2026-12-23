@@ -10,11 +10,18 @@ const run = (changes: Partial<JobRun>): JobRun => ({
 });
 
 test('describes a failed run with a try still due, and one that died without a reason of its own', () => {
-  expect(describeJobRun(run({ result: 'retryable', reason: 'A request timed out' }), '11:36', NOW)).toEqual({
+  expect(describeJobRun(run({ result: 'retryable', reason: 'A request timed out' }), { primary: '11:36' }, NOW)).toEqual({
     state: 'Retry pending', reason: 'A request timed out', attempts: 1, startedAt, next: new Date(NOW),
   });
-  expect(describeJobRun(run({ result: 'running' }), '11:36', NOW).reason).toBe('The run stopped before it finished');
-  expect(describeJobRun(run({ result: 'running' }), '11:36', startedAt.getTime() + 1_000)).toMatchObject({ state: 'Running', reason: null });
+  expect(describeJobRun(run({ result: 'running' }), { primary: '11:36' }, NOW).reason).toBe('The run stopped before it finished');
+  expect(describeJobRun(run({ result: 'running' }), { primary: '11:36' }, startedAt.getTime() + 1_000)).toMatchObject({ state: 'Running', reason: null });
+});
+
+test('does not promise a weekly job another try before its next day', () => {
+  const failed = run({ job: 'cron:wh-statics', result: 'retryable', reason: 'A request timed out', startedAt: new Date('2026-12-21T15:16:00Z') });
+  expect(describeJobRun(failed, { primary: '11:36', weekday: 1 }, new Date('2026-12-22T12:40:00Z').getTime())).toMatchObject({
+    state: 'Exhausted', next: new Date('2026-12-28T11:36:00Z'),
+  });
 });
 
 test("describes the SDE's own record, once there is one", () => {
@@ -27,4 +34,6 @@ test("describes the SDE's own record, once there is one", () => {
     state: 'Exhausted', reason: 'Download timed out', attempts: 5, startedAt, next: new Date('2026-12-24T11:30:00Z'),
   });
   expect(describeSdeRun({ ...sde, retryState: 'Interrupted', reason: null })?.reason).toBe('The run stopped before it finished');
+  // A rollback after a finished check leaves its own reason in the shared record.
+  expect(describeSdeRun({ ...sde, retryState: 'Complete', reason: 'Cache expiry pending' })?.reason).toBeNull();
 });

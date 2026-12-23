@@ -18,8 +18,11 @@ export const UPSERT_CHUNK_ROWS = 500;
 export const GSC_INSPECTION_URL_LIMIT = 500;
 export const GSC_INSPECTION_BATCH_SIZE = 5;
 
+/** A sync inspects no more URLs after this long. A normal one takes about 125 seconds, and a later run picks up what is left. */
+export const GSC_SYNC_LIMIT_MS = 150_000;
+
 /** Google times out or answers 5xx for a handful of URLs on about one night in five. */
-export const GSC_REQUEST_RETRIES: RetryPolicy = { retries: 25, withinMs: 150_000 };
+export const GSC_REQUEST_RETRIES: RetryPolicy = { retries: 25, withinMs: GSC_SYNC_LIMIT_MS };
 
 export function isGscConfigured(): boolean {
   return Boolean(readEnv('GSC_SERVICE_ACCOUNT_JSON') && readEnv('GSC_SITE_URL'));

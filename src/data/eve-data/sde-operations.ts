@@ -5,7 +5,7 @@ import { sdeLockHolder } from '@/db/sde-session';
 import type { AnyPgDb } from '@/lib/db-types';
 import { DAY_MS } from '@/lib/iso-date';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
-import { clockOn, isStillRunning, RECOVERY_SLOTS, startedWithin, utcMidnight, type RecoveryState } from '@/lib/recovery-schedule';
+import { clockOn, isStillRunning, recoverySlots, startedWithin, utcMidnight, type RecoveryState } from '@/lib/recovery-schedule';
 import {
   SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_INVALIDATED_GENERATION,
   SDE_META_KEY_LATEST_PUBLISHED, SDE_META_KEY_VERSION, SDE_PREVIOUS_RELEASE, SDE_PUBLISHED_RELEASE, SDE_STATUS,
@@ -70,11 +70,11 @@ export function releaseCheck(attempt: SdeAttempt | null): SdeAttempt['lastCheck'
  * prevents a second run in the same slot. */
 function recoveryWindows(check: SdeAttempt['lastCheck'], midnight: number, now: number) {
   if (check?.result === 'complete' || check?.result === 'blocked') return { due: false, next: undefined };
-  const windows = RECOVERY_SLOTS.map(slot => clockOn(midnight, slot));
-  const slot = windows.findLast(time => time <= now);
+  const windows = recoverySlots(midnight);
+  const open = windows.findLast(({ opens }) => opens <= now);
   return {
-    due: slot !== undefined && !startedWithin(check, slot, now),
-    next: windows.find(time => time > now),
+    due: open !== undefined && !startedWithin(check, open.opens, now),
+    next: windows.find(({ opens }) => opens > now)?.at,
   };
 }
 
