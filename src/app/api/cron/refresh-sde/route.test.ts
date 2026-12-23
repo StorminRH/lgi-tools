@@ -268,6 +268,17 @@ describe('/api/cron/refresh-sde', () => {
     expect(afterMock).not.toHaveBeenCalled();
   });
 
+  it('records the status a failed import showed, so a manual acknowledgement still expires it', async () => {
+    readGenerations.mockResolvedValue({ displayed: 'true', invalidatedStatus: 'true' });
+    refreshSdeMock.mockImplementation(async () => {
+      readGenerations.mockResolvedValue({ displayed: 'false', invalidatedStatus: 'true' });
+      throw new Error('download');
+    });
+    expect((await run()).status).toBe(500);
+    expect(revalidateTagMock).toHaveBeenCalledExactlyOnceWith(SDE_VERSION_CACHE_TAG, { expire: 0 });
+    expect(afterMock).toHaveBeenCalledOnce();
+  });
+
   it('requires the cron secret for recovery and leaves a run in progress alone', async () => {
     const { GET } = await import('../recover-sde/route');
     expect((await GET(new Request('http://localhost/api/cron/recover-sde'))).status).toBe(401);

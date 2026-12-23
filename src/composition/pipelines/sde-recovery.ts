@@ -140,7 +140,11 @@ export async function runSdeCheck(
   }
 
   const outcome = await attemptCheck(db, claim, plannerDeadline);
-  // An import has just made its own attempt.
-  if (outcome.outcome !== 'reingested') await repairRelease(db, plannerDeadline);
+  // An import has just expired its caches and made its own repair attempt.
+  if (outcome.outcome === 'reingested') return outcome;
+  // The check may have changed the status. Record what was expired for it, or a
+  // command-line check that changes it back would find nothing out of date.
+  await drainSdeInvalidation(db);
+  await repairRelease(db, plannerDeadline);
   return outcome;
 }
