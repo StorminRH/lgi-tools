@@ -10,6 +10,7 @@ import {
   type EsiResponseMeta,
   type StoredRow,
 } from '@/data/esi-store';
+import { PAUSED_RECHECK_MAX_MS } from '@/lib/live-dataset';
 import { EsiServerError } from '@/platform/esi';
 import { claimStatusCheck, esiPausedFor, setEsiPause } from '@/platform/esi/maintenance';
 import { parseServerStatus } from './parse';
@@ -27,6 +28,8 @@ const CHECK_SECONDS = 30;
 const PAUSED_CHECK_SECONDS = 60;
 /** How long a pause outlasts the last check that found ESI down, so it survives a quiet minute and never sticks. Longer only when ESI's own expiry puts the next check later. */
 const PAUSE_SECONDS = 5 * 60;
+/** How long a pause outlasts the moment its next check falls due: one open page's longest wait, and time for that request to arrive. */
+const CHECK_MARGIN_SECONDS = PAUSED_RECHECK_MAX_MS / 1000 + 30;
 /** Two bare 503s or 504s this far apart confirm an outage. Further apart they are two separate failures. */
 const CONFIRM_MIN_MS = 25_000;
 const CONFIRM_MAX_MS = PAUSE_SECONDS * 1000;
@@ -74,14 +77,14 @@ function downBefore(row: StoredRow | null, held: StatusRecord, checkedAt: number
  * The pause a down answer calls for, once the outage is confirmed: ESI said
  * it is in maintenance, or answered 503 or 504 twice. The next check is due a
  * minute on, or at ESI's own expiry when that is later, and the pause lasts
- * past it. The daily window has its own rule and its own end: the halt.
+ * until an open page has had time to make it. The daily window has its own rule and its own end: the halt.
  */
 function pauseFor(answer: Settled, confirmed: boolean, checkedAt: number): { expiresAt: number; seconds: number } | null {
   if (answer.kind !== 'down' || inDowntimeWindow(checkedAt)) return null;
   if (!answer.maintenance && !confirmed) return null;
   const expiresAt = Math.max(answer.meta.expiresAt ?? 0, checkedAt + PAUSED_CHECK_SECONDS * 1000);
   const untilNextCheck = Math.ceil((expiresAt - checkedAt) / 1000);
-  return { expiresAt, seconds: Math.max(PAUSE_SECONDS, untilNextCheck + PAUSED_CHECK_SECONDS) };
+  return { expiresAt, seconds: Math.max(PAUSE_SECONDS, untilNextCheck + CHECK_MARGIN_SECONDS) };
 }
 
 /**

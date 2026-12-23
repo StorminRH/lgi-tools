@@ -6,6 +6,7 @@ import { esiPausedFor } from '@/platform/esi/maintenance';
 import { esiJsonPostInit } from '@/platform/esi/request-init';
 import { createMemoryScoreboard } from '@/platform/esi/scoreboard/memory';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
+import { PAUSED_RECHECK_MAX_MS } from '@/lib/live-dataset';
 import { refreshServerStatusOnView } from './refresh';
 
 /**
@@ -132,6 +133,20 @@ describe.skipIf(!harness.reachable)('an unscheduled ESI outage', () => {
     wait(2);
     await tabs(1);
     expect(await esiPausedFor()).toBeNull();
+  });
+
+  it.each([200, 239, 900])('still holds a lone page that asked just before the next check was due, with a 503 kept %i seconds', async (life) => {
+    fetchMock.mockImplementation(async () => new Response('{"error":"maintenance mode"}', { status: 503, headers: { 'Cache-Control': `max-age=${life}` } }));
+    await tabs(1);
+    wait(life - 1);
+    await tabs(1);
+    expect(calls('/status')).toBe(1);
+
+    wait(PAUSED_RECHECK_MAX_MS / 1000 + 5);
+    expect(await esiPausedFor()).not.toBeNull();
+    await tabs(1);
+    expect(calls('/status')).toBe(2);
+    expect(await esiPausedFor()).not.toBeNull();
   });
 
   it('leaves the daily window to its own halt, and pauses only when the outage runs past it', async () => {
