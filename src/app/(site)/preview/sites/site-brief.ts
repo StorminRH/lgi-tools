@@ -82,8 +82,6 @@ export interface SiteBrief {
 export const SITE_GROUPS = [...WORMHOLE_CLASSES, 'Gas', 'Ore'] as const;
 export type SiteGroup = (typeof SITE_GROUPS)[number];
 
-
-
 // The site contract drops each ship's type id, so the mockups look the render
 // up by name. A real build would carry `typeId` through mergeNpc instead.
 const RANK_ORDER = ['Patroller', 'Watchman', 'Escort', 'Outguard', 'Defender', 'Upholder', 'Preserver', 'Safeguard', 'Sentinel', 'Keeper', 'Warden', 'Guardian'];
@@ -94,7 +92,7 @@ const HULL_RANKS: Record<string, { first: number; ranks: readonly string[] }> = 
 };
 const SENTRY_TYPE_ID = 30460;
 
-export function sleeperTypeId(name: string): number {
+function sleeperTypeId(name: string): number {
   const [hull = '', rank = ''] = name.split(' ');
   const family = HULL_RANKS[hull];
   const index = family?.ranks.indexOf(rank) ?? -1;

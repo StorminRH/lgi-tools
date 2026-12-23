@@ -12,7 +12,7 @@ import { SITE_TYPE_LABEL } from '@/features/wormhole-sites/components/wormhole-s
 import { SITE_TYPE_DISPLAY_ORDER } from '@/features/wormhole-sites/site-type';
 import { formatIskShort } from '@/lib/format/isk';
 import { formatQuantity } from '@/lib/format/number';
-import { Figure, profileScale, ResourceTable, RunProfile, SitePortrait, SiteTags, TackleChips, triggerText, WaveSequence } from './parts';
+import { Figure, profileScale, ResourceTable, RunProfile, SitePortrait, SiteTags, WaveSequence, WaveTackle } from './parts';
 import { Briefing, PilotNotes, RelatedSites } from './SiteGuide';
 import { groupRank, shortEhp, SITE_GROUPS, type ShipBrief, type SiteBrief, type SiteGroup } from './site-brief';
 
@@ -136,8 +136,7 @@ function PressurePanel({ site }: { site: SiteBrief }) {
               <span className="font-data text-ui tabular-nums text-text">{formatQuantity(wave.dps)} DPS</span>
               <span className="font-data text-ui tabular-nums text-muted">{shortEhp(wave.ehp)} EHP</span>
             </span>
-            <TackleChips tackle={wave.tackle} empty="No tackle" />
-            {wave.trigger && <span className="text-ui text-muted">Trigger: <span className="text-tone-orange">{triggerText(wave.trigger)}</span></span>}
+            <WaveTackle wave={wave} />
           </li>
         ))}
       </ul>

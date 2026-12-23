@@ -224,6 +224,16 @@ export function triggerText(ship: ShipBrief): string {
   return ship.trigger === 'Trigger' ? ship.name : `${ship.name} (${ship.trigger})`;
 }
 
+/** What a wave does to you, and the ship that brings the next one. */
+export function WaveTackle({ wave }: { wave: WaveBrief }) {
+  return (
+    <>
+      <TackleChips tackle={wave.tackle} empty="No tackle" />
+      {wave.trigger && <span className="text-ui text-tone-orange">▼ {triggerText(wave.trigger)}</span>}
+    </>
+  );
+}
+
 /** Every wave in order, joined by what starts the next one. */
 export function WaveSequence({ waves }: { waves: readonly WaveBrief[] }) {
   return (

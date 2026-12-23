@@ -13,7 +13,7 @@ import { WORMHOLE_CLASSES } from '@/features/wormhole-sites/site-taxonomy';
 import type { SiteType } from '@/features/wormhole-sites/types';
 import { formatIskShort } from '@/lib/format/isk';
 import { formatQuantity } from '@/lib/format/number';
-import { Figure, profileScale, ResourceTable, RunProfile, scrollingSegments, SitePortrait, SiteTags, TackleChips, triggerText, useHeat } from './parts';
+import { Figure, profileScale, ResourceTable, RunProfile, scrollingSegments, SitePortrait, SiteTags, TackleChips, useHeat, WaveTackle } from './parts';
 import { shortEhp, type SiteBrief } from './site-brief';
 import { SiteGuide } from './SiteGuide';
 import { useSiteView } from './use-site-view';
@@ -127,8 +127,7 @@ function InspectorWaves({ site }: { site: SiteBrief }) {
             <span className="text-ui font-semibold text-name">{wave.label}</span>
             <span className="font-data text-ui tabular-nums text-text">{formatQuantity(wave.dps)} DPS</span>
           </span>
-          <TackleChips tackle={wave.tackle} empty="No tackle" />
-          {wave.trigger && <span className="text-ui text-tone-orange">▼ {triggerText(wave.trigger)}</span>}
+          <WaveTackle wave={wave} />
         </li>
       ))}
     </ul>
