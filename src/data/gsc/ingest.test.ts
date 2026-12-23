@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import {
   indexStatusToRecord,
   inspectUrlsInBatches,
@@ -169,6 +170,7 @@ describe('daily inspection orchestration', () => {
   });
 
   it('runs at most five requests together and keeps failures retryable', async () => {
+    const errors = silenceConsolePrefixes('error', ['[cron:gsc] url-inspection failed']);
     const urls = Array.from({ length: 12 }, (_, index) => `https://lgi.tools/sites/${index}`);
     let active = 0;
     let maxActive = 0;
@@ -185,9 +187,11 @@ describe('daily inspection orchestration', () => {
     expect(result.records).toHaveLength(11);
     expect(result.records.every((row) => row.sitemapUrlCount === 12)).toBe(true);
     expect(result.records.find((row) => row.url.endsWith('/9'))?.verdict).toBeNull();
-    expect(result.errors).toEqual([
-      'url-inspection https://lgi.tools/sites/7: quota hiccup',
-    ]);
+    expect(result.failures).toEqual([{ reason: 'Unexpected Error', retryable: true }]);
+    expect(errors).toHaveBeenCalledExactlyOnceWith(
+      '[cron:gsc] url-inspection failed for https://lgi.tools/sites/7', expect.any(Error),
+    );
+    errors.mockRestore();
     expect(result.records.some((row) => row.url.endsWith('/7'))).toBe(false);
   });
 });

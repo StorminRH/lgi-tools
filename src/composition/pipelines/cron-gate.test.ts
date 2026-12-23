@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { createReservedConnectionMock } from '@/db/__tests__/support/reserved-connection-mock';
+import { setFailureSink } from '@/lib/failure-report';
 import { cronRequest, TEST_CRON_SECRET } from '@/lib/__tests__/route-requests';
 
 const withAdvisoryLockMock = vi.fn();
@@ -29,6 +30,8 @@ const jobRuns = vi.hoisted(() => ({
   recordJobWaiting: vi.fn(),
 }));
 vi.mock('@/data/job-runs/queries', () => jobRuns);
+const alertJobStopped = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/alerts', () => ({ alertJobStopped }));
 vi.mock('next/server', () => ({
   connection: (...args: unknown[]) => connectionMock(...args),
   after: (fn: () => unknown) => fn(),
@@ -46,7 +49,7 @@ const ROUTE = '/api/cron/example';
 
 const SELF_MANAGED: JobRetryPolicy = {
   requests: { mode: 'none', justification: 'test' },
-  laterToday: { mode: 'self', justification: 'test' },
+  laterToday: { mode: 'self', primary: '11:36', justification: 'test' },
 };
 const RECOVERED: JobRetryPolicy = {
   requests: { retries: 1, withinMs: 1_000 },
@@ -350,6 +353,7 @@ describe('defineCronRoute', () => {
       action: 'cron_map_purge',
       metadata: {
         outcome: 'failed',
+        reason: 'Unexpected Error',
         durationMs: expect.any(Number),
       },
     });
@@ -593,6 +597,7 @@ describe('job records', () => {
     connectionMock.mockReset().mockResolvedValue(undefined);
     jobRuns.startJobRun.mockReset().mockResolvedValue(2);
     jobRuns.finishJobRun.mockReset().mockResolvedValue(undefined);
+    alertJobStopped.mockReset().mockResolvedValue(undefined);
     vi.stubEnv('CRON_SECRET', TEST_CRON_SECRET);
     silenceConsolePrefixes('log', ['{"scope":"cron:']);
   });
@@ -602,8 +607,10 @@ describe('job records', () => {
     vi.restoreAllMocks();
   });
 
-  function job(overrides: Partial<CronRouteDeclaration<{ status: string }>> = {}) {
-    return defineCronRoute<{ status: string }>({
+  function declaration(
+    overrides: Partial<CronRouteDeclaration<{ status: string }>> = {},
+  ): CronRouteDeclaration<{ status: string }> {
+    return {
       name: 'cron:test',
       action: 'cron_prices',
       capability: 'cron.refresh-prices',
@@ -613,8 +620,9 @@ describe('job records', () => {
       lock: { mode: 'none', justification: 'test' },
       work: async () => ({ outcome: 'refreshed', workDone: true, body: { status: 'ok' } }),
       ...overrides,
-    });
+    };
   }
+  const job = (overrides?: Parameters<typeof declaration>[0]) => defineCronRoute(declaration(overrides));
 
   it('records the start before the work and the end after it, with the attempt in telemetry', async () => {
     const GET = job({
@@ -642,6 +650,39 @@ describe('job records', () => {
     const partial = job({ work: async () => ({ outcome: 'partial', workDone: true, failure, body: { status: 'x' } }) });
     expect((await partial(cronRequest(ROUTE))).status).toBe(500);
     expect(jobRuns.finishJobRun).toHaveBeenLastCalledWith(start, { result: 'blocked', reason: failure.reason });
+  });
+
+  it('stores each failure, and alerts only when nothing will retry the job today', async () => {
+    const sink = vi.fn().mockResolvedValue(undefined);
+    setFailureSink(sink);
+    onTestFinished(() => setFailureSink(null));
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T12:28:00Z') });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const timeout = () => cronJob(declaration({
+      name: 'cron:prices', work: async () => { throw new DOMException('https://secret', 'TimeoutError'); },
+    })).run('recovery').catch(() => {});
+
+    await timeout();
+    expect(sink).toHaveBeenLastCalledWith({
+      scope: 'cron:prices', step: 'run', attempts: 2, service: null,
+      errorClass: 'TimeoutError', reason: 'A request timed out', retryable: true,
+    });
+    expect(alertJobStopped).not.toHaveBeenCalled();
+
+    vi.setSystemTime(new Date('2026-12-23T15:20:00Z'));
+    await timeout();
+    expect(alertJobStopped).toHaveBeenLastCalledWith({
+      job: 'Price cron', attempts: 2, reason: 'A request timed out', retryable: true,
+    });
+
+    vi.setSystemTime(new Date('2026-12-23T12:28:00Z'));
+    const failure = { reason: 'Access refused (HTTP 403)', retryable: false };
+    await job({ work: async () => ({ outcome: 'partial', workDone: true, failure, body: { status: 'x' } }) })(cronRequest(ROUTE));
+    expect(sink).toHaveBeenLastCalledWith({
+      scope: 'cron:test', step: 'run', attempts: 2, service: null, errorClass: 'partial_failure', ...failure,
+    });
+    expect(alertJobStopped).toHaveBeenCalledTimes(2);
+    expect(alertJobStopped).toHaveBeenLastCalledWith({ job: 'cron:test', attempts: 2, ...failure });
   });
 
   it('leaves the job owed when another run holds its lock', async () => {

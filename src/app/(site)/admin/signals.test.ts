@@ -1,38 +1,37 @@
 import { expect, test } from 'vitest';
+import { DAILY_JOBS } from '@/config/daily-jobs';
+import type { JobRecord } from '@/data/job-runs/records';
+import type { CronLastRun, UsageAction } from '@/data/telemetry/types';
+import { healthyCrons } from './__tests__/healthy-crons';
 import {
   deriveAttention,
   deriveBudgetStatus,
-  deriveCronStatuses,
   deriveSliSignals,
   deriveStatusGroups,
   mapLoaded,
   sliLevel,
   type AdminSignals,
   type CronSignals,
+  withJobRecord,
+  deriveJobStatus,
 } from './signals';
 import { SECTION_LOAD_FAILED } from './load-section';
 
 const NOW = new Date('2026-09-26T12:00:00Z');
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000);
 
-const healthyCrons: CronSignals = {
-  lastRuns: [
-    { action: 'cron_prices', timestamp: hoursAgo(3), outcome: 'refreshed' },
-    { action: 'cron_sde', timestamp: hoursAgo(5), outcome: 'up-to-date' },
-    { action: 'cron_housekeeping', timestamp: hoursAgo(4), outcome: 'cleaned' },
-  ],
-  priceOutcomes: [{ outcome: 'refreshed', count: 30, avgDurationMs: 900 }],
-  sdeOutcomes: [{ outcome: 'up-to-date', count: 30, avgDurationMs: 400 }],
-  gscOutcomes: [],
-  housekeepingOutcomes: [{ outcome: 'cleaned', count: 30, avgDurationMs: 2000 }],
-  gscConfigured: false,
-  gscLastSyncedAt: null,
-};
+const HEALTHY = healthyCrons(NOW);
+const job = (name: string) => DAILY_JOBS.find((entry) => entry.name === name)!;
+/** The healthy jobs with one job's latest run replaced, or removed. */
+const withLastRun = (action: UsageAction, run: Omit<CronLastRun, 'action'> | null): CronSignals => ({
+  ...HEALTHY,
+  lastRuns: HEALTHY.lastRuns.flatMap((last) => (last.action !== action ? [last] : run ? [{ action, ...run }] : [])),
+});
 
 function signals(overrides: Partial<AdminSignals> = {}): AdminSignals {
   return {
     now: NOW,
-    crons: healthyCrons,
+    crons: HEALTHY,
     budget: { effectiveRemaining: 87, selfCount: 2, echo: 90, source: 'shared' },
     fallback: { esi: 100, fallback: 0, perDay: [] },
     budgetExhaustions: 0,
@@ -108,24 +107,35 @@ test('deriveBudgetStatus fails closed without a scoreboard, flags a budget below
     .toBe('1,087 left');
 });
 
-test('deriveCronStatuses derives each scheduled task from its latest run', () => {
-  const statuses = deriveCronStatuses(healthyCrons, NOW);
-  expect(statuses.price.level).toBe('green');
-  expect(statuses.sde.level).toBe('green');
-  expect(statuses.gsc.level).toBe('neutral');
-  expect(statuses.housekeeping.level).toBe('green');
+test('deriveJobStatus derives each scheduled job from its latest run', () => {
+  for (const entry of DAILY_JOBS) {
+    expect(deriveJobStatus(HEALTHY, entry, NOW).level, entry.name).toBe(entry.name === 'cron:gsc' ? 'neutral' : 'green');
+  }
   expect(deriveStatusGroups(signals())[2]!.lines[0]).toMatchObject({
     value: 'healthy',
     note: 'last run 3h ago',
   });
+  const partial = withLastRun('cron_housekeeping', { timestamp: hoursAgo(2), outcome: 'partial' });
+  expect(deriveJobStatus(partial, job('cron:housekeeping'), NOW).level).toBe('red');
 });
 
-test('deriveCronStatuses marks housekeeping red when its latest run was partial', () => {
-  const crons: CronSignals = {
-    ...healthyCrons,
-    lastRuns: [{ action: 'cron_housekeeping', timestamp: hoursAgo(2), outcome: 'partial' }],
+test('deriveJobStatus gives a weekly job a week before it is late', () => {
+  const fourDays = { timestamp: hoursAgo(96), outcome: 'unchanged' };
+  expect(deriveJobStatus(withLastRun('cron_wh_statics', fourDays), job('cron:wh-statics'), NOW).level).toBe('green');
+  const daily = { timestamp: hoursAgo(96), outcome: 'purged' };
+  expect(deriveJobStatus(withLastRun('cron_map_purge', daily), job('cron:purge-maps'), NOW).value).toBe('stale');
+});
+
+test("deriveJobStatus says why a job's latest run failed, and leaves a disconnected Search Console alone", () => {
+  const record: JobRecord = {
+    state: 'Exhausted', reason: 'A request timed out', attempts: 3, startedAt: hoursAgo(1), next: hoursAgo(-20),
   };
-  expect(deriveCronStatuses(crons, NOW).housekeeping.level).toBe('red');
+  const crons: CronSignals = { ...HEALTHY, records: new Map([['cron:prices', record], ['cron:gsc', record]]) };
+  expect(deriveJobStatus(crons, job('cron:prices'), NOW)).toEqual({
+    level: 'red', value: 'failing', note: 'A request timed out · 3 attempts · 1h ago',
+  });
+  expect(deriveJobStatus(crons, job('cron:gsc'), NOW).value).toBe('not connected');
+  expect(deriveJobStatus({ ...crons, gscConfigured: true }, job('cron:gsc'), NOW).value).toBe('failing');
 });
 
 test('deriveStatusGroups reports a healthy budget and lists only the scheduled tasks under jobs', () => {
@@ -133,7 +143,8 @@ test('deriveStatusGroups reports a healthy budget and lists only the scheduled t
   expect(groups[1]!.lines[0]).toMatchObject({ label: 'Error budget', value: '87 left', level: 'green' });
   expect(groups[1]!.lines.map((line) => line.id)).toEqual(['budget', 'esiSuccess', 'price-source']);
   expect(groups[2]!.lines.map((line) => line.id)).toEqual([
-    'cron-prices', 'cron-sde', 'cron-gsc', 'cron-housekeeping',
+    'cron-prices', 'cron-sde', 'cron-gsc', 'cron-net-worth',
+    'cron-industry-indices', 'cron-wh-statics', 'cron-purge-maps', 'cron-housekeeping',
   ]);
 });
 
@@ -160,7 +171,7 @@ test('deriveAttention routes each unhealthy status line to its page, red first',
       budgetExhaustions: 2,
       fallback: { esi: 90, fallback: 10, perDay: [] },
       sli: { readSuccess: 0.97, mutationSuccess: 1, latencyP95: 420, esiSuccess: 0.99 },
-      crons: { ...healthyCrons, lastRuns: healthyCrons.lastRuns.slice(1) },
+      crons: withLastRun('cron_prices', null),
     }),
   );
   expect(items.map((i) => [i.id, i.level, i.action.href])).toEqual([
@@ -173,11 +184,14 @@ test('deriveAttention routes each unhealthy status line to its page, red first',
 test('deriveAttention keeps informational amber off the list', () => {
   const recovered = signals({
     crons: {
-      ...healthyCrons,
-      priceOutcomes: [
-        { outcome: 'refreshed', count: 29, avgDurationMs: 900 },
-        { outcome: 'failed', count: 1, avgDurationMs: 900 },
-      ],
+      ...HEALTHY,
+      outcomes: {
+        ...HEALTHY.outcomes,
+        cron_prices: [
+          { outcome: 'refreshed', count: 29, avgDurationMs: 900 },
+          { outcome: 'failed', count: 1, avgDurationMs: 900 },
+        ],
+      },
     },
     fallback: { esi: 95, fallback: 5, perDay: [] },
   });
@@ -243,4 +257,27 @@ test('a failed source raises one attention item per page, linked to it, even whe
 
   const esiFailed = signals({ fallback: SECTION_LOAD_FAILED, budgetExhaustions: SECTION_LOAD_FAILED });
   expect(attention(esiFailed).map((i) => i.action.href)).toEqual(['/admin/esi']);
+});
+
+test('withJobRecord explains a failed latest run and says whether it will be tried again', () => {
+  const status = { level: 'green', value: 'healthy', note: 'last run 2h ago' } as const;
+  const record = {
+    state: 'Retry pending', reason: 'A request timed out', attempts: 2,
+    startedAt: hoursAgo(1), next: new Date('2026-12-23T13:15:00Z'),
+  } as const;
+  const described = (changes: Partial<JobRecord>) => withJobRecord(status, { ...record, ...changes }, NOW);
+
+  expect(withJobRecord(status, null, NOW)).toBe(status);
+  expect(described({ state: 'Complete', reason: null })).toBe(status);
+  expect(described({ state: 'Running', reason: null })).toEqual({ level: 'neutral', value: 'running', note: 'started 1h ago' });
+  expect(described({})).toEqual({
+    level: 'amber', value: 'retrying', note: 'A request timed out · 2 attempts · next try 2026-12-23 13:15 UTC',
+  });
+  // Tomorrow's run is not a retry, so a failure still showing as Scheduled is not retrying.
+  for (const state of ['Exhausted', 'Needs attention', 'Scheduled'] as const) {
+    expect(described({ state })).toEqual({
+      level: 'red', value: 'failing', note: 'A request timed out · 2 attempts · 1h ago',
+    });
+  }
+  expect(described({ attempts: 0, reason: 'Waiting for cron:prices' }).note).toBe('Waiting for cron:prices · next try 2026-12-23 13:15 UTC');
 });

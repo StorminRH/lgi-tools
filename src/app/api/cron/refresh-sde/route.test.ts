@@ -230,8 +230,9 @@ describe('/api/cron/refresh-sde', () => {
       status: 'remote-unreachable', storedVersion: CURRENT.storedVersion, remoteVersion: null, manifest: null,
     });
     const res = await run();
+    expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ status: 'remote-unreachable', sdeVersion: CURRENT.storedVersion });
-    expectTelemetry({ outcome: 'remote-unreachable' });
+    expectTelemetry({ outcome: 'remote-unreachable', reason: 'CCP release manifest unavailable' });
     expect(revalidateTagMock).not.toHaveBeenCalled();
   });
 

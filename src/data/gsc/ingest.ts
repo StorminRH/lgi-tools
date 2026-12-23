@@ -2,7 +2,9 @@ import { eq } from 'drizzle-orm';
 import { chunk } from '@/lib/array';
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
 import { excludedSet } from '@/lib/db-upsert';
-import { errorMessage } from '@/lib/failure';
+import { describeFailure, leadFailure, type FailureReason } from '@/lib/failure-reason';
+import { reportFailure } from '@/lib/failure-report';
+import { formatCount } from '@/lib/format/number';
 import { daysBefore, isoDay } from '@/lib/iso-date';
 import { NO_RETRIES, type RetryBudget } from '@/lib/retry-budget';
 import {
@@ -25,6 +27,12 @@ import type {
 export type SearchAnalyticsRecord = typeof gscSearchAnalytics.$inferInsert;
 export type SitemapRecord = typeof gscSitemaps.$inferInsert;
 export type UrlInspectionRecord = typeof gscUrlInspection.$inferInsert;
+
+/** Reports one part of a sync that failed and returns the reason to keep. The rest of the sync goes on. */
+async function partFailed(step: string, error: unknown, url: string | null = null): Promise<FailureReason> {
+  await reportFailure('cron:gsc', step, error, { subject: url });
+  return describeFailure(error);
+}
 
 function coerceCount(v: string | number | undefined): number {
   if (v === undefined || v === null) return 0;
@@ -144,7 +152,7 @@ export function missingInspectionUrls(urls: string[], storedUrls: Iterable<strin
   return urls.filter((url) => !completed.has(url));
 }
 
-export type InspectionBatchResult = { records: UrlInspectionRecord[]; errors: string[] };
+export type InspectionBatchResult = { records: UrlInspectionRecord[]; failures: FailureReason[] };
 
 export async function upsertUrlInspectionRecords(
   db: AnyPgDb,
@@ -179,11 +187,11 @@ export async function inspectUrlsInBatches(
   inspect: (url: string) => Promise<IndexStatusApiResult | null>,
 ): Promise<InspectionBatchResult> {
   const records: UrlInspectionRecord[] = [];
-  const errors: string[] = [];
+  const failures: FailureReason[] = [];
   for (const group of chunk(urls, GSC_INSPECTION_BATCH_SIZE)) {
     const results = await Promise.all(
       group.map(async (url): Promise<
-        { ok: true; record: UrlInspectionRecord } | { ok: false; error: string }
+        { ok: true; record: UrlInspectionRecord } | { ok: false; failure: FailureReason }
       > => {
         try {
           return {
@@ -191,16 +199,16 @@ export async function inspectUrlsInBatches(
             record: indexStatusToRecord(url, await inspect(url), syncedAt, sitemapUrlCount),
           };
         } catch (err) {
-          return { ok: false, error: `url-inspection ${url}: ${errorMessage(err)}` };
+          return { ok: false, failure: await partFailed('url-inspection', err, url) };
         }
       }),
     );
     for (const result of results) {
       if (result.ok) records.push(result.record);
-      else errors.push(result.error);
+      else failures.push(result.failure);
     }
   }
-  return { records, errors };
+  return { records, failures };
 }
 
 const SEARCH_PULLS: { storage: GscDimension; apiDimensions: string[] }[] = [
@@ -224,7 +232,7 @@ async function upsertSearchAnalytics(
   }
 }
 
-type SurfaceResult = { count: number; error: string | null };
+type SurfaceResult = { count: number; failures: FailureReason[] };
 
 async function syncSearchAnalytics(
   db: AnyPgDb,
@@ -248,16 +256,16 @@ async function syncSearchAnalytics(
     );
     const records = perPull.flat();
     await upsertSearchAnalytics(db, records);
-    return { count: records.length, error: null };
+    return { count: records.length, failures: [] };
   } catch (err) {
-    return { count: 0, error: `search-analytics: ${errorMessage(err)}` };
+    return { count: 0, failures: [await partFailed('search-analytics', err)] };
   }
 }
 
 async function syncSitemaps(db: AnyPgDb, syncedAt: Date, retry: RetryBudget): Promise<SurfaceResult> {
   try {
     const entries = await retry.run(listSitemaps, isPassingGscFailure);
-    if (entries.length === 0) return { count: 0, error: null };
+    if (entries.length === 0) return { count: 0, failures: [] };
     const rows = entries.map((e) => sitemapToRecord(e, syncedAt));
     await db
       .insert(gscSitemaps)
@@ -278,9 +286,9 @@ async function syncSitemaps(db: AnyPgDb, syncedAt: Date, retry: RetryBudget): Pr
           'syncedAt',
         ]),
       });
-    return { count: rows.length, error: null };
+    return { count: rows.length, failures: [] };
   } catch (err) {
-    return { count: 0, error: `sitemaps: ${errorMessage(err)}` };
+    return { count: 0, failures: [await partFailed('sitemaps', err)] };
   }
 }
 
@@ -289,7 +297,7 @@ async function syncUrlInspections(
   syncedAt: Date,
   sitemapUrls: string[],
   retry: RetryBudget,
-): Promise<{ count: number; errors: string[] }> {
+): Promise<SurfaceResult> {
   try {
     const urls = prepareInspectionUrls(sitemapUrls, siteUrl());
     const inspectionDate = isoDay(syncedAt);
@@ -305,10 +313,16 @@ async function syncUrlInspections(
       retry.run(() => inspectUrl(url), isPassingGscFailure));
 
     await upsertUrlInspectionRecords(db, result.records);
-    return { count: result.records.length, errors: result.errors };
+    return { count: result.records.length, failures: result.failures };
   } catch (err) {
-    return { count: 0, errors: [`url-inspection: ${errorMessage(err)}`] };
+    return { count: 0, failures: [await partFailed('url-inspection', err)] };
   }
+}
+
+/** One reason for the whole run: how many parts failed and the first cause a repeat can fix, or else the first. */
+function summarizeFailures(failures: readonly FailureReason[]): FailureReason | undefined {
+  const lead = leadFailure(failures);
+  return lead && { reason: `${formatCount(failures.length, 'part')} failed: ${lead.reason}`, retryable: lead.retryable };
 }
 
 export async function syncGsc(
@@ -337,24 +351,23 @@ export async function syncGsc(
   const sitemap = await syncSitemaps(database, syncedAt, retry);
   const urls = await syncUrlInspections(database, syncedAt, sitemapUrls, retry);
 
-  const errors = [search.error, sitemap.error, ...urls.errors].filter(
-    (e): e is string => e !== null,
-  );
+  const failures = [...search.failures, ...sitemap.failures, ...urls.failures];
   const searchRows = search.count;
   const sitemaps = sitemap.count;
   const urlsInspected = urls.count;
 
   const anyLanded = searchRows + sitemaps + urlsInspected > 0;
   const status: GscSyncSummary['status'] =
-    errors.length === 0 ? 'synced' : anyLanded ? 'partial' : 'failed';
+    failures.length === 0 ? 'synced' : anyLanded ? 'partial' : 'failed';
 
   return {
     status,
-    reason: status === 'failed' ? errors[0] : undefined,
+    reason: status === 'failed' ? failures[0]?.reason : undefined,
     searchRows,
     sitemaps,
     urlsInspected,
-    errors,
+    errors: failures.map((failure) => failure.reason),
+    failure: summarizeFailures(failures),
     durationMs: Date.now() - start,
   };
 }

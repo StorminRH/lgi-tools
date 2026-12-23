@@ -10,36 +10,29 @@ import {
   deriveEsiSourceStatus,
   deriveGscStatus,
   ESI_AVAILABILITY_TARGET,
-  GSC_OUTCOME_RULES,
-  HOUSEKEEPING_HEALTHY_OUTCOMES,
-  type OutcomeRules,
-  PRICES_HEALTHY_OUTCOMES,
-  SDE_HEALTHY_OUTCOMES,
-  SDE_NEUTRAL_OUTCOMES,
+  JOB_OUTCOME_RULES,
   type StatusLevel,
   type SubsystemStatus,
   targetLevel,
 } from '@/data/telemetry/health-metrics';
-import type {
-  CronLastRun,
-  CronOutcomeCount,
-  FallbackRateData,
-  UsageAction,
-} from '@/data/telemetry/types';
+import { DAILY_JOBS, type DailyJobEntry, type DailyJobName } from '@/config/daily-jobs';
+import type { JobRecord } from '@/data/job-runs/records';
+import type { CronOutcomes } from '@/data/telemetry/cron-stats';
+import type { CronLastRun, FallbackRateData } from '@/data/telemetry/types';
 import { ESI_BUDGET_FLOOR } from '@/platform/esi';
 import type { EsiBudgetSnapshot } from '@/platform/esi/scoreboard';
 import { adminHref, SCHEDULED_TASKS_ANCHOR } from './admin-sections';
 import { SECTION_LOAD_FAILED } from './load-section';
 import { getOrInsertComputed } from '@/lib/array';
 import { formatCount, formatPct, formatQuantity } from '@/lib/format/number';
+import { formatRelativeTime, formatUtcMinute } from '@/lib/format/time';
 import { DAY_MS } from '@/lib/iso-date';
 
 export interface CronSignals {
   lastRuns: CronLastRun[];
-  priceOutcomes: CronOutcomeCount[];
-  sdeOutcomes: CronOutcomeCount[];
-  gscOutcomes: CronOutcomeCount[];
-  housekeepingOutcomes: CronOutcomeCount[];
+  outcomes: CronOutcomes;
+  /** Each job's own record of its latest run. A job that has none yet is left out. */
+  records: ReadonlyMap<DailyJobName, JobRecord>;
   gscConfigured: boolean;
   gscLastSyncedAt: Date | null;
 }
@@ -109,53 +102,46 @@ function unavailableLine(id: string, label: string): StatusLine {
   return { id, label, value: 'unavailable', level: 'neutral' };
 }
 
-export interface CronStatuses {
-  price: SubsystemStatus;
-  sde: SubsystemStatus;
-  gsc: SubsystemStatus;
-  housekeeping: SubsystemStatus;
+const RETRYING: ReadonlySet<JobRecord['state']> = new Set(['Retry pending', 'Interrupted', 'Missed']);
+
+/**
+ * A job's status with what its own record adds: that it is running now, or
+ * why its latest run failed and whether it will be tried again today.
+ */
+export function withJobRecord(status: SubsystemStatus, record: JobRecord | null, now: Date): SubsystemStatus {
+  if (!record) return status;
+  const ago = formatRelativeTime(record.startedAt, now.getTime(), 'd');
+  if (record.state === 'Running') return { level: 'neutral', value: 'running', note: `started ${ago}` };
+  if (record.reason === null) return status;
+  const retrying = RETRYING.has(record.state);
+  const tries = record.attempts > 0 ? [formatCount(record.attempts, 'attempt')] : [];
+  return {
+    level: retrying ? 'amber' : 'red',
+    value: retrying ? 'retrying' : 'failing',
+    note: [record.reason, ...tries, retrying ? `next try ${formatUtcMinute(record.next)}` : ago].join(' · '),
+  };
 }
 
-export const CRON_OUTCOME_RULES = {
-  price: { healthy: PRICES_HEALTHY_OUTCOMES },
-  sde: { healthy: SDE_HEALTHY_OUTCOMES, neutral: SDE_NEUTRAL_OUTCOMES },
-  gsc: GSC_OUTCOME_RULES,
-  housekeeping: { healthy: HOUSEKEEPING_HEALTHY_OUTCOMES },
-} as const satisfies Record<keyof CronStatuses, OutcomeRules>;
+const expectedEveryHours = (job: DailyJobEntry) => ('weekday' in job ? 7 * 24 : 24);
 
-export function deriveCronStatuses(crons: CronSignals, now: Date): CronStatuses {
-  const lastFor = (action: UsageAction) =>
-    crons.lastRuns.find((run) => run.action === action) ?? null;
-  return {
-    price: deriveCronStatus({
-      lastRun: lastFor('cron_prices'),
-      outcomes: crons.priceOutcomes,
-      ...CRON_OUTCOME_RULES.price,
-      expectedEveryHours: 24,
-      now,
-    }),
-    sde: deriveCronStatus({
-      lastRun: lastFor('cron_sde'),
-      outcomes: crons.sdeOutcomes,
-      ...CRON_OUTCOME_RULES.sde,
-      expectedEveryHours: 24,
-      now,
-    }),
-    gsc: deriveGscStatus({
-      configured: crons.gscConfigured,
-      lastRun: lastFor('cron_gsc'),
-      outcomes: crons.gscOutcomes,
-      lastSyncedAt: crons.gscLastSyncedAt,
-      now,
-    }),
-    housekeeping: deriveCronStatus({
-      lastRun: lastFor('cron_housekeeping'),
-      outcomes: crons.housekeepingOutcomes,
-      ...CRON_OUTCOME_RULES.housekeeping,
-      expectedEveryHours: 24,
-      now,
-    }),
+/** One job's status: its run history, and what its own record says about the latest run. */
+export function deriveJobStatus(crons: CronSignals, job: DailyJobEntry, now: Date): SubsystemStatus {
+  const history = {
+    lastRun: crons.lastRuns.find((run) => run.action === job.action) ?? null,
+    outcomes: crons.outcomes[job.action],
+    now,
   };
+  const record = crons.records.get(job.name) ?? null;
+  if (job.name === 'cron:gsc') {
+    const status = deriveGscStatus({ ...history, configured: crons.gscConfigured, lastSyncedAt: crons.gscLastSyncedAt });
+    return crons.gscConfigured ? withJobRecord(status, record, now) : status;
+  }
+  const status = deriveCronStatus({
+    ...history,
+    ...JOB_OUTCOME_RULES[job.action],
+    expectedEveryHours: expectedEveryHours(job),
+  });
+  return withJobRecord(status, record, now);
 }
 
 // Targets are the operator's alert lines, not published SLOs. A breach of
@@ -265,16 +251,12 @@ function budgetLine(budget: Loaded<EsiBudgetSnapshot | null>): StatusLine {
   return { id: 'budget', label: 'Error budget', ...deriveBudgetStatus(budget) };
 }
 
-function cronLines(signals: AdminSignals): StatusLine[] {
-  const rows = [
-    ['cron-prices', 'Price cron', 'price'],
-    ['cron-sde', 'SDE cron', 'sde'],
-    ['cron-gsc', 'GSC sync', 'gsc'],
-    ['cron-housekeeping', 'Housekeeping', 'housekeeping'],
-  ] as const;
-  if (signals.crons === SECTION_LOAD_FAILED) return rows.map(([id, label]) => unavailableLine(id, label));
-  const crons = deriveCronStatuses(signals.crons, signals.now);
-  return rows.map(([id, label, key]) => ({ id, label, ...crons[key] }));
+function cronLines({ crons, now }: AdminSignals): StatusLine[] {
+  return DAILY_JOBS.map((job) => {
+    const id = job.name.replace(':', '-');
+    if (crons === SECTION_LOAD_FAILED) return unavailableLine(id, job.label);
+    return { id, label: job.label, ...deriveJobStatus(crons, job, now) };
+  });
 }
 
 const STATUS_GROUP_LINES: Record<StatusGroupId, (signals: AdminSignals) => StatusLine[]> = {

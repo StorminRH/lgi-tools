@@ -1,5 +1,5 @@
 import type { CronBatchResponse, CronBatchStepStatus } from './api-contract';
-import { trackJobRun, type JobRetryPolicy, type TrackedRun } from './job-tracking';
+import { reportJobFailure, trackJobRun, type JobRetryPolicy, type TrackedRun } from './job-tracking';
 import {
   capabilityResultForError,
   recordCapabilityOutcome,
@@ -157,11 +157,14 @@ async function runWork<Body, Pre>(
   );
 }
 
+type ReportFailure = (failure: FailureReason, error?: unknown) => Promise<void>;
+
 async function answerRun<Body, Pre>(
   declaration: CronRouteDeclaration<Body, Pre>,
   outcome: WorkResult<Body>,
   run: TrackedRun,
   durationMs: number,
+  report: ReportFailure,
 ): Promise<Response> {
   if (outcome.busy) {
     if ('mode' in declaration.lock) throw new Error('A job without a lock cannot be busy');
@@ -175,7 +178,10 @@ async function answerRun<Body, Pre>(
     await emitRun(declaration, result, durationMs, run.attempt);
     return Response.json(result.body);
   }
-  await emitRun(declaration, result, durationMs, run.attempt, PARTIAL_FAILURE, true);
+  const { reason } = result.failure;
+  const telemetry = { ...result.telemetry, reason };
+  await emitRun(declaration, { ...result, telemetry }, durationMs, run.attempt, PARTIAL_FAILURE, true);
+  await report(result.failure);
   return Response.json(result.body, { status: 500 });
 }
 
@@ -184,23 +190,32 @@ async function runDeclaredCron<Body, Pre>(
   trigger: JobAttempt['trigger'] = 'primary',
 ): Promise<Response> {
   const started = Date.now();
-  const run = await trackJobRun(declaration.name, declaration.retry.laterToday, trigger);
+  const { name: job, retry: { laterToday } } = declaration;
+  const run = await trackJobRun(job, laterToday, trigger);
+  const report: ReportFailure = (failure, error) => reportJobFailure({
+    job, trigger, failure, error,
+    primary: laterToday.primary,
+    startedAt: new Date(started),
+    attempts: run.attempt?.attempt ?? null,
+  });
   let outcome: WorkResult<Body>;
   try {
     outcome = await runWork(declaration, requestBudget(declaration.retry));
   } catch (err) {
-    await run.settle(describeFailure(err));
+    const failure = describeFailure(err);
+    await run.settle(failure);
     await emitRun(
       declaration,
-      { outcome: 'failed', workDone: false },
+      { outcome: 'failed', workDone: false, telemetry: { reason: failure.reason } },
       Date.now() - started,
       run.attempt,
       capabilityResultForError(err),
       true,
     );
+    await report(failure, err);
     throw err;
   }
-  return answerRun(declaration, outcome, run, Date.now() - started);
+  return answerRun(declaration, outcome, run, Date.now() - started, report);
 }
 
 export function defineCronRoute<Body, Pre = void>(

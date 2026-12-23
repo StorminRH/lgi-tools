@@ -15,7 +15,8 @@ import { WH_STATICS_SNAPSHOT_RETENTION_DAYS } from '@/data/wh-statics/constants'
 import { pruneWhStaticsSnapshots } from '@/data/wh-statics/queries';
 import { db } from '@/db';
 import type { BatchedDeleteResult } from '@/lib/batched-delete';
-import { errorMessage } from '@/lib/failure';
+import { describeFailure } from '@/lib/failure-reason';
+import { reportFailure } from '@/lib/failure-report';
 import type { DeadlineBatchResult } from '@/lib/fan-out';
 import { pruneCorpAccessAudit } from '@/platform/auth/affiliation-store';
 import {
@@ -40,6 +41,7 @@ export interface HousekeepingDeleteResult {
   readonly task: string;
   readonly deleted: number;
   readonly finished: boolean;
+  /** A safe reason, never the error's own text. */
   readonly error: string | null;
 }
 
@@ -122,8 +124,8 @@ async function runDelete(
     const result = await task.run(now, deadline);
     return { task: task.task, deleted: result.deleted, finished: result.finished, error: null };
   } catch (error) {
-    console.error(`[housekeeping] ${task.task} failed`, error);
-    return { task: task.task, deleted: 0, finished: false, error: errorMessage(error) };
+    await reportFailure('cron:housekeeping', task.task, error);
+    return { task: task.task, deleted: 0, finished: false, error: describeFailure(error).reason };
   }
 }
 
@@ -135,8 +137,8 @@ async function runRetry(
     const { succeeded, failed, deferred } = await run();
     return { task, succeeded, failed, deferred, error: null };
   } catch (error) {
-    console.error(`[housekeeping] ${task} failed`, error);
-    return { task, succeeded: 0, failed: 0, deferred: 0, error: errorMessage(error) };
+    await reportFailure('cron:housekeeping', task, error);
+    return { task, succeeded: 0, failed: 0, deferred: 0, error: describeFailure(error).reason };
   }
 }
 

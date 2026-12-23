@@ -5,7 +5,7 @@ import { sdeLockHolder } from '@/db/sde-session';
 import type { AnyPgDb } from '@/lib/db-types';
 import { DAY_MS } from '@/lib/iso-date';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
-import { clockOn, isStillRunning, RECOVERY_SLOTS, startedWithin, utcMidnight } from '@/lib/recovery-schedule';
+import { clockOn, isStillRunning, RECOVERY_SLOTS, startedWithin, utcMidnight, type RecoveryState } from '@/lib/recovery-schedule';
 import {
   SDE_BLOCKED_FINGERPRINT, SDE_GENERATION, SDE_INSTALLED_RELEASE, SDE_INVALIDATED_GENERATION,
   SDE_META_KEY_LATEST_PUBLISHED, SDE_META_KEY_VERSION, SDE_PREVIOUS_RELEASE, SDE_PUBLISHED_RELEASE, SDE_STATUS,
@@ -52,7 +52,7 @@ export function saveSdeAttempt(database: AnyPgDb, attempt: SdeAttempt) {
 
 const PRIMARY = '11:30';
 
-function describeCheck(check: SdeAttempt['lastCheck'], hasRetry: boolean) {
+function describeCheck(check: SdeAttempt['lastCheck'], hasRetry: boolean): RecoveryState {
   if (check?.result === 'complete') return 'Complete';
   if (check?.result === 'blocked') return 'Needs attention';
   if (check?.result === 'running') return 'Interrupted';
@@ -90,7 +90,7 @@ export function recoveryPlan(attempt: SdeAttempt | null, now: number) {
   const check = startedWithin(checked, primary, now);
   const { due, next } = recoveryWindows(check, midnight, now);
 
-  const retryState = () => {
+  const retryState = (): RecoveryState => {
     if (isStillRunning(today, now)) return 'Running';
     if (early && !checked) return 'Scheduled';
     // From 11:30 an early check that finished is stale. One that died is not.

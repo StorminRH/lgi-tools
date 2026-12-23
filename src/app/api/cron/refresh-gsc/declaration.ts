@@ -37,6 +37,7 @@ export const refreshGscDeclaration: CronRouteDeclaration<CronRefreshGscResponse>
     return {
       outcome: summary.status,
       workDone: summary.status !== 'skipped',
+      failure: summary.failure,
       telemetry: {
         reason: summary.reason,
         searchRows: summary.searchRows,

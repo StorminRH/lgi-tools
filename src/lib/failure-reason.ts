@@ -1,5 +1,4 @@
-import { errorChainSome, isTimeoutError } from './error-chain';
-import { isNeonColdStartError } from './neon-cold-start-retry';
+import { errorChainSome, isNeonColdStartError, isTimeoutError } from './error-chain';
 
 /** What a failure is, in words safe to store and show. */
 export interface FailureReason {
@@ -8,8 +7,21 @@ export interface FailureReason {
   readonly retryable: boolean;
 }
 
+/** A failure's reason, with what the dashboard groups it by. */
+export interface FailureDetail extends FailureReason {
+  /** The outside service that failed: a host name, or the database, ESI, Google or Convex. Null when the error does not say. */
+  readonly service: string | null;
+  /** A database or system error code, or the error's name. */
+  readonly errorClass: string;
+}
+
 type Described = FailureReason | null;
-type ErrorNode = { readonly name?: unknown; readonly code?: unknown; readonly status?: unknown };
+type ErrorNode = {
+  readonly name?: unknown;
+  readonly code?: unknown;
+  readonly status?: unknown;
+  readonly service?: unknown;
+};
 
 // PostgreSQL serialization, deadlock, lock timeout, query cancellation,
 // capacity and shutdown errors, plus direct-client connection failures.
@@ -83,4 +95,63 @@ export function describeFailure(error: unknown): FailureReason {
     return { reason: 'A service could not be reached', retryable: true };
   }
   return unexpectedReason(error);
+}
+
+const ERROR_CODE = /^[A-Z0-9_]{2,40}$/;
+const MAX_CAUSE_DEPTH = 5;
+
+/**
+ * A short, message-free label for an unexpected error, so the admin dashboard
+ * can name a cause without storing text that may carry user data: the first
+ * error code in the cause chain (a Postgres SQLSTATE such as 23502, or a system
+ * code such as ECONNRESET), else the innermost inspected error's name.
+ */
+export function errorClassOf(error: unknown): string {
+  let current = error;
+  let name = error instanceof Error ? error.name : typeof error;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current instanceof Error; depth += 1) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === 'string' && ERROR_CODE.test(code)) return code;
+    name = current.name;
+    current = current.cause;
+  }
+  return name;
+}
+
+const SERVICES: readonly (readonly [RegExp, string])[] = [
+  [/^(?:PostgresError|NeonDbError)$/, 'database'],
+  [/^Esi/, 'ESI'],
+  [/^Gsc/, 'Google'],
+];
+
+function serviceNamedBy(node: unknown): string | null {
+  const { name, service } = asNode(node);
+  if (typeof service === 'string') return service;
+  if (typeof name !== 'string') return null;
+  return SERVICES.find(([pattern]) => pattern.test(name))?.[1] ?? null;
+}
+
+/** The service named by the first error in the chain that names one. */
+function serviceOf(error: unknown): string | null {
+  let service: string | null = null;
+  errorChainSome(error, (node) => {
+    service = serviceNamedBy(node);
+    return service !== null;
+  });
+  return service;
+}
+
+/** Notes on a failed request which host it was sent to, for `classifyFailure` to read. */
+export function nameService(error: unknown, service: string): void {
+  if (typeof error !== 'object' || error === null || !Object.isExtensible(error)) return;
+  Object.defineProperty(error, 'service', { value: service, configurable: true });
+}
+
+export function classifyFailure(error: unknown): FailureDetail {
+  return { ...describeFailure(error), service: serviceOf(error), errorClass: errorClassOf(error) };
+}
+
+/** The failure that decides what happens to a run with several: one a repeat can fix, or else the first. */
+export function leadFailure(failures: readonly FailureReason[]): FailureReason | undefined {
+  return failures.find((failure) => failure.retryable) ?? failures[0];
 }

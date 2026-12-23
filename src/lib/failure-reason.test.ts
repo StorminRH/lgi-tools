@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { describeFailure } from './failure-reason';
+import { ConvexDoorError } from './convex-http-door';
+import { classifyFailure, describeFailure, nameService } from './failure-reason';
 
 const named = (name: string, fields: object = {}, message = 'select "secret" from users') =>
   Object.assign(new Error(message), { name, ...fields });
@@ -24,4 +25,24 @@ it.each([
   ['a thrown string', 'secret', 'Unexpected Error', true],
 ])('describes %s without quoting it', (_label, error, reason, retryable) => {
   expect(describeFailure(error)).toEqual({ reason, retryable });
+});
+
+it.each([
+  ['the database', wrapped(named('PostgresError', { code: '42P01' })), 'database', '42P01'],
+  ['ESI', named('EsiServerError', { status: 503 }), 'ESI', 'EsiServerError'],
+  ['Google', named('GscRequestError', { status: 403 }), 'Google', 'GscRequestError'],
+  ['Convex', new ConvexDoorError('secret'), 'Convex', 'ConvexDoorError'],
+  ['nothing it can tell', new RangeError('secret'), null, 'RangeError'],
+])('names %s as the service that failed', (_label, error, service, errorClass) => {
+  expect(classifyFailure(error)).toMatchObject({ service, errorClass });
+});
+
+it('names the host a failed request was sent to, and leaves alone what cannot be marked', () => {
+  const timeout = new DOMException('x', 'TimeoutError');
+  nameService(timeout, 'anoik.is');
+  expect(classifyFailure(wrapped(timeout))).toMatchObject({ service: 'anoik.is', reason: 'A request timed out' });
+  for (const thrown of ['text', null, Object.freeze(new Error('frozen'))]) {
+    nameService(thrown, 'anoik.is');
+    expect(classifyFailure(thrown).service).toBeNull();
+  }
 });

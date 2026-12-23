@@ -14,6 +14,7 @@ export const refreshSdeDeclaration: CronRouteDeclaration<CronRefreshSdeResponse>
     },
     laterToday: {
       mode: 'self',
+      primary: '11:30',
       justification: 'claims its own attempt record under the ingest lock and stops only on a contract failure (sde-recovery.ts)',
     },
   },

@@ -6,10 +6,8 @@ import {
   ESI_AVAILABILITY_TARGET,
   fallbackRatePoints,
   loginFrequencyBuckets,
-  PRICES_HEALTHY_OUTCOMES,
+  JOB_OUTCOME_RULES,
   refreshVolumeSummary,
-  SDE_HEALTHY_OUTCOMES,
-  SDE_NEUTRAL_OUTCOMES,
   targetLevel,
 } from './health-metrics';
 import type { CronOutcomeCount } from './types';
@@ -57,11 +55,11 @@ test('loginFrequencyBuckets buckets by login count, with every bucket at zero fo
 test('deriveCronStatus reads a daily cron as never ran, healthy, failing, late, stale, neutral or recovered', () => {
   const daily = {
     outcomes: [] as CronOutcomeCount[],
-    healthy: PRICES_HEALTHY_OUTCOMES,
+    ...JOB_OUTCOME_RULES.cron_prices,
     expectedEveryHours: 24,
     now: NOW,
   };
-  const sde = { ...daily, healthy: SDE_HEALTHY_OUTCOMES, neutral: SDE_NEUTRAL_OUTCOMES };
+  const sde = { ...daily, ...JOB_OUTCOME_RULES.cron_sde };
 
   expect(deriveCronStatus({ ...daily, lastRun: null })).toEqual({ level: 'red', value: 'never ran' });
 

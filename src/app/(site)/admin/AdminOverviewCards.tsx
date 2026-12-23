@@ -16,7 +16,7 @@ import {
 export const STATUS_CARDS = [
   { id: 'app', title: 'App', href: adminHref('health'), linkLabel: 'Health', rows: 4 },
   { id: 'esi', title: 'ESI', href: adminHref('esi'), linkLabel: 'ESI', rows: 4 },
-  { id: 'jobs', title: 'Jobs', href: adminHref('health', { hash: SCHEDULED_TASKS_ANCHOR }), linkLabel: 'Jobs', rows: 5 },
+  { id: 'jobs', title: 'Jobs', href: adminHref('health', { hash: SCHEDULED_TASKS_ANCHOR }), linkLabel: 'Jobs', rows: 8 },
 ] as const satisfies readonly { id: StatusGroupId; title: string; href: string; linkLabel: string; rows: number }[];
 
 function AttentionRow({ item }: { item: AttentionItem }) {

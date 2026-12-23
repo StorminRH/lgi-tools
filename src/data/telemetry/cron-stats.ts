@@ -1,8 +1,9 @@
-import type { CronOutcomeCount, FallbackRateData, RefreshVolumePoint } from './types';
+import { DAILY_JOBS, type DailyJobEntry } from '@/config/daily-jobs';
+import type { CronOutcomeCount, FallbackRateData, RefreshVolumePoint, UsageAction } from './types';
 
 /** The scheduled jobs the admin pages track, each with its own usage action. */
-export const CRON_ACTIONS = ['cron_prices', 'cron_sde', 'cron_gsc', 'cron_housekeeping'] as const;
-export type CronAction = (typeof CRON_ACTIONS)[number];
+export type CronAction = DailyJobEntry['action'];
+export const CRON_ACTIONS: readonly (CronAction & UsageAction)[] = DAILY_JOBS.map((job) => job.action);
 
 export type CronOutcomes = Record<CronAction, CronOutcomeCount[]>;
 

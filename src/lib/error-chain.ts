@@ -22,3 +22,21 @@ export function isTimeoutError(err: unknown): boolean {
 export function isNoAnswerError(err: unknown): boolean {
   return err instanceof TypeError || isTimeoutError(err);
 }
+
+function isConnectionFailure(node: unknown): boolean {
+  if (!(node instanceof Error)) return false;
+  const code = (node as { code?: unknown }).code;
+  // postgres.js reconnects on the next query after a socket closes.
+  if (code === 'CONNECTION_CLOSED' || code === 'ECONNRESET' || code === 'EPIPE') return true;
+  if (node.name === 'PostgresError') return code === '57P01';
+  if (node.name !== 'NeonDbError') return false;
+  return (
+    node.message.startsWith('Error connecting to database') ||
+    /^Server error \(HTTP status 5\d\d\)/.test(node.message) ||
+    (typeof code === 'string' && (code.startsWith('08') || code === '57P03'))
+  );
+}
+
+export function isNeonColdStartError(err: unknown): boolean {
+  return !isTimeoutError(err) && errorChainSome(err, isConnectionFailure);
+}
