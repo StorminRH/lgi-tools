@@ -275,26 +275,35 @@ async function runBatchStep(job: CronJob, results: CronBatchResponse['steps']): 
   return 'skipped';
 }
 
-export function batchResponse(steps: CronBatchResponse['steps']): Response {
-  const failed = steps.some((step) => step.status === 'failed');
-  const body: CronBatchResponse = { steps };
-  return Response.json(body, { status: failed ? 500 : 200 });
+/**
+ * A route that runs several jobs in one invocation. `runJobs` starts once the
+ * cron secret checks out. The answer lists each job's step and is 500 when
+ * any failed. Body names the route's contract type, as it does for
+ * defineCronRoute.
+ */
+export function defineCronStepsRoute<Body extends CronBatchResponse>(
+  runJobs: () => Promise<CronBatchResponse['steps']>,
+): (req: Request) => Promise<Response & { json(): Promise<Body> }> {
+  return async (req) => {
+    const denied = await requireCronAuth(req);
+    if (denied) return denied;
+    const steps = await runJobs();
+    const failed = steps.some((step) => step.status === 'failed');
+    return Response.json({ steps }, { status: failed ? 500 : 200 });
+  };
 }
 
 /**
  * Runs declared jobs one after another in a single invocation, so their
  * order holds however late the platform fires the schedule. Each job records
- * its own telemetry, and a failed job stops only the jobs that require it. Body
- * names the route's contract type, as it does for defineCronRoute.
+ * its own telemetry, and a failed job stops only the jobs that require it.
  */
 export function defineCronBatchRoute<Body extends CronBatchResponse>(
   jobs: readonly CronJob[],
 ): (req: Request) => Promise<Response & { json(): Promise<Body> }> {
-  return async (req) => {
-    const denied = await requireCronAuth(req);
-    if (denied) return denied;
+  return defineCronStepsRoute(async () => {
     const results: CronBatchResponse['steps'] = [];
     for (const job of jobs) results.push({ name: job.name, status: await runBatchStep(job, results) });
-    return batchResponse(results);
-  };
+    return results;
+  });
 }
