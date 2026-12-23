@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, test, vi } from 'vitest';
 
 const afterMock = vi.hoisted(() => vi.fn());
@@ -52,4 +53,9 @@ test('register installs the store for job failures', async () => {
     }),
   });
   expect(JSON.stringify(logUsageEvent.mock.calls)).not.toContain('secret');
+});
+
+test('register spells out the runtime check, which a deployed server cannot look up', () => {
+  const source = readFileSync(new URL('./instrumentation.ts', import.meta.url), 'utf8');
+  expect(source).toContain("if (process.env.NEXT_RUNTIME === 'nodejs') {");
 });
