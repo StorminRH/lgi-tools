@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   outcomeStats: vi.fn(),
   latency: vi.fn(),
   jobRuns: vi.fn(),
+  convexRuns: vi.fn(),
   sde: vi.fn(),
 }));
 
@@ -20,6 +21,7 @@ vi.mock('./shared-reads', () => ({
   getCapabilityOutcomeStatsShared: m.outcomeStats,
   getCapabilityLatencyShared: m.latency,
   readJobRunsShared: m.jobRuns,
+  readConvexJobRunsShared: m.convexRuns,
   getSdeOperationsShared: m.sde,
 }));
 
@@ -34,6 +36,7 @@ afterEach(() => {
 
 beforeEach(() => {
   m.jobRuns.mockResolvedValue(new Map());
+  m.convexRuns.mockResolvedValue([]);
   m.sde.mockResolvedValue({ startedAt: null });
 });
 

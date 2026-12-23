@@ -282,7 +282,7 @@ export const purgeExpiredSignatureTombstones = internalMutation({
   handler: async (ctx) => {
     const result = await purgeExpiredSignatures(ctx, Date.now());
     if (result.hasMore) {
-      await ctx.scheduler.runAfter(0, internal.mapScan.purgeExpiredSignatureTombstones, {});
+      await ctx.scheduler.runAfter(0, internal.cronRuns.run, { job: 'convex:map-signature-purge' });
     }
     return result;
   },

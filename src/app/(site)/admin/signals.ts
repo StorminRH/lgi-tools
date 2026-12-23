@@ -15,7 +15,10 @@ import {
   type SubsystemStatus,
   targetLevel,
 } from '@/data/telemetry/health-metrics';
+import { CONVEX_JOBS, type ConvexJobEntry } from '@/data/job-runs/convex-jobs';
 import { DAILY_JOBS, type DailyJobEntry, type DailyJobName } from '@/config/daily-jobs';
+import type { ConvexJobRun } from '@/data/job-runs/convex-doors';
+import { describeConvexRun } from '@/data/job-runs/convex-runs';
 import type { JobRecord } from '@/data/job-runs/records';
 import type { CronOutcomes } from '@/data/telemetry/cron-stats';
 import type { CronLastRun, FallbackRateData } from '@/data/telemetry/types';
@@ -70,6 +73,7 @@ export function deriveSliSignals({ outcomes, latency }: SliReads): SliSignals {
 export interface AdminSignals {
   now: Date;
   crons: Loaded<CronSignals>;
+  convexJobs: Loaded<ConvexJobRun[]>;
   budget: Loaded<EsiBudgetSnapshot | null>;
   fallback: Loaded<FallbackRateData>;
   budgetExhaustions: Loaded<number>;
@@ -90,6 +94,7 @@ const PAGE_ACTIONS = {
 // Where an operator goes to see a source directly when the overview could not read it.
 const SOURCES: Record<Exclude<keyof AdminSignals, 'now'>, { label: string; page: AttentionItem['action'] }> = {
   crons: { label: 'scheduled jobs', page: PAGE_ACTIONS.jobs },
+  convexJobs: { label: 'Convex jobs', page: PAGE_ACTIONS.jobs },
   budget: { label: 'ESI error budget', page: PAGE_ACTIONS.esi },
   fallback: { label: 'price source', page: PAGE_ACTIONS.esi },
   budgetExhaustions: { label: 'price source', page: PAGE_ACTIONS.esi },
@@ -140,6 +145,21 @@ export function deriveJobStatus(crons: CronSignals, job: DailyJobEntry, now: Dat
     ...history,
     ...JOB_OUTCOME_RULES[job.action],
     expectedEveryHours: expectedEveryHours(job),
+  });
+  return withJobRecord(status, record, now);
+}
+
+/** A Convex job's status. Convex keeps only the latest run, so there is no history to read. */
+export function deriveConvexJobStatus(runs: readonly ConvexJobRun[], job: ConvexJobEntry, now: Date): SubsystemStatus {
+  const run = runs.find((latest) => latest.job === job.name);
+  if (!run) return { level: 'neutral', value: 'no runs yet' };
+  const record = describeConvexRun(run, job);
+  const status = deriveCronStatus({
+    healthy: ['ran'],
+    lastRun: { timestamp: record.startedAt, outcome: 'ran' },
+    outcomes: [],
+    expectedEveryHours: job.everyHours,
+    now,
   });
   return withJobRecord(status, record, now);
 }
@@ -251,12 +271,18 @@ function budgetLine(budget: Loaded<EsiBudgetSnapshot | null>): StatusLine {
   return { id: 'budget', label: 'Error budget', ...deriveBudgetStatus(budget) };
 }
 
-function cronLines({ crons, now }: AdminSignals): StatusLine[] {
-  return DAILY_JOBS.map((job) => {
+function cronLines({ crons, convexJobs, now }: AdminSignals): StatusLine[] {
+  const daily = DAILY_JOBS.map((job) => {
     const id = job.name.replace(':', '-');
     if (crons === SECTION_LOAD_FAILED) return unavailableLine(id, job.label);
     return { id, label: job.label, ...deriveJobStatus(crons, job, now) };
   });
+  const convex = CONVEX_JOBS.map((job) => {
+    const id = job.name.replace(':', '-');
+    if (convexJobs === SECTION_LOAD_FAILED) return unavailableLine(id, job.label);
+    return { id, label: job.label, ...deriveConvexJobStatus(convexJobs, job, now) };
+  });
+  return [...daily, ...convex];
 }
 
 const STATUS_GROUP_LINES: Record<StatusGroupId, (signals: AdminSignals) => StatusLine[]> = {

@@ -68,7 +68,7 @@ test('a stopped job alert says why, and whether it ran out of retries or needs s
   await alertJobStopped({ job: 'Price cron', reason: 'A request timed out', attempts: 5, retryable: true });
   expect(postedEmbeds()).toEqual([{
     title: 'Price cron failed and is out of retries', description: 'A request timed out',
-    fields: [{ name: 'Attempts today', value: '5', inline: true }], ...STAMP,
+    fields: [{ name: 'Attempts', value: '5', inline: true }], ...STAMP,
   }]);
 
   webhook(WEBHOOK);

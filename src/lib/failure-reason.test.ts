@@ -10,6 +10,7 @@ it.each([
   ['a timeout', new DOMException('https://secret', 'TimeoutError'), 'A request timed out', true],
   ['a wrapped timeout', wrapped(new DOMException('x', 'TimeoutError')), 'A request timed out', true],
   ['an ESI refusal', named('EsiBudgetExhaustedError'), 'ESI calls are paused or over their limit', true],
+  ['a refusal from Convex', Object.assign(new Error('secret'), { data: { code: 'MAP_TOO_LARGE' } }), 'Refused with MAP_TOO_LARGE', true],
   ['a changed answer', named('EsiContractError'), 'A service answered in an unexpected format', true],
   ['a server error', named('EsiServerError', { status: 503 }), 'A service answered HTTP 503', true],
   ['refused access', named('GscRequestError', { status: 403 }), 'Access refused (HTTP 403)', false],

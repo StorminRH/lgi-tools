@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { DistributionBars } from '@/components/ui/distribution-bars';
 import { EmptyState } from '@/components/ui/empty-state';
 import type { ShareSegment } from '@/components/ui/stacked-share-bar';
+import { CONVEX_JOBS, type ConvexJobEntry } from '@/data/job-runs/convex-jobs';
 import { DAILY_JOBS, type DailyJobEntry } from '@/config/daily-jobs';
 import { refreshVolume as refreshVolumeOf } from '@/data/telemetry/cron-stats';
 import type { StoredJobFailure } from '@/data/telemetry/job-failures';
@@ -11,13 +12,14 @@ import { AdminTrendChart } from '../charts';
 import { trendSeries } from '../period';
 import { loadSection, SECTION_LOAD_FAILED } from '../load-section';
 import { loadCronSignals } from '../load-signals';
-import { getJobFailuresShared, getPriceRefreshDaysShared } from '../shared-reads';
-import { deriveJobStatus, mapLoaded, type Loaded } from '../signals';
+import { getJobFailuresShared, getPriceRefreshDaysShared, readConvexJobRunsShared } from '../shared-reads';
+import { deriveConvexJobStatus, deriveJobStatus, mapLoaded, type Loaded } from '../signals';
 import { TitledBlock } from '../TitledBlock';
 import { formatDurationMs, toneOutcomes, type TonedOutcome } from './cron-outcomes';
 import { DetailBody, DetailCaption } from './DetailBlocks';
 import { FailureRows } from './FailureRows';
 import { StatusRow } from './StatusRow';
+import { formatCount } from '@/lib/format/number';
 import { formatUtcMinute } from '@/lib/format/time';
 
 function OutcomeBars({ outcomes, ariaLabel }: { outcomes: TonedOutcome[]; ariaLabel: string }) {
@@ -103,6 +105,12 @@ interface JobTask {
   failures: Loaded<StoredJobFailure[]>;
 }
 
+interface ConvexTask {
+  job: ConvexJobEntry;
+  status: SubsystemStatus;
+  failures: Loaded<StoredJobFailure[]>;
+}
+
 export type ScheduledTasks = Awaited<ReturnType<typeof loadScheduledTasks>>;
 
 /** What a job shows above its runs, for the jobs that have more to show. */
@@ -114,17 +122,26 @@ function jobExtra(job: DailyJobEntry, tasks: ScheduledTasks): ReactNode {
 
 /** Every scheduled job's status, runs and failures, as of the range end. */
 export async function loadScheduledTasks(range: DateRange) {
-  const [crons, refreshDays, failures] = await Promise.all([
+  const [crons, refreshDays, failures, convexRuns] = await Promise.all([
     loadCronSignals(range),
     getPriceRefreshDaysShared(range),
     loadSection('job-failures', () => getJobFailuresShared(range)),
+    loadSection('convex-jobs', readConvexJobRunsShared),
   ]);
+  const failuresOf = (name: string) => mapLoaded(failures, (all) => all.filter((failure) => failure.scope === name));
   return {
     jobs: DAILY_JOBS.map((job): JobTask => ({
       job,
       status: deriveJobStatus(crons, job, range.to),
       outcomes: toneOutcomes(crons.outcomes[job.action], JOB_OUTCOME_RULES[job.action]),
-      failures: mapLoaded(failures, (all) => all.filter((failure) => failure.scope === job.name)),
+      failures: failuresOf(job.name),
+    })),
+    convexJobs: CONVEX_JOBS.map((job): ConvexTask => ({
+      job,
+      status: convexRuns === SECTION_LOAD_FAILED
+        ? { level: 'neutral', value: 'unavailable' }
+        : deriveConvexJobStatus(convexRuns, job, range.to),
+      failures: failuresOf(job.name),
     })),
     refreshVolume: refreshVolumeOf(refreshDays),
     gscConfigured: crons.gscConfigured,
@@ -140,6 +157,14 @@ export function ScheduledTaskRows({ tasks }: { tasks: ScheduledTasks }) {
           <DetailBody>
             {jobExtra(job, tasks)}
             <RunOutcomes job={job} outcomes={outcomes} />
+            <JobFailures failures={failures} />
+          </DetailBody>
+        </StatusRow>
+      ))}
+      {tasks.convexJobs.map(({ job, status, failures }) => (
+        <StatusRow key={job.name} label={job.label} status={status}>
+          <DetailBody>
+            <DetailCaption>Runs in Convex every {formatCount(job.everyHours, 'hour')}.</DetailCaption>
             <JobFailures failures={failures} />
           </DetailBody>
         </StatusRow>
