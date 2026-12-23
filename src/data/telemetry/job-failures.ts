@@ -14,28 +14,30 @@ const REPEAT_WINDOW_MS = 60_000;
 
 /**
  * Stores each reported failure as a usage event, after the response when
- * there is one. Repeats inside the window become one row of their own, dated
- * at the last of them, when the same failure is next stored. A failed write is
+ * there is one. Repeats inside the window become one row of their own, with
+ * the time and details of the last of them, when the same failure is next stored. A failed write is
  * only logged: reporting it would write again.
  */
 export function createFailureSink(): FailureSink {
-  const recent = new Map<string, { until: number; repeats: number; last: Date }>();
+  const recent = new Map<string, { until: number; repeats: number; last: { report: FailureReport; at: Date } }>();
   return async (report: FailureReport) => {
     const key = [report.scope, report.step, report.service, report.errorClass, report.reason].join('|');
     const now = new Date();
     const previous = recent.get(key);
     if (previous && now.getTime() < previous.until) {
       previous.repeats += 1;
-      previous.last = now;
+      previous.last = { report, at: now };
       return;
     }
-    recent.set(key, { until: now.getTime() + REPEAT_WINDOW_MS, repeats: 0, last: now });
-    const store = (count: number, timestamp: Date) =>
-      logUsageEvent({ action: 'job_failure', metadata: { ...report, count, appVersion: APP_VERSION }, timestamp });
-    await deferWork(() => bestEffort('failure-report', 'write', null, async () => {
-      if (previous?.repeats) await store(previous.repeats, previous.last);
-      await store(1, now);
-    }));
+    recent.set(key, { until: now.getTime() + REPEAT_WINDOW_MS, repeats: 0, last: { report, at: now } });
+    const write = (count: number, failed: FailureReport, timestamp: Date) =>
+      bestEffort('failure-report', 'write', null, () =>
+        logUsageEvent({ action: 'job_failure', metadata: { ...failed, count, appVersion: APP_VERSION }, timestamp }));
+    // Each write fails alone, so a lost count of old repeats does not lose the new failure.
+    await deferWork(async () => {
+      if (previous?.repeats) await write(previous.repeats, previous.last.report, previous.last.at);
+      await write(1, report, now);
+    });
   };
 }
 

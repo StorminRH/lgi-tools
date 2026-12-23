@@ -168,6 +168,11 @@ interface JobAnswer {
   readonly step: JobStep;
 }
 
+/** The answer of a run that found another going, in the shape the route declares for it. */
+function busyAnswer<Body, Pre>({ lock }: CronRouteDeclaration<Body, Pre>, durationMs: number): JobAnswer {
+  return { response: Response.json('mode' in lock ? { status: 'busy' } : lock.busyBody(durationMs)), step: 'skipped' };
+}
+
 async function answerRun<Body, Pre>(
   declaration: CronRouteDeclaration<Body, Pre>,
   outcome: WorkResult<Body>,
@@ -176,11 +181,10 @@ async function answerRun<Body, Pre>(
   report: ReportFailure,
 ): Promise<JobAnswer> {
   if (outcome.busy) {
-    if ('mode' in declaration.lock) throw new Error('A job without a lock cannot be busy');
     await run.settle(LOCK_HELD);
     await emitRun(declaration, { outcome: 'busy', workDone: false }, durationMs, run.attempt);
     await report(LOCK_HELD);
-    return { response: Response.json(declaration.lock.busyBody(durationMs)), step: 'skipped' };
+    return busyAnswer(declaration, durationMs);
   }
   const { result } = outcome;
   await run.settle(result.failure ?? null);
@@ -204,7 +208,7 @@ async function runDeclaredCron<Body, Pre>(
   const run = await trackJobRun(job, laterToday, claim);
   if (!run) {
     console.log(JSON.stringify({ scope: job, outcome: 'busy', trigger: claim.trigger }));
-    return { response: Response.json({ status: 'busy' }), step: 'skipped' };
+    return busyAnswer(declaration, Date.now() - started);
   }
   const report: ReportFailure = (failure, detail) => reportJobFailure({
     job, trigger: claim.trigger, failure, ...detail,

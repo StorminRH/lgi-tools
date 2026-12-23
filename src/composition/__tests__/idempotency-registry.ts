@@ -55,7 +55,7 @@ const CRON_ENTRIES: readonly IdempotencyEntry[] = [
     redeliverySource: DAILY_BATCH_ONLY_REDELIVERY,
     verdict: 'inherently-idempotent',
     evidence:
-      "Declares lock mode none: each account's day is one upsert keyed by (user_id, day) from the holdings and prices already in Neon, so a repeat or overlapping run rewrites the same row with the same inputs.",
+      "Declares lock mode none: each account's day is one upsert keyed by (user_id, day) from the holdings and prices already in Neon, so a repeat or overlapping run rewrites the same row with the same inputs. A run leaves out the accounts already done since the day's price sweep.",
   },
   {
     id: 'cron/housekeeping',

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import {
-  finishJobRun, readJobRuns, recordJobNotRun, startJobRun, type JobRun, type JobStart, type RunClaim,
+  finishJobRun, readJobRuns, recordJobGivenUp, recordJobNotRun, startJobRun, type JobRun, type JobStart, type RunClaim,
 } from './queries';
 import { jobRuns } from './schema';
 
@@ -82,6 +82,23 @@ describe.skipIf(!harness.reachable)('job run records (real Postgres)', () => {
       result: 'retryable', reason: 'Waiting for cron:prices', attempts: 0, finishedAt: null,
     });
     expect(await recover('2026-12-23T13:15:00Z')).toBe(1);
+  });
+
+  it('lets one of two deliveries that read the same record give up on a job', async () => {
+    const giveUp = (planned: JobRun | null, clock = '15:15:00') =>
+      recordJobGivenUp(start(`2026-12-23T${clock}Z`, 'recovery'), 'Not run', planned);
+    // Nothing was recorded yet, and both arrive in the same millisecond.
+    expect((await Promise.all([giveUp(null), giveUp(null)])).toSorted()).toEqual([false, true]);
+
+    await harness.db.delete(jobRuns);
+    await recordJobNotRun(start('2026-12-23T12:28:00Z'), 'Waiting for cron:prices');
+    const planned = (await stored())!;
+    expect((await Promise.all([giveUp(planned), giveUp(planned)])).toSorted()).toEqual([false, true]);
+    // A stale read cannot take the record back, nor replace a run that has started since.
+    expect(await giveUp(planned, '15:16:00')).toBe(false);
+    await claim('2026-12-23T15:17:00Z');
+    expect(await giveUp(planned, '15:18:00')).toBe(false);
+    expect(await stored()).toMatchObject({ result: 'running' });
   });
 
   it('never puts that note over a run that is going or has settled the day', async () => {

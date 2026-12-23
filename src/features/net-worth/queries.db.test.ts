@@ -4,16 +4,17 @@ import { createDbTestHarness, seedEveAccount, seedUser } from '@/db/__tests__/su
 import { user } from '@/db/auth-schema';
 import { DAY_MS, isoDay, isoDayStartMs } from '@/lib/iso-date';
 import { NET_WORTH_HISTORY_DAYS } from './constants';
-import { getNetWorthHistory, readLastRecordedTimes, upsertNetWorthDay } from './queries';
+import { getNetWorthHistory, markRevalued, readRevaluedTimes, upsertNetWorthDay } from './queries';
 import type { NetWorthDay } from './types';
 import { netWorthDays } from './schema';
 import { netWorthPurgeContributor } from './purge';
 
 const harness = await createDbTestHarness({
   schema: 'test_net_worth_days',
-  tables: ['user', 'account', 'net_worth_days'],
+  tables: ['user', 'account', 'net_worth_days', 'net_worth_revalues'],
   foreignKeys: [
     { table: 'net_worth_days', column: 'user_id', refTable: 'user', refColumn: 'id', onDelete: 'cascade' },
+    { table: 'net_worth_revalues', column: 'user_id', refTable: 'user', refColumn: 'id', onDelete: 'cascade' },
   ],
   steerDbProxy: true,
   resetBetweenTests: 'truncate',
@@ -104,12 +105,17 @@ describe.skipIf(!harness.reachable)('net_worth_days queries execute against Post
     expect(rows.at(-1)).toMatchObject({ day: today, netWorth: 5 });
   });
 
-  it("reads each account's latest recording across its days", async () => {
+  it('keeps when each account was last revalued, and drops it with the account', async () => {
     const later = new Date(RECORDED.getTime() + DAY_MS);
-    expect(await readLastRecordedTimes()).toEqual(new Map());
-    await upsertNetWorthDay(USER, snapshot('2026-09-27', 5), RECORDED);
-    await upsertNetWorthDay(USER, snapshot('2026-09-28', 5), later);
-    expect(await readLastRecordedTimes()).toEqual(new Map([[USER, later]]));
+    expect(await readRevaluedTimes()).toEqual(new Map());
+    await markRevalued(USER, RECORDED);
+    await markRevalued(USER, later);
+    await markRevalued(OTHER, RECORDED);
+    await markRevalued('deleted-meanwhile', RECORDED);
+    expect(await readRevaluedTimes()).toEqual(new Map([[USER, later], [OTHER, RECORDED]]));
+    await netWorthPurgeContributor.purgeUser!({ kind: 'user', userId: USER });
+    await harness.db.delete(user).where(eq(user.id, OTHER));
+    expect(await readRevaluedTimes()).toEqual(new Map());
   });
 
   it('reads history oldest first with gaps preserved', async () => {

@@ -40,10 +40,13 @@ describe.skipIf(!harness.reachable)('stored job failures (real Postgres)', () =>
 
     // The next one is a day later. The repeats still belong to the day they happened.
     vi.setSystemTime(NOW.getTime() + 24 * 3_600_000);
-    await sink(REPORT);
+    await sink({ ...REPORT, attempts: 1 });
     const rows = await harness.db.select().from(usageLogs).orderBy(usageLogs.timestamp);
-    expect(rows.map(({ timestamp, metadata }) => [timestamp?.getTime(), (metadata as { count: number }).count])).toEqual([
-      [NOW.getTime(), 1], [NOW.getTime() + 30_000, 2], [NOW.getTime() + 24 * 3_600_000, 1],
+    const appVersion = expect.any(String);
+    expect(rows.map(({ timestamp, metadata }) => [timestamp?.getTime(), metadata])).toEqual([
+      [NOW.getTime(), { ...REPORT, count: 1, appVersion }],
+      [NOW.getTime() + 30_000, { ...REPORT, attempts: 3, count: 2, appVersion }],
+      [NOW.getTime() + 24 * 3_600_000, { ...REPORT, attempts: 1, count: 1, appVersion }],
     ]);
   });
 

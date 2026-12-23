@@ -69,6 +69,18 @@ it('gives up on a silent Google within its own time, well short of the invocatio
   expect(summary.errors.at(-1)).toMatch(/^Time ran out with \d+ URLs left to inspect$/);
 });
 
+it.each([200, 503])('gives up on an HTTP %i whose body never arrives, and says it failed', async (status) => {
+  // As fetch does, the signal ends the body as well as the wait for the headers.
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => new Response(new ReadableStream({
+    start: (controller) => init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason), { once: true }),
+  }), { status })));
+  const { summary, took } = await sync();
+  expect(took).toBeGreaterThan(REQUEST_LIMIT_MS);
+  expect(took).toBeLessThanOrEqual(GSC_SYNC_LIMIT_MS + 2 * REQUEST_LIMIT_MS);
+  expect(summary).toMatchObject({ status: 'failed', failure: { retryable: true } });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it('starts no sitemap or inspection request once the search results have used up its time', async () => {
   const google = stubGoogle((url) => {
     if (url.includes('searchAnalytics')) vi.setSystemTime(Date.now() + GSC_SYNC_LIMIT_MS);

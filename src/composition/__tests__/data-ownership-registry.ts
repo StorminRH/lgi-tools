@@ -790,6 +790,17 @@ export const DATA_OWNERSHIP = [
     dataClass: 'personal',
   },
   {
+    table: schema.netWorthRevalues,
+    owner: 'features/net-worth',
+    reads: [],
+    invariants: ['fk(user_id→user.id)', 'pk(user_id)'],
+    boundary: {
+      kind: 'single-statement',
+      note: "One upsert per account, after the nightly revalue has written the account's day. A run that dies between the two values the account again.",
+    },
+    dataClass: 'personal',
+  },
+  {
     table: schema.characterIndustryJobs,
     owner: 'features/industry-jobs',
     reads: [],

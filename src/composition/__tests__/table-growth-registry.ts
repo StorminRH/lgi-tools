@@ -130,6 +130,11 @@ export const TABLE_GROWTH_STORIES = [
   },
   {
     kind: 'bounded',
+    table: schema.netWorthRevalues,
+    reason: 'one row per account with a linked pilot, overwritten by each nightly revalue and removed with the account',
+  },
+  {
+    kind: 'bounded',
     table: schema.jobRuns,
     reason: 'one row per declared daily job, overwritten by each run',
   },

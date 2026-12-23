@@ -60,18 +60,26 @@ export function isPassingGscFailure(error: unknown): boolean {
   return isNoAnswerError(error) || (error instanceof GscRequestError && error.status >= 500);
 }
 
-async function authedFetch(url: string, init?: RequestInit): Promise<Response> {
+/** One request and its answer. The time limit covers the body too, which Google can stall after the headers. */
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const { token } = await getJwt().getAccessToken();
   if (!token) throw new Error('Failed to obtain a Google access token');
-  const res = await fetchWithTimeout(url, {
-    ...init,
-    headers: { ...init?.headers, Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new GscRequestError(res.status, `GSC ${res.status} ${res.statusText} for ${url}: ${body.slice(0, 300)}`);
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(new DOMException('signal timed out', 'TimeoutError')), OUTBOUND_FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetchWithTimeout(url, {
+      ...init,
+      headers: { ...init?.headers, Authorization: `Bearer ${token}` },
+      signal: limit.signal,
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new GscRequestError(res.status, `GSC ${res.status} ${res.statusText} for ${url}: ${body.slice(0, 300)}`);
+    }
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
   }
-  return res;
 }
 
 function searchAnalyticsUrl(): string {
@@ -99,7 +107,7 @@ export async function querySearchAnalytics(
   let startRow = 0;
   for (;;) {
     const page = await withinLimits(limits, async () => {
-      const res = await authedFetch(searchAnalyticsUrl(), {
+      const body = await requestJson<{ rows?: SearchAnalyticsApiRow[] }>(searchAnalyticsUrl(), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -112,7 +120,6 @@ export async function querySearchAnalytics(
           startRow,
         }),
       });
-      const body = (await res.json()) as { rows?: SearchAnalyticsApiRow[] };
       return body.rows ?? [];
     });
     rows.push(...page);
@@ -124,19 +131,15 @@ export async function querySearchAnalytics(
 
 export async function listSitemaps(): Promise<SitemapApiEntry[]> {
   const url = `${WEBMASTERS_V3_BASE}/sites/${encodeURIComponent(siteUrl())}/sitemaps`;
-  const res = await authedFetch(url);
-  const body = (await res.json()) as { sitemap?: SitemapApiEntry[] };
+  const body = await requestJson<{ sitemap?: SitemapApiEntry[] }>(url);
   return body.sitemap ?? [];
 }
 
 export async function inspectUrl(url: string): Promise<IndexStatusApiResult | null> {
-  const res = await authedFetch(URL_INSPECTION_ENDPOINT, {
+  const body = await requestJson<{ inspectionResult?: { indexStatusResult?: IndexStatusApiResult } }>(URL_INSPECTION_ENDPOINT, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ inspectionUrl: url, siteUrl: siteUrl() }),
   });
-  const body = (await res.json()) as {
-    inspectionResult?: { indexStatusResult?: IndexStatusApiResult };
-  };
   return body.inspectionResult?.indexStatusResult ?? null;
 }

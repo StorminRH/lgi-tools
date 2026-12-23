@@ -88,7 +88,8 @@ async function attemptCheck(
     await drainSdeInvalidation(db);
     return await checkRelease(db, attempt, plannerDeadline);
   } catch (error) {
-    await reportFailure('cron:sde', attempt.stage, error, { attempts: attempt.attempts });
+    // An admin's own retry is counted apart from the scheduled check.
+    await reportFailure(attempt.trigger === 'retry' ? 'sde' : 'cron:sde', attempt.stage, error, { attempts: attempt.attempts });
     const { reason, retryable } = classifySdeFailure(error);
     attempt.result = retryable ? 'retryable' : 'blocked';
     attempt.reason = reason;

@@ -1,7 +1,7 @@
 import type { CronBatchResponse, CronBatchStepStatus } from './api-contract';
-import { readJobRuns, recordJobNotRun, type JobRun } from '@/data/job-runs/queries';
+import { readJobRuns, recordJobGivenUp, type JobRun } from '@/data/job-runs/queries';
 import { bestEffort } from '@/lib/best-effort';
-import { completedToday, planJobRecovery, RUN_LIMIT_MS, startedWithin, utcMidnight } from '@/lib/recovery-schedule';
+import { completedToday, isStillRunning, planJobRecovery, RUN_LIMIT_MS, startedWithin, utcMidnight } from '@/lib/recovery-schedule';
 import { defineCronStepsRoute, runCronJob, type CronJob } from './cron-gate';
 import { reportJobFailure, willRetryToday, type JobFailure } from './job-tracking';
 
@@ -16,11 +16,15 @@ interface Held {
   readonly owed?: string;
 }
 
-/** A job still waits while the one it needs has not succeeded today. */
-function isWaiting(job: CronJob, jobs: readonly CronJob[], runs: Runs, now: number): boolean {
+/** Why a job cannot run yet, when the one it needs has not succeeded today. */
+function waitingOn(job: CronJob, jobs: readonly CronJob[], runs: Runs, now: number): Held | null {
   const required = jobs.find((other) => other.name === job.requires);
-  if (required?.laterToday.mode !== 'recover') return false;
-  return !completedToday(runs.get(required.name) ?? null, required.laterToday.primary, now);
+  if (required?.laterToday.mode !== 'recover') return null;
+  const run = runs.get(required.name) ?? null;
+  if (completedToday(run, required.laterToday.primary, now)) return null;
+  // The delivery that is running it also runs, or gives up on, the jobs that wait for it.
+  if (isStillRunning(run, now)) return { status: 'skipped' };
+  return { status: 'skipped', owed: `Not run: it needs ${job.requires}, which has not succeeded today` };
 }
 
 /** What stops this job from running now, or null when it should run. */
@@ -31,9 +35,8 @@ function holdBack(job: CronJob, jobs: readonly CronJob[], runs: Runs, deadline: 
   const now = Date.now();
   const run = runs.get(job.name) ?? null;
   if (!job.due(new Date(now)) || !planJobRecovery(run, policy.primary, now).due) return { status: 'skipped' };
-  if (isWaiting(job, jobs, runs, now)) {
-    return { status: 'skipped', owed: `Not run: it needs ${job.requires}, which has not succeeded today` };
-  }
+  const waiting = waitingOn(job, jobs, runs, now);
+  if (waiting) return waiting;
   if (now + policy.needsSeconds * 1000 <= deadline) return null;
   // A run with no end never started, so its reason is not a failure.
   const failed = startedWithin(run, utcMidnight(now), now);
@@ -48,7 +51,8 @@ function holdBack(job: CronJob, jobs: readonly CronJob[], runs: Runs, deadline: 
 /**
  * Reports a job this delivery owed and did not run. One that only waits for
  * another is reported once nothing will try it again today. That last word is
- * also recorded, so a repeated delivery does not send it twice.
+ * recorded first, and only the delivery whose record is kept reports it. When
+ * it cannot be recorded at all, it is still reported.
  */
 async function reportHeld(job: CronJob, run: JobRun | undefined, { status, owed: reason }: Held): Promise<void> {
   if (reason === undefined) return;
@@ -64,11 +68,13 @@ async function reportHeld(job: CronJob, run: JobRun | undefined, { status, owed:
   };
   const retried = willRetryToday(failure);
   if (retried && status === 'skipped') return;
+  let mine = true;
   if (!retried) {
-    await bestEffort(job.name, 'job not-run record', null, () =>
-      recordJobNotRun({ job: job.name, trigger: 'recovery', startedAt }, reason));
+    await bestEffort(job.name, 'job not-run record', null, async () => {
+      mine = await recordJobGivenUp({ job: job.name, trigger: 'recovery', startedAt }, reason, run ?? null);
+    });
   }
-  await reportJobFailure(failure);
+  if (mine) await reportJobFailure(failure);
 }
 
 /**

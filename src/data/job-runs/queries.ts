@@ -43,15 +43,18 @@ function diedBefore(now: Date): SQL | undefined {
   return and(eq(jobRuns.result, 'running'), lte(jobRuns.startedAt, new Date(now.getTime() - RUN_LIMIT_MS)));
 }
 
+/** The stored run is still the one read earlier. A row that has changed since belongs to another run. */
+function unchangedSince(planned: JobRun | null): SQL | undefined {
+  if (planned === null) return sql`false`;
+  return and(eq(jobRuns.startedAt, planned.startedAt), eq(jobRuns.result, planned.result));
+}
+
 /** The rows a new start may take over. */
 function claimable(startedAt: Date, claim: RunClaim): SQL | undefined {
   // The same start written twice, after a cold-start retry.
   const repeated = and(eq(jobRuns.startedAt, startedAt), eq(jobRuns.trigger, claim.trigger));
   if (claim.trigger === 'primary') return or(ne(jobRuns.result, 'running'), diedBefore(startedAt), repeated);
-  // Recovery planned from an earlier read. A row that has changed since belongs to another run.
-  const planned = claim.replaces;
-  if (planned === null) return repeated;
-  return or(and(eq(jobRuns.startedAt, planned.startedAt), eq(jobRuns.result, planned.result)), repeated);
+  return or(unchangedSince(claim.replaces), repeated);
 }
 
 /** Records a start and returns the day's attempt number, or null when another run has the job. */
@@ -92,13 +95,9 @@ export async function finishJobRun({ job, trigger, startedAt }: JobStart, { resu
     }));
 }
 
-/**
- * Records why a job that was due did not start. It stays owed without using up
- * an attempt, and has no end, so nothing makes it wait before the next try. A
- * run that is going, or that settled the day, keeps the row.
- */
-export async function recordJobNotRun({ job, trigger, startedAt }: JobStart, reason: string): Promise<void> {
-  await withColdStartRetry(() => db
+/** A start that never happened. It uses up no attempt and has no end, so nothing makes the next try wait. */
+function writeNotRun({ job, trigger, startedAt }: JobStart, reason: string, setWhere: SQL | undefined) {
+  return db
     .insert(jobRuns)
     .values({ job, trigger, startedAt, result: 'retryable', reason, attempts: 0 })
     .onConflictDoUpdate({
@@ -107,10 +106,25 @@ export async function recordJobNotRun({ job, trigger, startedAt }: JobStart, rea
         ...excludedSet(jobRuns, ['trigger', 'startedAt', 'finishedAt', 'result', 'reason']),
         attempts: attemptsAfter(startedAt, 0),
       },
-      setWhere: or(
-        eq(jobRuns.result, 'retryable'),
-        lt(jobRuns.startedAt, new Date(utcMidnight(startedAt.getTime()))),
-        diedBefore(startedAt),
-      ),
-    }));
+      setWhere,
+    })
+    .returning({ job: jobRuns.job });
+}
+
+/** Records why a job that was due did not start. A run that is going, or that settled the day, keeps the row. */
+export async function recordJobNotRun(start: JobStart, reason: string): Promise<void> {
+  const midnight = new Date(utcMidnight(start.startedAt.getTime()));
+  await withColdStartRetry(() => writeNotRun(start, reason, or(
+    eq(jobRuns.result, 'retryable'), lt(jobRuns.startedAt, midnight), diedBefore(start.startedAt),
+  )));
+}
+
+/**
+ * Records that the day's last delivery gave up on a job, and says whether this
+ * delivery is the one that did. Only one of two that read the same record can.
+ * It is not repeated after a failed write, because the repeat could not tell
+ * its own first write from another delivery's.
+ */
+export async function recordJobGivenUp(start: JobStart, reason: string, planned: JobRun | null): Promise<boolean> {
+  return (await writeNotRun(start, reason, unchangedSince(planned))).length > 0;
 }

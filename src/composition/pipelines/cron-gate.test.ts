@@ -715,6 +715,12 @@ describe('job records', () => {
     expect(logUsageEventMock).not.toHaveBeenCalled();
   });
 
+  it('answers an overlap in the shape the job declares for a held lock', async () => {
+    jobRuns.startJobRun.mockResolvedValue(null);
+    const GET = job({ lock: { key: 17, busyBody: () => ({ status: 'skipped', searchRows: 0 }) } });
+    await expect((await GET(cronRequest(ROUTE))).json()).resolves.toEqual({ status: 'skipped', searchRows: 0 });
+  });
+
   it('does not let an overlapped job stand in for the success a later job needs', async () => {
     jobRuns.recordJobNotRun.mockReset().mockResolvedValue(undefined);
     jobRuns.startJobRun.mockResolvedValueOnce(null);

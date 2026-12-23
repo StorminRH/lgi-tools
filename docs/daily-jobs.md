@@ -23,11 +23,11 @@ Every job declares a `retry` policy in its `declaration.ts`. The type requires b
 | Started over 5 minutes ago with no result | Runs it again at once. The first run died |
 | None | Runs it from an hour after its schedule, once Vercel can no longer deliver the first run |
 
-Net worth needs that day's prices. When the price sweep fails, net worth is recorded as waiting. It runs in the same delivery that gets prices through, without a wait. It takes the accounts recorded longest ago first, so a repeat starts with those the last run did not reach.
+Net worth needs that day's prices. When the price sweep fails, net worth is recorded as waiting. It runs in the same delivery that gets prices through, without a wait. It takes only the accounts not yet done since the day's price sweep, so a repeat goes on where the last run stopped.
 
 A job starts only if the invocation has time left for it. Otherwise it stays owed to the next delivery. After the last one, the next attempt is the job's next ordinary run. Vercel can also deliver early within the hour, so a run from 15:00 on counts as the last one, and a second delivery after it owes that job nothing.
 
-Two runs never do the same work. A start claims the job's record, and a run that finds another going skips the job, which does not count as success for a job that needs it. A recovery run claims only the record it was planned from, so it cannot repeat a job that has finished since.
+Two runs never do the same work. A start claims the job's record, and a run that finds another going skips the job, which does not count as success for a job that needs it. A recovery run claims only the record it was planned from, so it cannot repeat a job that has finished since. It leaves a waiting job alone while another delivery is running the job it needs, and only one delivery can give up on a job and alert.
 
 Recording never stops a job. If the start cannot be written, the job still runs and its end is recorded. A run that finishes after a newer one has started does not overwrite the newer record. Stored reasons come from `describeFailure`, which names the kind of failure and never copies an error message.
 
@@ -35,7 +35,7 @@ Recording never stops a job. If the start cannot be written, the job still runs 
 
 A run fails when it throws or when part of its work does not finish: one GSC surface, one industry dataset, a map or an account it failed on or had no time for, one housekeeping task, or an unreachable CCP manifest or statics feed. Whatever succeeded is kept. GSC starts nothing new after 150 seconds, saves each batch of inspected URLs as it goes, and leaves the rest to the next run. The run answers 500, its record holds the reason, and recovery treats it like any other failure.
 
-The gate reports every failure through [failure-report.ts](../src/lib/failure-report.ts). That stores a `job_failure` usage event with the job, step, service, kind of error, safe reason and attempts. The raw error goes only to the server log. The same failure within a minute is stored once per server instance. The repeats are stored as one row, dated at the last of them, when that failure next happens. A page view or an admin's own refresh that fails is stored under its own name, not the job's.
+The gate reports every failure through [failure-report.ts](../src/lib/failure-report.ts). That stores a `job_failure` usage event with the job, step, service, kind of error, safe reason and attempts. The raw error goes only to the server log. The same failure within a minute is stored once per server instance. The repeats are stored as one row, with the time and details of the last of them, when that failure next happens. A page view or an admin's own refresh that fails is stored under its own name, not the job's.
 
 Discord (`DISCORD_ALERT_WEBHOOK_URL`) gets one message when nothing will retry the job today: it failed on the last delivery, that delivery had no time for it or found the job it needs still unfinished, or a repeat cannot help. A failure that recovery still owes sends nothing. If Vercel kills the run on the last delivery, no message is sent, but the dashboard shows the run stopped before it finished.
 

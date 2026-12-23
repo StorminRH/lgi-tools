@@ -3,8 +3,8 @@ import type { JobRun, RunClaim } from '@/data/job-runs/queries';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { cronRequest, TEST_CRON_SECRET } from '@/lib/__tests__/route-requests';
 
-const { readJobRuns, recordJobNotRun } = vi.hoisted(() => ({ readJobRuns: vi.fn(), recordJobNotRun: vi.fn() }));
-vi.mock('@/data/job-runs/queries', () => ({ readJobRuns, recordJobNotRun }));
+const { readJobRuns, recordJobGivenUp } = vi.hoisted(() => ({ readJobRuns: vi.fn(), recordJobGivenUp: vi.fn() }));
+vi.mock('@/data/job-runs/queries', () => ({ readJobRuns, recordJobGivenUp }));
 const alertJobStopped = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/alerts', () => ({ alertJobStopped }));
 vi.mock('@/db', () => ({ directClient: {} }));
@@ -58,8 +58,9 @@ beforeEach(() => {
   runs.clear();
   order = [];
   claims = [];
-  recordJobNotRun.mockReset().mockImplementation(async ({ job, trigger, startedAt }, reason) => {
+  recordJobGivenUp.mockReset().mockImplementation(async ({ job, trigger, startedAt }, reason) => {
     runs.set(job, { job, trigger, startedAt, result: 'retryable', finishedAt: null, attempts: 0, reason, lastSuccessAt: null });
+    return true;
   });
   alertJobStopped.mockReset().mockResolvedValue(undefined);
   readJobRuns.mockReset().mockImplementation(async () => new Map(runs));
@@ -153,6 +154,28 @@ it("does not quote an earlier day's failure or count its attempts", async () => 
   expect(alertJobStopped).toHaveBeenCalledExactlyOnceWith({
     job: 'long', attempts: null, reason: 'Recovery had no time left to run it', retryable: true,
   });
+});
+
+it('leaves a waiting job to the delivery that is running the one it needs', async () => {
+  vi.setSystemTime(new Date('2026-12-23T15:06:00Z'));
+  record('prices', 'running', '15:05');
+  record('net worth', 'retryable', '11:39');
+  await recover(job('prices'), job('net worth', { requires: 'prices' }));
+  expect(recordJobGivenUp).not.toHaveBeenCalled();
+  expect(alertJobStopped).not.toHaveBeenCalled();
+});
+
+it('alerts only when its own last word was kept, or when none could be written', async () => {
+  vi.setSystemTime(new Date('2026-12-23T15:15:00Z'));
+  silenceConsolePrefixes('error', ['[net worth] job not-run record failed']);
+  record('prices', 'blocked');
+  const deliver = () => recover(job('prices'), job('net worth', { requires: 'prices' }));
+  recordJobGivenUp.mockResolvedValueOnce(false);
+  await deliver();
+  expect(alertJobStopped).not.toHaveBeenCalled();
+  recordJobGivenUp.mockRejectedValueOnce(new Error('offline'));
+  await deliver();
+  expect(alertJobStopped).toHaveBeenCalledOnce();
 });
 
 it('keeps a job waiting while the job it needs still fails, and answers 500', async () => {
