@@ -135,3 +135,11 @@ test('shareCancellable shares a failure and starts again after it', async () => 
   await expect(read('1', signal)).resolves.toBe('rows');
   expect(load).toHaveBeenCalledTimes(2);
 });
+
+test('shareCancellable lets go of a finished request', async () => {
+  const load = vi.fn((_key: string, _signal: AbortSignal) => Promise.resolve('rows'));
+  const reader = new AbortController();
+  await shareCancellable(load)('1', reader.signal);
+  reader.abort();
+  expect(load.mock.calls[0]![1].aborted).toBe(false);
+});

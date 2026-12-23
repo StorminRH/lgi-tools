@@ -52,11 +52,12 @@ export function shareCancellable<V>(
   return (key, signal) => {
     const read = inFlight.get(key) ?? open(key);
     read.readers += 1;
-    signal.addEventListener('abort', () => {
+    const leave = () => {
       read.readers -= 1;
       if (read.readers === 0) read.controller.abort();
-    }, { once: true });
-    return read.result;
+    };
+    signal.addEventListener('abort', leave, { once: true });
+    return read.result.finally(() => signal.removeEventListener('abort', leave));
   };
 }
 

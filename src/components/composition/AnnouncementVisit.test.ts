@@ -116,6 +116,52 @@ test('a member post counts as seen only after it has stayed on screen', async ()
   expect(h.postBeacon.mock.calls).toEqual([[seenAnnouncementEndpoint, { userId: 'pilot', revision: 4 }]]);
 });
 
+test('time in a hidden tab does not count, and closing after the receipt sends no second one', async () => {
+  const page = memberPage();
+  h.apiFetch.mockResolvedValue({ ok: true, data: { announcement: post(4) } });
+  rt.render(AnnouncementVisit, post(4));
+  await vi.advanceTimersByTimeAsync(500);
+  page.hidden = true;
+  page.dispatchEvent(new Event('visibilitychange'));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(h.postBeacon).not.toHaveBeenCalled();
+  revealed(page);
+  await vi.advanceTimersByTimeAsync(1_900);
+  expect(h.postBeacon).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(h.postBeacon).toHaveBeenCalledTimes(1);
+  h.custom.mock.calls[0]![0]().props.children.at(-1).props.onClick();
+  revealed(page);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(h.postBeacon).toHaveBeenCalledTimes(1);
+});
+
+test('a member post that expires before it was up long enough is not counted as seen', async () => {
+  memberPage();
+  const ending = { ...post(4), expiresAt: Date.now() + 1_000 };
+  h.apiFetch.mockResolvedValue({ ok: true, data: { announcement: ending } });
+  rt.render(AnnouncementVisit, ending);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(h.custom).toHaveBeenCalledTimes(1);
+  expect(h.dismiss).toHaveBeenCalled();
+  expect(h.postBeacon).not.toHaveBeenCalled();
+});
+
+test('a guest tab hidden before the answer lands shows that answer when it is seen', async () => {
+  const page = openPage(false);
+  h.apiFetch.mockImplementation(() => {
+    page.hidden = true;
+    return Promise.resolve({ ok: true, data: { announcement: post(4) } });
+  });
+  rt.render(AnnouncementVisit, post(4));
+  await settle();
+  expect(h.custom).not.toHaveBeenCalled();
+  revealed(page);
+  await settle();
+  expect(h.custom).toHaveBeenCalledTimes(1);
+  expect(h.apiFetch).toHaveBeenCalledTimes(1);
+});
+
 test('a member post closed early counts as seen once', async () => {
   memberPage();
   h.apiFetch.mockResolvedValue({ ok: true, data: { announcement: post(4) } });
@@ -140,7 +186,7 @@ test('a member post removed at once is not counted as seen', async () => {
   expect(h.postBeacon).not.toHaveBeenCalled();
 });
 
-test('a tab hidden before the answer lands asks again when it is seen', async () => {
+test('a member tab hidden before the answer lands asks again when it is seen', async () => {
   const page = memberPage();
   h.apiFetch.mockImplementationOnce(() => {
     page.hidden = true;
