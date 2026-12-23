@@ -4,6 +4,7 @@ import {
   configureNeonColdStartMetricSink,
   withColdStartRetry,
 } from './neon-cold-start-retry';
+import { sleep } from './retry';
 
 type ErrorExtras = { code?: string; cause?: unknown; sourceError?: unknown };
 
@@ -169,6 +170,38 @@ describe('withColdStartRetry', () => {
 
     finishMetric?.();
     await expect(result).resolves.toBe('rows');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    ['a recovered read', 1, 500, { status: 'fulfilled', value: 'rows' }],
+    ['a read that gave up', 4, 3_500, { status: 'rejected', reason: expect.objectContaining({ message: COLD_START }) }],
+  ])('answers %s within a second of a metric write that never finishes', async (_label, failures, backoff, outcome) => {
+    const sink = vi.fn(() => new Promise<void>(() => {}));
+    configureNeonColdStartMetricSink(sink);
+    const read = vi.fn().mockResolvedValue('rows');
+    for (let i = 0; i < failures; i++) read.mockRejectedValueOnce(neonError(COLD_START));
+    const settled = vi.fn();
+    const result = Promise.allSettled([withColdStartRetry(read)]).then(settled);
+
+    await vi.advanceTimersByTimeAsync(backoff + 999);
+    expect(sink).toHaveBeenCalledOnce();
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await result;
+    expect(settled).toHaveBeenCalledExactlyOnceWith([outcome]);
+  });
+
+  it('only logs a metric write that fails after the read has answered', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    configureNeonColdStartMetricSink(() => sleep(30_000).then(() => { throw new Error('telemetry down'); }));
+    const read = vi.fn().mockRejectedValueOnce(neonError(COLD_START)).mockResolvedValue('rows');
+    const result = withColdStartRetry(read);
+    await vi.advanceTimersByTimeAsync(1_500);
+    await expect(result).resolves.toBe('rows');
+    expect(logged).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(logged).toHaveBeenCalledOnce();
   });
 
   it('rethrows a non-transient error immediately with one attempt', async () => {
