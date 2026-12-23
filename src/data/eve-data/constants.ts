@@ -119,3 +119,20 @@ export const SDE_CAPITAL_SHIPYARD_TYPE_ID = 35881;
 export const SDE_CACHE_TAG = 'sde';
 /** The cached SDE version read alone; the cron revalidates it when it sees a newer build. */
 export const SDE_VERSION_CACHE_TAG = 'sde-version';
+
+// sde_version and its updated_at remain the installed build and last import time.
+export const SDE_META_KEY_FINGERPRINT = 'sde_table_fingerprint';
+export const SDE_INSTALLED_RELEASE = 'sde_installed_release';
+/** Tells ZIP installations of one build apart in Atlas URLs. Empty for an HTTP release, which names itself. */
+export const SDE_ASSET_IDENTITY = 'sde_asset_identity';
+export const SDE_PUBLISHED_RELEASE = 'sde_published_release';
+export const SDE_STATUS = 'sde_status';
+export const SDE_GENERATION = 'sde_generation';
+export const SDE_INVALIDATED_GENERATION = 'sde_invalidated_generation';
+/** Counts every change between current and not current, which is all that readers show of the status. */
+export const SDE_STATUS_REVISION = 'sde_status_revision';
+export const SDE_INVALIDATED_STATUS_REVISION = 'sde_invalidated_status_revision';
+/** When every held station name was last read back from ESI. */
+export const SDE_STATION_NAMES_CHECKED = 'sde_station_names_checked';
+export const SDE_PREVIOUS_RELEASE = 'sde_previous_release';
+export const SDE_BLOCKED_FINGERPRINT = 'sde_blocked_fingerprint';

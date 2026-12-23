@@ -43,6 +43,7 @@ const VERBATIM_ENV = {
   NEXT_RUNTIME: verbatim,
   LGI_FORCE_TREE_REBUILD: verbatim,
   LGI_SITES_SAMPLE: verbatim,
+  SDE_DEPLOYMENT_URL: verbatim,
   SDE_SEED_CACHE_DIR: verbatim,
 } as const;
 

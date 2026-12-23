@@ -19,10 +19,12 @@ import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import {
   SDE_CACHE_TAG,
   SDE_CAPITAL_SHIPYARD_TYPE_ID,
+  SDE_GENERATION,
   SDE_INDUSTRY_STRUCTURE_GROUP_IDS,
   SDE_STRUCTURE_MODULE_CATEGORY_ID,
   STRUCTURE_RIG_SIZE_ATTR,
 } from './constants';
+import { getSdeMetaValue } from './meta';
 import {
   attainableFilterSets,
   moduleFitsHull,
@@ -45,7 +47,6 @@ import {
 } from './blueprint-shaping';
 export type { BlueprintOutput, BlueprintSearchRow };
 import type { StationSearchEntry } from './stations-search';
-import type { SystemSearchEntry } from './systems-search';
 import { pickBuildTimeSeconds } from './tree-resolver';
 import {
   parseBlueprintActivities,
@@ -53,6 +54,23 @@ import {
 } from './activities';
 import type { AttrMap, BlueprintActivities, EveType, TreeNode } from './types';
 import type { AnyPgDb } from '@/lib/db-types';
+
+// Keep the generation probes and all dependent SELECTs uncached inside the
+// caller's cache entry. A publication can invalidate even a failed read.
+export async function withSdeSnapshot<T>(read: (database: AnyPgDb) => Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const generation = await getSdeMetaValue(db, SDE_GENERATION);
+    let result: T;
+    try {
+      result = await read(db);
+    } catch (error) {
+      if (await getSdeMetaValue(db, SDE_GENERATION) === generation) throw error;
+      continue;
+    }
+    if (await getSdeMetaValue(db, SDE_GENERATION) === generation) return result;
+  }
+  throw new Error('SDE generation changed during three consecutive reads.');
+}
 
 const TYPE_COLUMNS = {
   id: eveTypes.id,
@@ -89,10 +107,10 @@ export async function readShipMassByType(
   return row?.mass ?? null;
 }
 
-export async function getTypeNames(ids: number[]): Promise<Map<number, string>> {
+export async function getTypeNames(ids: number[], database: AnyPgDb = db): Promise<Map<number, string>> {
   const out = new Map<number, string>();
   if (ids.length === 0) return out;
-  const rows = await db
+  const rows = await database
     .select({ id: eveTypes.id, name: eveTypes.name })
     .from(eveTypes)
     .where(inArray(eveTypes.id, ids));
@@ -107,10 +125,10 @@ export async function getTypeNameRecord(ids: Iterable<number>): Promise<Record<s
 
 export type TypeLabel = { name: string; groupId: number; groupName: string; categoryId: number; categoryName: string };
 
-export async function getTypeLabels(ids: number[]): Promise<Map<number, TypeLabel>> {
+export async function getTypeLabels(ids: number[], database: AnyPgDb = db): Promise<Map<number, TypeLabel>> {
   const out = new Map<number, TypeLabel>();
   if (ids.length === 0) return out;
-  const rows = await db
+  const rows = await database
     .select({
       id: eveTypes.id,
       name: eveTypes.name,
@@ -137,11 +155,12 @@ export async function getTypeLabels(ids: number[]): Promise<Map<number, TypeLabe
 
 export async function getTypeAttributesBatch(
   typeIds: number[],
+  database: AnyPgDb = db,
 ): Promise<Map<number, AttrMap>> {
   const result = new Map<number, AttrMap>();
   if (typeIds.length === 0) return result;
   for (const id of typeIds) result.set(id, {});
-  const rows = await db
+  const rows = await database
     .select({ typeId: typeDogma.typeId, attributes: typeDogma.attributes })
     .from(typeDogma)
     .where(inArray(typeDogma.typeId, typeIds));
@@ -153,8 +172,9 @@ export async function getTypeAttributesBatch(
 
 export async function getBlueprintTree(
   blueprintId: number,
+  database: AnyPgDb = db,
 ): Promise<{ treeJson: TreeNode[]; computedAt: Date } | null> {
-  const [row] = await db
+  const [row] = await database
     .select({
       treeJson: blueprintTrees.treeJson,
       computedAt: blueprintTrees.computedAt,
@@ -165,42 +185,29 @@ export async function getBlueprintTree(
   return row ?? null;
 }
 
-async function mapBlueprintActivities<T>(
-  blueprintTypeIds: number[],
-  derive: (activities: BlueprintActivities) => T | null,
-): Promise<Map<number, T>> {
-  const out = new Map<number, T>();
-  if (blueprintTypeIds.length === 0) return out;
-  const rows = await db
-    .select({
-      blueprintTypeId: industryBlueprints.blueprintTypeId,
-      activities: industryBlueprints.activities,
-    })
-    .from(industryBlueprints)
-    .where(inArray(industryBlueprints.blueprintTypeId, blueprintTypeIds));
-  for (const r of rows) {
-    const value = derive(r.activities);
-    if (value !== null) out.set(r.blueprintTypeId, value);
+export function indexBlueprintActivities(rows: readonly { blueprintTypeId: number; activities: BlueprintActivities }[]) {
+  const out = new Map<number, {
+    activities: BlueprintActivitySet;
+    producing: number | null;
+    seconds: number | null;
+  }>();
+  for (const { blueprintTypeId, activities } of rows) {
+    out.set(blueprintTypeId, {
+      activities: parseBlueprintActivities(activities),
+      producing: pickProducingActivityId(activities),
+      seconds: pickBuildTimeSeconds(activities),
+    });
   }
   return out;
 }
 
-export async function getActivityByBlueprint(
-  blueprintTypeIds: number[],
-): Promise<Map<number, number>> {
-  return mapBlueprintActivities(blueprintTypeIds, pickProducingActivityId);
-}
-
-export async function getBlueprintActivityTimes(
-  blueprintTypeIds: number[],
-): Promise<Map<number, number>> {
-  return mapBlueprintActivities(blueprintTypeIds, pickBuildTimeSeconds);
-}
-
-export async function getBlueprintActivities(
-  blueprintTypeIds: number[],
-): Promise<Map<number, BlueprintActivitySet>> {
-  return mapBlueprintActivities(blueprintTypeIds, parseBlueprintActivities);
+export async function getBlueprintActivities(blueprintTypeIds: number[], database: AnyPgDb = db) {
+  if (!blueprintTypeIds.length) return indexBlueprintActivities([]);
+  const rows = await database.select({
+    blueprintTypeId: industryBlueprints.blueprintTypeId,
+    activities: industryBlueprints.activities,
+  }).from(industryBlueprints).where(inArray(industryBlueprints.blueprintTypeId, blueprintTypeIds));
+  return indexBlueprintActivities(rows);
 }
 
 export async function listTrackedTypeIds(db: AnyPgDb): Promise<number[]> {
@@ -215,8 +222,9 @@ export async function listTrackedTypeIds(db: AnyPgDb): Promise<number[]> {
 
 export async function getBlueprintOutput(
   blueprintId: number,
+  database: AnyPgDb = db,
 ): Promise<BlueprintOutput | null> {
-  const [row] = await db
+  const [row] = await database
     .select({ activities: industryBlueprints.activities })
     .from(industryBlueprints)
     .innerJoin(eveTypes, eq(industryBlueprints.blueprintTypeId, eveTypes.id))
@@ -231,8 +239,8 @@ export async function getBlueprintOutput(
   return pickBlueprintOutput(row.activities);
 }
 
-export async function getBlueprintSearchRows(): Promise<BlueprintSearchRow[]> {
-  const rows = await db
+export async function getBlueprintSearchRows(database: AnyPgDb): Promise<BlueprintSearchRow[]> {
+  const rows = await database
     .select({
       blueprintTypeId: industryBlueprints.blueprintTypeId,
       activities: industryBlueprints.activities,
@@ -244,28 +252,11 @@ export async function getBlueprintSearchRows(): Promise<BlueprintSearchRow[]> {
   const { pending, productIds } = collectSearchPending(rows);
   if (productIds.size === 0) return [];
 
-  const nameRows = await db
+  const nameRows = await database
     .select({ id: eveTypes.id, name: eveTypes.name })
     .from(eveTypes)
     .where(and(inArray(eveTypes.id, [...productIds]), eq(eveTypes.published, true)));
   return resolveSearchRows(pending, nameRows);
-}
-
-export async function getSystemSearchIndex(): Promise<SystemSearchEntry[]> {
-  'use cache';
-  cacheLife('max');
-  cacheTag(SDE_CACHE_TAG);
-
-  const systems = await withColdStartRetry(() =>
-    db
-      .select({
-        id: eveSolarSystems.id,
-        name: eveSolarSystems.name,
-        security: eveSolarSystems.securityStatus,
-      })
-      .from(eveSolarSystems),
-  );
-  return systems.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
@@ -374,12 +365,16 @@ function productionModifierSources() {
     );
 }
 
+export function readIndustryTargetFilters(database: AnyPgDb): Promise<TargetFilter[]> {
+  return database.select().from(industryTargetFilters).orderBy(industryTargetFilters.id);
+}
+
 /** CCP's industry target filters: the product classes hull and rig bonuses aim at. */
 export async function getIndustryTargetFilters(): Promise<TargetFilter[]> {
   'use cache';
   cacheLife('max');
   cacheTag(SDE_CACHE_TAG);
-  return withColdStartRetry(() => db.select().from(industryTargetFilters).orderBy(industryTargetFilters.id));
+  return withColdStartRetry(() => readIndustryTargetFilters(db));
 }
 
 export async function getIndustryTargetFilterSets(): Promise<number[][]> {

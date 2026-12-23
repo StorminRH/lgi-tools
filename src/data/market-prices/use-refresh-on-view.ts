@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { apiFetch } from '@/transport/api-client';
-import { chunk, dedupe } from '@/lib/array';
+import { chunk, dedupe, idsKey, parseIdsKey } from '@/lib/array';
+import { shareCancellable } from '@/lib/memoize';
 import { refreshPricesEndpoint } from './api-contract';
 import { ON_DEMAND_REFRESH_MAX_TYPE_IDS } from './constants';
 import { toClientPrice } from './narrow';
@@ -29,15 +30,19 @@ function freshPrices(typeIds: readonly number[], now: number): Map<number, Refre
   return fresh;
 }
 
-/** One request's refreshed prices: null when the server didn't answer, 'aborted' once the read is cancelled. */
-async function readBatch(batch: number[], signal: AbortSignal): Promise<RefreshedPrice[] | 'aborted' | null> {
-  const result = await apiFetch(refreshPricesEndpoint, { body: { typeIds: batch }, cache: 'no-store', signal });
+/**
+ * One request's refreshed prices: null when the server didn't answer, 'aborted'
+ * once the read is cancelled. Windows that mount together ask for the same
+ * prices, so they share the request.
+ */
+const readBatch = shareCancellable(async (key, signal): Promise<RefreshedPrice[] | 'aborted' | null> => {
+  const result = await apiFetch(refreshPricesEndpoint, { body: { typeIds: parseIdsKey(key) }, cache: 'no-store', signal });
   if (!result.ok) return result.kind === 'network' && result.aborted ? 'aborted' : null;
   return result.data.prices.map((p) => ({
     typeId: p.typeId,
     ...toClientPrice(p, Date.parse(p.staleAfter)),
   }));
-}
+});
 
 export function useRefreshOnView(
   typeIds: number[],
@@ -95,13 +100,14 @@ export function useRefreshOnView(
       try {
         for (const batch of batches) {
           try {
-            const prices = await readBatch(batch, controller.signal);
+            const prices = await readBatch(idsKey(batch), controller.signal);
             if (prices === 'aborted') break;
             for (const price of prices ?? []) {
               map.set(price.typeId, price);
               refreshed.set(price.typeId, price);
             }
-            if (prices !== null && !controller.signal.aborted) publish();
+            if (controller.signal.aborted) break;
+            if (prices !== null) publish();
           } finally {
             if (!controller.signal.aborted) clearBatch(batch);
           }

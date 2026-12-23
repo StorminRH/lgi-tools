@@ -12,6 +12,8 @@ import {
   EsiBudgetExhaustedError,
   EsiContractError,
   EsiServerError,
+  isBudgetRefusal,
+  isMaintenanceRefusal,
 } from '@/platform/esi';
 import { esiPageCount } from '@/platform/esi/headers';
 import { dedupe, getOrInsertComputed } from '@/lib/array';
@@ -139,7 +141,14 @@ export interface SourcePrices {
   prices: RawMarketPrice[];
   budgetExhausted: boolean;
   metaByType: ReadonlyMap<number, EsiResponseMeta>;
+  /** Expiries already recorded by the store for unchanged order books. */
+  renewed?: ReadonlyMap<number, number>;
+  /** The gate's maintenance pause held some types back: those with a stored price keep it, and are in no list here. */
+  paused?: boolean;
 }
+
+/** Which of `typeIds` hold a stored price. Asked only once a pause holds types back. */
+export type ReadPriced = (typeIds: number[]) => Promise<ReadonlySet<number>>;
 
 /** A dump page the store answered without calling (the downtime halt): the dump cannot be read whole this time. */
 class DumpUnavailable extends Error {
@@ -229,7 +238,8 @@ function fanOutDumpMeta(prices: readonly RawMarketPrice[], meta: EsiResponseMeta
 
 type TypeRead =
   | { kind: 'priced'; price: RawMarketPrice; meta: EsiResponseMeta }
-  | { kind: 'unchanged' }
+  | { kind: 'unchanged'; expiresAt: number | null }
+  | { kind: 'paused' }
   | { kind: 'fallback'; budgetExhausted: boolean };
 
 /**
@@ -239,8 +249,9 @@ type TypeRead =
  * a refused call sends the type to Fuzzwork, as before.
  */
 function readOneType(typeId: number, answer: StoredManyAnswer<EsiOrder[]>): TypeRead {
-  if (answer.kind === 'unchanged') return { kind: 'unchanged' };
-  if (answer.kind === 'failed') return { kind: 'fallback', budgetExhausted: answer.error instanceof EsiBudgetExhaustedError };
+  if (answer.kind === 'unchanged') return answer;
+  if (answer.kind === 'failed' && isMaintenanceRefusal(answer.error)) return { kind: 'paused' };
+  if (answer.kind === 'failed') return { kind: 'fallback', budgetExhausted: isBudgetRefusal(answer.error) };
   if (answer.kind === 'error') return { kind: 'fallback', budgetExhausted: false };
   const buckets = new Map<number, OrderBucket>();
   absorbOrders(answer.value, new Set([typeId]), buckets);
@@ -284,16 +295,34 @@ async function bestEffortFallbackPrices(typeIds: number[]): Promise<FallbackRows
 }
 
 /**
+ * The types a maintenance pause held back that still need the fallback:
+ * those with no stored price. The rest keep theirs, since a Fuzzwork row
+ * would drop its ETag, its depth and its regional discount.
+ */
+async function unpricedOf(paused: number[], readPriced: ReadPriced): Promise<number[]> {
+  if (paused.length === 0) return [];
+  const priced = await readPriced(paused);
+  return paused.filter((typeId) => !priced.has(typeId));
+}
+
+/**
  * Every type through its own order-book call: one store read for all of
  * them, PER_TYPE_CONCURRENCY calls in flight, one write for the 304s. The
- * types ESI could not price go to `fallback` in one batch.
+ * types ESI could not price go to `fallback` in one batch, except those a
+ * maintenance pause held back that already have a stored price.
  */
-async function pricePerType(typeIds: number[], fallback: FallbackPricer): Promise<SourcePrices> {
+async function pricePerType(
+  typeIds: number[],
+  fallback: FallbackPricer,
+  readPriced: ReadPriced,
+): Promise<SourcePrices> {
   const unique = dedupe(typeIds);
   const answers = await fetchStoredMany(unique.map(priceKey), { concurrency: PER_TYPE_CONCURRENCY, parse: parseEsiOrders });
   const results: RawMarketPrice[] = [];
   const metaByType = new Map<number, EsiResponseMeta>();
+  const renewed = new Map<number, number>();
   const fallbackNeeded: number[] = [];
+  const paused: number[] = [];
   let budgetExhausted = false;
 
   for (const [i, typeId] of unique.entries()) {
@@ -301,11 +330,16 @@ async function pricePerType(typeIds: number[], fallback: FallbackPricer): Promis
     if (read.kind === 'priced') {
       results.push(read.price);
       metaByType.set(typeId, read.meta);
+    } else if (read.kind === 'unchanged' && read.expiresAt !== null) {
+      renewed.set(typeId, read.expiresAt);
     } else if (read.kind === 'fallback') {
       budgetExhausted ||= read.budgetExhausted;
       fallbackNeeded.push(typeId);
+    } else if (read.kind === 'paused') {
+      paused.push(typeId);
     }
   }
+  fallbackNeeded.push(...await unpricedOf(paused, readPriced));
 
   if (fallbackNeeded.length > 0) {
     const fb = await fallback(fallbackNeeded);
@@ -313,16 +347,17 @@ async function pricePerType(typeIds: number[], fallback: FallbackPricer): Promis
     for (const [typeId, meta] of fb.metas) metaByType.set(typeId, meta);
   }
 
-  return { prices: results, budgetExhausted, metaByType };
+  return { prices: results, budgetExhausted, metaByType, renewed, paused: paused.length > 0 };
 }
 
 /**
  * The only path a page view takes, whatever the count: the region dump
  * belongs to the cron sweep alone. A failed Fuzzwork fallback never fails
- * the view; the cron's per-type read still lets it throw.
+ * the view; the cron's per-type read still lets it throw. `priced` names
+ * the types the view already holds a stored price for.
  */
-export function fetchPricesPerType(typeIds: number[]): Promise<SourcePrices> {
-  return pricePerType(typeIds, bestEffortFallbackPrices);
+export function fetchPricesPerType(typeIds: number[], priced: ReadonlySet<number>): Promise<SourcePrices> {
+  return pricePerType(typeIds, bestEffortFallbackPrices, async () => priced);
 }
 
 async function fallbackToFuzzwork(
@@ -332,19 +367,27 @@ async function fallbackToFuzzwork(
   return raw.map((r) => ({ ...r, source: 'fuzzwork-fallback' as const }));
 }
 
-async function fetchViaBulk(unique: number[]): Promise<SourcePrices> {
+/** A paused dump is dropped whole, pages already read included: only types with no stored price go to the fallback. */
+async function pricePausedDump(unique: number[], readPriced: ReadPriced): Promise<SourcePrices> {
+  const unpriced = await unpricedOf(unique, readPriced);
+  const fb: FallbackRows = unpriced.length > 0 ? await fallbackPrices(unpriced) : { prices: [], metas: [] };
+  return { prices: fb.prices, budgetExhausted: false, metaByType: new Map(fb.metas), paused: true };
+}
+
+async function fetchViaBulk(unique: number[], readPriced: ReadPriced): Promise<SourcePrices> {
   try {
     const { prices, meta } = await fetchViaEsiRegionDump(unique);
     return { prices, budgetExhausted: false, metaByType: fanOutDumpMeta(prices, meta) };
   } catch (err) {
     if (err instanceof DumpUnavailable) return { prices: [], budgetExhausted: false, metaByType: new Map() };
+    if (isMaintenanceRefusal(err)) return pricePausedDump(unique, readPriced);
     if (
       err instanceof EsiBudgetExhaustedError ||
       err instanceof EsiServerError ||
       err instanceof EsiContractError
     ) {
       const fb = await fallbackPrices(unique);
-      return { prices: fb.prices, budgetExhausted: err instanceof EsiBudgetExhaustedError, metaByType: new Map(fb.metas) };
+      return { prices: fb.prices, budgetExhausted: isBudgetRefusal(err), metaByType: new Map(fb.metas) };
     }
     throw err;
   }
@@ -361,11 +404,12 @@ async function fetchViaBulk(unique: number[]): Promise<SourcePrices> {
  * it into the O-1 telemetry. The data slice itself never imports telemetry
  * — the boundary stays sealed. A type whose stored copy is still current
  * comes back in neither list; a Fuzzwork row's meta has no ETag and no
- * expiry, so it clears the type's old ETag and leaves it due.
+ * expiry, so it clears the type's old ETag and leaves it due. Under a
+ * maintenance pause both paths keep every stored price and set `paused`.
  */
-export async function fetchPricesFromSource(typeIds: number[]): Promise<SourcePrices> {
+export async function fetchPricesFromSource(typeIds: number[], readPriced: ReadPriced): Promise<SourcePrices> {
   if (typeIds.length === 0) return { prices: [], budgetExhausted: false, metaByType: new Map() };
   const unique = dedupe(typeIds);
-  if (unique.length >= BULK_THRESHOLD) return fetchViaBulk(unique);
-  return pricePerType(unique, fallbackPrices);
+  if (unique.length >= BULK_THRESHOLD) return fetchViaBulk(unique, readPriced);
+  return pricePerType(unique, fallbackPrices, readPriced);
 }

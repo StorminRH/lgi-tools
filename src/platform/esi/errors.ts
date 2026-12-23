@@ -11,6 +11,7 @@ export type EsiBudgetExhaustedReason =
   | 'esi_420'
   | 'group_budget'
   | 'history_cap'
+  | 'maintenance'
   | 'rate_limited'
   | 'scoreboard_unavailable'
   | 'trickle_capped';
@@ -27,6 +28,16 @@ export class EsiBudgetExhaustedError extends Error {
     );
     this.name = 'EsiBudgetExhaustedError';
   }
+}
+
+/** The gate refused a background call because ESI is in unscheduled maintenance. */
+export function isMaintenanceRefusal(error: unknown): boolean {
+  return error instanceof EsiBudgetExhaustedError && error.reason === 'maintenance';
+}
+
+/** A refusal over our own ESI allowance. The gate's maintenance pause is CCP's outage, not a spent budget. */
+export function isBudgetRefusal(error: unknown): error is EsiBudgetExhaustedError {
+  return error instanceof EsiBudgetExhaustedError && error.reason !== 'maintenance';
 }
 
 /**

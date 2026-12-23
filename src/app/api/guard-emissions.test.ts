@@ -32,6 +32,7 @@ const PROTECTED_RESPONSE_EXPORTS = new Set([
   'src/transport/api-response.ts:apiResponse',
   'src/transport/api-response.ts:apiFailure',
   'src/transport/api-response.ts:withCacheControl',
+  'src/transport/content-etag.ts:withContentEtag',
 ]);
 
 const REVERSE_SWEEP_ROOTS = [
@@ -382,11 +383,8 @@ describe('guard and parser emission boundaries', () => {
     ).toEqual([]);
   });
 
-  it('finds no response-producing expression outside delivery wrappers in core modules', () => {
-    const violations = [...CORE_EXPORTS.keys()].flatMap((file) =>
-      responseProducingExpressions(sourceFor(program, file), checker),
-    );
-    expect(violations).toEqual([]);
+  it.each([...CORE_EXPORTS.keys()])('%s produces no response outside delivery wrappers', (file) => {
+    expect(responseProducingExpressions(sourceFor(program, file), checker)).toEqual([]);
   });
 
   it('reverse-sweeps protected layers for every Response-returning export', () => {

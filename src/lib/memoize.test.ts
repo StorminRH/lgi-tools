@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { memoizeAsync, shareInFlight, singleFlight } from './memoize';
+import { memoizeAsync, shareCancellable, shareInFlight, singleFlight } from './memoize';
 
 test('singleFlight shares one load per key while it is in flight and loads again once it settles', async () => {
   const first = Promise.withResolvers<string>();
@@ -101,4 +101,45 @@ test('shareInFlight leaves an entry the caller replaced while the first was in f
   first.resolve('older');
   await expect(request).resolves.toBe('older');
   expect(inFlight.get('read')).toBe(replacement);
+});
+
+test('shareCancellable cancels the shared request only once every reader has left', async () => {
+  const answer = Promise.withResolvers<string>();
+  const load = vi.fn((_key: string, _signal: AbortSignal) => answer.promise);
+  const read = shareCancellable(load);
+  const [a, b, c] = [new AbortController(), new AbortController(), new AbortController()];
+  const first = read('1,2', a.signal);
+  void read('1,2', b.signal);
+  expect(load).toHaveBeenCalledOnce();
+  const shared = load.mock.calls[0]![1];
+  a.abort();
+  expect(shared.aborted).toBe(false);
+  b.abort();
+  expect(shared.aborted).toBe(true);
+
+  // A cancelled request is not handed to the next reader.
+  const next = read('1,2', c.signal);
+  expect(load).toHaveBeenCalledTimes(2);
+  answer.resolve('rows');
+  await expect(Promise.all([first, next])).resolves.toEqual(['rows', 'rows']);
+  void read('1,2', c.signal);
+  expect(load).toHaveBeenCalledTimes(3);
+});
+
+test('shareCancellable shares a failure and starts again after it', async () => {
+  const load = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue('rows');
+  const read = shareCancellable<string>(load);
+  const { signal } = new AbortController();
+  const both = [read('1', signal), read('1', signal)];
+  for (const request of both) await expect(request).rejects.toThrow('offline');
+  await expect(read('1', signal)).resolves.toBe('rows');
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+test('shareCancellable lets go of a finished request', async () => {
+  const load = vi.fn((_key: string, _signal: AbortSignal) => Promise.resolve('rows'));
+  const reader = new AbortController();
+  await shareCancellable(load)('1', reader.signal);
+  reader.abort();
+  expect(load.mock.calls[0]![1].aborted).toBe(false);
 });

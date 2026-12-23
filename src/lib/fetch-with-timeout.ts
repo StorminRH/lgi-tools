@@ -1,6 +1,7 @@
 export const OUTBOUND_FETCH_TIMEOUT_MS = 10_000;
 
 export const SDE_DOWNLOAD_TIMEOUT_MS = 60_000;
+export const SDE_HTTP_TABLES_TIMEOUT_MS = 60_000;
 
 /**
  * Wraps `fetch`, attaching an abort signal that fires after `timeoutMs`.
@@ -9,13 +10,11 @@ export const SDE_DOWNLOAD_TIMEOUT_MS = 60_000;
  * `signal`, its abort is forwarded so either it or the timeout can abort the
  * request — the timeout never silently drops a caller's cancellation.
  *
- * Deliberately built from `AbortController` + `setTimeout` rather than the
- * `AbortSignal.timeout`/`AbortSignal.any` statics: Convex's default runtime
- * implements the controller and timers but not those statics, and this module
- * sits under the ESI gate, which must stay runtime-portable (Decision
- * Record 11) so Convex actions can dispatch through it. Semantics are
- * identical — the timeout rejection is the same `TimeoutError` DOMException,
- * and the timer is cleared as soon as the fetch settles.
+ * The timeout ends when the headers arrive. The caller's signal goes on
+ * covering the body, as it does for a plain `fetch`. Convex lacks the static
+ * signal helpers, so forwarding is manual there. It leaves a listener on the
+ * caller's signal, so pass one that lives as long as the request and not as
+ * long as the process.
  */
 export function fetchWithTimeout(
   input: string | URL,
@@ -27,13 +26,19 @@ export function fetchWithTimeout(
     controller.abort(new DOMException('signal timed out', 'TimeoutError'));
   }, timeoutMs);
   const callerSignal = init?.signal;
+  if (callerSignal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
+    const signal = AbortSignal.any([callerSignal, controller.signal]);
+    return fetch(input, { ...init, signal }).finally(() => clearTimeout(timer));
+  }
   const forwardAbort = () => controller.abort(callerSignal?.reason);
   if (callerSignal != null) {
     if (callerSignal.aborted) forwardAbort();
     else callerSignal.addEventListener('abort', forwardAbort, { once: true });
   }
-  return fetch(input, { ...init, signal: controller.signal }).finally(() => {
-    clearTimeout(timer);
-    callerSignal?.removeEventListener('abort', forwardAbort);
-  });
+  return fetch(input, { ...init, signal: controller.signal })
+    .catch((error: unknown) => {
+      callerSignal?.removeEventListener('abort', forwardAbort);
+      throw error;
+    })
+    .finally(() => clearTimeout(timer));
 }

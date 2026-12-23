@@ -16,16 +16,13 @@ vi.mock('next/cache', () => ({
   revalidateTag: mocks.revalidateTag,
 }));
 
-import { esiResponses } from '@/data/esi-store/schema';
 import { commitWithWrite } from '@/data/esi-store';
-import { sheetEndpointKey } from './keys';
 import {
   getCharacterSheets,
   readSheetRow,
   mergeSheetSection,
   stampSheetSection,
 } from './queries';
-import { rowIdentity } from '@/data/esi-store/key';
 
 const harness = await createDbTestHarness({
   schema: 'test_character_sheet_queries',
@@ -126,28 +123,13 @@ describe.skipIf(!harness.reachable)('character sheet queries execute against Pos
     expect(await readRow(707)).toBeUndefined();
   });
 
-  it('reads back rows under the three tier tags, living until the held sections\' answers expire', async () => {
+  it('reads every listed sheet in one query, and leaves out a character with none', async () => {
     await commitWithWrite([], mergeSheetSection(808, 'wallet', wallet(80)));
-    const expiresAt = new Date(Date.now() + 120_000);
-    await harness.db.insert(esiResponses).values({ ...rowIdentity(sheetEndpointKey(808, 'wallet')), expiresAt, checkedAt: new Date() });
-    mocks.cacheLife.mockClear();
-    mocks.cacheTag.mockClear();
+    await commitWithWrite([], mergeSheetSection(810, 'wallet', wallet(10)));
 
     expect(await readSheetRow(808)).toEqual({ wallet: wallet(80) });
     expect(await readSheetRow(809)).toBeNull();
-    const map = await getCharacterSheets([808, 809]);
-    expect([...map.keys()]).toEqual([808]);
-    expect(map.get(808)).toEqual({ wallet: wallet(80) });
-    expect(mocks.cacheTag).toHaveBeenCalledWith(
-      'eve:character_sheet_live:character:808',
-      'eve:character_sheet_hourly:character:808',
-      'eve:character_sheet_daily:character:808',
-    );
-    // 809 has no sheet, so its entry is due at once; 808 lives until its wallet answer expires.
-    const lives = mocks.cacheLife.mock.calls.map(([life]) => (life as { expire: number }).expire).sort((a, b) => a - b);
-    expect(lives).toHaveLength(2);
-    expect(lives[0]).toBe(1);
-    expect(lives[1]).toBeGreaterThan(100);
-    expect(lives[1]).toBeLessThanOrEqual(120);
+    expect(await getCharacterSheets([808, 809])).toEqual(new Map([[808, { wallet: wallet(80) }]]));
+    expect(await getCharacterSheets([])).toEqual(new Map());
   });
 });

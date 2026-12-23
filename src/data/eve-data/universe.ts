@@ -49,6 +49,7 @@ export type UniverseStationOperation = {
 
 export type UniverseNpcStation = {
   id: number;
+  name?: string | null;
   solarSystemId: number;
   operationId: number;
   typeId: number;
@@ -396,7 +397,7 @@ export async function emitUniverseNeon(
   dataset: UniverseDataset,
 ): Promise<UniverseEmitSummary> {
   await tx.execute(
-    sql`TRUNCATE TABLE ${eveSystemJumps}, ${eveNpcStations}, ${eveStationOperations}, ${eveSolarSystems}, ${eveConstellations}, ${eveRegions} RESTART IDENTITY CASCADE`,
+    sql`TRUNCATE TABLE ${eveSystemJumps}, ${eveNpcStations}, ${eveStationOperations}, ${eveSolarSystems}, ${eveConstellations}, ${eveRegions} RESTART IDENTITY`,
   );
 
   await insertChunked(tx, eveRegions, dataset.regions);

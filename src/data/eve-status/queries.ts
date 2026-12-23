@@ -28,10 +28,12 @@ export async function getNavServerStatus(): Promise<StoredServerStatus> {
 /** The SDE build LGI runs on, or null when none is recorded or the read fails. */
 export async function getIngestedSdeBuild(): Promise<SdeBuild | null> {
   try {
-    const { version, ingestedAt, latestPublished } = await getCachedSdeVersion();
-    return version === null || ingestedAt === null
-      ? null
-      : { build: version, ingestedAt, latestPublished };
+    const { version, ingestedAt, latestPublished, current } = await getCachedSdeVersion();
+    if (version === null || ingestedAt === null) return null;
+    // A retained pre-HTTP database can lack release status. Only that
+    // legacy installation needs the original build comparison.
+    const legacyBehind = latestPublished !== null && Number(version) < Number(latestPublished);
+    return { build: version, ingestedAt, latestPublished, current: current ?? !legacyBehind };
   } catch (error) {
     console.error('[eve-status] SDE version read failed', error);
     return null;

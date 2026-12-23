@@ -3,6 +3,7 @@ import type { PillTone } from '@/components/ui/tones';
 import { dataLabel } from '@/components/ui/type-roles';
 import { formatUtcDate } from '@/lib/format/time';
 import type { ChangeType, ChangelogEntry } from '../parse';
+import { LinkedText } from './LinkedText';
 
 const TYPE_TONE: Record<ChangeType, PillTone> = {
   Added: 'green',
@@ -22,7 +23,7 @@ export function EntryCard({ entry }: { entry: ChangelogEntry }) {
         {entry.summary.length > 0 && (
           <div className="mb-4 flex max-w-[72ch] flex-col gap-[0.7em]">
             {entry.summary.map((para, i) => (
-              <p key={i} className="m-0 text-pretty text-body leading-[1.65] tracking-optical text-text">{para}</p>
+              <p key={i} className="m-0 text-pretty text-body leading-[1.65] tracking-optical text-text"><LinkedText>{para}</LinkedText></p>
             ))}
           </div>
         )}
@@ -31,7 +32,7 @@ export function EntryCard({ entry }: { entry: ChangelogEntry }) {
             <Pill tone={TYPE_TONE[group.type]}>{group.type}</Pill>
             <ul className="mt-2 flex list-none flex-col gap-2 p-0">
               {group.items.map((item, i) => (
-                <li key={i} className="relative pl-4 text-body leading-[1.6] tracking-optical text-text before:absolute before:left-px before:text-isk before:content-['-']">{item}</li>
+                <li key={i} className="relative pl-4 text-body leading-[1.6] tracking-optical text-text before:absolute before:left-px before:text-isk before:content-['-']"><LinkedText>{item}</LinkedText></li>
               ))}
             </ul>
           </div>

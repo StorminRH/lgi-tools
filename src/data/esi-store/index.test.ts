@@ -170,6 +170,25 @@ describe('fetchStored', () => {
     expect(result.kind === 'fresh' && result.meta.expiresAt).toBe(NOW + 300_000);
   });
 
+  it('takes max-age over Expires on a 200 and on the 304 that follows it', async () => {
+    const headers = { ETag: '"new"', 'Cache-Control': 'public, max-age=60', Expires: EXPIRES };
+    rows(null);
+    esiFetchMock.mockResolvedValueOnce(response(200, headers));
+    const result = await fetchStored(PRICE_KEY, AS_IS);
+    expect(result.kind === 'fresh' && result.meta).toMatchObject({ expiresAt: NOW + 60_000, etags: ['"new"'] });
+
+    rows(stored(NOW - 1));
+    esiFetchMock.mockResolvedValueOnce(response(304, headers));
+    await expect(fetchStored(PRICE_KEY, AS_IS)).resolves.toEqual({ kind: 'unchanged', expiresAt: NOW + 60_000 });
+  });
+
+  it('keeps the ETag of a no-cache answer, so the next ask can still get a 304', async () => {
+    rows(null);
+    esiFetchMock.mockResolvedValueOnce(response(200, { ETag: '"new"', 'Cache-Control': 'no-cache', Expires: EXPIRES }));
+    const result = await fetchStored(PRICE_KEY, AS_IS);
+    expect(result.kind === 'fresh' && result.meta).toMatchObject({ expiresAt: NOW + 60_000, etags: ['"new"'] });
+  });
+
   it('leaves a history answer with no Expires due at once, since the spec declares no cache time', async () => {
     rows(null);
     esiFetchMock.mockResolvedValueOnce(response(200, {}));
@@ -324,6 +343,25 @@ describe('fetchStoredMany', () => {
     ]);
   });
 
+  it.each([
+    ['a stalled', new DOMException('timed out', 'TimeoutError')],
+    ['an unreachable', new TypeError('fetch failed', { cause: new Error('ENOTFOUND') })],
+  ])('stops %s batch after eight failures in a row, and keeps every answer that came back', async (_, failure) => {
+    const keys = Array.from({ length: 139 }, (_, index) => priceKeyOf(34 + index));
+    rows(...keys.map(() => stored(NOW - 1)));
+    esiFetchMock
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce(response(304, { Expires: EXPIRES }))
+      .mockRejectedValue(failure);
+
+    const answers = await fetchStoredMany(keys, { concurrency: 1, ...AS_IS });
+
+    expect(esiFetchMock).toHaveBeenCalledTimes(10);
+    expect(answers[1]).toEqual({ kind: 'unchanged', expiresAt: Date.parse(EXPIRES) });
+    expect(answers.filter((answer) => answer.kind === 'failed')).toHaveLength(138);
+    expect(answers.at(-1)).toEqual({ kind: 'failed', error: failure });
+  });
+
   it('parses each 200 inside its own call, so no answer waits unread for the rest of the batch', async () => {
     const keys = [priceKeyOf(34), priceKeyOf(35)];
     rows(stored(NOW - 1), stored(NOW - 1));
@@ -461,6 +499,40 @@ describe('readStoredAuthed', () => {
   });
 });
 
+describe('an answer that came back late', () => {
+  const SERVER_KEY: EsiStoreKey = { route: '/status/', holder: { kind: 'global' } };
+  const slowly = (ms: number, answer: () => unknown) => async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+    return answer();
+  };
+  const http = (ms: number) => new Date(NOW + ms).toUTCString();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('times each public answer from its own arrival and orders its write by when the batch asked', async () => {
+    rows(null, null);
+    esiFetchMock
+      .mockImplementationOnce(slowly(6_000, () => response(200, { Date: http(6_000), Expires: http(10_000) }, {})))
+      .mockImplementationOnce(slowly(6_000, () => response(200, { Expires: http(10_000) }, {})));
+    const [first, second] = await fetchStoredMany([PRICE_KEY, SERVER_KEY], { parse: (body) => body, concurrency: 1 });
+    expect(first).toMatchObject({ kind: 'fresh', meta: { expiresAt: NOW + 10_000, checkedAt: NOW } });
+    // This one's Expires had passed by the time it arrived, so it is rechecked after the status route's 30 s.
+    expect(second).toMatchObject({ kind: 'fresh', meta: { expiresAt: NOW + 42_000, checkedAt: NOW } });
+  });
+
+  it('leaves an authed answer its whole recheck after a call that outlasted a minute', async () => {
+    rows(null);
+    readEsiAuthedMock.mockImplementationOnce(slowly(70_000, () => ({ kind: 'fresh', body: {}, etag: null, expiresAt: 0 })));
+    await expect(readStoredAuthed(SKILLS_KEY, TOKEN)).resolves.toMatchObject({ meta: { expiresAt: NOW + 130_000, checkedAt: NOW } });
+  });
+});
+
 describe('postStored', () => {
   it('answers unchanged while unexpired and otherwise posts the body and returns the meta', async () => {
     rows(stored(NOW + 1));
@@ -545,6 +617,14 @@ describe('pass-through authed reads', () => {
 });
 
 describe('postStoredBatch', () => {
+  it('stamps an affiliation answer that may not be cached as never current, so no other request is let in on it', async () => {
+    for (const cacheControl of ['no-cache', 'max-age=0']) {
+      esiFetchMock.mockResolvedValueOnce(response(200, { 'Cache-Control': cacheControl }, []));
+      const { stamp } = await postStoredBatch('/characters/affiliation/', [91]);
+      expect(stamp).toMatchObject({ checkedAt: NOW, expiresAt: 0 });
+    }
+  });
+
   it('always posts the batch and stamps the answer with its Expires, else the route\'s spec cache time', async () => {
     esiFetchMock.mockResolvedValueOnce(response(200, { Expires: EXPIRES, 'Last-Modified': MODIFIED }, [{ character_id: 91 }]));
     const withExpires = await postStoredBatch('/characters/affiliation/', [91]);
@@ -733,12 +813,19 @@ describe('storedExpiries, storedRow, recordMetas and serverErrorMeta', () => {
   it('gives a 503 the expiry it sent, else the route\'s spec cache time, and no ETag', () => {
     const withExpires = serverErrorMeta(STATUS_KEY, new EsiServerError(503, null, { expires: EXPIRES }), NOW);
     expect(withExpires).toEqual({ key: STATUS_KEY, expiresAt: Date.parse(EXPIRES), etags: [], lastModified: null, checkedAt: NOW });
-    const bare = serverErrorMeta(STATUS_KEY, new EsiServerError(503), NOW);
-    expect(bare.expiresAt).toBe(NOW + 30_000);
+    const uncacheable = { 'cache-control': 'no-store', expires: EXPIRES };
+    for (const error of [new EsiServerError(503), new EsiServerError(503, null, uncacheable)]) {
+      expect(serverErrorMeta(STATUS_KEY, error, NOW).expiresAt).toBe(NOW + 30_000);
+    }
   });
 });
 
 describe('recordRefusal and refusalMeta', () => {
+  it('re-asks a refusal that arrived already expired after a short recheck, not a whole published hour', () => {
+    expect(refusalMeta(ASSETS_KEY, 0, NOW)).toMatchObject({ expiresAt: NOW + 60_000, etags: [] });
+    expect(refusalMeta(ASSETS_KEY, null, NOW)).toMatchObject({ expiresAt: NOW + 3_600_000 });
+  });
+
   it('records a refusal as each due key\'s answer with no ETag, until its Expires or else the route\'s spec cache time', async () => {
     rows(null, stored(NOW - 1));
     await recordRefusalFor('u1', [SKILLS_KEY, ASSETS_KEY], null);

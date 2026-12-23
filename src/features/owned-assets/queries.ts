@@ -5,7 +5,7 @@ import { db } from '@/db';
 import { insertInBatches, replaceOwnerSnapshot } from '@/db/snapshot-replace';
 import { ownerKeyWhere } from '@/lib/db-columns';
 import type { AnyPgDb } from '@/lib/db-types';
-import { mapByIdDroppingNulls } from '@/lib/fan-out';
+import { getOrInsertComputed } from '@/lib/array';
 import { buildHoldingIndex, type CorpAssetEvidence, type HoldingIndex, parseCorpAssetItems } from '@/data/corp-holdings/placement';
 import { replaceHoldingNodes } from '@/data/corp-holdings/queries';
 import { decryptSnapshotBody } from '@/data/esi-snapshots/crypto';
@@ -35,15 +35,17 @@ async function getOwnerAssetRows(owner: OwnerKey): Promise<AssetRow[]> {
   return rows;
 }
 
-export async function readOwnerAssetRows(owner: OwnerKey): Promise<AssetRow[]> {
+const assetRowColumns = {
+  typeId: ownedAssets.typeId,
+  quantity: ownedAssets.quantity,
+  locationId: ownedAssets.locationId,
+  locationFlag: ownedAssets.locationFlag,
+  locationType: ownedAssets.locationType,
+};
+
+async function readOwnerAssetRows(owner: OwnerKey): Promise<AssetRow[]> {
   return db
-    .select({
-      typeId: ownedAssets.typeId,
-      quantity: ownedAssets.quantity,
-      locationId: ownedAssets.locationId,
-      locationFlag: ownedAssets.locationFlag,
-      locationType: ownedAssets.locationType,
-    })
+    .select(assetRowColumns)
     .from(ownedAssets)
     .where(ownerKeyWhere(ownedAssets, owner));
 }
@@ -98,9 +100,16 @@ export async function getOwnedAssetMap(scope: OwnedReadScope, typeIds: number[])
   return buildOwnedAssetMap([...characters.flat(), ...corps.flat()], typeIds);
 }
 
-/** Every stored row per character, for valuation; characters without rows map to an empty list. */
+/** Uncached, in one query: every stored asset row per listed character, for valuation; a character with none is absent. */
 export async function listCharacterAssetRows(characterIds: number[]): Promise<Map<number, AssetRow[]>> {
-  return mapByIdDroppingNulls(characterIds, (ownerId) => getOwnerAssetRows({ ownerType: 'character', ownerId }));
+  if (characterIds.length === 0) return new Map();
+  const rows = await db
+    .select({ ownerId: ownedAssets.ownerId, ...assetRowColumns })
+    .from(ownedAssets)
+    .where(and(eq(ownedAssets.ownerType, 'character'), inArray(ownedAssets.ownerId, characterIds)));
+  const byOwner = new Map<number, AssetRow[]>();
+  for (const { ownerId, ...row } of rows) getOrInsertComputed(byOwner, ownerId, () => []).push(row);
+  return byOwner;
 }
 
 const syncStateColumns = {

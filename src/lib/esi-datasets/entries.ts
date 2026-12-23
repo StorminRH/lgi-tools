@@ -126,7 +126,7 @@ export const ESI_DATASET_ENTRIES = [
     notes:
       'Three writers share corp_member_roles. readCorpViewer (behind resolveCorpViewer and the structures first draw) fetches a member whose stored row has expired. The corp sync passes reuse an unexpired same-corporation row and probe live only without one. The Director and Station Manager mutation gates always probe live.',
     ...esi([
-      get('/characters/{character_id}/roles/', 'character', 3600),
+      { ...get('/characters/{character_id}/roles/', 'character', 3600), grantsAccess: true },
     ]),
     mirrorTables: ['corp_member_roles'],
   },
@@ -136,7 +136,7 @@ export const ESI_DATASET_ENTRIES = [
     shape: 'personal-on-view',
     refreshOwner: { kind: 'entry-point', name: 'refreshAffiliationsWithOutcome' },
     ...esi([
-      post('/characters/affiliation/', 'character', 3600),
+      { ...post('/characters/affiliation/', 'character', 3600), grantsAccess: true },
     ]),
     mirrorTables: ['characters'],
   },
@@ -189,7 +189,7 @@ export const ESI_DATASET_ENTRIES = [
     shape: 'global-cron',
     refreshOwner: { kind: 'cron', route: null },
     ...esi([
-      { ...get('/status/', 'global', 30), keepBody: true },
+      { ...get('/status/', 'global', 30), keepBody: true, conditional: false },
     ]),
     waiver: {
       rule: 'global-cron-names-route',
@@ -197,7 +197,7 @@ export const ESI_DATASET_ENTRIES = [
         'Tranquility status is read on view and kept whole in its esi_responses row until CCP\'s Expires; no cron owns it.',
     },
     notes:
-      'The server status document is small, so the response store keeps the body in the row itself and no mirror table exists.',
+      'The server status document is small, so the response store keeps the body in the row itself and no mirror table exists. It is always asked for whole: checks can overlap, and a 304 would renew whatever body an earlier one had stored since.',
     mirrorTables: [],
   },
   {

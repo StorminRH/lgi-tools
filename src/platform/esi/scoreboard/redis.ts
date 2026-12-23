@@ -14,7 +14,12 @@ import {
   keyGroupRemaining,
   keyHistoryCount,
   KEY_ERROR_ECHO,
+  KEY_PAUSE,
+  KEY_PAUSE_OBSERVED,
+  KEY_STATUS_CHECK,
   normalizeEsiPath,
+  PAUSE_OBSERVED_TTL_SECONDS,
+  SET_PAUSE_LUA,
   WRITE_IF_LOWER_LUA,
 } from './keys';
 import { summarizeReports, type ErrorEcho, type ReportBatch } from './report-batch';
@@ -112,17 +117,20 @@ class RedisScoreboard implements EsiScoreboard {
     queueBudgetReads(pipeline, minute);
     pipeline.get(keyBlock(path));
     pipeline.get(keyGroupOfPath(path));
+    pipeline.get(KEY_PAUSE);
     if (known !== null) queueGroupReads(pipeline, known);
     const rows = await pipeline.exec<Rows>();
 
     const group = known ?? this.learnGroup(path, rows[4] ?? null);
-    const groupRows = known !== null ? rows.slice(5) : await this.readGroupState(group);
+    const groupRows = known !== null ? rows.slice(6) : await this.readGroupState(group);
     const state: PreDispatchState = {
       effectiveRemaining: budgetFromRows(rows).effectiveRemaining,
       blockedRetryAfter: longestBlock(blockRemaining(rows[3]), blockRemaining(groupRows?.[2])),
     };
     const groupBudget = groupBudgetFrom(group, groupRows);
     if (groupBudget !== undefined) state.groupBudget = groupBudget;
+    const pausedFor = blockRemaining(rows[5]);
+    if (pausedFor !== null) state.pausedFor = pausedFor;
     return state;
   }
 
@@ -134,6 +142,22 @@ class RedisScoreboard implements EsiScoreboard {
     pipeline.expire(key, HISTORY_COUNT_TTL_SECONDS);
     const [count] = await pipeline.exec<[number | string, number | string]>();
     return Number(count);
+  }
+
+  /** The compare and both writes run as one script, so overlapping checks settle by when each was made. */
+  async setPause(seconds: number | null, observedAt: number): Promise<boolean> {
+    const ttl = seconds ?? 0;
+    const applied = await this.redis.eval<string[], number>(
+      SET_PAUSE_LUA,
+      [KEY_PAUSE, KEY_PAUSE_OBSERVED],
+      [observedAt, PAUSE_OBSERVED_TTL_SECONDS, Math.floor(Date.now() / 1000) + ttl, ttl].map(String),
+    );
+    return applied === 1;
+  }
+
+  /** SET NX: the first caller takes the check, and the key runs out on its own. */
+  async claimStatusCheck(seconds: number): Promise<boolean> {
+    return (await this.redis.set(KEY_STATUS_CHECK, '1', { ex: seconds, nx: true })) !== null;
   }
 
   private learnGroup(path: string, row: string | null): string | null {

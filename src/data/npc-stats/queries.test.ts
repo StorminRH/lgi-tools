@@ -2,12 +2,15 @@ import type { AttrMap } from '@/data/eve-data/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
+  database: {},
+  withSdeSnapshot: vi.fn(),
   getTypeAttributesBatch: vi.fn(),
   missileTypeIdFor: vi.fn(),
   composeCombatStats: vi.fn(),
 }));
 
 vi.mock('@/data/eve-data/queries', () => ({
+  withSdeSnapshot: h.withSdeSnapshot,
   getTypeAttributesBatch: h.getTypeAttributesBatch,
 }));
 
@@ -19,6 +22,7 @@ vi.mock('./math', () => ({
 import { getCombatStatsBatch } from './queries';
 
 beforeEach(() => {
+  h.withSdeSnapshot.mockReset().mockImplementation(read => read(h.database));
   h.getTypeAttributesBatch.mockReset();
   h.missileTypeIdFor.mockReset();
   h.composeCombatStats.mockReset();
@@ -27,6 +31,7 @@ beforeEach(() => {
 describe('getCombatStatsBatch', () => {
   it('returns an empty map without reading attributes for empty input', async () => {
     await expect(getCombatStatsBatch([])).resolves.toEqual(new Map());
+    expect(h.withSdeSnapshot).not.toHaveBeenCalled();
     expect(h.getTypeAttributesBatch).not.toHaveBeenCalled();
     expect(h.missileTypeIdFor).not.toHaveBeenCalled();
     expect(h.composeCombatStats).not.toHaveBeenCalled();
@@ -65,9 +70,10 @@ describe('getCombatStatsBatch', () => {
 
     const result = await getCombatStatsBatch(typeIds);
 
+    expect(h.withSdeSnapshot).toHaveBeenCalledOnce();
     expect(h.getTypeAttributesBatch.mock.calls).toEqual([
-      [typeIds],
-      [[9001, 9002]],
+      [typeIds, h.database],
+      [[9001, 9002], h.database],
     ]);
     expect(h.composeCombatStats.mock.calls).toEqual([
       [sleeperA, sharedMissile],

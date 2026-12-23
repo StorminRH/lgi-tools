@@ -10,7 +10,7 @@ import {
   type HeldOnlineState,
 } from '@/data/location-tracking/online-probe';
 import { errorMessage } from '@/lib/failure';
-import { EsiBudgetExhaustedError } from '@/platform/esi';
+import { isBudgetRefusal } from '@/platform/esi';
 import { readEsiAuthed, type RlSnapshot } from '@/platform/esi/authed-read';
 import { characterLocationPath, characterOnlinePath, characterShipPath } from '@/platform/esi/paths';
 import { internal } from './_generated/api';
@@ -177,7 +177,8 @@ async function syncLocationCharacter(
     }
     return { kind: 'result', result };
   } catch (error) {
-    if (error instanceof EsiBudgetExhaustedError) {
+    // A maintenance refusal fails the run as ESI's own 503 does, so pilots already shown stay shown.
+    if (isBudgetRefusal(error)) {
       return {
         kind: 'stop',
         runError: `budget_exhausted:${error.reason}`,
@@ -242,7 +243,7 @@ async function resolveOnlineProbe(
   const read = await readEsiAuthed(characterOnlinePath(characterId), accessToken, decision.etagOnline, rl);
   if (read.kind === 'error') return read.code;
 
-  const windowExpiresAt = resolveExpiresAt([read.expiresAt], ONLINE_FALLBACK_TTL_MS, Date.now());
+  const windowExpiresAt = resolveExpiresAt(read.expiresAt, ONLINE_FALLBACK_TTL_MS, Date.now());
   if (read.kind === 'unchanged') {
     if (heldOnline === undefined) return 'contract_error';
     return {
@@ -275,7 +276,7 @@ async function readLocationCharacter(
   }
 
   if (locationRead.kind === 'unchanged') {
-    const expiresAt = resolveExpiresAt([locationRead.expiresAt], FALLBACK_TTL_MS, Date.now());
+    const expiresAt = resolveExpiresAt(locationRead.expiresAt, FALLBACK_TTL_MS, Date.now());
     return noLocationRead(characterId, held, expiresAt, null);
   }
 
@@ -306,7 +307,7 @@ async function finishWithOptionalShip(
     held.solarSystemId === null || held.solarSystemId !== location.solarSystemId;
 
   if (!systemChanged) {
-    const expiresAt = resolveExpiresAt([locationExpiresAt], FALLBACK_TTL_MS, Date.now());
+    const expiresAt = resolveExpiresAt(locationExpiresAt, FALLBACK_TTL_MS, Date.now());
     return {
       characterId,
       solarSystemId: location.solarSystemId,
@@ -344,10 +345,12 @@ async function finishWithOptionalShip(
     shipExpiresAt = shipRead.expiresAt;
   }
 
-  const expiresAt = resolveExpiresAt(
-    [locationExpiresAt, shipExpiresAt],
-    FALLBACK_TTL_MS,
-    Date.now(),
+  // Location is event-cached and ship is not, so each falls back on its own:
+  // a location answer that names no lifetime never waits out the ship's.
+  const now = Date.now();
+  const expiresAt = Math.min(
+    resolveExpiresAt(locationExpiresAt, FALLBACK_TTL_MS, now),
+    resolveExpiresAt(shipExpiresAt, FALLBACK_TTL_MS, now),
   );
   return {
     characterId,

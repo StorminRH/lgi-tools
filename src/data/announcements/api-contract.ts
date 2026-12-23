@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { int4IdSchema } from '@/lib/id-schemas';
-import { defineEndpoint, jsonBody, problem } from '@/transport/endpoint';
+import { defineEndpoint, emptyBody, jsonBody, problem } from '@/transport/endpoint';
 
 export const GUEST_COOKIE = 'lgi_announcement';
 export const TITLE_LIMIT = 64;
@@ -52,6 +52,20 @@ export const visitAnnouncementEndpoint = defineEndpoint({
   responses: {
     200: jsonBody(z.object({ announcement: announcement.nullable() })),
     400: problem('invalid_body', 'invalid_json'),
+    403: problem('cross_origin'),
+  },
+});
+
+export const seenSchema = z.object({ userId: z.string(), revision: int4IdSchema });
+/** Records that a member's page has shown a post. */
+export const seenAnnouncementEndpoint = defineEndpoint({
+  path: '/api/announcements/seen',
+  method: 'POST',
+  request: seenSchema,
+  responses: {
+    204: emptyBody(),
+    400: problem('invalid_body', 'invalid_json'),
+    401: problem('unauthenticated'),
     403: problem('cross_origin'),
   },
 });

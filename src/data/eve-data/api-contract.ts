@@ -11,6 +11,7 @@ import type { StationSearchEntry } from './stations-search';
 import type { SystemSearchEntry } from './systems-search';
 import type {
   AdjacencyAsset,
+  AdjacencyEntry,
   SystemDirectoryAsset,
   WormholeCodexAsset,
   WormholeCodexEntry,
@@ -40,7 +41,25 @@ const entityNamesResponseSchema = z.object({
   /** Ids ESI could not answer for this time (as opposed to ids it does not know), worth asking again. */
   pending: z.array(z.number()).optional(),
 });
+
+const generationSchema = z.string().regex(/^(0|[1-9]\d{0,18})$/);
+export const sdeAdminFormSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('retry'),
+    generation: generationSchema,
+    previous: z.undefined().optional(),
+  }),
+  z.object({
+    action: z.literal('rollback'),
+    generation: generationSchema,
+    // A prior installation may be an HTTP release, legacy build or ZIP.
+    previous: z.string().regex(/^(?:\d{8}T\d{6}Z|\d{1,19}|zip)$/),
+  }),
+]);
+export type SdeAdminCommand = z.infer<typeof sdeAdminFormSchema>;
+
 export type SdePipelineSummary = {
+  phaseMs: Record<'download' | 'names' | 'prepare' | 'validate' | 'assets' | 'retain' | 'replace' | 'planner', number>;
   ingest: IngestSummary;
   resolve: ResolveSummary;
   seed: {
@@ -48,7 +67,12 @@ export type SdePipelineSummary = {
     missing: number;
     inserted: number;
   };
-  stationNames: { resolved: number };
+  stationNames: {
+    carried: number;
+    resolved: number;
+    unresolved: number;
+    batches: { answered: number; failed: number; skipped: number };
+  };
   durationMs: number;
 };
 
@@ -74,6 +98,8 @@ export const typeNamesEndpoint = defineEndpoint({
 });
 
 export type CronRefreshSdeResponse =
+  | { status: 'failed' }
+  | { status: 'skipped' }
   | { status: 'up-to-date'; sdeVersion: string }
   | { status: 'remote-unreachable'; sdeVersion: string }
   | { status: 'busy'; message: string }
@@ -146,14 +172,33 @@ const systemDirectoryResponseSchema = z.object({
   systems: z.array(systemDirectoryEntrySchema),
 }) satisfies z.ZodType<SystemDirectoryAsset>;
 
-const adjacencyEntrySchema = z.tuple([
-  z.number().int(),
-  z.array(z.number().int()),
-]);
+// Validate the immutable graph in place. Cloning every edge and distance
+// through nested Zod arrays costs as much as walking the graph on first use.
+function isAdjacency(value: unknown): value is AdjacencyEntry[] {
+  if (!Array.isArray(value)) return false;
+  for (const row of value) {
+    if (!Array.isArray(row) || row.length !== 2) return false;
+    const [id, neighbours] = row;
+    if (!Number.isSafeInteger(id) || !Array.isArray(neighbours)) return false;
+    for (const neighbour of neighbours) {
+      if (!Number.isSafeInteger(neighbour)) return false;
+    }
+  }
+  return true;
+}
+
+function isHubDistances(value: unknown): value is (number | null)[] {
+  if (!Array.isArray(value)) return false;
+  for (const jumps of value) {
+    if (jumps !== null && (!Number.isSafeInteger(jumps) || jumps < 0)) return false;
+  }
+  return true;
+}
 
 const adjacencyResponseSchema = z.object({
   version: universeAssetVersionSchema,
-  adjacency: z.array(adjacencyEntrySchema),
+  adjacency: z.custom<AdjacencyEntry[]>(isAdjacency),
+  hubDistances: z.custom<(number | null)[]>(isHubDistances).optional(),
 }) satisfies z.ZodType<AdjacencyAsset>;
 
 const typedWormholeCodexEntrySchema = z.object({

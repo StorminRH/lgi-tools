@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { fetchStoredMany, type StoredManyAnswer } from '@/data/esi-store';
-import { EsiBudgetExhaustedError, EsiContractError } from '@/platform/esi';
+import { EsiContractError, isBudgetRefusal } from '@/platform/esi';
 import { dedupe } from '@/lib/array';
 import { HISTORY_FETCH_CONCURRENCY } from './constants';
 import { historyKey } from './keys';
@@ -64,7 +64,7 @@ export async function fetchHistoryFromSource(
       const read = readOneType(typeId, answers[i]!);
       if (read !== null) results.push(read);
     } catch (err) {
-      if (err instanceof EsiBudgetExhaustedError) budgetExhausted = true;
+      if (isBudgetRefusal(err)) budgetExhausted = true;
     }
   }
 

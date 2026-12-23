@@ -14,14 +14,23 @@ export function intHeader(headers: Headers, name: string): number | null {
   return parseIntOrNull(headers.get(name));
 }
 
-/** An HTTP-date (ESI's Expires) in epoch ms; null when absent or unparseable. */
+const HTTP_DATE = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+
+/** An HTTP-date (ESI's Expires) in epoch ms; null when absent, in any other form, or no real day: Date.parse would guess at both. */
 export function httpDateMs(value: string | null): number | null {
-  if (value === null) return null;
+  if (value === null || !HTTP_DATE.test(value)) return null;
   const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  if (!Number.isFinite(parsed)) return null;
+  const afterWeekday = 'Sun, '.length;
+  return new Date(parsed).toUTCString().slice(afterWeekday) === value.slice(afterWeekday) ? parsed : null;
 }
 
 /** ESI's X-Pages total: one page when the header is missing or malformed, and never fewer. */
 export function esiPageCount(headers: Headers): number {
   return Math.max(1, intHeader(headers, 'X-Pages') ?? 1);
+}
+
+/** The opaque entity tag as sent, including quotes and any weak prefix. */
+export function entityTag(headers: Headers): string | null {
+  return headers.get('ETag');
 }

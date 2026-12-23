@@ -4,6 +4,8 @@ import { getTypeNameRecord } from '@/data/eve-data/queries';
 import { listLinkedCharacters } from '@/platform/auth/linked-characters';
 import type { EnumeratedOwner } from '@/platform/owner-sync';
 import { listCharactersWithHealth } from './owner-sync-port';
+import { refreshStateOf } from './refresh-state';
+import type { RefreshState } from '@/lib/live-dataset';
 
 export interface OwnerRow {
   id: number;
@@ -44,24 +46,25 @@ export function characterRow<TData>(
  * for has a stored answer CCP's Expires no longer covers, and that this user
  * has not been refused (a corporation answer's refusal is the user's own). The response says
  * `refreshing` from it, so the page checks back for the newer data instead
- * of keeping the stored copy it was handed.
+ * of keeping the stored copy it was handed. While ESI is paused it says
+ * `paused`, and the view must not start the refresh.
  */
 export async function refreshDue(
   userId: string,
   dueKeys: (owners: readonly EnumeratedOwner[]) => EsiStoreKey[],
-): Promise<boolean> {
-  return isDueFor(userId, dueKeys(await listCharactersWithHealth(userId)));
+): Promise<RefreshState> {
+  return refreshStateOf(await isDueFor(userId, dueKeys(await listCharactersWithHealth(userId))));
 }
 
 export async function getLiveDatasetOnView<TData, TRow>(
   userId: string,
   view: LiveDatasetView<TData, TRow>,
-): Promise<{ rows: TRow[]; names: Record<string, string>; refreshing: boolean }> {
+): Promise<{ rows: TRow[]; names: Record<string, string>; refreshing: RefreshState }> {
   const [{ owners, data }, refreshing] = await Promise.all([
     view.read(userId),
     refreshDue(userId, (characters) => view.dueKeys(userId, characters)),
   ]);
-  after(() => view.refresh(userId));
+  if (refreshing !== 'paused') after(() => view.refresh(userId));
 
   const rows = owners.map((owner) => view.makeRow(owner, data.get(owner.id) ?? null));
 

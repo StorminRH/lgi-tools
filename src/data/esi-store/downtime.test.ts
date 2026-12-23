@@ -65,6 +65,13 @@ describe('noteStatusOutcome', () => {
     expect(halt).toEqual(NO_HALT);
   });
 
+  it('never counts a failure left from an earlier day toward today', () => {
+    const yesterday = { failures: [at('11:28:00') - 86_400_000], haltUntil: null };
+    const first = noteStatusOutcome(yesterday, 'down', at('11:00:00'));
+    expect(first).toEqual({ failures: [at('11:00:00')], haltUntil: null });
+    expect(noteStatusOutcome(first, 'down', at('11:00:30')).haltUntil).toBe(HALF_PAST_ELEVEN);
+  });
+
   it('drops a halt that has run out', () => {
     const halted = { failures: [at('11:00:00'), at('11:00:30')], haltUntil: HALF_PAST_ELEVEN };
     expect(noteStatusOutcome(halted, 'answered', at('11:31:00'))).toEqual(NO_HALT);

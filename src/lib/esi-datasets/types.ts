@@ -1,6 +1,6 @@
 /**
  * The upstream a dataset is fed from. ESI upstreams carry no cache time of
- * their own: every stored answer expires when CCP's Expires says, through
+ * their own: every stored answer expires when CCP's own headers say, through
  * the response store, and the route declarations carry CCP's published
  * fallback. Non-ESI upstreams are exempt from ESI expiry rules, but not
  * placement rules.
@@ -33,15 +33,18 @@ export type EsiHolder =
 /**
  * One ESI route a dataset reads, declared once so the response store can
  * key, expire and purge it. `stored` routes (the default) go through the
- * store and keep CCP's Expires and ETag in esi_responses; `pass-through`
+ * store and keep CCP's expiry and ETag in esi_responses; `pass-through`
  * routes always call and record nothing; `convex` routes belong to the map
  * tracker, which keeps its own schedule, and the store refuses them.
  * `conditional: false` never sends If-None-Match (the wallet journal is
- * digested, never stored raw). `keepBody` keeps small whole documents in
+ * digested, never stored raw, and overlapping server status checks can
+ * replace the body a 304 would vouch for). `keepBody` keeps small whole documents in
  * the row itself (the server status). `specCacheSeconds` is CCP's published
  * cache time from the OpenAPI spec (x-server-cache-ttl, or x-client-cache-ttl
- * where the server cache is event-based); an answer with no Expires falls
- * back to it, and null means such an answer is due at once.
+ * where the server cache is event-based); an answer that names no lifetime falls
+ * back to it, and null means such an answer is due at once. `grantsAccess`
+ * marks a route whose unexpired answer lets someone see or change shared
+ * data; one that arrives already expired is never held for later requests.
  */
 export type EsiRouteDeclaration = {
   route: string;
@@ -51,6 +54,7 @@ export type EsiRouteDeclaration = {
   mode?: 'stored' | 'pass-through' | 'convex';
   conditional?: false;
   keepBody?: true;
+  grantsAccess?: true;
 };
 
 export type EsiDatasetCommon = {

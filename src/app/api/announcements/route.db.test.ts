@@ -5,8 +5,9 @@ import { postJson } from '@/lib/__tests__/route-requests';
 import { forbiddenFailure } from '@/lib/failure';
 import { POST as edit } from '../admin/announcements/route';
 import { POST as visit } from './route';
+import { POST as seen } from './seen/route';
 
-const auth = vi.hoisted(() => ({ checkAdmin: vi.fn(), getCurrentUserId: vi.fn() }));
+const auth = vi.hoisted(() => ({ checkAdmin: vi.fn(), checkUserId: vi.fn(), getCurrentUserId: vi.fn() }));
 vi.mock('@/composition/session', () => auth);
 vi.mock('@/composition/route-guards', () => auth);
 vi.mock('@/data/telemetry/usage-events', () => ({ emitUsageEvent: vi.fn() }));
@@ -33,8 +34,12 @@ async function receive(userId: string | null, cookie = '') {
   return (await result.json()).announcement;
 }
 
+async function show(userId: string, revision: number) {
+  expect((await seen(postJson('/api/announcements/seen', { userId, revision }))).status).toBe(204);
+}
+
 describe.skipIf(!harness.reachable)('announcement visits', () => {
-  it('gates editing and claims only once per account across concurrent tabs', async () => {
+  it('gates editing and offers a post until the account has seen it', async () => {
     auth.checkAdmin.mockResolvedValue({ ok: false, failure: forbiddenFailure() });
     expect((await submit(draft)).status).toBe(403);
     auth.checkAdmin.mockResolvedValue({ ok: true });
@@ -45,8 +50,16 @@ describe.skipIf(!harness.reachable)('announcement visits', () => {
     await seedUser(harness.db, 'pilot');
     auth.getCurrentUserId.mockResolvedValue('pilot');
     expect(await receive('other')).toBeNull();
-    const tabs = await Promise.all([receive('pilot'), receive('pilot')]);
-    expect(tabs.filter(Boolean)).toMatchObject([{ title: 'Hello', revision: 1 }]);
+    auth.checkUserId.mockResolvedValue({ ok: true, userId: 'pilot' });
+    // A visit whose answer never reached the screen leaves the post unseen.
+    expect(await receive('pilot')).toMatchObject({ title: 'Hello', revision: 1 });
+    await show('other', 1);
+    expect(await receive('pilot')).toMatchObject({ revision: 1 });
+    await Promise.all([show('pilot', 1), show('pilot', 1)]);
+    expect(await receive('pilot')).toBeNull();
+    expect((await submit({ ...draft, audience: 'members', revision: 1 })).status).toBe(200);
+    await show('pilot', 2);
+    await show('pilot', 1);
     expect(await receive('pilot')).toBeNull();
   });
 

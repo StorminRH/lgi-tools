@@ -1,19 +1,5 @@
 import './load-env';
-import { drizzle } from 'drizzle-orm/postgres-js';
-import { requireEnv } from '@/lib/env';
-import { createScriptClient, runScript } from './script-runtime';
-import { ingestAndStampSdeVersion } from './sde-ingest-io';
+import { runManualSde } from './refresh-sde';
 
-const databaseUrl = requireEnv('DATABASE_URL');
-const keepCache = process.argv.includes('--keep-cache');
-
-const client = createScriptClient(databaseUrl, { max: 1 });
-
-async function main() {
-  const db = drizzle(client);
-  const { summary, sdeVersion } = await ingestAndStampSdeVersion(db, { keepCache });
-  console.log('SDE ingest complete.');
-  console.log(JSON.stringify({ ...summary, sdeVersion }, null, 2));
-}
-
-runScript(main, { client });
+// This entry always imports, including when the required tables are unchanged.
+runManualSde(['--force', ...process.argv.slice(2)]);

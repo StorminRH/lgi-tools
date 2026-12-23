@@ -2,14 +2,45 @@
 
 import { useEffect } from 'react';
 import { toast } from '@/components/ui/toast';
-import { GUEST_COOKIE, visitAnnouncementEndpoint, type Announcement } from '@/data/announcements/api-contract';
+import { GUEST_COOKIE, seenAnnouncementEndpoint, visitAnnouncementEndpoint, type Announcement } from '@/data/announcements/api-contract';
 import { onAnnouncementExpiry } from '@/data/announcements/expiry';
 import { useAuth } from '@/platform/auth/components/AuthProvider';
 import { useReadIdentity } from '@/platform/auth/read-identity';
 import { apiFetch } from '@/transport/api-client';
+import { postBeacon } from '@/transport/beacon';
 import { showAnnouncement } from './AnnouncementToast';
 
 type Snapshot = Pick<Announcement, 'revision' | 'audience' | 'expiresAt'>;
+
+// How long a member's toast stays up in a visible tab before it counts as seen,
+// so one that a cleanup removes at once is shown again on the next visit.
+const SEEN_AFTER_MS = 2_000;
+
+/**
+ * Records the post as seen once, after that time or as soon as `now` is called.
+ * Hiding the tab starts the time again. Null for a guest, whose cookie does this.
+ */
+function trackSeen(userId: string | null, revision: number) {
+  if (!userId) return null;
+  const waiting = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    clearTimeout(timer);
+    waiting.abort();
+  };
+  const now = () => {
+    if (waiting.signal.aborted) return;
+    cancel();
+    postBeacon(seenAnnouncementEndpoint, { userId, revision });
+  };
+  const restart = () => {
+    clearTimeout(timer);
+    if (!document.hidden) timer = setTimeout(now, SEEN_AFTER_MS);
+  };
+  document.addEventListener('visibilitychange', restart, { signal: waiting.signal });
+  restart();
+  return { cancel, now };
+}
 
 // A receipt for a newer post also covers an older one, so a delayed response
 // can neither show an old post nor roll the receipt back.
@@ -46,27 +77,38 @@ export function AnnouncementVisit({ audience, revision, expiresAt }: Pick<Announ
       if (signal.aborted || document.hidden || Date.now() >= post.expiresAt) return;
       if (!userId && guestHasSeen(post.revision)) return;
       const id = `announcement-${post.revision}`;
-      showAnnouncement(post, id);
-      const cancel = onAnnouncementExpiry(post.expiresAt, () => toast.dismiss(id));
+      const seen = trackSeen(userId, post.revision);
+      showAnnouncement(post, id, seen?.now);
+      const remove = () => {
+        seen?.cancel();
+        toast.dismiss(id);
+      };
+      const cancel = onAnnouncementExpiry(post.expiresAt, remove);
       clear = () => {
         cancel();
-        toast.dismiss(id);
+        remove();
       };
       if (!userId) {
         document.cookie = `${GUEST_COOKIE}=${post.revision}; Path=/; SameSite=Lax; Expires=${new Date(post.expiresAt).toUTCString()}`;
       }
     }
 
+    // Serialize the guest cookie check and display across competing tabs.
+    // A storage policy can refuse the lock; the receipt check still runs then.
+    function displayToGuest(post: Announcement) {
+      if (navigator.locks) navigator.locks.request(GUEST_COOKIE, () => display(post)).catch(() => display(post));
+      else display(post);
+    }
+
     async function visit() {
       const result = await apiFetch(visitAnnouncementEndpoint, { body: { userId }, signal });
       const post = result.ok && result.data.announcement;
       if (!post) return;
-      whenVisible(signal, () => {
-        // Serialize the guest cookie check and display across competing tabs.
-        // A storage policy can refuse the lock; the receipt check still runs then.
-        if (!userId && navigator.locks) navigator.locks.request(GUEST_COOKIE, () => display(post)).catch(() => display(post));
-        else display(post);
-      });
+      if (!userId) whenVisible(signal, () => displayToGuest(post));
+      // Hidden since the visit began: ask again once the tab is seen, as another
+      // tab may have shown the post by then.
+      else if (document.hidden) whenVisible(signal, visit);
+      else display(post);
     }
 
     const timer = setTimeout(() => {

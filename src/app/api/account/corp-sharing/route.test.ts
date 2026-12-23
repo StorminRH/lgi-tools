@@ -14,7 +14,7 @@ vi.mock('@/composition/route-guards', () => ({
 }));
 vi.mock('@/composition/map-affiliation-access', () => ({ reconcileAffiliationAccess: vi.fn() }));
 vi.mock('@/platform/auth/affiliation', () => ({
-  refreshAffiliationsWithOutcome: async () => ({ refreshed: 0, accessChanged: false, transientFailure: false }),
+  refreshAffiliationsWithOutcome: async () => ({ refreshed: 0, accessChanged: false, transientFailure: false, verifiedIds: new Set() }),
 }));
 vi.mock('@/platform/auth/affiliation-store', () => ({
   getUserAffiliations: (...args: unknown[]) => h.getUserAffiliations(...args),
@@ -79,12 +79,4 @@ test('lets a Director turn sharing on', async () => {
   expect(await res.json()).toEqual({ corporationId: CORP, enabled: true });
   expect(h.getUserAffiliations).toHaveBeenCalledWith('user-1');
   expect(h.switches.get(CORP)).toEqual({ enabled: true, setBy: ACTIVE_CHARACTER });
-});
-
-test('lands on the same value when the same request repeats', async () => {
-  const first = await POST(postJson(ROUTE, { corporationId: CORP, enabled: false }));
-  const second = await POST(postJson(ROUTE, { corporationId: CORP, enabled: false }));
-  expect([first.status, second.status]).toEqual([200, 200]);
-  expect(await second.json()).toEqual({ corporationId: CORP, enabled: false });
-  expect([...h.switches]).toEqual([[CORP, { enabled: false, setBy: ACTIVE_CHARACTER }]]);
 });

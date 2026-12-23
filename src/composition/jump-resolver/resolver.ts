@@ -9,6 +9,7 @@ import {
   getAdjacencyGraph,
   getSystemDirectory,
   getWormholeCodex,
+  readUniverseSnapshot,
   type AdjacencyAsset,
   type SystemDirectoryAsset,
   type WormholeCodexAsset,
@@ -56,6 +57,7 @@ export interface JumpResolverDependencies {
   readonly getSystemDirectory: () => Promise<SystemDirectoryAsset>;
   readonly getAdjacencyGraph: () => Promise<AdjacencyAsset>;
   readonly getWormholeCodex: () => Promise<WormholeCodexAsset>;
+  readonly readUniverseSnapshot: typeof readUniverseSnapshot;
   readonly readSystemStaticsForSystem: typeof readSystemStaticsForSystem;
   readonly readShipMassByType: typeof readShipMassByType;
   readonly insertWhObservation: typeof insertWhObservation;
@@ -75,6 +77,7 @@ const productionDependencies: JumpResolverDependencies = {
   getSystemDirectory,
   getAdjacencyGraph,
   getWormholeCodex,
+  readUniverseSnapshot,
   readSystemStaticsForSystem,
   readShipMassByType,
   insertWhObservation,
@@ -199,6 +202,18 @@ function typedSideFacts(
       };
 }
 
+// Mixed cached releases last until the SDE tag expires, which a manual
+// publication can leave pending for hours.
+async function loadObservationAssets(
+  dependencies: JumpResolverDependencies,
+): Promise<Pick<DoorbellGeography, 'systems' | 'codex'>> {
+  const [systems, codex] = await Promise.all([
+    dependencies.getSystemDirectory(),
+    dependencies.getWormholeCodex(),
+  ]);
+  return systems.version === codex.version ? { systems, codex } : dependencies.readUniverseSnapshot();
+}
+
 async function emitObservation(
   database: AnyPgDb,
   emission: ConnectionEmissionFacts,
@@ -208,10 +223,7 @@ async function emitObservation(
   const sides = typedSideFacts(emission);
   if (sides === null) return false;
 
-  const [systems, codex] = await Promise.all([
-    dependencies.getSystemDirectory(),
-    dependencies.getWormholeCodex(),
-  ]);
+  const { systems, codex } = await loadObservationAssets(dependencies);
   const destination = systemFacts(systems, sides.destinationSystemId);
   if (destination === null) return false;
   const observation = observationFor(
@@ -286,7 +298,9 @@ async function loadDoorbellGeography(
       dependencies.getAdjacencyGraph(),
       dependencies.getWormholeCodex(),
     ]);
-    return { systems, adjacency, codex };
+    return systems.version === adjacency.version && systems.version === codex.version
+      ? { systems, adjacency, codex }
+      : await dependencies.readUniverseSnapshot();
   } catch {
     return null;
   }

@@ -23,6 +23,7 @@ export type ServerUsageAction =
   | 'cron_prices'
   | 'cron_industry_indices'
   | 'cron_sde'
+  | 'cron_sde_cache'
   | 'cron_gsc'
   | 'cron_wh_statics'
   | 'cron_map_purge'

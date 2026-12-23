@@ -1,65 +1,70 @@
-import { describe, expect, it, test } from 'vitest';
-import {
-  describeSdeStandDown,
-  formatSdeVersions,
-  hasCompleteSdeData,
-  shouldReingestSde,
-} from './sde-bootstrap';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { SdeContractError } from '@/data/eve-data/sde-contract-error';
+import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
+import type { PostgresJsDb } from '@/lib/db-types';
+import { bootstrapSde } from './sde-bootstrap';
 
-test('formatSdeVersions renders both versions, and <none>/<unreachable> for nulls', () => {
-  expect(formatSdeVersions('2026-05-01', '2026-05-08')).toBe('SDE version stored=2026-05-01 remote=2026-05-08');
-  expect(formatSdeVersions(null, null)).toBe('SDE version stored=<none> remote=<unreachable>');
+const { refreshSde, resolveAllTrees, hasSdeData, ensureSdeAssets } = vi.hoisted(() => ({
+  refreshSde: vi.fn(), resolveAllTrees: vi.fn(), hasSdeData: vi.fn(), ensureSdeAssets: vi.fn(),
+}));
+vi.mock('@/composition/pipelines/sde-publication', () => ({ ensureSdeAssets }));
+vi.mock('@/composition/pipelines/sde-refresh', () => ({ refreshSde }));
+vi.mock('@/data/eve-data/sde-state', () => ({ hasSdeData }));
+vi.mock('@/db/sde-session', () => ({ withSdeWrite: (db: unknown, work: (tx: unknown) => unknown) => work(db) }));
+vi.mock('@/data/eve-data/tree-resolver', () => ({ resolveAllTrees }));
+
+const db = {} as PostgresJsDb;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  hasSdeData.mockResolvedValue(true);
 });
 
-describe('hasCompleteSdeData', () => {
-  const complete = {
-    typeDogma: 5500,
-    npcStations: 5000,
-    systemJumps: 8000,
-    industryTargetFilters: 18,
-    industryModifiers: 744,
-    industryAssemblyLines: 100,
-    industryInstallationTypes: 200,
-  };
+it.each(['deferred', 'up-to-date', 'acknowledged', 'remote-unreachable'])(
+  'still checks for a tree algorithm change when the SDE decision is %s',
+  async status => {
+    refreshSde.mockResolvedValue({ status, storedVersion: '100', remoteVersion: '100' });
+    resolveAllTrees.mockResolvedValue({ skipped: true });
+    expect(await bootstrapSde(db)).toMatchObject({ status, resolve: { skipped: true } });
+    expect(refreshSde).toHaveBeenCalledWith(db, { policy: 'if-incomplete' });
+    expect(resolveAllTrees).toHaveBeenCalledExactlyOnceWith(db);
+    expect(ensureSdeAssets).toHaveBeenCalledExactlyOnceWith(db);
+    expect(resolveAllTrees).toHaveBeenCalledBefore(ensureSdeAssets);
+  },
+);
 
-  it('is true only when every sentinel dataset has rows', () => {
-    expect(hasCompleteSdeData(complete)).toBe(true);
-  });
-
-  it.each([
-    { ...complete, typeDogma: 0 },
-    { ...complete, npcStations: 0 },
-    { ...complete, systemJumps: 0 },
-    { ...complete, industryTargetFilters: 0 },
-    { ...complete, industryModifiers: 0 },
-    { ...complete, industryAssemblyLines: 0 },
-    { ...complete, industryInstallationTypes: 0 },
-  ])('is false when any sentinel is empty (%o)', (counts) => {
-    expect(hasCompleteSdeData(counts)).toBe(false);
-  });
+it('leaves the tree rebuild to the pipeline on a full import', async () => {
+  refreshSde.mockResolvedValue({ status: 'reingested', summary: { seed: { inserted: 1 } } });
+  expect(await bootstrapSde(db)).toMatchObject({ status: 'reingested', summary: { seed: { inserted: 1 } } });
+  expect(resolveAllTrees).not.toHaveBeenCalled();
+  expect(ensureSdeAssets).not.toHaveBeenCalled();
 });
 
-test('describeSdeStandDown tells drift, an unreachable manifest, and already-current apart', () => {
-  const drift = describeSdeStandDown('2026-05-01', '2026-05-08', '5595');
-  expect(drift).toContain('deferred to the daily cron');
-  expect(drift).toContain('stored=2026-05-01 remote=2026-05-08');
-  expect(drift).toContain('5595 attribute rows');
-  expect(describeSdeStandDown(null, '2026-05-08', '10')).toContain('stored=<none> remote=2026-05-08');
-
-  const unreachable = describeSdeStandDown('2026-05-01', null, '5595');
-  expect(unreachable).toContain('CCP SDE manifest unreachable');
-  expect(unreachable).toContain('staying on stored version "2026-05-01"');
-  expect(describeSdeStandDown(null, null, '0')).toContain('staying on stored version "<none>"');
-
-  expect(describeSdeStandDown('2026-05-08', '2026-05-08', '5595')).toContain('already at SDE version "2026-05-08"');
+it('does not resolve partial data when bootstrap cannot reach the manifest', async () => {
+  refreshSde.mockResolvedValue({ status: 'remote-unreachable' });
+  hasSdeData.mockResolvedValue(false);
+  await expect(bootstrapSde(db)).rejects.toThrow('incomplete database');
+  expect(resolveAllTrees).not.toHaveBeenCalled();
+  expect(ensureSdeAssets).not.toHaveBeenCalled();
 });
 
-test('shouldReingestSde is a no-op only when unforced and a reachable remote confirms the versions match', () => {
-  expect(shouldReingestSde('2026-05-08', '2026-05-08', false)).toBe(false);
-  expect(shouldReingestSde('2026-05-08', '2026-05-08', true)).toBe(true);
-  expect(shouldReingestSde('2026-05-08', null, true)).toBe(true);
-  expect(shouldReingestSde('2026-05-01', '2026-05-08', false)).toBe(true);
-  // An unreachable remote cannot confirm no-drift, so the manual recovery path loads data.
-  expect(shouldReingestSde('2026-05-08', null, false)).toBe(true);
-  expect(shouldReingestSde(null, null, false)).toBe(true);
+it('still checks trees and assets when a complete installation gets a malformed manifest', async () => {
+  const warn = silenceConsolePrefixes('warn', ['[sde]']);
+  try {
+    refreshSde.mockRejectedValueOnce(new SdeContractError('Invalid SDE release manifest'));
+    resolveAllTrees.mockResolvedValue({ skipped: false });
+    expect(await bootstrapSde(db)).toMatchObject({ status: 'check-failed', resolve: { skipped: false } });
+    expect(ensureSdeAssets).toHaveBeenCalledExactlyOnceWith(db);
+    expect(warn).toHaveBeenCalledOnce();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+it('reports a failed import on an incomplete database', async () => {
+  const failure = new SdeContractError('Invalid SDE release manifest');
+  refreshSde.mockRejectedValueOnce(failure);
+  hasSdeData.mockResolvedValue(false);
+  await expect(bootstrapSde(db)).rejects.toBe(failure);
+  expect(resolveAllTrees).not.toHaveBeenCalled();
 });

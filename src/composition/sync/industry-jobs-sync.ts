@@ -1,3 +1,4 @@
+import type { RefreshState } from '@/lib/live-dataset';
 import { isDue, recordRefusal } from '@/data/esi-store';
 import { openReadSession } from '@/data/esi-store/session';
 import { jobTypeIds } from '@/features/industry-jobs/esi-projection';
@@ -44,7 +45,7 @@ export interface ViewerJobs {
 export interface ViewerJobsResult {
   characters: ViewerJobs[];
   names: Record<string, string>;
-  refreshing: boolean;
+  refreshing: RefreshState;
 }
 
 export async function getJobsForUserOnView(userId: string): Promise<ViewerJobsResult> {

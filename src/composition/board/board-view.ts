@@ -1,30 +1,27 @@
 import { after } from 'next/server';
 import { isExpired, storedExpiries } from '@/data/esi-store';
 import { sheetDueKeys } from '@/features/character-sheet/keys';
-import { getCharacterSheets, readSheetRow } from '@/features/character-sheet/queries';
+import { getCharacterSheets } from '@/features/character-sheet/queries';
 import { structuresDue } from '@/features/character-sheet/refresh';
 import { canSyncSection } from '@/features/character-sheet/sync-eligibility';
 import { jobsDueKeys } from '@/features/industry-jobs/keys';
-import { getJobsForCharacters, listCharacterJobSyncStates, readCharacterJobs } from '@/features/industry-jobs/queries';
+import { getJobsForCharacters, listCharacterJobSyncStates } from '@/features/industry-jobs/queries';
 import { getNetWorthHistory, upsertNetWorthDay } from '@/features/net-worth/queries';
 import { characterAssetsDueKeys } from '@/features/owned-assets/keys';
-import { listCharacterAssetRows, listCharacterAssetSyncStates, readOwnerAssetRows } from '@/features/owned-assets/queries';
+import { listCharacterAssetRows, listCharacterAssetSyncStates } from '@/features/owned-assets/queries';
 import { skillsDueKeys } from '@/features/skill-queue/keys';
-import {
-  getSkillRowsForCharacters,
-  listCharacterSkillSyncStates,
-  readCharacterSkillRow,
-} from '@/features/skill-queue/queries';
+import { getSkillRowsForCharacters, listCharacterSkillSyncStates } from '@/features/skill-queue/queries';
 import { type LinkedCharacter, listLinkedCharacters } from '@/platform/auth/linked-characters';
 import { scopeHolderOf } from '@/platform/auth/scope-health';
 import type { EnumeratedOwner } from '@/platform/owner-sync';
-import { mapByIdDroppingNulls } from '@/lib/fan-out';
 import { isoDay } from '@/lib/iso-date';
 import { refreshCharacterSheetsOnView } from '@/composition/sync/character-sheet-sync';
 import { refreshJobsOnView } from '@/composition/sync/industry-jobs-sync';
 import { refreshCharacterAssetsOnView } from '@/composition/sync/owned-assets-sync';
 import { charactersWithHealth } from '@/composition/sync/owner-sync-port';
+import { refreshStateOf } from '@/composition/sync/refresh-state';
 import { refreshSkillsOnView } from '@/composition/sync/skills-sync';
+import type { RefreshState } from '@/lib/live-dataset';
 import type { BoardResponse } from './api-contract';
 import {
   assembleBoard,
@@ -37,17 +34,16 @@ import {
 import { resolveNameBook } from './name-book';
 import { resolveValuationBook, seedUnpricedTypes } from './price-book';
 
-async function readRaws(linked: LinkedCharacter[], fresh = false): Promise<BoardRaw[]> {
+/** Every dataset is one uncached query for the whole roster, so its cost does not grow with the pilots or with expired answers. */
+async function readRaws(linked: LinkedCharacter[]): Promise<BoardRaw[]> {
   const ids = linked.map((character) => character.characterId);
   const [sheets, skills, skillStates, jobs, jobStates, assets, assetStates] = await Promise.all([
-    fresh ? mapByIdDroppingNulls(ids, readSheetRow) : getCharacterSheets(ids),
-    fresh ? mapByIdDroppingNulls(ids, readCharacterSkillRow) : getSkillRowsForCharacters(ids),
+    getCharacterSheets(ids),
+    getSkillRowsForCharacters(ids),
     listCharacterSkillSyncStates(ids),
-    fresh ? mapByIdDroppingNulls(ids, readCharacterJobs) : getJobsForCharacters(ids),
+    getJobsForCharacters(ids),
     listCharacterJobSyncStates(ids),
-    fresh
-      ? mapByIdDroppingNulls(ids, (ownerId) => readOwnerAssetRows({ ownerType: 'character', ownerId }))
-      : listCharacterAssetRows(ids),
+    listCharacterAssetRows(ids),
     listCharacterAssetSyncStates(ids),
   ]);
   return linked.map((character) => {
@@ -91,8 +87,7 @@ async function readRaws(linked: LinkedCharacter[], fresh = false): Promise<Board
 export async function recordNetWorthSnapshot(userId: string, now = new Date()): Promise<void> {
   const linked = await listLinkedCharacters(userId);
   if (linked.length === 0) return;
-  // SWR caches can still hold the pre-refresh view here; snapshots must read the completed writes.
-  const raws = await readRaws(linked, true);
+  const raws = await readRaws(linked);
   const valuation = await resolveValuationBook(collectValuationTypeIds(raws));
   const snapshot = netWorthSnapshot(raws, valuation, isoDay(now));
   if (snapshot.pilotsIncluded > 0) await upsertNetWorthDay(userId, snapshot, now);
@@ -164,17 +159,19 @@ async function withStructurePass(
 /**
  * Schedules what is due once the plan settles, so a failed name or history
  * read still repairs stale data, and a failed plan falls back to every
- * dataset. Never rejects.
+ * dataset. While ESI is paused, due datasets wait. Never rejects.
  */
 async function scheduleRefresh(
   userId: string,
   owners: readonly EnumeratedOwner[],
   planned: Promise<Dataset[]>,
+  state: Promise<RefreshState>,
   rows: Promise<BoardRaw[]>,
 ): Promise<Dataset[]> {
   let due: Dataset[];
   try {
     due = await planned;
+    if ((await state) === 'paused') return [];
   } catch {
     after(() => refreshBoardDatasets(userId));
     return datasets;
@@ -209,18 +206,18 @@ export async function getBoardForUserOnView(userId: string, metrics: BoardMetric
   const owners = charactersWithHealth(linked);
   const rows = timed('datasetsMs', () => readRaws(linked));
   const planned = timed('freshnessMs', () => planRefresh(owners));
-  const scheduled = scheduleRefresh(userId, owners, planned, rows);
+  const state = planned.then((due) => refreshStateOf(due.length > 0));
+  const scheduled = scheduleRefresh(userId, owners, planned, state, rows);
   // A failed read hands the pending refresh decision to after(), so due work
   // still runs without holding the error response. `scheduled` never rejects.
-  const [[raws, names], history, due] = await Promise.all([
+  const [[raws, names], history, refreshing] = await Promise.all([
     rows.then(async (read) => [read, await timed('namesMs', () => resolveNameBook(collectNameIds(read)))] as const),
     timed('historyMs', () => getNetWorthHistory(userId)),
-    planned,
+    state,
   ]).catch((error: unknown) => {
     after(() => scheduled);
     throw error;
   });
   metrics.dueDatasets = (await scheduled).map(({ name }) => name);
-  const refreshing = due.length > 0;
   return { ...assembleBoard(raws, names, Date.now(), history.map(toHistoryDay)), refreshing };
 }

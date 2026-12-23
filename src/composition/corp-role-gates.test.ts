@@ -40,7 +40,7 @@ function linked(characterIds: number[], corporationId = CORP) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.refreshAffiliationsWithOutcome.mockResolvedValue({ refreshed: 0, accessChanged: false, transientFailure: false });
+  mocks.refreshAffiliationsWithOutcome.mockResolvedValue({ refreshed: 0, accessChanged: false, transientFailure: false, verifiedIds: new Set() });
   mocks.vendTokenFor.mockResolvedValue('token');
 });
 

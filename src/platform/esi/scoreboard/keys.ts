@@ -35,6 +35,11 @@ export function keyCallCount(minute: number): string {
 export function keyFailureCount(minute: number): string {
   return `${KEY_PREFIX}:fail:count:${minute}`;
 }
+/** The epoch second the maintenance pause ends. */
+export const KEY_PAUSE = `${KEY_PREFIX}:pause`;
+/** When the check that last set or ended the pause was made, in epoch ms. */
+export const KEY_PAUSE_OBSERVED = `${KEY_PREFIX}:pause:observed`;
+export const KEY_STATUS_CHECK = `${KEY_PREFIX}:status-check`;
 export const KEY_ERROR_ECHO = `${KEY_PREFIX}:err:echo`;
 export function keyBlock(path: string): string {
   return `${KEY_PREFIX}:rl:block:${path}`;
@@ -66,5 +71,21 @@ export function isHistoryPath(path: string): boolean {
 export const WRITE_IF_LOWER_LUA = `local cur = redis.call('GET', KEYS[1])
 if cur == false or tonumber(cur) > tonumber(ARGV[1]) then
   redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+end
+return 1`;
+
+/** Outlasts any check still running, so an overtaken one always finds the check that overtook it. */
+export const PAUSE_OBSERVED_TTL_SECONDS = 3600;
+
+/** KEYS: pause, observed. ARGV: observed at, its TTL, the pause's end, its TTL (0 ends the pause). */
+export const SET_PAUSE_LUA = `local seen = redis.call('GET', KEYS[2])
+if seen ~= false and tonumber(seen) > tonumber(ARGV[1]) then
+  return 0
+end
+redis.call('SET', KEYS[2], ARGV[1], 'EX', ARGV[2])
+if ARGV[4] == '0' then
+  redis.call('DEL', KEYS[1])
+else
+  redis.call('SET', KEYS[1], ARGV[3], 'EX', ARGV[4])
 end
 return 1`;

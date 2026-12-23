@@ -138,7 +138,7 @@ describe('esiFetch', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(81);
   });
 
-  it('throws EsiServerError on 5xx, keeping and logging the body, the x-esi-* headers and Expires', async () => {
+  it('throws EsiServerError on 5xx, keeping and logging the body, the x-esi-* headers and the freshness headers', async () => {
     fetchSpy.mockResolvedValueOnce(
       mockResponse(
         503,
@@ -147,6 +147,7 @@ describe('esiFetch', () => {
           'X-ESI-Request-ID': 'req-1',
           'Content-Type': 'application/json',
           Expires: 'Mon, 12 Oct 2026 11:30:00 GMT',
+          'Cache-Control': 'public, max-age=30',
         },
         { error: 'Tranquility is down' },
       ),
@@ -154,7 +155,7 @@ describe('esiFetch', () => {
 
     const err = await esiFetch(TEST_URL).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(EsiServerError);
-    const kept = { 'x-esi-error-limit-remain': '88', 'x-esi-request-id': 'req-1', expires: 'Mon, 12 Oct 2026 11:30:00 GMT' };
+    const kept = { 'x-esi-error-limit-remain': '88', 'x-esi-request-id': 'req-1', expires: 'Mon, 12 Oct 2026 11:30:00 GMT', 'cache-control': 'public, max-age=30' };
     expect(err).toMatchObject({
       status: 503,
       body: '{"error":"Tranquility is down"}',
@@ -673,6 +674,53 @@ describe('esiFetch', () => {
       await expect(esiFetch(POST_URL, post)).rejects.toMatchObject({ reason: 'error_budget' });
 
       expect(fetchSpy).toHaveBeenCalledOnce();
+    });
+
+    it('publishes a low group balance before returning even for a 304 with no error-limit header', async () => {
+      const fake = fakeScoreboard();
+      __setScoreboardForTests(fake);
+      const defer = vi.fn(() => true);
+      setWorkDeferrer(defer);
+      fetchSpy.mockResolvedValueOnce(mockResponse(304, {
+        'X-Ratelimit-Group': 'market-order',
+        'X-Ratelimit-Limit': '12000/15m',
+        'X-Ratelimit-Remaining': '1199',
+      }));
+      await esiFetch(TEST_URL);
+      expect(fake.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 304, rlRemaining: 1199 }));
+      expect(defer).not.toHaveBeenCalled();
+      await expect(esiFetch(TEST_URL)).rejects.toMatchObject({ reason: 'group_budget' });
+    });
+
+    it('keeps a failed group update local without blocking an unrelated route', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const fake = fakeScoreboard();
+      vi.useFakeTimers();
+      fake.report.mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(2_000);
+        throw new Error('redis write timeout');
+      });
+      __setScoreboardForTests(fake);
+      fetchSpy.mockResolvedValueOnce(mockResponse(304, {
+        'X-Ratelimit-Group': 'market-order',
+        'X-Ratelimit-Limit': '12000/15m',
+        'X-Ratelimit-Remaining': '1199',
+      })).mockResolvedValueOnce(mockResponse(200));
+
+      await esiFetch(TEST_URL);
+      expect(warn).toHaveBeenCalledWith('[esi] scoreboard report failed', expect.any(Error));
+      await expect(esiFetch(TEST_URL)).rejects.toMatchObject({ reason: 'group_budget' });
+      expect((await esiFetch(POST_URL, post)).status).toBe(200);
+      vi.advanceTimersByTime(30_000);
+      fake.preDispatch.mockResolvedValueOnce({
+        effectiveRemaining: 100, blockedRetryAfter: null,
+        groupBudget: { group: 'market-order', remaining: 11000, limit: 12000 },
+      });
+      await expect(esiFetch(TEST_URL)).rejects.toMatchObject({ reason: 'group_budget', remaining: 1199 });
+
+      vi.advanceTimersByTime(29_000);
+      fetchSpy.mockResolvedValueOnce(mockResponse(200));
+      expect((await esiFetch(TEST_URL)).status).toBe(200);
     });
 
     it('writes the echo before returning once ESI reports the budget running low', async () => {

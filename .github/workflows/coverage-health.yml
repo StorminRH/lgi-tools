@@ -72,11 +72,11 @@ jobs:
       - name: SDE cache identity
         id: seed-key
         env:
-          SEED_SOURCE: ${{ hashFiles('src/data/eve-data/**', 'src/scripts/sde-*.ts', 'src/scripts/ci-sde-seed.ts', 'drizzle/**') }}
+          SEED_SOURCE: ${{ hashFiles('src/data/eve-data/**', 'src/composition/pipelines/sde-*.ts', 'src/scripts/sde-*.ts', 'src/scripts/ci-sde-seed.ts', 'drizzle/**') }}
         run: |
           mkdir -p "$RUNNER_TEMP/sde-cache"
-          version=$(pnpm exec tsx -e 'import { getRemoteSdeVersion } from "./src/data/eve-data/source"; getRemoteSdeVersion().then(v => console.log(v ?? "unknown"))')
-          echo "prefix=sde-pg16-Fc-v1-$version-$SEED_SOURCE-" >> "$GITHUB_OUTPUT"
+          # The seed script resolves the manifest once and validates the fingerprint inside the restored dump.
+          echo "prefix=sde-pg16-Fc-v2-$SEED_SOURCE-" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache/restore@v6
         id: seed-cache
@@ -98,6 +98,8 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/sde-cache"
           find "$RUNNER_TEMP/sde-cache" -type f -name '*.dump' -exec sha256sum {} + | sort > "$RUNNER_TEMP/seed-after"
           if ! cmp -s "$RUNNER_TEMP/seed-before" "$RUNNER_TEMP/seed-after"; then
+            # Keep only the new dump in the next run's cache when the fingerprint changes.
+            find "$RUNNER_TEMP/sde-cache" -type f -name '*.dump' ! -newer "$RUNNER_TEMP/seed-before" -exec mv -t "$RUNNER_TEMP" {} +
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
           du -sb "$RUNNER_TEMP/sde-cache" >> "$GITHUB_STEP_SUMMARY"

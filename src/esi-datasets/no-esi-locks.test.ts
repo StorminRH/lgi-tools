@@ -17,15 +17,13 @@ import { listSourceFiles, stripComments, valueImportSpecifiers } from '@/lib/__t
 
 const ALLOWED_LOCK_SITES: Readonly<Record<string, string>> = {
   'src/db/advisory-lock.ts': 'the lock helper and its key registry',
+  'src/db/sde-session.ts': 'the SDE write lock, held inside a database transaction only',
   'src/composition/pipelines/cron-gate.ts':
     'cron gate; ESI crons declare lock mode none (idempotency registry)',
   'src/composition/wh-statics-refresh.ts': 'WH statics promotion',
   'src/app/api/cron/refresh-wh-statics/declaration.ts': 'WH statics cron',
-  'src/app/api/cron/refresh-sde/declaration.ts': 'SDE ingest cron',
   'src/app/api/cron/refresh-gsc/declaration.ts': 'GSC ingest cron',
   'src/app/api/cron/purge-maps/declaration.ts': 'map purge cron',
-  'src/scripts/refresh-sde.ts': 'SDE ingest script',
-  'src/scripts/ingest-sde-if-empty.ts': 'SDE bootstrap script',
 };
 
 const LOCK_MODULE = /(?:^|\/)advisory-lock(?:\/index)?(?:\.[cm]?[jt]s)?\/?$/;

@@ -1,4 +1,4 @@
-import { inArray, lt, or } from 'drizzle-orm';
+import { and, inArray, isNotNull, lt, or } from 'drizzle-orm';
 import { db as defaultDb } from '@/db';
 import { BATCH_REFRESH_INTERVAL_MS, BATCH_REFRESH_LEAD_MS } from './constants';
 import { marketPrices } from './schema';
@@ -43,6 +43,19 @@ export async function listStaleTypeIds(db: AnyPgDb): Promise<number[]> {
       lt(marketPrices.staleAfter, new Date(1)),
     ));
   return rows.map((r) => r.typeId);
+}
+
+/** Those of `typeIds` that hold a price. A row seeded before its first fetch has none. */
+export async function readPricedTypeIds(db: AnyPgDb, typeIds: number[]): Promise<ReadonlySet<number>> {
+  const { bestBuy, bestSell, pct5Buy, pct5Sell } = marketPrices;
+  const rows = await db
+    .select({ typeId: marketPrices.typeId })
+    .from(marketPrices)
+    .where(and(
+      inArray(marketPrices.typeId, typeIds),
+      or(isNotNull(bestBuy), isNotNull(bestSell), isNotNull(pct5Buy), isNotNull(pct5Sell)),
+    ));
+  return new Set(rows.map((row) => row.typeId));
 }
 
 export async function listMissingTypeIds(

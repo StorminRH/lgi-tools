@@ -112,7 +112,7 @@ export interface DataOwnershipEntry {
 
 const SDE_BATCH = {
   kind: 'transactional-batch',
-  note: 'Rebuilt by the SDE ingest inside one postgres-js `db.transaction`: TRUNCATE … CASCADE then a chunked refill, so readers never observe a half-replaced corpus. Runs only from the scripts/cron path, never the neon-http request path.',
+  note: 'SDE scripts and cron prepare a complete release in isolation and publish reference data, derived outputs and the previous snapshot in one transaction.',
 } as const satisfies TransactionBoundary;
 
 const SEED_ONLY = {
@@ -336,7 +336,26 @@ export const DATA_OWNERSHIP = [
     owner: 'data/eve-data',
     reads: 'open',
     invariants: ['pk(key)'],
-    boundary: KEYED_UPSERT,
+    boundary: {
+      kind: 'transactional-batch',
+      note: 'Publication commits installed metadata and the cache marker with the release. Acknowledgment deletes only the matching generation. Status writes are keyed upserts.',
+    },
+    dataClass: 'global-reference',
+  },
+  {
+    table: schema.sdeUniverseAssets,
+    owner: 'data/eve-data',
+    reads: 'open',
+    invariants: ['pk(name)'],
+    boundary: SDE_BATCH,
+    dataClass: 'global-reference',
+  },
+  {
+    table: schema.sdeRollbackData,
+    owner: 'data/eve-data',
+    reads: [],
+    invariants: [],
+    boundary: SDE_BATCH,
     dataClass: 'global-reference',
   },
   {

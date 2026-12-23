@@ -19,6 +19,7 @@ import {
 import type { EnumeratedOwner } from '@/platform/owner-sync';
 import { resolveUserCorpAccess } from './corp-access';
 import { refreshCorpContextOnView } from './sync/corp-context-sync';
+import { refreshUnlessPaused } from './sync/refresh-state';
 import {
   fetchCorpRolesForMembers,
   listCharactersWithHealth,
@@ -159,6 +160,6 @@ export async function readCorpViewer(userId: string): Promise<CorpViewer> {
  */
 export async function resolveCorpViewer(userId: string): Promise<CorpViewer> {
   const viewer = await readCorpViewer(userId);
-  after(() => refreshCorpContextOnView(userId));
+  after(() => refreshUnlessPaused(() => refreshCorpContextOnView(userId)));
   return viewer;
 }

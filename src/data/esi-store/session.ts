@@ -19,7 +19,7 @@ import type { EsiParams, EsiResponseMeta, EsiStoreKey, StoredAuthedRead, StoredP
  * both have stood, so the stored data and the ETag that vouches for it
  * always come from the same answer. An answer asked for before the one
  * already stored commits nothing, write included. A stored read ESI refused with a 403 keeps a
- * refusal meta aside too (no ETag, the 403's Expires or the route's spec
+ * refusal meta aside too (no ETag, the 403's own expiry or the route's spec
  * cache time): a write that stood over it (a sheet section saved as denied)
  * records the refusal as that key's answer, so nothing re-asks before it
  * expires. A session that is never committed records nothing, and the next
@@ -35,7 +35,7 @@ export interface EsiReadSession extends ReadSession {
   /**
    * The owner's write kept none of this session's 200 bodies (a sheet
    * section saved as denied): `commit` still records their expiries, so
-   * nothing is re-called before CCP's Expires, but no ETags, so the first
+   * nothing is re-called before CCP's expiry, but no ETags, so the first
    * read after it is unconditional and answers with a body again.
    */
   discardBodies(): void;

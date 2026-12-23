@@ -125,6 +125,22 @@ describe('useRefreshOnView', () => {
     expect(h.stateSetters.at(-1)).toHaveBeenCalledWith(false);
   });
 
+  it('two windows that mount together share one request, and one closing leaves it to the other', async () => {
+    const answer = Promise.withResolvers<unknown>();
+    h.apiFetch.mockReturnValue(answer.promise);
+    const closed = vi.fn();
+    const open = vi.fn();
+    useRefreshOnView([920002, 920001], { enabled: true, onBatch: closed });
+    useRefreshOnView([920001, 920002], { enabled: true, onBatch: open });
+    expect(h.apiFetch).toHaveBeenCalledTimes(1);
+    h.cleanups[0]!();
+    expect(h.apiFetch.mock.calls[0]![1].signal.aborted).toBe(false);
+    answer.resolve({ ok: true, data: { prices: [] } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(closed).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
   it('requests a price again on a view at the five-minute expiry', async () => {
     const now = Date.now();
     h.apiFetch.mockResolvedValueOnce({ ok: true, data: { prices: [{

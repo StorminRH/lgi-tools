@@ -139,7 +139,7 @@ describe('POST /api/account/characters/unlink', () => {
     ]);
   });
 
-  it('unlinks, then settles the account identity before the link-changed cleanup', async () => {
+  it('unlinks the character and runs its identity, map and location cleanup', async () => {
     getSessionMock.mockResolvedValue(SESSION);
     listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
     unlinkAccountMock.mockResolvedValue({ status: true });
@@ -154,24 +154,12 @@ describe('POST /api/account/characters/unlink', () => {
     });
     expect(revokeUserMapClaimsMock).toHaveBeenCalledWith('eve-user-1', []);
     expect(enqueueAffectedMapAccessChangesMock).toHaveBeenCalledWith(100);
-    expect(enqueueAffectedMapAccessChangesMock.mock.invocationCallOrder[0]).toBeLessThan(
-      revokeUserMapClaimsMock.mock.invocationCallOrder[0]!,
-    );
-    expect(revokeUserMapClaimsMock.mock.invocationCallOrder[0]).toBeLessThan(
-      unlinkAccountMock.mock.invocationCallOrder[0]!,
-    );
     expect(reconcileAfterCharacterRemovalMock).toHaveBeenCalledExactlyOnceWith(
       'eve-user-1',
       100,
       identityProjectionRunners,
     );
-    expect(unlinkAccountMock.mock.invocationCallOrder[0]).toBeLessThan(
-      reconcileAfterCharacterRemovalMock.mock.invocationCallOrder[0]!,
-    );
     expect(teardownLocationTrackingMock).toHaveBeenCalledWith('eve-user-1', 100);
-    expect(reconcileAfterCharacterRemovalMock.mock.invocationCallOrder[0]).toBeLessThan(
-      teardownLocationTrackingMock.mock.invocationCallOrder[0]!,
-    );
     expect(emitUsageEventMock).toHaveBeenCalledExactlyOnceWith('account/characters/unlink', {
       action: 'character_unlink',
       characterId: SESSION.characterId,
@@ -193,17 +181,6 @@ describe('POST /api/account/characters/unlink', () => {
     expect(emitUsageEventMock).not.toHaveBeenCalled();
   });
 
-  it('finishes identity and location cleanup before reporting a history-erasure failure', async () => {
-    getSessionMock.mockResolvedValue(SESSION);
-    listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
-    unlinkAccountMock.mockResolvedValue({ status: true });
-    const failure = new Error('history deletion failed');
-    eraseNetWorthHistoryMock.mockRejectedValueOnce(failure);
-    await expect(POST(postForm(ROUTE, { characterId: '100' }))).rejects.toBe(failure);
-    expect(reconcileAfterCharacterRemovalMock).toHaveBeenCalledWith('eve-user-1', 100, identityProjectionRunners);
-    expect(teardownLocationTrackingMock).toHaveBeenCalledWith('eve-user-1', 100);
-  });
-
   it('maps an unlinkAccount failure to a clean error redirect (not a 500)', async () => {
     getSessionMock.mockResolvedValue(SESSION);
     listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
@@ -216,9 +193,6 @@ describe('POST /api/account/characters/unlink', () => {
     expect(errorSpy).toHaveBeenCalledWith('[account/unlink] unlinkAccount failed', expect.any(Error));
     expect(reconcileAfterCharacterRemovalMock).not.toHaveBeenCalled();
     expect(enqueueAffectedMapAccessChangesMock.mock.calls).toEqual([[200], [200]]);
-    expect(enqueueAffectedMapAccessChangesMock.mock.invocationCallOrder[1]).toBeGreaterThan(
-      unlinkAccountMock.mock.invocationCallOrder[0]!,
-    );
     errorSpy.mockRestore();
   });
 

@@ -8,6 +8,7 @@ import {
   type ChangelogDocument,
 } from '@/features/changelog/browser';
 import { MasterSection } from '@/features/changelog/components/MasterSection';
+import { withoutLinks } from '@/features/changelog/links';
 import { loadChangelog } from '@/features/changelog/load';
 import { buildPageMetadata } from '@/lib/page-metadata';
 
@@ -36,7 +37,7 @@ export async function generateMetadata({
   return buildPageMetadata({
     title: `${masterName} — Changelog`,
     description:
-      master.summary[0] ?? `User-facing changes to LGI.tools in the v${master.version} releases.`,
+      withoutLinks(master.summary[0] ?? `User-facing changes to LGI.tools in the v${master.version} releases.`),
     canonical: `/changelog/${document.slug}`,
   });
 }

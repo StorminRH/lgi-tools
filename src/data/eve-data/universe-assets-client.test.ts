@@ -76,6 +76,13 @@ describe('universe asset client loaders', () => {
     apiFetchMock.mockReset();
   });
 
+  it('reads the manifest once when the assets and the codex load together', async () => {
+    installSuccess();
+    const { loadUniverseAssets, loadWormholeCodex } = await freshModule();
+    await Promise.all([loadUniverseAssets(), loadWormholeCodex()]);
+    expect(apiFetchMock.mock.calls.filter(([endpoint]) => endpoint.path === '/api/universe/assets')).toHaveLength(1);
+  });
+
   it('memoizes one universe fetch set and exposes typed null-safe lookups', async () => {
     installSuccess();
     const assetModule = await freshModule();
@@ -94,6 +101,29 @@ describe('universe asset client loaders', () => {
       name: 'Jita',
       jumps: 0,
     });
+  });
+
+  it('uses the precomputed hub distances and retries mismatched response versions as one set', async () => {
+    apiFetchMock.mockResolvedValueOnce({ ok: true, data: { version: 'old' } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'new', systems: SYSTEMS } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'old', adjacency: [] } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'new' } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'new', systems: SYSTEMS } })
+      .mockResolvedValueOnce({ ok: true, data: {
+        version: 'new', adjacency: ADJACENCY, hubDistances: [0, 44, null, 25, 13],
+      } });
+    const assets = await (await freshModule()).loadUniverseAssets();
+    expect(assets.version).toBe('new');
+    expect(assets.hubJumps(30000142).map(row => row.jumps)).toEqual([0, 13, 25, 44, null]);
+    expect(apiFetchMock).toHaveBeenCalledTimes(6);
+  });
+
+  it('walks the gates when the published hub distances do not match the graph', async () => {
+    apiFetchMock.mockResolvedValueOnce({ ok: true, data: { version: 'v' } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'v', systems: SYSTEMS } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'v', adjacency: ADJACENCY, hubDistances: [9] } });
+    const assets = await (await freshModule()).loadUniverseAssets();
+    expect(assets.hubJumps(30000142)[0]).toEqual({ id: 30000142, name: 'Jita', jumps: 0 });
   });
 
   it('refetches the manifest exactly once after a stale versioned asset', async () => {

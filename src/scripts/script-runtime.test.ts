@@ -133,6 +133,19 @@ test('runScript logs a failure, ends the client and exits 1, or 0 under softFail
   expect(soft.end).toHaveBeenCalledOnce();
 });
 
+test('runScript exits 1 on a failure its softFail does not accept', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const exit = recordExit();
+  const softFail = (error: unknown) => !(error instanceof RangeError);
+
+  runScript(() => Promise.reject(new RangeError('stop the build')), { softFail });
+  await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(1));
+
+  exit.mockClear();
+  runScript(() => Promise.reject(new Error('carry on')), { softFail });
+  await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(0));
+});
+
 test('runScript without a client exits 0 on success and 1 on failure', async () => {
   const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   const exit = recordExit();

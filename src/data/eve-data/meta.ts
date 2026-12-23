@@ -3,7 +3,10 @@ import { cacheLife, cacheTag } from 'next/cache';
 import { db } from '@/db';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import {
+  SDE_ASSET_IDENTITY,
   SDE_CACHE_TAG,
+  SDE_INSTALLED_RELEASE,
+  SDE_STATUS,
   SDE_META_KEY_LATEST_PUBLISHED,
   SDE_META_KEY_VERSION,
   SDE_VERSION_CACHE_TAG,
@@ -24,27 +27,28 @@ export async function getSdeMetaValue(db: AnyPgDb, key: string): Promise<string 
  * The SDE build LGI has ingested and when, plus the newest build CCP had
  * published when the cron last checked, so a reader can tell the two apart.
  */
-export async function getCachedSdeVersion(): Promise<{
-  version: string | null;
-  ingestedAt: Date | null;
-  latestPublished: string | null;
-}> {
+export async function getCachedSdeVersion() {
   'use cache';
   cacheLife('max');
   cacheTag(SDE_CACHE_TAG, SDE_VERSION_CACHE_TAG);
-  return withColdStartRetry(async () => {
-    const rows = await db
-      .select({ key: eveDataMeta.key, value: eveDataMeta.value, updatedAt: eveDataMeta.updatedAt })
-      .from(eveDataMeta)
-      .where(inArray(eveDataMeta.key, [SDE_META_KEY_VERSION, SDE_META_KEY_LATEST_PUBLISHED]));
-    const ingested = rows.find((row) => row.key === SDE_META_KEY_VERSION);
-    const latest = rows.find((row) => row.key === SDE_META_KEY_LATEST_PUBLISHED);
-    return {
-      version: ingested?.value ?? null,
-      ingestedAt: ingested?.updatedAt ?? null,
-      latestPublished: latest?.value ?? null,
-    };
-  });
+  return withColdStartRetry(() => readSdeVersion(db));
+}
+
+export async function readSdeVersion(database: AnyPgDb) {
+  const rows = await database.select().from(eveDataMeta).where(inArray(eveDataMeta.key, [
+    SDE_META_KEY_VERSION, SDE_META_KEY_LATEST_PUBLISHED, SDE_INSTALLED_RELEASE, SDE_ASSET_IDENTITY, SDE_STATUS,
+  ]));
+  const meta = new Map(rows.map(row => [row.key, row]));
+  const ingested = meta.get(SDE_META_KEY_VERSION);
+  const status = meta.get(SDE_STATUS)?.value;
+  return {
+    version: ingested?.value ?? null,
+    ingestedAt: ingested?.updatedAt ?? null,
+    latestPublished: meta.get(SDE_META_KEY_LATEST_PUBLISHED)?.value ?? null,
+    installedRelease: meta.get(SDE_INSTALLED_RELEASE)?.value,
+    assetIdentity: meta.get(SDE_ASSET_IDENTITY)?.value,
+    current: status === undefined ? undefined : status === 'current',
+  };
 }
 
 export async function setSdeMetaValue(db: AnyPgDb, key: string, value: string): Promise<void> {

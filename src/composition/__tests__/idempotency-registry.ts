@@ -101,7 +101,26 @@ const CRON_ENTRIES: readonly IdempotencyEntry[] = [
     redeliverySource: VERCEL_CRON_REDELIVERY,
     verdict: 'key-protected',
     evidence:
-      'Guarded by the ADVISORY_LOCKS.sdeIngest session advisory lock; the ingest is a full replace keyed on the published SDE checksum, so a repeat of the same build is a no-op.',
+      'A run claims the attempt record under the ADVISORY_LOCKS.sdeIngest transaction lock, so an overlapping delivery answers busy. Publication takes the same lock and refuses a decision made on an older generation. Repeated releases with the same installed table fingerprint skip ingestion.',
+  },
+  {
+    id: 'cron/recover-sde',
+    workKind: 'vercel-cron',
+    cronPath: '/api/cron/recover-sde',
+    module: 'src/app/api/cron/recover-sde/declaration.ts',
+    redeliverySource: 'Four scheduled recovery windows may overlap an earlier attempt or a manual operation.',
+    verdict: 'key-protected',
+    evidence:
+      'The attempt record, claimed under the SDE advisory lock, admits one run at a time. Recovery rechecks the saved attempt and current window before deciding whether another import is needed.',
+  },
+  {
+    id: 'cron/refresh-sde-cache',
+    workKind: 'http-route',
+    route: 'src/app/api/cron/refresh-sde/route.ts',
+    redeliverySource: 'The CLI sends one POST with no retry. An operator or the next scheduled GET may repeat expiry.',
+    verdict: 'key-protected',
+    evidence:
+      'Repeating a tag expiry is safe, and the acknowledgement is one atomic statement that locks the generation row and records the observed generation only while it is still active.',
   },
   {
     id: 'cron/refresh-wh-statics',
@@ -580,6 +599,11 @@ const ROUTE_ENTRIES: readonly IdempotencyEntry[] = [
   mutationRoute({
     route: 'src/app/api/announcements/route.ts',
     verdict: 'inherently-idempotent',
+    evidence: 'A visit only reads the current post and the account receipt.',
+  }),
+  mutationRoute({
+    route: 'src/app/api/announcements/seen/route.ts',
+    verdict: 'inherently-idempotent',
     evidence: 'A receipt can only advance once per announcement and account.',
   }),
   corpSharingRoute,
@@ -588,6 +612,12 @@ const ROUTE_ENTRIES: readonly IdempotencyEntry[] = [
   savedPlansRenameRoute,
   savedPlansFavoriteRoute,
   adminRoleRoute,
+  mutationRoute({
+    route: 'src/app/api/admin/sde/route.ts',
+    verdict: 'key-protected',
+    evidence:
+      'Both actions check the active generation and claim the shared attempt record under the SDE advisory lock. Retry honors rollback holds. Rollback also requires the same retained release and consumes it atomically under that lock.',
+  }),
   adminWhStaticsRoute,
   mapsSignatureEliminationRoute,
   mapsJumpRoute,

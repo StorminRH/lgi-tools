@@ -33,7 +33,6 @@ export function nodeCardView(args: {
   icon?: EveImageDescriptor;
   typeId: number;
   lit: boolean;
-  dimmed: boolean;
 }): NodeCardView {
   const interactive = args.onOpen !== undefined;
   return {
@@ -43,8 +42,8 @@ export function nodeCardView(args: {
       CARD,
       GLOW,
       'relative transition-[opacity,background-color,translate] duration-lift ease-out-expo motion-reduce:transition-none',
-      args.lit && 'after:opacity-100 motion-safe:-translate-y-0.5',
-      args.dimmed && 'opacity-60',
+      // The plan marks itself while a chain is lit, so a card outside it dims without rendering again.
+      args.lit ? 'after:opacity-100 motion-safe:-translate-y-0.5' : 'group-data-[chain-lit]/plan:opacity-60',
       interactive && 'cursor-pointer hover:bg-row-hover',
     ),
   };

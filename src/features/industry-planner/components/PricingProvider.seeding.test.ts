@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
+import type { MarketHistoryInputs } from '@/data/market-history/types';
 import { settle } from '@/lib/__tests__/hook-runtime';
 import { assemblePricing } from '../build-pricing';
 import type { BlueprintStructure, OwnedBlueprintMeEntry, TypeAdjustedPrice } from '../types';
@@ -20,6 +21,7 @@ const h = vi.hoisted(() => ({
     pending: false,
   },
   refresh: { refreshing: false },
+  onHistory: null as ((rows: Map<number, MarketHistoryInputs>) => void) | null,
   /** What the account's owned-blueprints read has landed; null while it has not. */
   ownedBlueprints: null as OwnedBlueprintMeEntry[] | null,
   /** The provider's build-location setter, as the location writes are handed it. */
@@ -37,7 +39,11 @@ vi.mock('react', async (importOriginal) => ({
 vi.mock('@/components/PreferencesProvider', () => ({ usePreference: () => h.costBasis }));
 vi.mock('@/components/ui/loading-toast', () => ({ useLoadingToast: () => undefined }));
 vi.mock('@/data/market-prices/use-refresh-on-view', () => ({ useRefreshOnView: () => h.refresh }));
-vi.mock('@/data/market-history/use-refresh-on-view', () => ({ useRefreshHistoryOnView: () => undefined }));
+vi.mock('@/data/market-history/use-refresh-on-view', () => ({
+  useRefreshHistoryOnView: (_ids: number[], options: { onResult: typeof h.onHistory }) => {
+    h.onHistory = options.onResult;
+  },
+}));
 vi.mock('@/components/use-live-dataset', () => ({
   // The owned-blueprints read answers once the test lands it; the assets read never does.
   useLiveDataset: (read: { endpoint: { path: string } }) => ({
@@ -126,6 +132,7 @@ afterEach(() => {
   rt.unmount();
   h.resolved.clear();
   h.ownedBlueprints = null;
+  h.onHistory = null;
   h.setLocation = null;
 });
 
@@ -150,6 +157,29 @@ async function renderSettled(props: Parameters<typeof PricingProvider>[0]): Prom
   await settle();
   return renderProvider(props);
 }
+
+test.each(['live', 'seed'])('keeps the latest history when %s arrives first', async (first) => {
+  const props = await seededProps(Promise.resolve(SEEDED_PRICES));
+  const seed = { typeId: 999, latestDate: '2026-12-22', volumeCv: null, priceVolatility: null, daysCovered: 2, averageDailyVolume: [] };
+  const live = { ...seed, daysCovered: 7 };
+  await renderSettled(props);
+  if (first === 'live') h.onHistory!(new Map([[999, live]]));
+  h.resolved.set(props.historyPromise, [seed, { ...seed, typeId: 500 }]);
+  await renderSettled(props);
+  if (first === 'seed') h.onHistory!(new Map([[999, live]]));
+
+  const { marketHistory } = (await renderSettled(props)).props.marketData;
+  expect(marketHistory.get(999)).toEqual(live);
+  expect(marketHistory.get(500)).toEqual({ ...seed, typeId: 500 });
+
+  // A same-route refresh can replace the promise without remounting.
+  const replacement = { ...seed, typeId: 500, daysCovered: 4 };
+  const historyPromise = Promise.resolve([seed, replacement]);
+  h.resolved.set(historyPromise, await historyPromise);
+  const refreshed = (await renderSettled({ ...props, historyPromise })).props.marketData.marketHistory;
+  expect(refreshed.get(500)).toEqual(replacement);
+  expect(refreshed.get(999)).toEqual(live);
+});
 
 test('the build is charged on the seeded adjusted prices before any system cost index is read', async () => {
   const pricingPromise = Promise.resolve(assemblePricing(STRUCTURE, () => undefined, { basis: 'marginal' }));

@@ -265,10 +265,10 @@ describe('refreshCorpContextForUser', () => {
 
   it('records a refused read until the 403\'s own Expires, and records nothing for a server error', async () => {
     const refusing = makePort({
-      readDivisions: vi.fn(async (): Promise<SingleOwnerRead> => ({ kind: 'error', code: 'esi_403', expiresAt: 7_000 })),
+      readDivisions: vi.fn(async (): Promise<SingleOwnerRead> => ({ kind: 'error', code: 'esi_403', expiresAt: 2_540_000_007_000 })),
     });
     await refreshCorpContextForUser(refusing, 'u1');
-    expect(refusing.recordRefusal).toHaveBeenCalledExactlyOnceWith(CORP, 7_000);
+    expect(refusing.recordRefusal).toHaveBeenCalledExactlyOnceWith(CORP, 2_540_000_007_000);
 
     const failing = makePort({ readCorporation: vi.fn(async () => failed('esi_server_error')) });
     await refreshCorpContextForUser(failing, 'u1');

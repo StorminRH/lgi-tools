@@ -1,3 +1,4 @@
+import { refreshStateSchema } from '@/lib/live-dataset';
 import { z } from 'zod';
 import { ATTRIBUTE_KEYS } from '@/data/eve-data/character-attributes';
 import { SECURITY_CLASSES } from '@/data/eve-data/security';
@@ -177,7 +178,7 @@ export const boardResponseSchema = z.object({
   /** Oldest first, at most 365 recorded days; skipped days are simply absent. */
   history: z.array(historyDaySchema),
   /** Whether the view started an ESI refresh behind this answer, so the board checks back for the newer data. */
-  refreshing: z.boolean(),
+  refreshing: refreshStateSchema,
 });
 export type BoardResponse = z.infer<typeof boardResponseSchema>;
 

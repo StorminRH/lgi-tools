@@ -119,6 +119,22 @@ const h = vi.hoisted(() => {
       return p;
     }
 
+    async set(key: string, value: string, opts?: { ex?: number; nx?: boolean }): Promise<string | null> {
+      if (opts?.nx === true && getVal(key) !== null) return null;
+      setVal(key, value, opts?.ex ?? null);
+      return 'OK';
+    }
+
+    /** SET_PAUSE_LUA, the one script sent outside a pipeline. */
+    async eval(_script: string, [pause, seen]: string[], args: string[]): Promise<number> {
+      const [observedAt, seenTtl, until, ttl] = args;
+      if (Number(getVal(seen!) ?? 0) > Number(observedAt)) return 0;
+      setVal(seen!, observedAt!, Number(seenTtl));
+      if (ttl === '0') store.delete(pause!);
+      else setVal(pause!, until!, Number(ttl));
+      return 1;
+    }
+
     async mget(...keys: string[]): Promise<(string | null)[]> {
       return keys.map(getVal);
     }
@@ -139,6 +155,8 @@ import {
   type EsiReport,
   type EsiScoreboard,
 } from './scoreboard';
+import { __resetEsiGateForTests, consultPreDispatch } from './dispatch';
+import { createMemoryScoreboard } from './scoreboard/memory';
 import { ESI_ERROR_CEILING } from './scoreboard/types';
 
 const TEST_URL = 'https://esi.evetech.net/markets/10000002/orders/?type_id=34';
@@ -193,7 +211,7 @@ describe('normalizeEsiPath', () => {
 describe('RedisScoreboard', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    __resetScoreboardForTests();
+    __resetEsiGateForTests();
     h.store.clear();
     h.ctorSpy.mockClear();
   });
@@ -399,6 +417,37 @@ describe('RedisScoreboard', () => {
     expect(h.execs.count).toBe(4);
   });
 
+  it('shares a synchronous wave of order checks but reads the next wave and other routes separately', async () => {
+    const sb = redisScoreboard();
+    seed(GROUP_OF_ORDERS, 'market-order');
+    seed('lgi:esi:rl:group:market-order:remaining', '400');
+    seed('lgi:esi:rl:group:market-order:limit', '12000');
+    h.execs.count = 0;
+    const orders = Array.from({ length: 32 }, (_, i) => consultPreDispatch(sb, TEST_URL + i));
+    const history = consultPreDispatch(sb, HISTORY_URL);
+
+    expect((await Promise.all(orders)).every(state => state?.groupBudget?.remaining === 400)).toBe(true);
+    expect((await history)?.groupBudget).toBeUndefined();
+    // One order read, one group discovery and a separate history read.
+    expect(h.execs.count).toBe(3);
+
+    vi.advanceTimersByTime(2000);
+    seed(BLOCK_KEY, String(Math.floor(Date.now() / 1000) + 30));
+    expect((await consultPreDispatch(sb, TEST_URL))?.blockedRetryAfter).toBe(30);
+    expect(h.execs.count).toBe(4);
+  });
+
+  it('does not replay an earlier shared read over a newer error limit on another route', async () => {
+    const sb = redisScoreboard();
+    const orders = consultPreDispatch(sb, TEST_URL);
+    seed(ECHO_KEY, '0');
+    const history = consultPreDispatch(sb, HISTORY_URL);
+    const joined = consultPreDispatch(sb, TEST_URL);
+    await Promise.all([orders, history, joined]);
+
+    expect((await consultPreDispatch(sb, HISTORY_URL))?.effectiveRemaining).toBe(0);
+  });
+
   it('blocks the group a 429 names, for every path in it, and only the path when it names none', async () => {
     const sb = redisScoreboard();
     const nowSec = Math.floor(Date.now() / 1000);
@@ -454,6 +503,29 @@ describe('RedisScoreboard', () => {
     expect(h.store.get(GROUP_OF_ORDERS)?.value).toBe('market-order');
     expect((await sb.preDispatch(TEST_URL)).groupBudget).toEqual({ group: 'market-order', remaining: 400, limit: 12000 });
     expect((await sb.preDispatch(FACILITIES_URL)).blockedRetryAfter).toBe(90);
+  });
+
+  it('shares the maintenance pause and the one status check, in Redis and in process', async () => {
+    const redis = redisScoreboard();
+    vi.unstubAllEnvs();
+    for (const sb of [redis, createMemoryScoreboard()]) {
+      expect((await sb.preDispatch(TEST_URL)).pausedFor).toBeUndefined();
+      expect(await sb.setPause!(300, 1_000)).toBe(true);
+      vi.advanceTimersByTime(100_000);
+      expect((await sb.preDispatch(TEST_URL)).pausedFor).toBe(200);
+      expect(await sb.setPause!(null, 999)).toBe(false);
+      expect((await sb.preDispatch(TEST_URL)).pausedFor).toBe(200);
+      expect(await sb.setPause!(null, 2_000)).toBe(true);
+      expect(await sb.setPause!(300, 1_999)).toBe(false);
+      expect((await sb.preDispatch(TEST_URL)).pausedFor).toBeUndefined();
+      expect(await sb.setPause!(300, 2_000)).toBe(true);
+      vi.advanceTimersByTime(300_000);
+      expect((await sb.preDispatch(TEST_URL)).pausedFor).toBeUndefined();
+
+      expect(await Promise.all([1, 2, 3].map(() => sb.claimStatusCheck!(60)))).toEqual([true, false, false]);
+      vi.advanceTimersByTime(60_000);
+      expect(await sb.claimStatusCheck!(60)).toBe(true);
+    }
   });
 
   it('takes a 420 in a batch as an echo of zero, and writes nothing for an empty batch', async () => {

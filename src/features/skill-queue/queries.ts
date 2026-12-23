@@ -14,41 +14,26 @@ import type {
   SkillsSaveHalves,
 } from './types';
 
-/**
- * One character's skills row, cached across instances until the earlier of
- * its two stored answers expires; the sync's commit clears the tag when a
- * 200 lands, so nothing here decides freshness.
- */
-async function getCharacterSkillRow(characterId: number): Promise<CharacterSkillRow | null> {
-  'use cache: remote';
-  cacheTag(datasetTag(skillsKey(characterId)));
-  const [row, expiresAt] = await Promise.all([readCharacterSkillRow(characterId), storedExpiry(skillsKeys(characterId))]);
-  cacheLife(untilExpires(expiresAt));
-  return row;
-}
-
-export async function readCharacterSkillRow(characterId: number): Promise<CharacterSkillRow | null> {
+/** Uncached, in one query: each listed character's skills row; a character with no row is absent. */
+export async function getSkillRowsForCharacters(
+  characterIds: number[],
+): Promise<Map<number, CharacterSkillRow>> {
+  if (characterIds.length === 0) return new Map();
   const rows = await db
     .select({
+      characterId: characterSkills.characterId,
       queue: characterSkills.queue,
       totalSp: characterSkills.totalSp,
       unallocatedSp: characterSkills.unallocatedSp,
       skillLevels: characterSkills.skillLevels,
     })
     .from(characterSkills)
-    .where(eq(characterSkills.characterId, characterId))
-    .limit(1);
-  const row = rows[0];
-  if (row === undefined) return null;
-  const data: CharacterSkillData = { entries: row.queue, totalSp: row.totalSp };
-  if (row.unallocatedSp !== null) data.unallocatedSp = row.unallocatedSp;
-  return { data, levels: row.skillLevels ?? null };
-}
-
-export async function getSkillRowsForCharacters(
-  characterIds: number[],
-): Promise<Map<number, CharacterSkillRow>> {
-  return mapByIdDroppingNulls(characterIds, getCharacterSkillRow);
+    .where(inArray(characterSkills.characterId, characterIds));
+  return new Map(rows.map((row) => {
+    const data: CharacterSkillData = { entries: row.queue, totalSp: row.totalSp };
+    if (row.unallocatedSp !== null) data.unallocatedSp = row.unallocatedSp;
+    return [row.characterId, { data, levels: row.skillLevels ?? null }];
+  }));
 }
 
 export async function getCharacterSkillLevels(

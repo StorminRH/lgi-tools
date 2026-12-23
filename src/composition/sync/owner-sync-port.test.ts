@@ -421,6 +421,21 @@ describe('fetchCorpRolesForMembers', () => {
     });
   });
 
+  it('serves already expired roles to the request that read them, and the next request reads the revoked ones', async () => {
+    const expired = { ...meta, expiresAt: NOW };
+    reads(() => ({ kind: 'fresh', body: fullBody, etag: '"r1"', meta: expired }));
+    const first = (await fetchCorpRolesForMembers([9001])).get(9001);
+    expect(first).toMatchObject({ status: 'fulfilled', value: { roles: ['Director', 'Accountant'], expiresAt: new Date(NOW) } });
+
+    const kept = storedRoles({ roles: ['Director'], expiresAt: new Date(NOW) });
+    storeRows([kept]);
+    expect(usableStoredRoles(kept, 98001, new Date(NOW + 20_000))).toBe(false);
+    reads(() => ({ kind: 'fresh', body: { roles: [] }, etag: '"r2"', meta: expired }));
+    expect((await fetchCorpRolesForMembers([9001])).get(9001)).toMatchObject({ status: 'fulfilled', value: { roles: [] } });
+    reads(() => ({ kind: 'error', code: 'esi_500' }));
+    expect((await fetchCorpRolesForMembers([9001])).get(9001)).toEqual({ status: 'fulfilled', value: null });
+  });
+
   it('leaves a 304 out of the check after the reads and keeps its stored row', async () => {
     const kept = storedRoles({ characterId: 9002, expiresAt: new Date(NOW - 1) });
     storeRows([kept]);

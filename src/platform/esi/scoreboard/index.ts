@@ -4,6 +4,7 @@ import { createRedisScoreboard } from './redis';
 import type { EsiAvailabilitySnapshot, EsiBudgetSnapshot, EsiScoreboard } from './types';
 
 export {
+  GROUP_ECHO_TTL_SECONDS,
   GROUP_FLOOR_SHARE,
   GROUP_FLOOR_SHARE_INTERACTIVE,
   HISTORY_CALLS_PER_MINUTE,

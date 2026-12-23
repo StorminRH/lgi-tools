@@ -105,16 +105,16 @@ describe.skipIf(!harness.reachable)('ESI response store against Postgres', () =>
   it('moves the expiry on a 304 and keeps the ETags and body', async () => {
     const later = new Date(NOW + 600_000).toUTCString();
     await commit(
-      [{ key: STATUS_KEY, expiresAt: NOW - 1, etags: ['"s1"'], lastModified: NOW - 5000, checkedAt: NOW - 30_000, body: { players: 3 } }],
-      { tag: 'eve:eve_status' },
+      [{ key: PRICE_KEY, expiresAt: NOW - 1, etags: ['"s1"'], lastModified: NOW - 5000, checkedAt: NOW - 30_000, body: { players: 3 } }],
+      { tag: 'eve:market_prices' },
     );
     fetchSpy.mockResolvedValueOnce(response(304, { Expires: later }));
 
-    await expect(fetchStored(STATUS_KEY, AS_IS)).resolves.toEqual({ kind: 'unchanged', expiresAt: Date.parse(later) });
+    await expect(fetchStored(PRICE_KEY, AS_IS)).resolves.toEqual({ kind: 'unchanged', expiresAt: Date.parse(later) });
 
     const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
     expect(new Headers(init.headers).get('If-None-Match')).toBe('"s1"');
-    const row = await rowOf(STATUS_KEY);
+    const row = await rowOf(PRICE_KEY);
     expect(row).toMatchObject({ etags: ['"s1"'], body: { players: 3 } });
     expect(row?.expiresAt?.getTime()).toBe(Date.parse(later));
     expect(row?.lastModified?.getTime()).toBe(NOW - 5000);
@@ -211,9 +211,55 @@ describe.skipIf(!harness.reachable)('ESI response store against Postgres', () =>
 
   it('keys an authed owner read by its holder and records its 304', async () => {
     await commit([{ key: SKILLS_KEY, expiresAt: NOW - 1, etags: ['"sk"'], lastModified: null, checkedAt: NOW - 1000 }], { tag: 'eve:skills:character:91' });
-    fetchSpy.mockResolvedValueOnce(response(304, { Expires: EXPIRES }));
+    fetchSpy.mockResolvedValueOnce(response(304, { Date: new Date(NOW).toUTCString(), 'Cache-Control': 'private, max-age=300' }));
     await expect(readStoredAuthed(SKILLS_KEY, 'token')).resolves.toEqual({ kind: 'unchanged', expiresAt: Date.parse(EXPIRES) });
     expect((await rowOf(SKILLS_KEY))?.expiresAt?.getTime()).toBe(Date.parse(EXPIRES));
+  });
+
+  it('keeps a short lifetime through a 304 that names none, and drops the ETag of a no-store answer', async () => {
+    const at = (ms: number) => vi.spyOn(Date, 'now').mockReturnValue(NOW + ms);
+    const refresh = async (res: Response) => {
+      fetchSpy.mockResolvedValueOnce(res);
+      const read = await readStoredAuthed(CORP_JOBS_KEY, 'token');
+      if (read.kind === 'fresh') await commit([read.meta], { tag: 'eve:corp_jobs' });
+      return new Headers(fetchSpy.mock.calls.at(-1)?.[1]?.headers).get('If-None-Match');
+    };
+    const expiry = async () => (await rowOf(CORP_JOBS_KEY))!.expiresAt!.getTime() - NOW;
+
+    at(0);
+    expect(await refresh(response(200, { ETag: '"a"', 'Cache-Control': 'max-age=20' }))).toBeNull();
+    expect(await expiry()).toBe(20_000);
+    at(20_000);
+    expect(await refresh(response(304))).toBe('"a"');
+    expect(await expiry()).toBe(40_000);
+    at(40_000);
+    expect(await refresh(response(200, { ETag: '"b"', 'Cache-Control': 'no-store' }))).toBe('"a"');
+    expect(await rowOf(CORP_JOBS_KEY)).toMatchObject({ etags: [] });
+    expect(await expiry()).toBe(100_000);
+    at(100_000);
+    expect(await refresh(response(200, { ETag: '"c"', Age: '99999999999999999999', 'Cache-Control': 'max-age=20' }))).toBeNull();
+    expect(await expiry()).toBe(160_000);
+    vi.mocked(Date.now).mockRestore();
+  });
+
+  it('keeps the ETag through a no-store 304, and rechecks an old row that had no life left once a minute', async () => {
+    const at = (ms: number) => vi.spyOn(Date, 'now').mockReturnValue(NOW + ms);
+    const calls = fetchSpy.mock.calls.length;
+    await commit([{ key: CORP_JOBS_KEY, expiresAt: NOW - 5, etags: ['"a"'], lastModified: null, checkedAt: NOW }], { tag: 'eve:corp_jobs' });
+    const refresh = async (ms: number, headers: Record<string, string> = {}) => {
+      at(ms);
+      fetchSpy.mockResolvedValueOnce(response(304, headers));
+      await readStoredAuthed(CORP_JOBS_KEY, 'token');
+      expect(new Headers(fetchSpy.mock.calls.at(-1)?.[1]?.headers).get('If-None-Match')).toBe('"a"');
+      at(ms + 59_999);
+      await expect(readStoredAuthed(CORP_JOBS_KEY, 'token')).resolves.toEqual({ kind: 'unchanged', expiresAt: NOW + ms + 60_000 });
+    };
+    await refresh(0);
+    await refresh(60_000);
+    await refresh(120_000, { 'Cache-Control': 'no-store' });
+    await refresh(180_000);
+    expect(fetchSpy.mock.calls.length - calls).toBe(4);
+    vi.mocked(Date.now).mockRestore();
   });
 
   it('shares the downtime halt across requests through the status row, and lifts it at 11:30 UTC', async () => {

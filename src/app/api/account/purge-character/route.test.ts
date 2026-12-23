@@ -70,9 +70,8 @@ test('purges the caller\'s own character and logs an identity-free counter', asy
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ accountEmptied: true });
   expect(purgeOwnCharacterMock).toHaveBeenCalledWith('eve-user-1', 200);
-  expect(emitUsageEventMock).toHaveBeenCalledTimes(1);
-  const [scope, logged] = emitUsageEventMock.mock.calls[0]!;
-  expect(scope).toBe('account/purge-character');
-  expect(logged).toEqual({ action: 'account_purge', metadata: { scope: 'character' } });
-  expect(logged).not.toHaveProperty('characterId');
+  expect(emitUsageEventMock).toHaveBeenCalledExactlyOnceWith('account/purge-character', {
+    action: 'account_purge',
+    metadata: { scope: 'character' },
+  });
 });

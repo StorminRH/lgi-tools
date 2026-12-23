@@ -86,6 +86,7 @@ describe('getLiveHistory — stale gate', () => {
     expect(fetchHistoryFromSourceMock).toHaveBeenCalledWith([34]);
     expect(degraded.fetched).toBe(1);
     expect(inputs.get(34)?.latestDate).toBe('2026-06-13');
+    expect(inputs.get(34)?.expiresAt).toBe(EXPIRES);
     expect(afterMock).toHaveBeenCalledOnce();
     await afterMock.mock.calls[0]![0]();
     expect(persistHistoryMock).toHaveBeenCalledWith({}, 34, fresh, new Date(EXPIRES), 'esi');
@@ -182,6 +183,8 @@ describe('getLiveHistory — stale gate', () => {
     expect(fetchHistoryFromSourceMock).toHaveBeenCalledWith([34]);
     expect(inputs.get(34)?.latestDate).toBe('2026-06-10');
     expect(inputs.get(35)?.latestDate).toBe('2026-06-12');
+    expect(inputs.get(35)?.expiresAt).toBeGreaterThan(Date.now());
+    expect(inputs.get(34)?.expiresAt).toBeNull();
     expect(metrics).toEqual({ requested: 2, freshEsi: 0, warmStored: 1, staleStored: 1, missing: 0 });
   });
 
@@ -193,6 +196,7 @@ describe('getLiveHistory — stale gate', () => {
     const { inputs, degraded, metrics } = await getLiveHistory([34]);
     expect(degraded.budgetExhausted).toBe(true);
     expect(inputs.get(34)?.latestDate).toBe('2026-06-10');
+    expect(inputs.get(34)?.expiresAt).toBeNull();
     expect(metrics.staleStored).toBe(1);
     expect(afterMock).not.toHaveBeenCalled();
   });
