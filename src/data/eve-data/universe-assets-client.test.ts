@@ -76,6 +76,13 @@ describe('universe asset client loaders', () => {
     apiFetchMock.mockReset();
   });
 
+  it('reads the manifest once when the assets and the codex load together', async () => {
+    installSuccess();
+    const { loadUniverseAssets, loadWormholeCodex } = await freshModule();
+    await Promise.all([loadUniverseAssets(), loadWormholeCodex()]);
+    expect(apiFetchMock.mock.calls.filter(([endpoint]) => endpoint.path === '/api/universe/assets')).toHaveLength(1);
+  });
+
   it('memoizes one universe fetch set and exposes typed null-safe lookups', async () => {
     installSuccess();
     const assetModule = await freshModule();
