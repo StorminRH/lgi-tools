@@ -1,17 +1,22 @@
+import type { ReactNode } from 'react';
 import { DistributionBars } from '@/components/ui/distribution-bars';
 import { EmptyState } from '@/components/ui/empty-state';
 import type { ShareSegment } from '@/components/ui/stacked-share-bar';
+import { DAILY_JOBS, type DailyJobEntry } from '@/config/daily-jobs';
 import { refreshVolume as refreshVolumeOf } from '@/data/telemetry/cron-stats';
-import { refreshVolumeSummary } from '@/data/telemetry/health-metrics';
+import type { FeatureFailure } from '@/data/telemetry/feature-failures';
+import { JOB_OUTCOME_RULES, refreshVolumeSummary, type SubsystemStatus } from '@/data/telemetry/health-metrics';
 import type { DateRange, RefreshVolumePoint } from '@/data/telemetry/types';
 import { AdminTrendChart } from '../charts';
 import { trendSeries } from '../period';
+import { loadSection, SECTION_LOAD_FAILED } from '../load-section';
 import { loadCronSignals } from '../load-signals';
-import { getPriceRefreshDaysShared } from '../shared-reads';
-import { CRON_OUTCOME_RULES, deriveCronStatuses } from '../signals';
+import { getFeatureFailuresShared, getPriceRefreshDaysShared } from '../shared-reads';
+import { deriveJobStatus, mapLoaded, type Loaded } from '../signals';
 import { TitledBlock } from '../TitledBlock';
 import { formatDurationMs, toneOutcomes, type TonedOutcome } from './cron-outcomes';
 import { DetailBody, DetailCaption } from './DetailBlocks';
+import { FailureRows } from './FailureRows';
 import { StatusRow } from './StatusRow';
 import { formatUtcMinute } from '@/lib/format/time';
 
@@ -39,133 +44,106 @@ function shareOf(outcomes: TonedOutcome[]): ShareSegment[] | undefined {
   return outcomes.map((o) => ({ label: o.outcome, value: o.count, tone: o.tone }));
 }
 
-function PriceCronDetail({
-  refreshVolume,
-  priceOutcomes,
-}: {
-  refreshVolume: RefreshVolumePoint[];
-  priceOutcomes: TonedOutcome[];
-}) {
+function RunOutcomes({ job, outcomes }: { job: DailyJobEntry; outcomes: TonedOutcome[] }) {
+  if (outcomes.length === 0) return <EmptyState inset>No runs in this period.</EmptyState>;
+  return (
+    <TitledBlock title="Runs by outcome">
+      <OutcomeBars outcomes={outcomes} ariaLabel={`${job.label} runs by outcome`} />
+    </TitledBlock>
+  );
+}
+
+function RefreshVolume({ refreshVolume }: { refreshVolume: RefreshVolumePoint[] }) {
+  if (refreshVolume.length === 0) {
+    return <EmptyState inset>No price refreshes recorded this period.</EmptyState>;
+  }
   const volumeTrend = trendSeries(
     refreshVolume.map((p) => p.day),
     refreshVolume.map((p) => p.fetched),
   );
   return (
-    <DetailBody>
-      {refreshVolume.length === 0 ? (
-        <EmptyState inset>No price refreshes recorded this period.</EmptyState>
-      ) : (
-        <>
-          <DetailCaption>{refreshVolumeSummary(refreshVolume)}</DetailCaption>
-          <TitledBlock title="Rows fetched by day">
-            <AdminTrendChart
-              points={volumeTrend.points}
-              labels={volumeTrend.labels}
-              unit="count"
-              ariaLabel="Rows fetched by day"
-            />
-          </TitledBlock>
-        </>
-      )}
-      {priceOutcomes.length > 0 && (
-        <TitledBlock title="Runs by outcome">
-          <OutcomeBars outcomes={priceOutcomes} ariaLabel="Price-cron runs by outcome" />
-        </TitledBlock>
-      )}
-    </DetailBody>
+    <>
+      <DetailCaption>{refreshVolumeSummary(refreshVolume)}</DetailCaption>
+      <TitledBlock title="Rows fetched by day">
+        <AdminTrendChart
+          points={volumeTrend.points}
+          labels={volumeTrend.labels}
+          unit="count"
+          ariaLabel="Rows fetched by day"
+        />
+      </TitledBlock>
+    </>
   );
 }
 
-function CronOutcomeDetail({
-  outcomes,
-  ariaLabel,
-}: {
+function GscCaption({ configured, lastSyncedAt }: { configured: boolean; lastSyncedAt: Date | null }) {
+  if (!configured) return <EmptyState inset kind="disconnected">Search Console not connected.</EmptyState>;
+  return (
+    <DetailCaption>
+      Google data lags ~2–3 days · last synced {formatUtcMinute(lastSyncedAt, { empty: 'never' })}
+    </DetailCaption>
+  );
+}
+
+/** The job's failures in the period, latest first, so the last reason stays visible after it recovers. */
+function JobFailures({ failures }: { failures: Loaded<FeatureFailure[]> }) {
+  if (failures === SECTION_LOAD_FAILED) return <DetailCaption>Failure history unavailable.</DetailCaption>;
+  if (failures.length === 0) return <DetailCaption>No failures recorded this period.</DetailCaption>;
+  return (
+    <TitledBlock title="Failures">
+      <FailureRows failures={failures} />
+    </TitledBlock>
+  );
+}
+
+interface JobTask {
+  job: DailyJobEntry;
+  status: SubsystemStatus;
   outcomes: TonedOutcome[];
-  ariaLabel: string;
-}) {
-  return (
-    <DetailBody>
-      {outcomes.length === 0 ? (
-        <EmptyState inset>No runs in this period.</EmptyState>
-      ) : (
-        <TitledBlock title="Runs by outcome">
-          <OutcomeBars outcomes={outcomes} ariaLabel={ariaLabel} />
-        </TitledBlock>
-      )}
-    </DetailBody>
-  );
+  failures: Loaded<FeatureFailure[]>;
 }
 
-function GscSyncDetail({
-  gscConfigured,
-  lastSyncedAt,
-  gscOutcomes,
-}: {
-  gscConfigured: boolean;
-  lastSyncedAt: Date | null;
-  gscOutcomes: TonedOutcome[];
-}) {
-  return (
-    <DetailBody>
-      {!gscConfigured ? (
-        <EmptyState inset kind="disconnected">Search Console not connected.</EmptyState>
-      ) : (
-        <>
-          <DetailCaption>
-            Google data lags ~2–3 days · last synced{' '}
-            {formatUtcMinute(lastSyncedAt, { empty: 'never' })}
-          </DetailCaption>
-          {gscOutcomes.length > 0 && (
-            <TitledBlock title="Sync runs by outcome">
-              <OutcomeBars outcomes={gscOutcomes} ariaLabel="GSC sync runs by outcome" />
-            </TitledBlock>
-          )}
-        </>
-      )}
-    </DetailBody>
-  );
+export type ScheduledTasks = Awaited<ReturnType<typeof loadScheduledTasks>>;
+
+/** What a job shows above its runs, for the jobs that have more to show. */
+function jobExtra(job: DailyJobEntry, tasks: ScheduledTasks): ReactNode {
+  if (job.name === 'cron:prices') return <RefreshVolume refreshVolume={tasks.refreshVolume} />;
+  if (job.name === 'cron:gsc') return <GscCaption configured={tasks.gscConfigured} lastSyncedAt={tasks.lastSyncedAt} />;
+  return null;
 }
 
-/** Every tracked cron's status and the outcomes behind it, as of the range end. */
+/** Every scheduled job's status, runs and failures, as of the range end. */
 export async function loadScheduledTasks(range: DateRange) {
-  const [crons, refreshDays] = await Promise.all([loadCronSignals(range), getPriceRefreshDaysShared(range)]);
+  const [crons, refreshDays, failures] = await Promise.all([
+    loadCronSignals(range),
+    getPriceRefreshDaysShared(range),
+    loadSection('job-failures', () => getFeatureFailuresShared(range)),
+  ]);
   return {
-    statuses: deriveCronStatuses(crons, range.to),
-    toned: {
-      price: toneOutcomes(crons.priceOutcomes, CRON_OUTCOME_RULES.price),
-      sde: toneOutcomes(crons.sdeOutcomes, CRON_OUTCOME_RULES.sde),
-      gsc: toneOutcomes(crons.gscOutcomes, CRON_OUTCOME_RULES.gsc),
-      housekeeping: toneOutcomes(crons.housekeepingOutcomes, CRON_OUTCOME_RULES.housekeeping),
-    },
+    jobs: DAILY_JOBS.map((job): JobTask => ({
+      job,
+      status: deriveJobStatus(crons, job, range.to),
+      outcomes: toneOutcomes(crons.outcomes[job.action], JOB_OUTCOME_RULES[job.action]),
+      failures: mapLoaded(failures, (all) => all.filter((failure) => failure.scope === job.name)),
+    })),
     refreshVolume: refreshVolumeOf(refreshDays),
     gscConfigured: crons.gscConfigured,
     lastSyncedAt: crons.gscLastSyncedAt,
   };
 }
 
-export function ScheduledTaskRows({ tasks }: { tasks: Awaited<ReturnType<typeof loadScheduledTasks>> }) {
-  const { statuses, toned } = tasks;
+export function ScheduledTaskRows({ tasks }: { tasks: ScheduledTasks }) {
   return (
     <>
-      <StatusRow label="Price cron" status={statuses.price} share={shareOf(toned.price)}>
-        <PriceCronDetail refreshVolume={tasks.refreshVolume} priceOutcomes={toned.price} />
-      </StatusRow>
-
-      <StatusRow label="SDE cron" status={statuses.sde} share={shareOf(toned.sde)}>
-        <CronOutcomeDetail outcomes={toned.sde} ariaLabel="SDE-cron runs by outcome" />
-      </StatusRow>
-
-      <StatusRow label="GSC sync" status={statuses.gsc} share={shareOf(toned.gsc)}>
-        <GscSyncDetail
-          gscConfigured={tasks.gscConfigured}
-          lastSyncedAt={tasks.lastSyncedAt}
-          gscOutcomes={toned.gsc}
-        />
-      </StatusRow>
-
-      <StatusRow label="Housekeeping" status={statuses.housekeeping} share={shareOf(toned.housekeeping)}>
-        <CronOutcomeDetail outcomes={toned.housekeeping} ariaLabel="Housekeeping runs by outcome" />
-      </StatusRow>
+      {tasks.jobs.map(({ job, status, outcomes, failures }) => (
+        <StatusRow key={job.name} label={job.label} status={status} share={shareOf(outcomes)}>
+          <DetailBody>
+            {jobExtra(job, tasks)}
+            <RunOutcomes job={job} outcomes={outcomes} />
+            <JobFailures failures={failures} />
+          </DetailBody>
+        </StatusRow>
+      ))}
     </>
   );
 }

@@ -86,7 +86,7 @@ describe('fetchStaticsFeed', () => {
 
     await expect(result).resolves.toEqual({
       status: 'unavailable',
-      reason: 'anoik.is request failed: signal timed out',
+      reason: 'anoik.is request failed: A request timed out',
     });
   });
 

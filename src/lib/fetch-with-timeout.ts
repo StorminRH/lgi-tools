@@ -1,7 +1,11 @@
+import { nameService } from './failure-reason';
+
 export const OUTBOUND_FETCH_TIMEOUT_MS = 10_000;
 
 export const SDE_DOWNLOAD_TIMEOUT_MS = 60_000;
 export const SDE_HTTP_TABLES_TIMEOUT_MS = 60_000;
+
+const HOST = /^https?:\/\/(?:[^/?#@]*@)?([^/:?#]+)/;
 
 /**
  * Wraps `fetch`, attaching an abort signal that fires after `timeoutMs`.
@@ -16,10 +20,24 @@ export const SDE_HTTP_TABLES_TIMEOUT_MS = 60_000;
  * caller's signal, so pass one that lives as long as the request and not as
  * long as the process.
  */
-export function fetchWithTimeout(
+export async function fetchWithTimeout(
   input: string | URL,
   init?: RequestInit,
   timeoutMs: number = OUTBOUND_FETCH_TIMEOUT_MS,
+): Promise<Response> {
+  try {
+    return await fetchUntilHeaders(input, init, timeoutMs);
+  } catch (error) {
+    const host = HOST.exec(String(input))?.[1];
+    if (host) nameService(error, host);
+    throw error;
+  }
+}
+
+function fetchUntilHeaders(
+  input: string | URL,
+  init: RequestInit | undefined,
+  timeoutMs: number,
 ): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => {

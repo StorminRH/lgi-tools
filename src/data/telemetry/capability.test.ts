@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { errorClassOf } from '@/lib/failure-reason';
 import { APP_VERSION } from '@/config/app-version';
 import { addDependencyTiming } from '@/lib/dependency-timing';
 import { notFoundFailure, unexpectedFailure } from '@/lib/failure';
@@ -13,7 +14,6 @@ vi.mock('next/server', () => ({ after: (fn: () => unknown) => fn() }));
 import {
   CAPABILITIES,
   capabilityResultForError,
-  errorClassOf,
   operationsOfKind,
   recordCapabilityOutcome,
   USER_FACING_CAPABILITY_KINDS,

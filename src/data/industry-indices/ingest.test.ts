@@ -141,7 +141,7 @@ describe('refreshIndustryIndices', () => {
     const db = fakeDb();
     const summary = await refreshIndustryIndices(db.db as never);
 
-    expect(summary.costIndices).toEqual({ ok: false, written: 0, error: 'EsiServerError' });
+    expect(summary.costIndices).toEqual({ ok: false, written: 0, error: { reason: 'A service answered HTTP 503', retryable: true } });
     expect(summary.adjustedPrices).toMatchObject({ ok: true, written: 1 });
     expect(db.insert).toHaveBeenCalledTimes(1);
     expect(commitMock).toHaveBeenCalledTimes(1);
@@ -154,7 +154,7 @@ describe('refreshIndustryIndices', () => {
 
     const summary = await refreshIndustryIndices(db as never);
 
-    expect(summary.costIndices).toEqual({ ok: false, written: 0, error: 'Error' });
+    expect(summary.costIndices).toEqual({ ok: false, written: 0, error: { reason: 'Unexpected Error', retryable: true } });
     expect(commitMock).not.toHaveBeenCalled();
   });
 });

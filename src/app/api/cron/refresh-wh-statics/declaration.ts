@@ -51,7 +51,7 @@ export const refreshWhStaticsDeclaration: CronRouteDeclaration<
         done: {
           outcome: 'feed-unavailable',
           workDone: false,
-          telemetry: { reason: feed.reason },
+          failure: { reason: feed.reason, retryable: true },
           body: { status: 'feed-unavailable', reason: feed.reason },
         },
       };

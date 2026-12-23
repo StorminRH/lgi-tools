@@ -44,6 +44,17 @@ async function sendOpsAlert(embed: OpsAlertEmbed): Promise<boolean> {
   return true;
 }
 
+/** A daily job will not be retried again today. The reason is a safe summary (see failure-reason.ts). */
+export async function alertJobStopped(info: { job: string; reason: string; attempts: number | null; retryable: boolean }): Promise<void> {
+  await sendOpsAlert({
+    title: info.retryable ? `${info.job} failed and is out of retries` : `${info.job} needs attention`,
+    description: info.reason,
+    fields: info.attempts === null ? [] : [
+      { name: 'Attempts today', value: String(info.attempts), inline: true },
+    ],
+  });
+}
+
 export async function alertPriceSourceDegradation(
   info: PriceSourceCounts,
 ): Promise<void> {

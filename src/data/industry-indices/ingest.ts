@@ -3,6 +3,8 @@ import { commit } from '@/data/esi-store';
 import { db as defaultDb } from '@/db';
 import { chunk } from '@/lib/array';
 import { excluded, excludedSet } from '@/lib/db-upsert';
+import { describeFailure, type FailureReason } from '@/lib/failure-reason';
+import { reportFailure } from '@/lib/failure-report';
 import { NO_RETRIES, type RetryBudget } from '@/lib/retry-budget';
 import { UPSERT_CHUNK_SIZE } from './constants';
 import { INDUSTRY_INDICES_TAG } from './keys';
@@ -17,12 +19,12 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core';
  * (ESI 5xx, budget exhaustion, a contract mismatch) must not block the other —
  * so the route emits health off each. `written` counts the rows that changed:
  * an unchanged row keeps its `updated_at`, and a 304 writes nothing. `error`
- * is the thrown error's class name (e.g. EsiServerError) when ok is false.
+ * is a safe reason (see failure-reason.ts) when ok is false.
  */
 export interface DatasetResult {
   ok: boolean;
   written: number;
-  error?: string;
+  error?: FailureReason;
 }
 
 export interface RefreshIndicesSummary {
@@ -99,6 +101,7 @@ async function persistAdjustedPrices(
  * its expiry and writes nothing.
  */
 async function refreshDataset<T>(
+  dataset: string,
   read: () => Promise<SourceRead<T>>,
   persist: (rows: T[]) => Promise<number>,
 ): Promise<DatasetResult> {
@@ -109,16 +112,13 @@ async function refreshDataset<T>(
     await commit([source.meta], { tag: INDUSTRY_INDICES_TAG });
     return { ok: true, written };
   } catch (err) {
-    return {
-      ok: false,
-      written: 0,
-      error: err instanceof Error ? err.constructor.name : 'unknown',
-    };
+    await reportFailure('industry-indices', `${dataset} refresh`, err);
+    return { ok: false, written: 0, error: describeFailure(err) };
   }
 }
 
 function refreshCostIndices(db: AnyPgDb, updatedAt: Date, retry: RetryBudget = NO_RETRIES): Promise<DatasetResult> {
-  return refreshDataset(() => retry.run(fetchCostIndices), (rows) => persistCostIndices(db, rows, updatedAt));
+  return refreshDataset('cost index', () => retry.run(fetchCostIndices), (rows) => persistCostIndices(db, rows, updatedAt));
 }
 
 /**
@@ -141,7 +141,7 @@ export async function refreshIndustryIndices(
 
   const [costIndices, adjustedPricesResult] = await Promise.all([
     refreshCostIndices(db, updatedAt, retry),
-    refreshDataset(() => retry.run(fetchAdjustedPrices), (rows) => persistAdjustedPrices(db, rows, updatedAt)),
+    refreshDataset('adjusted price', () => retry.run(fetchAdjustedPrices), (rows) => persistAdjustedPrices(db, rows, updatedAt)),
   ]);
 
   return {

@@ -6,6 +6,7 @@ import { readSdeAttempt, recoveryPlan, saveSdeAttempt, type SdeAttempt } from '@
 import { busyIfLocked, withSdeWrite } from '@/db/sde-session';
 import { expireNow } from '@/lib/cache-expiry';
 import type { PostgresJsDb } from '@/lib/db-types';
+import { reportFailure } from '@/lib/failure-report';
 import { isStillRunning } from '@/lib/recovery-schedule';
 import type { CronRunOutcome } from './cron-gate';
 import { drainSdeInvalidation } from './sde-invalidation';
@@ -62,6 +63,7 @@ async function checkRelease(
   if (result.status === 'remote-unreachable') {
     attempt.result = 'retryable';
     attempt.reason = 'CCP release manifest unavailable';
+    outcome.failure = { reason: attempt.reason, retryable: true };
   } else {
     attempt.result = 'complete';
     attempt.stage = 'complete';
@@ -85,6 +87,7 @@ async function attemptCheck(
     await drainSdeInvalidation(db);
     return await checkRelease(db, attempt, plannerDeadline);
   } catch (error) {
+    await reportFailure('cron:sde', attempt.stage, error, { attempts: attempt.attempts });
     const { reason, retryable } = classifySdeFailure(error);
     attempt.result = retryable ? 'retryable' : 'blocked';
     attempt.reason = reason;

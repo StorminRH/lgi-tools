@@ -33,7 +33,7 @@ const ROUTE = '/api/cron/refresh-industry-indices';
 
 const SUMMARY = {
   costIndices: { ok: true, written: 7, durationMs: 12 },
-  adjustedPrices: { ok: false, written: 0, durationMs: 34 },
+  adjustedPrices: { ok: true, written: 3, durationMs: 34 },
   durationMs: 46,
 };
 
@@ -73,7 +73,7 @@ describe('GET /api/cron/refresh-industry-indices', () => {
     expect(await response.json()).toEqual({
       status: 'refreshed',
       costIndices: { ok: true, written: 7 },
-      adjustedPrices: { ok: false, written: 0 },
+      adjustedPrices: { ok: true, written: 3 },
     });
     expect(logUsageEventMock).toHaveBeenCalledWith({
       action: 'cron_industry_indices',
@@ -83,6 +83,18 @@ describe('GET /api/cron/refresh-industry-indices', () => {
         adjustedPrices: SUMMARY.adjustedPrices,
         durationMs: expect.any(Number),
       },
+    });
+  });
+
+  it('fails the run when one dataset fails, and lets a repeat follow if either can recover', async () => {
+    const error = { reason: 'A service answered HTTP 503', retryable: true };
+    const broken = { ok: false, written: 0, error: { reason: 'Database error 42P01', retryable: false } };
+    refreshIndustryIndicesMock.mockResolvedValue({ costIndices: broken, adjustedPrices: { ok: false, written: 0, error }, durationMs: 46 });
+    const { GET } = await import('./route');
+    expect((await GET(cronRequest(ROUTE))).status).toBe(500);
+    expect(logUsageEventMock).toHaveBeenCalledWith({
+      action: 'cron_industry_indices',
+      metadata: expect.objectContaining({ outcome: 'partial', reason: error.reason }),
     });
   });
 });

@@ -7,6 +7,7 @@ import {
 } from '@/data/maps/lifecycle';
 import { getOwnedMapIds } from '@/data/maps/queries';
 import type { ConvexDoorResponse } from '@/lib/convex-door-contract';
+import { reportFailure } from '@/lib/failure-report';
 import { ConvexDoorError, postConvexHttpDoor } from '@/lib/convex-http-door';
 
 const MAP_PURGE_WORK_BUDGET_MS = 60_000;
@@ -68,39 +69,50 @@ export interface MapPurgeDependencies {
   readonly fenceAccess?: typeof fenceMapAccessProjection;
 }
 
+type PurgeSteps = Required<Omit<MapPurgeDependencies, 'claimMaps'>>;
+
+/** Erases one claimed map and returns how many documents went with it. */
+async function eraseMap(mapId: string, { fenceAccess, purgeChain, tombstoneMap }: PurgeSteps): Promise<number> {
+  await fenceMapAccess(mapId, fenceAccess);
+  const purge = await purgeChain(mapId);
+  if (purge.remaining) throw new MapPurgeUnavailableError(`Map purge did not finish for ${mapId}`);
+  if (!await tombstoneMap(mapId)) {
+    throw new MapPurgeUnavailableError(`Map ${mapId} changed lifecycle state before tombstone`);
+  }
+  return purge.deleted;
+}
+
+/** Erases every map whose grace has ended. A map that fails is reported and stays claimed for the next run. */
 export async function purgeEligibleMaps(
   dependencies: MapPurgeDependencies = {},
 ): Promise<{
   readonly selected: number;
   readonly tombstoned: number;
   readonly deletedDocuments: number;
+  readonly failed: number;
 }> {
   const deadline = Date.now() + MAP_PURGE_WORK_BUDGET_MS;
   const claimMaps = dependencies.claimMaps ?? claimPurgeableMaps;
-  const purgeChain = dependencies.purgeChain ?? purgeMapChain;
-  const tombstoneMap = dependencies.tombstoneMap ?? tombstonePurgedMap;
-  const fenceAccess = dependencies.fenceAccess ?? fenceMapAccessProjection;
+  const steps: PurgeSteps = {
+    purgeChain: purgeMapChain,
+    tombstoneMap: tombstonePurgedMap,
+    fenceAccess: fenceMapAccessProjection,
+    ...dependencies,
+  };
   const due = await claimMaps();
   let tombstoned = 0;
   let deletedDocuments = 0;
+  let failed = 0;
 
   for (const map of due) {
     if (Date.now() >= deadline) break;
-    await fenceMapAccess(map.id, fenceAccess);
-    const purge = await purgeChain(map.id);
-    if (purge.remaining) {
-      throw new MapPurgeUnavailableError(
-        `Map purge did not finish for ${map.id}`,
-      );
+    try {
+      deletedDocuments += await eraseMap(map.id, steps);
+      tombstoned += 1;
+    } catch (error) {
+      failed += 1;
+      await reportFailure('cron:purge-maps', 'map erase', error, { subject: map.id });
     }
-    const marked = await tombstoneMap(map.id);
-    if (!marked) {
-      throw new MapPurgeUnavailableError(
-        `Map ${map.id} changed lifecycle state before tombstone`,
-      );
-    }
-    tombstoned += 1;
-    deletedDocuments += purge.deleted;
   }
-  return { selected: due.length, tombstoned, deletedDocuments };
+  return { selected: due.length, tombstoned, deletedDocuments, failed };
 }

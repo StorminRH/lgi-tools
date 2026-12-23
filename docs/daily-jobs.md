@@ -29,6 +29,16 @@ A job starts only if the invocation has time left for it. Otherwise it stays owe
 
 Recording never stops a job. If the start cannot be written, the job still runs and its end is recorded. A run that finishes after a newer one has started does not overwrite the newer record. Stored reasons come from `describeFailure`, which names the kind of failure and never copies an error message.
 
+## When a job fails
+
+A run fails when it throws or when part of its work does not finish: one GSC surface, one industry dataset, one map, one account, one housekeeping task, or an unreachable CCP manifest or statics feed. Whatever succeeded is kept. The run answers 500, its record holds the reason, and recovery treats it like any other failure.
+
+The gate reports every failure through [failure-report.ts](../src/lib/failure-report.ts). That stores a `feature_failure` usage event with the job, step, service, kind of error, safe reason and attempts. The raw error goes only to the server log. The same failure within a minute is stored once per server instance, and the next row counts the repeats.
+
+Discord (`DISCORD_ALERT_WEBHOOK_URL`) gets one message when nothing will retry the job today: it failed on the last delivery, that delivery had no time for it, or a repeat cannot help. A failure that recovery still owes sends nothing. If Vercel kills the run on the last delivery, no message is sent, but the dashboard shows the run stopped before it finished.
+
+The admin health page lists every job with its latest state, its next try or last failure, and its failures in the chosen period. [daily-jobs.ts](../src/config/daily-jobs.ts) is that list. The registry test fails when it differs from the declarations.
+
 ## Checking a job
 
 ```sql

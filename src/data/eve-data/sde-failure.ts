@@ -1,6 +1,5 @@
-import { errorChainSome, isTimeoutError } from '@/lib/error-chain';
+import { errorChainSome, isNeonColdStartError, isTimeoutError } from '@/lib/error-chain';
 import { isTransientConnection } from '@/lib/failure-reason';
-import { isNeonColdStartError } from '@/lib/neon-cold-start-retry';
 import { SdeContractError } from './sde-contract-error';
 import { asRecord } from './coerce';
 import { ExpiredSdeRelease, IncompleteSdeTransfer } from './http-download';

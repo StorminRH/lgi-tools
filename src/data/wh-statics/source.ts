@@ -1,6 +1,8 @@
 import 'server-only';
 
 import { OUTBOUND_USER_AGENT } from '@/config/user-agent';
+import { describeFailure } from '@/lib/failure-reason';
+import { reportFailure } from '@/lib/failure-report';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 import { NO_RETRIES, type RetryBudget } from '@/lib/retry-budget';
 import {
@@ -42,12 +44,10 @@ export async function fetchStaticsFeed(
       lastModified: response.headers.get('last-modified'),
     };
   } catch (error) {
+    await reportFailure('wh-statics', 'feed request', error);
     return {
       status: 'unavailable',
-      reason:
-        error instanceof Error
-          ? `anoik.is request failed: ${error.message}`
-          : 'anoik.is request failed',
+      reason: `anoik.is request failed: ${describeFailure(error).reason}`,
     };
   }
 }

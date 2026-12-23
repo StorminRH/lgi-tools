@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { ConvexDoor } from '@/lib/convex-door-contract';
 import { resolveConvexServiceDoor } from '@/lib/convex-service-door';
+import { nameService } from '@/lib/failure-reason';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 import { timeDependency } from '@/lib/dependency-timing';
 
@@ -12,6 +13,11 @@ import { timeDependency } from '@/lib/dependency-timing';
  */
 export class ConvexDoorError extends Error {
   override readonly name: string = 'ConvexDoorError';
+
+  constructor(message?: string, options?: ErrorOptions) {
+    super(message, options);
+    nameService(this, 'Convex');
+  }
 }
 
 export interface ConvexDoorOptions {

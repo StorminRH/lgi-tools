@@ -1,3 +1,4 @@
+import type { UtcClock } from '@/config/daily-jobs';
 import { DAY_MS, HOUR_MS } from './iso-date';
 
 const MINUTE_MS = 60_000;
@@ -11,8 +12,6 @@ const minuteOfDay = (clock: string): number => {
   const [hours, minutes] = clock.split(':');
   return Number(hours) * 60 + Number(minutes);
 };
-
-export type UtcClock = `${number}:${number}`;
 
 /** When Vercel is asked to deliver the recovery route, UTC. vercel.json holds the same four times. */
 export const RECOVERY_SLOTS = ['11:45', '12:15', '13:15', '15:15'] as const satisfies readonly UtcClock[];

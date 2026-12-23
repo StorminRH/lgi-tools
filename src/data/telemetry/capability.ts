@@ -1,5 +1,6 @@
 import { APP_VERSION } from '@/config/app-version';
 import type { DependencyKind, DependencyTiming } from '@/lib/dependency-timing';
+import { errorClassOf } from '@/lib/failure-reason';
 import { FAILURE_CATEGORIES, isAppFailure, type FailureCategory } from '@/lib/failure';
 import { CATEGORY_STATUS } from '@/lib/problem';
 import {
@@ -155,27 +156,6 @@ export function capabilityResultForResponse(response: Response): CapabilityResul
   if (response.status < 400) return { outcome: 'succeeded', code: 'ok' };
   const category = categoryForStatus(response.status);
   return { outcome: category, code: category };
-}
-
-const ERROR_CODE = /^[A-Z0-9_]{2,40}$/;
-const MAX_CAUSE_DEPTH = 5;
-
-/**
- * A short, message-free label for an unexpected error, so the admin dashboard
- * can name a cause without storing text that may carry user data: the first
- * error code in the cause chain (a Postgres SQLSTATE such as 23502, or a system
- * code such as ECONNRESET), else the innermost inspected error's name.
- */
-export function errorClassOf(error: unknown): string {
-  let current = error;
-  let name = error instanceof Error ? error.name : typeof error;
-  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current instanceof Error; depth += 1) {
-    const code = (current as { code?: unknown }).code;
-    if (typeof code === 'string' && ERROR_CODE.test(code)) return code;
-    name = current.name;
-    current = current.cause;
-  }
-  return name;
 }
 
 export function capabilityResultForError(error: unknown): CapabilityResult {

@@ -1,6 +1,7 @@
 import type { CronRefreshIndustryIndicesResponse } from '@/data/industry-indices/api-contract';
 import { refreshIndustryIndices } from '@/data/industry-indices/ingest';
 import type { CronRouteDeclaration } from '@/composition/pipelines/cron-gate';
+import { leadFailure } from '@/lib/failure-reason';
 
 export const refreshIndustryIndicesDeclaration: CronRouteDeclaration<CronRefreshIndustryIndicesResponse> = {
   name: 'cron:industry-indices',
@@ -22,9 +23,11 @@ export const refreshIndustryIndicesDeclaration: CronRouteDeclaration<CronRefresh
   },
   work: async ({ database, retry }) => {
     const summary = await refreshIndustryIndices(database, retry);
+    const failure = leadFailure([summary.costIndices, summary.adjustedPrices].flatMap(({ error }) => error ?? []));
 
     return {
-      outcome: 'refreshed',
+      outcome: failure ? 'partial' : 'refreshed',
+      failure,
       workDone:
         summary.costIndices.written > 0
         || summary.adjustedPrices.written > 0,

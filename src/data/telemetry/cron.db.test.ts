@@ -45,7 +45,10 @@ const OUTCOMES: Record<string, (string | null)[]> = {
   cron_sde: ['up-to-date', 'busy', 'up-to-date', 'reingested', 'up-to-date'],
   cron_gsc: ['synced', 'failed', 'synced'],
   cron_housekeeping: ['cleaned'],
-  cron_wh_statics: ['checked', 'checked'],
+  cron_wh_statics: ['unchanged', 'feed-unavailable'],
+  cron_net_worth: ['revalued'],
+  cron_industry_indices: ['refreshed', 'partial'],
+  cron_map_purge: ['purged'],
 };
 
 /** Runs of each cron across the range and outside it, with varied outcomes, durations and counts. */
@@ -107,7 +110,7 @@ describe.skipIf(!harness.reachable)('cron reads agree with the per-figure querie
       expected.map((row) => ({ ...row, timestamp: new Date(row.timestamp) })),
     );
     expect(runs.find((run) => run.action === 'cron_prices')?.timestamp).toEqual(at(500));
-    expect(runs).toHaveLength(4);
+    expect(runs).toHaveLength(CRON_ACTIONS.length);
   });
 
   it.each([

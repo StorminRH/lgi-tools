@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CronWakeClass } from '@/composition/pipelines/cron-gate';
+import { DAILY_JOBS } from '@/config/daily-jobs';
 import { RECOVERY_SLOTS, RUN_LIMIT_MS } from '@/lib/recovery-schedule';
 import { filesMatching, listSourceFiles } from '@/lib/__tests__/source-scan';
 import { dailyBatchJobs } from './daily-batch/jobs';
@@ -172,25 +173,47 @@ describe('job retry registry', () => {
     const minute = dailyMinuteOf(scheduleOf(path));
     return `${Math.floor(minute / 60)}:${minute % 60}`;
   };
+  const batch = new Set(dailyBatchJobs.map((job) => job.name));
+  const routeOf = (name: string) => {
+    if (batch.has(name)) return '/api/cron/daily-batch';
+    return name === 'cron:sde' ? '/api/cron/refresh-sde' : '/api/cron/refresh-gsc';
+  };
+
+  const declared = filesMatching(
+    listSourceFiles({ roots: ['src/app/api/cron'], extensions: ['.ts'], skipSuffixes: ['.test.ts'] }),
+    /^\s+name: 'cron:[\w-]+',$/m,
+  );
 
   it('covers every declared job, so a new one cannot skip recovery', () => {
-    const declared = filesMatching(
-      listSourceFiles({ roots: ['src/app/api/cron'], extensions: ['.ts'], skipSuffixes: ['.test.ts'] }),
-      /^\s+name: 'cron:[\w-]+',$/m,
-    );
     expect(new Set(recoverableJobs.map((job) => job.name)).size).toBe(recoverableJobs.length);
     expect(recoverableJobs).toHaveLength(declared.length);
   });
 
   it("plans each job from its own route's schedule and fits it in one invocation", () => {
-    const batch = new Set(dailyBatchJobs.map((job) => job.name));
     for (const { name, laterToday } of recoverableJobs) {
+      expect(laterToday.primary, name).toBe(clockOf(routeOf(name)));
       if (laterToday.mode === 'self') {
         expect(laterToday.justification.length, name).toBeGreaterThan(20);
         continue;
       }
-      expect(laterToday.primary, name).toBe(clockOf(batch.has(name) ? '/api/cron/daily-batch' : '/api/cron/refresh-gsc'));
       expect(laterToday.needsSeconds * 1000, name).toBeLessThan(RUN_LIMIT_MS);
+    }
+  });
+
+  it('lists every job on the dashboard with the action, schedule and due days it declares', () => {
+    const actions = declared.map((file) => {
+      const source = readFileSync(file, 'utf8');
+      return [/name: '(cron:[\w-]+)'/.exec(source)?.[1], /action: '(cron_\w+)'/.exec(source)?.[1]];
+    });
+    expect(Object.fromEntries(actions)).toEqual(Object.fromEntries(DAILY_JOBS.map((job) => [job.name, job.action])));
+
+    const week = Array.from({ length: 7 }, (_, day) => new Date(Date.UTC(2026, 11, 20 + day, 12)));
+    expect(new Set(DAILY_JOBS.map((job) => job.name))).toEqual(new Set(recoverableJobs.map((job) => job.name)));
+    for (const { name, laterToday, due } of recoverableJobs) {
+      const listed: { primary?: string; weekday?: number } = DAILY_JOBS.find((job) => job.name === name) ?? {};
+      expect(listed.primary, name).toBe(laterToday.primary);
+      const dueDays = week.filter(due).map((day) => day.getUTCDay());
+      expect(dueDays, name).toEqual(listed.weekday === undefined ? [0, 1, 2, 3, 4, 5, 6] : [listed.weekday]);
     }
   });
 

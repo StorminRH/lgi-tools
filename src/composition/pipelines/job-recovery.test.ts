@@ -5,6 +5,8 @@ import { cronRequest, TEST_CRON_SECRET } from '@/lib/__tests__/route-requests';
 
 const readJobRuns = vi.hoisted(() => vi.fn());
 vi.mock('@/data/job-runs/queries', () => ({ readJobRuns }));
+const alertJobStopped = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/alerts', () => ({ alertJobStopped }));
 vi.mock('@/db', () => ({ directClient: {} }));
 vi.mock('@/data/telemetry/log', () => ({ logUsageEvent: vi.fn() }));
 vi.mock('next/server', () => ({ after: vi.fn(), connection: async () => {} }));
@@ -107,11 +109,26 @@ it('leaves a job owed when too little of the invocation is left to finish it', a
     job('short', { needsSeconds: 30 }),
   );
   expect(steps).toEqual({ slow: 'ok', long: 'deferred', short: 'ok' });
+  expect(alertJobStopped).not.toHaveBeenCalled();
+});
+
+it('alerts when the last delivery of the day has no time for a job', async () => {
+  vi.setSystemTime(new Date('2026-12-23T15:15:00Z'));
+  record('long', 'retryable', '13:15');
+  runs.set('long', { ...runs.get('long')!, reason: 'A request timed out', attempts: 3 });
+  await recover(
+    job('slow', { work: () => void vi.advanceTimersByTime(240_000) }),
+    job('long', { needsSeconds: 120 }),
+  );
+  expect(alertJobStopped).toHaveBeenCalledExactlyOnceWith({
+    job: 'long', attempts: 3, retryable: true,
+    reason: 'Not retried for lack of time. It last failed with: A request timed out',
+  });
 });
 
 it('always runs a job that keeps its own record, even when the records cannot be read', async () => {
   readJobRuns.mockRejectedValue(new Error('no database'));
-  const own: CronJob = { ...job('sde'), laterToday: { mode: 'self', justification: 'test' } };
+  const own: CronJob = { ...job('sde'), laterToday: { mode: 'self', primary: '11:30', justification: 'test' } };
   await expect(recover(own, job('prices'))).rejects.toThrow('no database');
   expect(order).toEqual(['sde']);
 });
