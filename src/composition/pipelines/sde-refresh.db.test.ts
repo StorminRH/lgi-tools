@@ -363,7 +363,7 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
     await seedInstalled();
     mocks.getSdeManifest.mockResolvedValue(changed);
     mocks.downloadSdeJsonl.mockRejectedValueOnce(new ExpiredSdeRelease());
-    const warn = silenceConsolePrefixes('warn', ['[sde] could not record the failed import']);
+    const warn = silenceConsolePrefixes('error', ['[sde] failed import record failed']);
     await harness.db.execute(sql`ALTER TABLE eve_data_meta ADD CONSTRAINT no_failed CHECK (value <> 'failed')`);
     try {
       expect((await refresh()).status).toBe('reingested');

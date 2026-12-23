@@ -92,5 +92,5 @@ test('jobCharacterIds logs a failed read and gives none instead of failing the s
   const err = new Error('neon: connection terminated');
   listLinkedCharactersMock.mockRejectedValue(err);
   expect(await jobCharacterIds()).toEqual({ jobIds: [], corpIds: [], skillIds: [] });
-  expect(errorSpy.mock.calls).toEqual([['[industry/industry-characters] failed to resolve linked characters', err]]);
+  expect(errorSpy.mock.calls).toEqual([['[industry/industry-characters] linked characters read failed', err]]);
 });

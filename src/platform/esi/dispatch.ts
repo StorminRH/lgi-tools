@@ -2,6 +2,7 @@ import { ESI_COMPATIBILITY_DATE } from '@/config/esi';
 import { OUTBOUND_USER_AGENT } from '@/config/user-agent';
 import { addDependencyTiming } from '@/lib/dependency-timing';
 import { currentWorkScope, deferWork } from '@/lib/deferred-work';
+import { reportFailure } from '@/lib/failure-report';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 import {
   EsiBudgetExhaustedError,
@@ -177,7 +178,7 @@ async function safeReport(sb: EsiScoreboard, report: EsiReport, scope: 'global' 
     // A successful answer's group balance is already enforced locally.
     // A failed write of that balance alone must not close unrelated routes.
     if (scope === 'global') redisDownUntil = Date.now() + REDIS_RETRY_AFTER_MS;
-    console.warn('[esi] scoreboard report failed', err);
+    await reportFailure('esi', 'scoreboard report', err);
   }
 }
 
@@ -220,7 +221,7 @@ async function flushReports(owner: object, batch: PendingReports): Promise<void>
   try {
     await writeReports(batch.sb, batch.reports);
   } catch (err) {
-    console.warn('[esi] deferred scoreboard report failed', err);
+    await reportFailure('esi', 'deferred scoreboard report', err);
   }
 }
 
@@ -421,7 +422,7 @@ async function readSharedState(sb: EsiScoreboard, url: string): Promise<PreDispa
     return rememberPreDispatch(url, pre, readSeq, Date.now());
   } catch (err) {
     redisDownUntil = Date.now() + REDIS_RETRY_AFTER_MS;
-    console.warn('[esi] scoreboard pre-dispatch failed', err);
+    await reportFailure('esi', 'scoreboard pre-dispatch', err);
     return null;
   }
 }
@@ -533,7 +534,7 @@ export async function reserveHistoryCall(sb: EsiScoreboard | null, url: string):
     place = await sb.reserveHistoryCall();
   } catch (err) {
     redisDownUntil = Date.now() + REDIS_RETRY_AFTER_MS;
-    console.warn('[esi] scoreboard history reservation failed', err);
+    await reportFailure('esi', 'scoreboard history reservation', err);
     throwBudgetExhausted(0, 'scoreboard_unavailable', null, resource);
   }
   if (place > HISTORY_CALLS_PER_MINUTE) throwBudgetExhausted(0, 'history_cap', null, resource);

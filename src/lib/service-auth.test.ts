@@ -26,7 +26,7 @@ afterEach(() => {
 
 describe('checkBearerSecret', () => {
   it('returns typed failures and preserves successful admission', async () => {
-    silenceConsolePrefixes('error', ['[service-auth] missing required environment variable']);
+    silenceConsolePrefixes('error', ['[service-auth] configuration failed']);
     vi.stubEnv('CRON_SECRET', '');
     await expect(
       checkBearerSecret(makeRequest(`Bearer ${SECRET}`), 'CRON_SECRET'),

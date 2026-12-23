@@ -1,3 +1,5 @@
+import { reportFailure } from '@/lib/failure-report';
+
 export type AppRouterInstance = {
   push: (href: string) => void;
 };
@@ -116,7 +118,7 @@ export async function searchAll(
     } else {
       const isAbort = r.reason instanceof DOMException && r.reason.name === 'AbortError';
       if (!isAbort) {
-        console.warn(`searchAll: source "${sources[i]!.name}" failed`, r.reason);
+        void reportFailure('search', `${sources[i]!.name} source`, r.reason);
       }
     }
   }

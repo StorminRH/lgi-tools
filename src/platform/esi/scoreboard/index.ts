@@ -2,6 +2,8 @@ import { allowUnconfiguredUpstash, resolveUpstashRest } from '@/lib/upstash';
 import { createMemoryScoreboard } from './memory';
 import { createRedisScoreboard } from './redis';
 import type { EsiAvailabilitySnapshot, EsiBudgetSnapshot, EsiScoreboard } from './types';
+import { reportFailure } from '@/lib/failure-report';
+import { MissingConfigError } from '@/lib/failure-reason';
 
 export {
   GROUP_ECHO_TTL_SECONDS,
@@ -44,9 +46,9 @@ export function resolveScoreboard(): EsiScoreboard | null {
   }
 
   if (!erroredMissingEnvProd) {
-    console.error(
-      '[esi] budget scoreboard not configured: set KV_REST_API_URL + KV_REST_API_TOKEN (Vercel marketplace) or UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN (direct Upstash) — ESI dispatch is failing closed',
-    );
+    void reportFailure('esi', 'budget scoreboard configuration', new MissingConfigError(
+      'set KV_REST_API_URL + KV_REST_API_TOKEN (Vercel marketplace) or UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN (direct Upstash) — ESI dispatch is failing closed',
+    ));
     erroredMissingEnvProd = true;
   }
   return null;

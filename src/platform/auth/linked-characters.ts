@@ -13,6 +13,7 @@ import type { Character } from './types';
 import { isAuthorizationDelayed } from './authorization-policy';
 import { characterPortraitUrl } from '@/lib/eve-image';
 import { validationFailure, type AppFailure } from '@/lib/failure';
+import { reportFailure } from '@/lib/failure-report';
 import { unresolvedName } from '@/lib/format/names';
 
 export interface CharacterLoginIdentity {
@@ -178,7 +179,7 @@ function scheduleStaleActiveCharacterRepair(userId: string, characterId: number)
     .update(user)
     .set({ activeCharacterId: characterId, updatedAt: new Date() })
     .where(eq(user.id, userId))
-    .catch((err) => console.error('[auth] active-character backfill failed', err));
+    .catch((err) => reportFailure('auth', 'active-character backfill', err));
 }
 
 /** The self-service refusal for a character the caller's account does not hold. */

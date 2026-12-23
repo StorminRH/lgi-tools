@@ -15,14 +15,15 @@ afterEach(() => {
 test('readOr passes a read through, and degrades a failed read to the fallback with its message logged', async () => {
   const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-  expect(await readOr('[map] listing unavailable', async () => ['alpha'], [])).toEqual(['alpha']);
+  expect(await readOr('map', 'listing read', async () => ['alpha'], [])).toEqual(['alpha']);
   expect(rethrow).not.toHaveBeenCalled();
   expect(consoleError).not.toHaveBeenCalled();
 
   const err = new Error('db down');
   const fallback = { rows: [] };
   const degraded = await readOr(
-    '[map] listing unavailable',
+    'map',
+    'listing read',
     async () => {
       throw err;
     },
@@ -31,7 +32,7 @@ test('readOr passes a read through, and degrades a failed read to the fallback w
 
   expect(degraded).toBe(fallback);
   expect(rethrow).toHaveBeenCalledWith(err);
-  expect(consoleError).toHaveBeenCalledWith('[map] listing unavailable', err);
+  expect(consoleError).toHaveBeenCalledWith('[map] listing read failed', err);
 });
 
 test('readOr lets a framework control-flow signal escape without logging it', async () => {
@@ -43,7 +44,8 @@ test('readOr lets a framework control-flow signal escape without logging it', as
 
   await expect(
     readOr(
-      '[map] listing unavailable',
+      'map',
+      'listing read',
       async () => {
         throw signal;
       },

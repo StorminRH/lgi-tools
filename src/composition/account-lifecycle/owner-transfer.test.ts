@@ -200,7 +200,7 @@ describe('proveCharacter on a cross-user link', () => {
     merge.mergeUsers.mockRejectedValueOnce(new Error('direct endpoint unavailable'));
     await expect(proveCharacter(linkProof)).resolves.toEqual({ kind: 'none' });
     expect(errorSpy).toHaveBeenCalledWith(
-      '[auth] account merge failed before commit; standard link flow continues',
+      '[auth] account merge failed',
       expect.any(Error),
     );
 

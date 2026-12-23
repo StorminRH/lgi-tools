@@ -56,7 +56,7 @@ beforeEach(() => {
   __setScoreboardForTests(permissiveScoreboard);
   fetchMock = vi.fn();
   vi.stubGlobal('fetch', fetchMock);
-  warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  warnSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -119,8 +119,8 @@ describe.skipIf(!harness.reachable)('station names persisted from the enriched u
     const stations = [station(60_000_001)];
     const skipped = () =>
       warnSpy.mock.calls
-        .map(([message]: unknown[]) => String(message))
-        .filter((message: string) => message.startsWith('Station-name resolution skipped a batch of 1:'));
+        .filter(([message]: unknown[]) => message === '[station-names] batch resolution failed for 1 stations')
+        .map(([, error]: unknown[]) => String(error));
 
     fetchMock.mockRejectedValueOnce(new Error('offline'));
     await expect(resolveNpcStationNames(harness.db, stations)).resolves.toMatchObject({ resolved: 0 });

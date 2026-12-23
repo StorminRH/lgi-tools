@@ -58,7 +58,8 @@ describe('esiFetch', () => {
     vi.stubEnv('KV_REST_API_TOKEN', '');
     vi.stubEnv('UPSTASH_REDIS_REST_URL', '');
     vi.stubEnv('UPSTASH_REDIS_REST_TOKEN', '');
-    warnSpy = silenceConsolePrefixes('warn', ['[esi] scoreboard pre-dispatch failed', '[esi] scoreboard history reservation failed', '[esi] server error']);
+    warnSpy = silenceConsolePrefixes('warn', ['[esi] server error']);
+    silenceConsolePrefixes('error', ['[esi] scoreboard pre-dispatch failed', '[esi] scoreboard history reservation failed']);
     fetchSpy = vi.spyOn(globalThis, 'fetch');
   });
 
@@ -615,7 +616,7 @@ describe('esiFetch', () => {
     });
 
     it('logs a failed deferred write without closing the gate for the calls after it', async () => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
       const fake = { ...fakeScoreboard(), reportMany: vi.fn().mockRejectedValue(new Error('upstash timeout')) };
       __setScoreboardForTests(fake);
       const deferred: (() => Promise<void>)[] = [];
@@ -627,7 +628,7 @@ describe('esiFetch', () => {
 
       await esiFetch(TEST_URL);
       await deferred[0]!();
-      expect(warn).toHaveBeenCalledWith('[esi] deferred scoreboard report failed', expect.any(Error));
+      expect(error).toHaveBeenCalledWith('[esi] deferred scoreboard report failed', expect.any(Error));
 
       vi.useFakeTimers();
       vi.advanceTimersByTime(1_000);
@@ -693,7 +694,7 @@ describe('esiFetch', () => {
     });
 
     it('keeps a failed group update local without blocking an unrelated route', async () => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
       const fake = fakeScoreboard();
       vi.useFakeTimers();
       fake.report.mockImplementationOnce(async () => {
@@ -708,7 +709,7 @@ describe('esiFetch', () => {
       })).mockResolvedValueOnce(mockResponse(200));
 
       await esiFetch(TEST_URL);
-      expect(warn).toHaveBeenCalledWith('[esi] scoreboard report failed', expect.any(Error));
+      expect(error).toHaveBeenCalledWith('[esi] scoreboard report failed', expect.any(Error));
       await expect(esiFetch(TEST_URL)).rejects.toMatchObject({ reason: 'group_budget' });
       expect((await esiFetch(POST_URL, post)).status).toBe(200);
       vi.advanceTimersByTime(30_000);

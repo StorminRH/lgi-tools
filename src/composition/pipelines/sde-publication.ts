@@ -13,6 +13,7 @@ import { validateSde } from '@/data/eve-data/sde-validation';
 import { prepareBlueprints } from '@/features/industry-planner/prepared-blueprints';
 import { lockSdeWrites, SdeLockBusy, withSdeWrite } from '@/db/sde-session';
 import { ensureUniverseAssets, prepareUniverseAssets } from '@/data/eve-data/universe-assets';
+import { reportFailure } from '@/lib/failure-report';
 
 // Publication is sequential. Mark each boundary once using a monotonic clock.
 export function publicationTimings() {
@@ -137,7 +138,7 @@ export async function ensurePlannerAssets(db: PostgresJsDb, deadline?: number): 
       prepareBlueprints(tx, deadline === undefined ? undefined : plannerCheckpoint(tx, deadline)));
   } catch (error) {
     // Drizzle's own message repeats the statement and every payload in it.
-    console.error('[sde] planner preparation failed', error instanceof Error ? error.cause ?? error : error);
+    await reportFailure('sde', 'planner preparation', error instanceof Error ? error.cause ?? error : error);
     return false;
   }
 }
@@ -163,7 +164,7 @@ export async function ensureStationNames(db: PostgresJsDb): Promise<boolean> {
     }));
     return changed;
   } catch (error) {
-    console.error('[sde] station name repair failed', error);
+    await reportFailure('sde', 'station name repair', error);
     return false;
   }
 }

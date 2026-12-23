@@ -28,16 +28,16 @@ describe.each([
     run: deleteMapForUser,
     writeKey: 'archiveMap',
     otherWriteKey: 'restoreMap',
-    label: '[maps] archived map projection pending resync',
+    log: '[map] archived map projection failed for map-1',
   },
   {
     transition: 'restore',
     run: restoreMapForUser,
     writeKey: 'restoreMap',
     otherWriteKey: 'archiveMap',
-    label: '[maps] restored map projection pending resync',
+    log: '[map] restored map projection failed for map-1',
   },
-] as const)('map lifecycle $transition', ({ run, writeKey, otherWriteKey, label }) => {
+] as const)('map lifecycle $transition', ({ run, writeKey, otherWriteKey, log }) => {
   function dependencies(
     write: unknown,
     overrides: Partial<MapLifecycleDependencies> = {},
@@ -98,7 +98,7 @@ describe.each([
       })),
     ).resolves.toEqual({ ok: true, projectionPending: true });
     expect(acknowledgeAccess).not.toHaveBeenCalled();
-    expect(error).toHaveBeenCalledWith(label, { mapId: 'map-1', cause });
+    expect(error).toHaveBeenCalledWith(log, cause);
   });
 
   it('rethrows unexpected projection failures', async () => {

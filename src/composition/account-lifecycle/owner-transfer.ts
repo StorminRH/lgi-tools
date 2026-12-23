@@ -10,6 +10,7 @@ import { account } from '@/db/auth-schema';
 import { finishPendingDeletion, transferCharacter } from './account-purge';
 import { PendingDeletionError } from '@/platform/auth/deletion-jobs';
 import { mergeUsers, settleConvexAfterMerge } from './account-merge';
+import { reportFailure } from '@/lib/failure-report';
 
 const NONE: ProofOutcome = { kind: 'none' };
 
@@ -65,7 +66,7 @@ async function mergeProvenCharacter(
     return { kind: 'merged', survivorUserId: result.survivorUserId, sourceUserId: result.sourceUserId };
   } catch (error) {
     if (error instanceof PendingDeletionError) throw error;
-    console.error('[auth] account merge failed before commit; standard link flow continues', error);
+    await reportFailure('auth', 'account merge', error);
     return NONE;
   }
 }

@@ -9,6 +9,7 @@ import { eveNpcStations } from './schema';
 import { recordSdeState } from './sde-state';
 import type { UniverseDataset } from './universe';
 import { postUniverseNames, SPLIT_POST_LIMIT } from './universe-names';
+import { reportFailure } from '@/lib/failure-report';
 
 const ESI_UNIVERSE_NAMES_POST_MAX = 1000;
 /** All the calls of one run together, so names never hold an import up for long. */
@@ -82,7 +83,7 @@ async function askStationNames(groups: readonly (readonly number[])[]): Promise<
       if (halves.length === 0) answered++;
     } catch (error) {
       failed++;
-      console.warn(`Station-name resolution skipped a batch of ${batch.length}: ${String(error)}`);
+      await reportFailure('station-names', 'batch resolution', error, { subject: `${batch.length} stations` });
       if (stopsBatches(error)) break;
     }
   }

@@ -32,7 +32,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.readPendingMapAccessChanges.mockResolvedValue(pending);
   mocks.projectMapAccess.mockResolvedValue({ outcome: 'applied' });
-  silenceConsolePrefixes('error', ['[map-affiliation-access] projection retained for retry']);
+  silenceConsolePrefixes('error', ['[map-affiliation-access] projection failed']);
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 

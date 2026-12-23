@@ -56,7 +56,7 @@ function gate(session: BetterAuthSession | null) {
   mocks.requireAdminPage.mockReset();
   if (session === null) mocks.requireAdminPage.mockRejectedValue(new Error('NEXT_REDIRECT'));
   else mocks.requireAdminPage.mockResolvedValue(session);
-  silenceConsolePrefixes('error', ['[admin] admin-nav-badges section unavailable']);
+  silenceConsolePrefixes('error', ['[admin] admin-nav-badges section failed']);
   onTestFinished(() => {
     vi.restoreAllMocks();
   });

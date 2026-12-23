@@ -8,6 +8,7 @@ import {
   dependencyUnavailableFailure,
   rateLimitedFailure,
 } from '@/lib/failure';
+import { reportFailure } from '@/lib/failure-report';
 import { rateLimit } from '@/lib/rate-limit';
 import { notLinkedFailure } from '@/platform/auth/linked-characters';
 import {
@@ -53,7 +54,7 @@ export async function POST(request: Request): Promise<Response> {
         return apiResponse(createMapEndpoint, 400, notLinkedFailure());
       }
       if (!result.ok) {
-        console.error('[map] create projection failed', result.cause);
+        await reportFailure('map', 'create projection', result.cause);
         return apiResponse(
           createMapEndpoint,
           503,

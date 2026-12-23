@@ -94,7 +94,7 @@ test('admin overview renders every titled card and fills each status card from t
 
 test('admin overview blanks only the card whose read failed', async () => {
   stubReads();
-  const error = silenceConsolePrefixes('error', ['[admin] accounts section unavailable']);
+  const error = silenceConsolePrefixes('error', ['[admin] accounts section failed']);
   onTestFinished(() => {
     error.mockRestore();
   });

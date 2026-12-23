@@ -3,6 +3,7 @@ import type { EsiFetchOptions } from '@/platform/esi';
 import { affiliationKey } from './affiliation-key';
 import { fetchAffiliations, type AffiliationAnswer } from './affiliation-source';
 import { captureAffiliationObservedAt, updateAffiliations } from './affiliation-store';
+import { reportFailure } from '@/lib/failure-report';
 
 export interface AffiliationRefreshOutcome {
   readonly refreshed: number;
@@ -37,7 +38,7 @@ export async function refreshAffiliationsWithOutcome(
       verifiedIds: new Set(result.answers.flatMap((answer) => answer.characterIds)),
     };
   } catch (err) {
-    console.error('[auth/affiliation] refresh failed', err);
+    await reportFailure('auth/affiliation', 'refresh', err);
     return { refreshed: 0, accessChanged: false, transientFailure: true, verifiedIds: NOBODY };
   }
 }

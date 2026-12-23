@@ -191,7 +191,7 @@ describe('AtlasBound', () => {
     expect(failedMap).not.toContain('data-map-canvas-frame');
     expect(mocks.rethrow).toHaveBeenCalledWith(err);
     expect(consoleError).toHaveBeenCalledWith(
-      '[map] authorization check unavailable',
+      '[map] authorization check failed',
       err,
     );
 
@@ -217,7 +217,7 @@ describe('AtlasBound', () => {
     expect(degraded).toContain('data-map-site-index="1"');
     expect(mocks.rethrow).toHaveBeenCalledWith(pricedErr);
     expect(consoleError).toHaveBeenCalledWith(
-      '[map] scanner site catalogue unavailable; degrading',
+      '[map] scanner site catalogue read failed',
       pricedErr,
     );
 
@@ -230,8 +230,8 @@ describe('AtlasBound', () => {
     expect(empty).toContain('data-map-site-index="0"');
     expect(mocks.rethrow).toHaveBeenCalledWith(catalogueErr);
     expect(consoleError.mock.calls).toEqual([
-      ['[map] scanner site catalogue unavailable; degrading', pricedErr],
-      ['[map] lightweight site catalogue unavailable; empty seed', catalogueErr],
+      ['[map] scanner site catalogue read failed', pricedErr],
+      ['[map] lightweight site catalogue read failed', catalogueErr],
     ]);
   });
 
@@ -248,7 +248,7 @@ describe('AtlasBound', () => {
     expect(degraded).toContain('data-provider-listing-available="false"');
     expect(mocks.rethrow).toHaveBeenCalledWith(listingError);
     expect(consoleError).toHaveBeenCalledWith(
-      '[map] map listing unavailable; retry required',
+      '[map] map listing read failed',
       listingError,
     );
   });

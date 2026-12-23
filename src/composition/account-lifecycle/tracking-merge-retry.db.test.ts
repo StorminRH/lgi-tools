@@ -59,7 +59,7 @@ describe.skipIf(!harness.reachable)('tracking merge recovery (real Postgres)', (
     const old = new Date('2026-01-01T00:00:00Z');
     await harness.db.update(pendingTrackingMerges).set({ queuedAt: old }).where(eq(pendingTrackingMerges.id, job!.id));
     vi.mocked(restoreMergeTracking).mockRejectedValueOnce(new Error('response lost'));
-    const error = silenceConsolePrefixes('error', ['[account-merge] tracking transfer retained for retry']);
+    const error = silenceConsolePrefixes('error', ['[account-merge] tracking transfer failed']);
     try {
       const [clock] = await harness.sql`select floor(extract(epoch from clock_timestamp()) * 1000) as ms`;
       const databaseNow = Number(clock!.ms);
@@ -108,7 +108,7 @@ describe.skipIf(!harness.reachable)('tracking merge recovery (real Postgres)', (
     await seedOwner();
     await enqueueTrackingMerge(harness.db, SOURCE, SURVIVOR, [selection]);
     vi.mocked(purgeLocationTracking).mockRejectedValueOnce(new Error('purge unavailable'));
-    const error = silenceConsolePrefixes('error', ['[account-merge] tracking transfer retained for retry']);
+    const error = silenceConsolePrefixes('error', ['[account-merge] tracking transfer failed']);
     try {
       expect(await reconcile()).toEqual({ succeeded: 0, failed: 1, deferred: 0 });
       expect(restoreMergeTracking).not.toHaveBeenCalled();

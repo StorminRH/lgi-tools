@@ -3,6 +3,7 @@ import { db } from '@/db';
 import { deletionDatabase } from '@/db/deletion-client';
 import { identityProjectionRunners } from '@/composition/map-access-identity';
 import { runPurge } from '@/composition/purge/orchestrator';
+import { reportFailure } from '@/lib/failure-report';
 import { runUntilDeadline, type DeadlineBatchResult } from '@/lib/fan-out';
 import { accountMatch, eveAccountsForUser, parseLinkedAccountId } from '@/platform/auth/eve-account-shared';
 import { revokeStoredCharacterToken } from '@/platform/auth/eve-token-service';
@@ -126,7 +127,7 @@ export async function retryRequestedDeletions(deadline: number): Promise<Deadlin
     // A job another finisher already removed is neither a success nor a failure.
     async (job) => (await finishDeletionJob(job.id)) === undefined ? 'skipped' : 'succeeded',
     async (job, error) => {
-      console.error('[account-purge] requested deletion retry failed', { id: job.id, userId: job.userId, scope: job.scope }, error);
+      await reportFailure('account-purge', 'requested deletion retry', error, { subject: `${job.scope} job ${job.id}, user ${job.userId}` });
       await rotateDeletionJob(job.id);
     },
   );

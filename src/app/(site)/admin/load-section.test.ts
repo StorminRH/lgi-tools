@@ -30,7 +30,7 @@ describe('loadSection', () => {
 
     expect(result).toBe(SECTION_LOAD_FAILED);
     expect(rethrow).toHaveBeenCalledWith(err);
-    expect(consoleError).toHaveBeenCalledWith('[admin] users section unavailable', err);
+    expect(consoleError).toHaveBeenCalledWith('[admin] users section failed', err);
   });
 
   it('re-throws a framework control-flow signal instead of swallowing it', async () => {

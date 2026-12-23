@@ -7,6 +7,7 @@ import { cn } from '@/components/ui/cn';
 import { Pill } from '@/components/ui/pill';
 import { eyebrow } from '@/components/ui/type-roles';
 import { StatusPanel } from './StatusPanel';
+import { reportFailure } from '@/lib/failure-report';
 
 const INCIDENT_LABEL = eyebrow({ font: 'inherit', weight: 'inherit' });
 
@@ -27,7 +28,7 @@ export function ErrorPanel({
   children?: ReactNode;
 }) {
   useEffect(() => {
-    console.error(`[${source}]`, error);
+    void reportFailure(source, 'render', error);
   }, [source, error]);
 
   const digest = error.digest;

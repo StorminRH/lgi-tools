@@ -33,14 +33,15 @@ const UNAVAILABLE_CHROME = { data: EMPTY_MAP_CHROME, listingAvailable: false } a
 
 async function loadScannerCatalogue(): Promise<readonly SiteSearchEntry[]> {
   return (
-    (await readOr('[map] scanner site catalogue unavailable; degrading', getScannerSiteIndex, null)) ??
-    readOr('[map] lightweight site catalogue unavailable; empty seed', getSiteSearchIndex, [])
+    (await readOr('map', 'scanner site catalogue read', getScannerSiteIndex, null)) ??
+    readOr('map', 'lightweight site catalogue read', getSiteSearchIndex, [])
   );
 }
 
 function loadMapChromeData(userId: string) {
   return readOr(
-    '[map] map listing unavailable; retry required',
+    'map',
+    'map listing read',
     async () => ({ data: await listMapChromeData(userId), listingAvailable: true }) as const,
     UNAVAILABLE_CHROME,
   );
@@ -65,7 +66,7 @@ export async function AtlasBound({
 }) {
   await connection();
 
-  const gate = await readOr('[map] authorization check unavailable', checkSession, null);
+  const gate = await readOr('map', 'authorization check', checkSession, null);
 
   if (gate?.ok === false) return <AtlasGuestLanding returnHref={returnHref} />;
 

@@ -56,6 +56,14 @@ export class EsiServerError extends Error {
   }
 }
 
+/** ESI refused the request itself, with a 4xx other than its limit answers. */
+export class EsiClientError extends Error {
+  constructor(public readonly status: number) {
+    super(`ESI client error: ${status}`);
+    this.name = 'EsiClientError';
+  }
+}
+
 export class EsiContractError extends Error {
   constructor() {
     super('ESI response failed boundary validation');

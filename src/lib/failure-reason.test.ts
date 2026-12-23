@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { ConvexDoorError } from './convex-http-door';
-import { classifyFailure, describeFailure, nameService } from './failure-reason';
+import { classifyFailure, describeFailure, MissingConfigError, nameService } from './failure-reason';
 
 const named = (name: string, fields: object = {}, message = 'select "secret" from users') =>
   Object.assign(new Error(message), { name, ...fields });
@@ -10,6 +10,7 @@ it.each([
   ['a timeout', new DOMException('https://secret', 'TimeoutError'), 'A request timed out', true],
   ['a wrapped timeout', wrapped(new DOMException('x', 'TimeoutError')), 'A request timed out', true],
   ['an ESI refusal', named('EsiBudgetExhaustedError'), 'ESI calls are paused or over their limit', true],
+  ['a missing setting', new MissingConfigError('SECRET_NAME'), 'A required setting is missing', false],
   ['a changed answer', named('EsiContractError'), 'A service answered in an unexpected format', true],
   ['a server error', named('EsiServerError', { status: 503 }), 'A service answered HTTP 503', true],
   ['refused access', named('GscRequestError', { status: 403 }), 'Access refused (HTTP 403)', false],

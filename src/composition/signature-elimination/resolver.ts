@@ -25,6 +25,7 @@ import {
   type EliminationEvidence,
   type EliminationWriteOutcome,
 } from './convex-door';
+import { reportFailure } from '@/lib/failure-report';
 
 export interface SignatureEliminationDependencies {
   readonly readEliminationEvidence: typeof readEliminationEvidence;
@@ -34,7 +35,7 @@ export interface SignatureEliminationDependencies {
   readonly eliminateSignatures: typeof eliminateSignatures;
   readonly reconcileWhObservations: typeof reconcileWhObservations;
   readonly now: () => number;
-  readonly reportEmissionFailure: (cause: unknown) => void;
+  readonly reportEmissionFailure: (cause: unknown) => void | Promise<void>;
 }
 
 const productionDependencies: SignatureEliminationDependencies = {
@@ -45,9 +46,7 @@ const productionDependencies: SignatureEliminationDependencies = {
   eliminateSignatures,
   reconcileWhObservations,
   now: Date.now,
-  reportEmissionFailure: (cause) => {
-    console.error('Wormhole observation logging failed after elimination', cause);
-  },
+  reportEmissionFailure: (cause) => reportFailure('signature-elimination', 'wormhole observation write', cause),
 };
 
 async function readCodex(
@@ -199,7 +198,7 @@ async function resolveOneSystem(
         dependencies,
       );
     } catch (cause) {
-      dependencies.reportEmissionFailure(cause);
+      await dependencies.reportEmissionFailure(cause);
       return { systemId, status: 'observations-unavailable' };
     }
   }

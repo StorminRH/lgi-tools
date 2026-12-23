@@ -137,7 +137,7 @@ test('admin health renders each titled card, scheduled tasks at #scheduled, with
 
 test('admin health marks only the failed detail of a service level unavailable', async () => {
   stubReads();
-  const error = silenceConsolePrefixes('error', ['[admin] sli-details.esi-4xx section unavailable']);
+  const error = silenceConsolePrefixes('error', ['[admin] sli-details.esi-4xx section failed']);
   onTestFinished(() => {
     error.mockRestore();
   });
@@ -151,7 +151,7 @@ test('admin health marks only the failed detail of a service level unavailable',
 
 test('admin health blanks only the card whose read failed', async () => {
   stubReads();
-  const error = silenceConsolePrefixes('error', ['[admin] event-log section unavailable']);
+  const error = silenceConsolePrefixes('error', ['[admin] event-log section failed']);
   onTestFinished(() => {
     error.mockRestore();
   });
@@ -215,7 +215,7 @@ test('displays the stored hold, pending cache expiry and no rollback control aft
 test('keeps the scheduled task history available if the live SDE read fails', async () => {
   stubReads();
   const error = silenceConsolePrefixes('error', [
-    '[admin] sde-recovery section unavailable', '[admin] admin-signals.sde-record section unavailable',
+    '[admin] sde-recovery section failed', '[admin] admin-signals.sde-record section failed',
   ]);
   onTestFinished(() => { error.mockRestore(); });
   m.operations.mockRejectedValue(new Error('offline'));
@@ -246,7 +246,7 @@ test('names every job, and shows a failure in the log and under its own job', as
 
 test('keeps job statuses when only the failure history cannot be read', async () => {
   stubReads();
-  const error = silenceConsolePrefixes('error', ['[admin] failures section unavailable', '[admin] job-failures section unavailable']);
+  const error = silenceConsolePrefixes('error', ['[admin] failures section failed', '[admin] job-failures section failed']);
   onTestFinished(() => { error.mockRestore(); });
   m.failures.mockRejectedValue(new Error('offline'));
   const html = await page();

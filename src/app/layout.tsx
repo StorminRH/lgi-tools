@@ -74,7 +74,7 @@ export const viewport: Viewport = {
 // and no audience-restricted message text in the shared page shell.
 async function AnnouncementSlot() {
   const now = await requestNow();
-  const post = await readOr("Announcement unavailable", cachedAnnouncement, null);
+  const post = await readOr("announcement", "read", cachedAnnouncement, null);
   if (!post || post.expiresAt <= now) return null;
   return <AnnouncementVisit revision={post.revision} audience={post.audience} expiresAt={post.expiresAt} />;
 }

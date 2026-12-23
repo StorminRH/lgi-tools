@@ -1,5 +1,6 @@
 import { reconcileTrackingMerges } from './account-lifecycle/tracking-merge-retry';
 import type { PendingMapAccessChange } from '@/data/maps/authorization-sql';
+import { reportFailure } from '@/lib/failure-report';
 import { mapConcurrent } from '@/lib/fan-out';
 import { refreshAffiliationsWithOutcome } from '@/platform/auth/affiliation';
 import {
@@ -71,7 +72,7 @@ async function deliverPendingMapAccessChanges(
       });
       succeeded.add(mapId);
     } catch (error) {
-      console.error('[map-affiliation-access] projection retained for retry', mapId, error);
+      await reportFailure('map-affiliation-access', 'projection', error, { subject: `${mapId}, kept for retry` });
     }
   });
   const completed = pending.filter((row) => succeeded.has(row.mapId));

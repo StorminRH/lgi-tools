@@ -7,6 +7,7 @@ import {
   restoreAuthorizedMap,
 } from '@/data/maps/lifecycle';
 import { acknowledgeMapAccessChanges } from '@/platform/auth/affiliation-store';
+import { reportFailure } from '@/lib/failure-report';
 
 export type LifecycleResult =
   | { readonly ok: true; readonly projectionPending: boolean }
@@ -25,7 +26,7 @@ async function transitionMapForUser(
   userId: string,
   input: MapLifecycleRequest,
   dependencies: MapLifecycleDependencies,
-  { write, label }: { readonly write: typeof archiveAuthorizedMap; readonly label: string },
+  { write, step }: { readonly write: typeof archiveAuthorizedMap; readonly step: string },
 ): Promise<LifecycleResult> {
   const principals = await (dependencies.resolvePrincipals ?? resolveMapPrincipals)(userId);
   const pending = await write(userId, principals, input.mapId);
@@ -39,7 +40,7 @@ async function transitionMapForUser(
     return { ok: true, projectionPending: false };
   } catch (cause) {
     if (!(cause instanceof ProjectionUnavailableError)) throw cause;
-    console.error(label, { mapId: pending.mapId, cause });
+    await reportFailure('map', step, cause, { subject: pending.mapId });
     return { ok: true, projectionPending: true };
   }
 }
@@ -51,7 +52,7 @@ export function deleteMapForUser(
 ): Promise<LifecycleResult> {
   return transitionMapForUser(userId, input, dependencies, {
     write: dependencies.archiveMap ?? archiveAuthorizedMap,
-    label: '[maps] archived map projection pending resync',
+    step: 'archived map projection',
   });
 }
 
@@ -62,7 +63,7 @@ export function restoreMapForUser(
 ): Promise<LifecycleResult> {
   return transitionMapForUser(userId, input, dependencies, {
     write: dependencies.restoreMap ?? restoreAuthorizedMap,
-    label: '[maps] restored map projection pending resync',
+    step: 'restored map projection',
   });
 }
 

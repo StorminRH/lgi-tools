@@ -18,6 +18,7 @@ import { downloadSdeJsonl } from '@/data/eve-data/source';
 import { configureSdePublication, withSdeWrite } from '@/db/sde-session';
 import type { PostgresJsDb } from '@/lib/db-types';
 import { runSdePipeline, seedTrackedTypes } from './sde-pipeline';
+import { reportFailure } from '@/lib/failure-report';
 
 export type RefreshOptions = {
   onPublishedChange?: () => void;
@@ -110,7 +111,7 @@ async function install(
   } finally {
     if (keepCache) console.log('SDE extracts retained at', files.directory);
     else await rm(files.directory, { recursive: true, force: true }).catch(error =>
-      console.warn('Could not remove SDE extracts', error));
+      reportFailure('sde', 'extract removal', error));
   }
 }
 
@@ -171,7 +172,7 @@ async function evaluateRelease(db: PostgresJsDb, options: RefreshOptions, known?
   } catch (error) {
     // The import's own error decides what happens next, whatever recording it does.
     await recordFailure(db, manifest).catch((failure: unknown) =>
-      console.warn('[sde] could not record the failed import:', classifySdeFailure(failure).reason));
+      reportFailure('sde', 'failed import record', failure));
     throw error;
   }
 }

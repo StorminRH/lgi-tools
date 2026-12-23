@@ -41,6 +41,7 @@ import {
   type AccountedStubLayoutRow,
 } from './stub-layout';
 import type { MapChainPages } from './use-map-chain-pages';
+import { reportFailure } from '@/lib/failure-report';
 
 const INITIAL_MERGE: ChainMerge = { state: EMPTY_CHAIN_STATE, intents: [] };
 
@@ -128,7 +129,7 @@ export function useMapChainMerge(
       },
       (error: unknown) => {
         if (!(error instanceof Error && error.message === LAYOUT_KERNEL_TEARDOWN)) {
-          console.error('layout merge skipped', error);
+          void reportFailure('map-layout', 'merge', error);
         }
         requestStateRef.current = failRequest(requestStateRef.current, requestId);
       },

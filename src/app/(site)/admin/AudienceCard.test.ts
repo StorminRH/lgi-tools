@@ -144,7 +144,7 @@ test('marks only the search figures when Search Console cannot be read', async (
     ['Search clicks', '—', 'unavailable'],
     ['Search impressions', '—', 'unavailable'],
   ]);
-  expect(error).toHaveBeenCalledWith('[admin] audience.search section unavailable', expect.any(Error));
+  expect(error).toHaveBeenCalledWith('[admin] audience.search section failed', expect.any(Error));
 });
 
 test('fails as a whole when a usage read fails, for its section to catch', async () => {

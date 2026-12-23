@@ -3,6 +3,7 @@ import { ESI_AVAILABILITY_TARGET, targetLevel } from '@/data/telemetry/health-me
 import { ESI_BUDGET_FLOOR } from '@/platform/esi';
 import { readEsiAvailabilitySnapshot, readEsiBudgetSnapshot } from '@/platform/esi/scoreboard';
 import { ESI_ERROR_CEILING } from '@/platform/esi/scoreboard/types';
+import { reportFailure } from '@/lib/failure-report';
 
 const ESI_HEALTH_CACHE = { stale: 60, revalidate: 60, expire: 600 };
 
@@ -31,7 +32,7 @@ async function readAvailability(): Promise<EsiHealth['availability']> {
     const rate = (snapshot.calls - snapshot.failures) / snapshot.calls;
     return { state: 'measured', rate, level: targetLevel(rate, ESI_AVAILABILITY_TARGET) };
   } catch (error) {
-    console.error('[esi-health] availability read failed', error);
+    await reportFailure('esi-health', 'availability read', error);
     return { state: 'unknown' };
   }
 }
@@ -48,7 +49,7 @@ async function readBudget(): Promise<EsiHealth['budget']> {
       ceiling: ESI_ERROR_CEILING,
     };
   } catch (error) {
-    console.error('[esi-health] budget read failed', error);
+    await reportFailure('esi-health', 'budget read', error);
     return { state: 'unknown' };
   }
 }

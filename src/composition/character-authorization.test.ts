@@ -179,7 +179,7 @@ it('delivers a failed queued revocation on a later healthy visit', async () => {
   mocks.hasAuthorizationWork.mockResolvedValue(false);
   mocks.readPendingMapAccessChanges.mockResolvedValue(pending);
   mocks.projectMapAccess.mockRejectedValueOnce(new Error('Convex unavailable'));
-  silenceConsolePrefixes('error', ['[map-affiliation-access] projection retained for retry']);
+  silenceConsolePrefixes('error', ['[map-affiliation-access] projection failed']);
 
   await checkCharacterAuthorizations('alice');
   expect(mocks.acknowledgeMapAccessChanges).toHaveBeenLastCalledWith([], pending);

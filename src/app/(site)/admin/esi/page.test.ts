@@ -99,7 +99,7 @@ test('admin ESI fills each titled card from its reads and says why empty blocks 
 
 test('admin ESI blanks only the card whose read failed', async () => {
   stubReads();
-  const error = silenceConsolePrefixes('error', ['[admin] endpoints section unavailable']);
+  const error = silenceConsolePrefixes('error', ['[admin] endpoints section failed']);
   onTestFinished(() => {
     error.mockRestore();
   });

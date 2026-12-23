@@ -62,7 +62,8 @@ export const industryCharacters = cache(async (): Promise<IndustryCharacters | n
 /** The ids the Profiles section's job and slot feeds read. A failed read gives none instead of failing the section. */
 export function jobCharacterIds(): Promise<Pick<IndustryCharacters, 'jobIds' | 'corpIds' | 'skillIds'>> {
   return readOr(
-    '[industry/industry-characters] failed to resolve linked characters',
+    'industry/industry-characters',
+    'linked characters read',
     async () => {
       const found = await industryCharacters();
       return { jobIds: found?.jobIds ?? [], corpIds: found?.corpIds ?? [], skillIds: found?.skillIds ?? [] };

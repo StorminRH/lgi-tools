@@ -1,5 +1,6 @@
 import type { UsageAction } from './types';
 import { emitUsageEvent, recordUsageEvent } from './usage-events';
+import { reportFailure } from '@/lib/failure-report';
 
 export interface CostTimer {
   startedAt: number;
@@ -64,7 +65,7 @@ function describeResult<T>(
   try {
     return resultMetadata(value);
   } catch (error) {
-    console.error('[cost-metrics] result metadata failed', error);
+    void reportFailure('cost-metrics', 'result metadata', error);
     return {};
   }
 }

@@ -2,9 +2,10 @@ import { z } from 'zod';
 import { postStoredBatch, type EsiAnswerStamp, type StoredBatchAnswer } from '@/data/esi-store';
 import { chunk, dedupe } from '@/lib/array';
 import { isTimeoutError } from '@/lib/error-chain';
-import { EsiBudgetExhaustedError, EsiServerError, type EsiFetchOptions } from '@/platform/esi';
+import { EsiBudgetExhaustedError, EsiClientError, EsiServerError, type EsiFetchOptions } from '@/platform/esi';
 import { AFFILIATION_ROUTE } from './affiliation-key';
 import { SYNTHETIC_PILOT } from './synthetic-pilot';
+import { reportFailure } from '@/lib/failure-report';
 
 const AFFILIATION_BATCH_MAX = 1000;
 
@@ -80,7 +81,7 @@ async function answeredBatch(batch: number[], answer: StoredBatchAnswer): Promis
   }
   const parsed = affiliationResponseSchema.safeParse(body);
   if (!parsed.success) {
-    console.error('[auth/affiliation-source] ESI contract drift treated as transient');
+    await reportFailure('auth/affiliation-source', 'answer check', parsed.error);
     return TRANSIENT;
   }
   if (parsed.data.length === 0 && batch.length > 0) return TRANSIENT;
@@ -116,7 +117,7 @@ async function fetchAffiliationBatch(batch: number[], opts: EsiFetchOptions | un
   }
   if (!res.ok) {
     if (res.status >= 400 && res.status < 500) {
-      console.error('[auth/affiliation-source] ESI client error treated as transient', res.status);
+      await reportFailure('auth/affiliation-source', 'request', new EsiClientError(res.status));
     }
     return TRANSIENT;
   }

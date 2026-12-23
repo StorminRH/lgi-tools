@@ -13,6 +13,7 @@ import type {
   LayoutWorkerRequest,
   LayoutWorkerResponse,
 } from './layout.worker';
+import { reportFailure } from '@/lib/failure-report';
 
 export const LAYOUT_KERNEL_TEARDOWN = 'layout kernel teardown';
 
@@ -53,7 +54,7 @@ export function useLayoutKernel(): LayoutKernel {
     try {
       worker = new Worker(new URL('./layout.worker.ts', import.meta.url));
     } catch (error) {
-      console.error('layout worker construction failed; using in-process kernel', error);
+      void reportFailure('map-layout', 'worker construction', error);
       fallbackOnlyRef.current = true;
       return;
     }
@@ -67,9 +68,10 @@ export function useLayoutKernel(): LayoutKernel {
       if (pending === undefined) return;
 
       if (response.kind === 'error') {
-        console.error('layout worker kernel rejection', response.message);
+        const error = new Error(response.message);
+        void reportFailure('map-layout', 'worker kernel', error);
         pendingRef.current.delete(response.requestId);
-        pending.reject(new Error(response.message));
+        pending.reject(error);
         return;
       }
 
@@ -80,7 +82,7 @@ export function useLayoutKernel(): LayoutKernel {
     const die = (error: Event) => {
       if (deadRef.current) return;
       deadRef.current = true;
-      console.error('layout worker failed; degrading to in-process kernel', error);
+      void reportFailure('map-layout', 'worker', error);
       workerRef.current = null;
       try {
         worker?.terminate();
@@ -121,7 +123,7 @@ export function useLayoutKernel(): LayoutKernel {
       try {
         workerRef.current!.postMessage(request);
       } catch (error) {
-        console.error('layout worker postMessage failed; using in-process kernel', error);
+        void reportFailure('map-layout', 'worker postMessage', error);
         deadRef.current = true;
         workerRef.current = null;
         settleInProcess(pendingRef, requestId, pending);

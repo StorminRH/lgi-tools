@@ -8,6 +8,7 @@ import { customSession, genericOAuth, jwt } from 'better-auth/plugins';
 import { emitUsageEvent } from '@/data/telemetry/usage-events';
 import { db } from '@/db';
 import { EVE_SCOPES } from '@/config/eve-scopes';
+import { bestEffort } from '@/lib/best-effort';
 import { readAuthSecret, readEnv } from '@/lib/env';
 import { EVE_PROVIDER_ID } from '@/lib/eve-provider';
 import {
@@ -173,9 +174,7 @@ export function createAuth({ runners, proveCharacter, refreshCharacterAffiliatio
               }
               // A user whose stale email names this character would refuse the sign-in, or make
               // overrideUserInfo collide. If this repair fails, Better Auth still refuses: never a takeover.
-              await releaseSyntheticEmail(character.characterId).catch((error: unknown) => {
-                console.error('[auth] stale synthetic email repair failed', error);
-              });
+              await bestEffort('auth', 'stale synthetic email repair', null, () => releaseSyntheticEmail(character.characterId));
               await upsertCharacterLoginIdentity(character);
               after(() => refreshCharacterAffiliations([character.characterId]));
               emitUsageEvent('auth', {

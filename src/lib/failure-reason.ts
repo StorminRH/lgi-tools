@@ -15,6 +15,11 @@ export interface FailureDetail extends FailureReason {
   readonly errorClass: string;
 }
 
+/** A setting this deployment needs is not set. The message goes to the log, so name the variable, never a value. */
+export class MissingConfigError extends Error {
+  override readonly name = 'MissingConfigError';
+}
+
 type Described = FailureReason | null;
 type ErrorNode = {
   readonly name?: unknown;
@@ -58,6 +63,7 @@ function firstDescribed(error: unknown, describe: (node: unknown) => Described):
 function describeRefusal(node: unknown): Described {
   const { name, status } = asNode(node);
   if (name === 'EsiBudgetExhaustedError') return { reason: 'ESI calls are paused or over their limit', retryable: true };
+  if (name === 'MissingConfigError') return { reason: 'A required setting is missing', retryable: false };
   if (name === 'EsiContractError' || name === 'ZodError') {
     return { reason: 'A service answered in an unexpected format', retryable: true };
   }

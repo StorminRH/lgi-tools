@@ -21,6 +21,7 @@ import { directDatabase } from '@/db/direct-database';
 import { bestEffort } from '@/lib/best-effort';
 import type { PostgresJsDb } from '@/lib/db-types';
 import { describeFailure, type FailureReason } from '@/lib/failure-reason';
+import { reportFailure } from '@/lib/failure-report';
 import type { JobAttempt } from '@/lib/recovery-schedule';
 import { createRetryBudget, NO_RETRIES, type RetryBudget } from '@/lib/retry-budget';
 
@@ -261,7 +262,7 @@ export async function runCronJob(
     const response = await withCorrelationScope(() => job.run(trigger));
     return response.ok ? 'ok' : 'failed';
   } catch (err) {
-    console.error(`[${job.name}] batch step failed`, err);
+    await reportFailure(job.name, 'batch step', err);
     return 'failed';
   }
 }

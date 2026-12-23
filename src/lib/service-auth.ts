@@ -6,6 +6,8 @@ import {
   unauthenticatedFailure,
   unexpectedFailure,
 } from '@/lib/failure';
+import { MissingConfigError } from '@/lib/failure-reason';
+import { reportFailure } from '@/lib/failure-report';
 
 export async function checkBearerSecret(
   req: Request,
@@ -14,7 +16,7 @@ export async function checkBearerSecret(
   await connection();
   const secret = readEnv(envVar);
   if (!secret) {
-    console.error('[service-auth] missing required environment variable', envVar);
+    await reportFailure('service-auth', 'configuration', new MissingConfigError(`${envVar} is not set`));
     return {
       ok: false,
       failure: unexpectedFailure(

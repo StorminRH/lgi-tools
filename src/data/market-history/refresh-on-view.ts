@@ -2,6 +2,7 @@ import { after } from 'next/server';
 import { commit, isExpired, storedExpiries, type EsiResponseMeta } from '@/data/esi-store';
 import { db } from '@/db';
 import { dedupe } from '@/lib/array';
+import { reportFailure } from '@/lib/failure-report';
 import { runWriteBehind, type WriteBehindResult } from '@/lib/write-behind';
 import { computeHistoryInputs } from './aggregate';
 import { persistHistory } from './ingest';
@@ -112,7 +113,7 @@ async function persistEach(results: RawHistory[]): Promise<{ succeeded: number; 
       written += await persistOne(r);
       committed.push(r.meta);
     } catch (err) {
-      console.error(`[${SCOPE}] write-behind failed`, err);
+      await reportFailure(SCOPE, 'write-behind', err);
     }
   }
   await commit(committed, { tag: MARKET_HISTORY_TAG });

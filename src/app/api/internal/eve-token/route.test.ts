@@ -40,7 +40,7 @@ afterEach(() => {
 
 test('refuses an unconfigured secret, a missing or wrong bearer, and an invalid body before vending', async () => {
   setup();
-  silenceConsolePrefixes('error', ['[service-auth] missing required environment variable']);
+  silenceConsolePrefixes('error', ['[service-auth] configuration failed']);
   vi.stubEnv('CONVEX_SERVICE_SECRET', '');
   const unconfigured = await POST(postJson(ROUTE, VALID_BODY, AUTHORIZED));
   expect(unconfigured.status).toBe(500);

@@ -189,7 +189,7 @@ describe('scopeLegacyMap', () => {
 
 describe('scopeLegacyMaps', () => {
   it('counts each map, keeps going past a failure, and defers the batch past the deadline', async () => {
-    silenceConsolePrefixes('error', ['[map-character-scoping] map kept for retry']);
+    silenceConsolePrefixes('error', ['[map-character-scoping] map scoping failed']);
     const listMapIds = vi.fn().mockResolvedValue(['a', 'b', 'c']);
     const d = deps({
       freezeTracking: vi.fn(async (mapId: string) => {

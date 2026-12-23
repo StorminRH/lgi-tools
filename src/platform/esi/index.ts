@@ -9,6 +9,7 @@ import {
 
 export {
   EsiBudgetExhaustedError,
+  EsiClientError,
   EsiServerError,
   EsiContractError,
   isBudgetRefusal,

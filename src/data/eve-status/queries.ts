@@ -4,6 +4,7 @@ import { getCachedSdeVersion } from '@/data/eve-data/meta';
 import { eveTag } from '@/lib/esi-datasets/routes';
 import { statusRecordOf } from './record';
 import type { SdeBuild, ServerStatus } from './types';
+import { reportFailure } from '@/lib/failure-report';
 
 export interface StoredServerStatus {
   readonly status: ServerStatus;
@@ -35,7 +36,7 @@ export async function getIngestedSdeBuild(): Promise<SdeBuild | null> {
     const legacyBehind = latestPublished !== null && Number(version) < Number(latestPublished);
     return { build: version, ingestedAt, latestPublished, current: current ?? !legacyBehind };
   } catch (error) {
-    console.error('[eve-status] SDE version read failed', error);
+    await reportFailure('eve-status', 'SDE version read', error);
     return null;
   }
 }

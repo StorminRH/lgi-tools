@@ -13,6 +13,7 @@ import { account } from '@/db/auth-schema';
 import { directDatabase } from '@/db/direct-database';
 import { lockUserRows } from '@/db/locked-user';
 import type { PostgresJsDb } from '@/lib/db-types';
+import { reportFailure } from '@/lib/failure-report';
 import { runUntilDeadline, type DeadlineBatchResult } from '@/lib/fan-out';
 import { eveAccountsForUser, linkedCharacterIds } from '@/platform/auth/eve-account-shared';
 
@@ -60,7 +61,7 @@ export async function reconcileTrackingMerges(
     options.deadline ?? Date.now() + MAP_ACCESS_RECONCILE_BUDGET_MS,
     (job) => deliverTrackingMerge(writer, job),
     async (job, error) => {
-      console.error('[account-merge] tracking transfer retained for retry', job.id, error);
+      await reportFailure('account-merge', 'tracking transfer', error, { subject: `job ${job.id}, kept for retry` });
       await writer.update(pendingTrackingMerges).set({ queuedAt: sql`clock_timestamp()` })
         .where(eq(pendingTrackingMerges.id, job.id));
     },

@@ -11,6 +11,7 @@ import { mapTrackingSnapshotDoor } from '@/data/maps/convex-doors';
 import { getMapGrants } from '@/data/maps/queries';
 import { groupBy } from '@/lib/array';
 import { postConvexHttpDoor } from '@/lib/convex-http-door';
+import { reportFailure } from '@/lib/failure-report';
 import { runUntilDeadline, type DeadlineBatchResult } from '@/lib/fan-out';
 import { authorizationFailureCutoff } from '@/platform/auth/authorization-policy';
 import {
@@ -157,8 +158,6 @@ export async function scopeLegacyMaps(
     mapIds,
     deadline,
     async (mapId) => (await scopeLegacyMap(mapId, dependencies)) ? 'succeeded' : 'failed',
-    (mapId, error) => {
-      console.error('[map-character-scoping] map kept for retry', mapId, error);
-    },
+    (mapId, error) => reportFailure('map-character-scoping', 'map scoping', error, { subject: `${mapId}, kept for retry` }),
   );
 }

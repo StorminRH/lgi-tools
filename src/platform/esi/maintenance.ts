@@ -5,6 +5,7 @@
  */
 import { consultPreDispatch, getScoreboard, noteLocalPause } from './dispatch';
 import { esiUrl } from './index';
+import { reportFailure } from '@/lib/failure-report';
 
 /** Seconds left of the pause, or null while there is none or the shared state cannot be read. */
 export async function esiPausedFor(): Promise<number | null> {
@@ -18,7 +19,7 @@ export async function setEsiPause(seconds: number | null, observedAt: number = D
   try {
     applied = (await getScoreboard()?.setPause?.(seconds, observedAt)) ?? true;
   } catch (error) {
-    console.warn('[esi] scoreboard pause write failed', error);
+    await reportFailure('esi', 'scoreboard pause write', error);
   }
   // After the write, since a read that began during it saw the state before.
   if (applied) noteLocalPause(seconds, observedAt);
@@ -29,7 +30,7 @@ export async function claimStatusCheck(seconds: number): Promise<boolean> {
   try {
     return (await getScoreboard()?.claimStatusCheck?.(seconds)) ?? true;
   } catch (error) {
-    console.warn('[esi] scoreboard status claim failed', error);
+    await reportFailure('esi', 'scoreboard status claim', error);
     return true;
   }
 }

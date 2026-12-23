@@ -71,7 +71,8 @@ async function PlannerContent({ params }: { params: Promise<{ id: string }> }) {
   // The planner reads this through use(), where a rejection would reach an error
   // boundary; a failed read leaves the fees unpriced instead, and is not cached.
   const adjustedPricesPromise = readOr(
-    '[industry-planner] adjusted prices unavailable; fees unpriced',
+    'industry-planner',
+    'adjusted prices read',
     () => adjustedPricesRead,
     [],
   );

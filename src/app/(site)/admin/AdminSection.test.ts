@@ -37,7 +37,7 @@ test('AdminSection names the card the same while loading, when loaded, and when 
   expect(loaded).toContain('count 7');
   expect(loaded).not.toContain('role="status"');
 
-  const error = silenceConsolePrefixes('error', ['[admin] accounts section unavailable']);
+  const error = silenceConsolePrefixes('error', ['[admin] accounts section failed']);
   onTestFinished(() => {
     error.mockRestore();
   });

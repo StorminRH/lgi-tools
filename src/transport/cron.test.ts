@@ -36,8 +36,8 @@ describe('requireBearerSecret', () => {
       detail: 'service authentication is not configured',
     });
     expect(errorSpy).toHaveBeenCalledWith(
-      '[service-auth] missing required environment variable',
-      'CRON_SECRET',
+      '[service-auth] configuration failed',
+      expect.objectContaining({ message: 'CRON_SECRET is not set' }),
     );
   });
 
@@ -92,8 +92,8 @@ describe('requireBearerSecret for internal service auth', () => {
       detail: 'service authentication is not configured',
     });
     expect(errorSpy).toHaveBeenCalledWith(
-      '[service-auth] missing required environment variable',
-      'CONVEX_SERVICE_SECRET',
+      '[service-auth] configuration failed',
+      expect.objectContaining({ message: 'CONVEX_SERVICE_SECRET is not set' }),
     );
   });
 });

@@ -12,12 +12,13 @@ import { unlinkCharacter } from '@/platform/auth/character-unlink';
 import { linkedAccountRowId, listLinkedCharacters, notLinkedFailure } from '@/platform/auth/linked-characters';
 import { checkSession } from '@/composition/route-guards';
 import { parseFormBody } from '@/transport/route-body';
+import { reportFailure } from '@/lib/failure-report';
 
 const CHARACTERS_PAGE = '/settings/characters';
 
-const UNLINK_FAILURE_LOGS = {
-  'revocation-failed': '[account/unlink] map access revocation failed',
-  'remove-failed': '[account/unlink] unlinkAccount failed',
+const UNLINK_STEPS = {
+  'revocation-failed': 'map access revocation',
+  'remove-failed': 'unlinkAccount',
 } as const;
 
 /** Back to the characters page with the notice for `error`, recording `failure`. */
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         },
       });
       if ('error' in outcome) {
-        console.error(UNLINK_FAILURE_LOGS[outcome.reason], outcome.error);
+        await reportFailure('account/unlink', UNLINK_STEPS[outcome.reason], outcome.error);
         return notice(request, 'unlink_failed', unexpectedFailure('unlink_failed', outcome.error));
       }
 

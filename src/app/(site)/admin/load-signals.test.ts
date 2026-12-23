@@ -79,13 +79,13 @@ test('fails the cron bundle as a whole when one read fails, for its section to c
 });
 
 test('marks only the capability read that failed', async () => {
-  const error = silenceConsolePrefixes('error', ['[admin] capability-latency section unavailable']);
+  const error = silenceConsolePrefixes('error', ['[admin] capability-latency section failed']);
   m.outcomeStats.mockResolvedValue([]);
   m.latency.mockRejectedValue(new Error('offline'));
 
   expect(await loadSliReads(RANGE)).toEqual({ outcomes: [], latency: SECTION_LOAD_FAILED });
   expect(m.outcomeStats).toHaveBeenCalledWith(RANGE);
-  expect(error).toHaveBeenCalledWith('[admin] capability-latency section unavailable', expect.any(Error));
+  expect(error).toHaveBeenCalledWith('[admin] capability-latency section failed', expect.any(Error));
 });
 
 test("collects each job's own record, and leaves out only the SDE's when its read fails", async () => {
@@ -105,7 +105,7 @@ test("collects each job's own record, and leaves out only the SDE's when its rea
   expect(records.get('cron:prices')).toMatchObject({ reason: 'A request timed out', attempts: 1, startedAt });
   expect(records.get('cron:sde')).toMatchObject({ state: 'Exhausted', reason: 'Download timed out', attempts: 5 });
 
-  silenceConsolePrefixes('error', ['[admin] admin-signals.sde-record section unavailable']);
+  silenceConsolePrefixes('error', ['[admin] admin-signals.sde-record section failed']);
   m.sde.mockRejectedValue(new Error('offline'));
   expect([...(await loadCronSignals(RANGE)).records.keys()]).toEqual(['cron:prices']);
 });

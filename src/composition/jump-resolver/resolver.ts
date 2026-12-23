@@ -44,6 +44,7 @@ import {
   type ConnectionEmissionFacts,
   type TransitionEvidence,
 } from './convex-door';
+import { reportFailure } from '@/lib/failure-report';
 
 const CAPSULE_TYPE_ID = 670;
 
@@ -64,9 +65,9 @@ export interface JumpResolverDependencies {
   readonly deleteWhObservation: typeof deleteWhObservation;
   readonly newObservationKey: () => string;
   readonly now: () => number;
-  readonly reportEmissionFailure: (cause: unknown) => void;
+  readonly reportEmissionFailure: (cause: unknown) => void | Promise<void>;
   readonly resolveSignatureElimination: typeof resolveSignatureElimination;
-  readonly reportEliminationFailure: (cause: unknown) => void;
+  readonly reportEliminationFailure: (cause: unknown) => void | Promise<void>;
 }
 
 const productionDependencies: JumpResolverDependencies = {
@@ -84,13 +85,9 @@ const productionDependencies: JumpResolverDependencies = {
   deleteWhObservation,
   newObservationKey: randomUUID,
   now: Date.now,
-  reportEmissionFailure: (cause) => {
-    console.error('Wormhole observation emission failed after Convex commit', cause);
-  },
+  reportEmissionFailure: (cause) => reportFailure('jump-resolver', 'wormhole observation write', cause),
   resolveSignatureElimination,
-  reportEliminationFailure: (cause) => {
-    console.error('Signature elimination failed after Convex commit', cause);
-  },
+  reportEliminationFailure: (cause) => reportFailure('jump-resolver', 'signature elimination', cause),
 };
 
 function skipped(reason: string): JumpResolverResponse {
@@ -254,7 +251,7 @@ async function emitAfterCommit(
   try {
     return await emitObservation(database, emission, provenance, dependencies);
   } catch (cause) {
-    dependencies.reportEmissionFailure(cause);
+    await dependencies.reportEmissionFailure(cause);
     return false;
   }
 }
@@ -279,7 +276,7 @@ async function eliminateAfterCommit(
       { mapId, systemIds },
     );
   } catch (cause) {
-    dependencies.reportEliminationFailure(cause);
+    await dependencies.reportEliminationFailure(cause);
   }
 }
 
@@ -486,7 +483,7 @@ async function resolveConfirmation(
       await dependencies.deleteWhObservation(database, emission.observationKey);
     }
   } catch (cause) {
-    dependencies.reportEmissionFailure(cause);
+    await dependencies.reportEmissionFailure(cause);
   }
   return {
     status: 'processed',
@@ -528,7 +525,7 @@ async function resolveTypedHole(
     }
     return { status: 'processed', outcome: 'typed-hole', emitted };
   } catch (cause) {
-    dependencies.reportEmissionFailure(cause);
+    await dependencies.reportEmissionFailure(cause);
     return retry('neon-emission');
   }
 }

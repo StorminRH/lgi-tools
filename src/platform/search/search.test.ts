@@ -182,7 +182,7 @@ describe('searchAll', () => {
       },
     };
 
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const out = await searchAll([cancelled, makeSource('Working', [ROW('1', 'one')])], 'q', makeCtx());
     expect(out.map((s) => s.name)).toEqual(['Working']);
     expect(warnSpy).not.toHaveBeenCalled();
@@ -198,11 +198,11 @@ describe('searchAll', () => {
       },
     };
 
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const out = await searchAll([broken, makeSource('Working', [ROW('1', 'one')])], 'q', makeCtx());
     expect(out.map((s) => s.name)).toEqual(['Working']);
     expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining('"Broken" failed'),
+      '[search] Broken source failed',
       expect.any(Error),
     );
     warnSpy.mockRestore();
@@ -244,7 +244,7 @@ describe('lazySearchSource', () => {
     });
     const source = lazySearchSource({ id: 'lazy', name: 'Lazy', load });
 
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const firstOut = await searchAll([source], 'a', makeCtx());
     expect(firstOut).toEqual([]);

@@ -1,4 +1,5 @@
 import { deferWork } from '@/lib/deferred-work';
+import { reportFailure } from '@/lib/failure-report';
 import { int4IdSchema } from '@/lib/id-schemas';
 import type { EsiFetchOptions } from '@/platform/esi';
 import {
@@ -54,7 +55,7 @@ async function readStored(ids: readonly number[]): Promise<Map<number, StoredEnt
   try {
     return await readStoredEntityNames(ids);
   } catch (err) {
-    console.warn('[entity-names] stored names unavailable; asking ESI', err);
+    await reportFailure('entity-names', 'stored names read', err);
     return new Map();
   }
 }
@@ -135,7 +136,7 @@ function remember(answers: EsiNames): Promise<void> {
     try {
       await storeEntityNames(rows, new Date());
     } catch (err) {
-      console.warn('[entity-names] could not store resolved names', err);
+      await reportFailure('entity-names', 'resolved names write', err);
     }
   });
 }

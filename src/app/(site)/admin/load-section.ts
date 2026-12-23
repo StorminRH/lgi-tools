@@ -6,5 +6,5 @@ export function loadSection<T>(
   label: string,
   load: () => Promise<T>,
 ): Promise<T | typeof SECTION_LOAD_FAILED> {
-  return readOr(`[admin] ${label} section unavailable`, load, SECTION_LOAD_FAILED);
+  return readOr('admin', `${label} section`, load, SECTION_LOAD_FAILED);
 }
