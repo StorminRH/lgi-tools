@@ -2,6 +2,7 @@ import { cardSurface } from '@/components/ui/card';
 import { cn } from '@/components/ui/cn';
 import type { ChangelogMaster } from '../parse';
 import { EntryCard } from './EntryCard';
+import { LinkedText } from './LinkedText';
 
 export function MasterSection({ master }: { master: ChangelogMaster }) {
   return (
@@ -25,7 +26,7 @@ export function MasterSection({ master }: { master: ChangelogMaster }) {
       {master.summary.length > 0 && (
         <div className="-mt-2 mb-[26px] flex max-w-[72ch] flex-col gap-[0.7em]">
           {master.summary.map((para, i) => (
-            <p key={i} className="m-0 text-pretty text-body leading-[1.65] tracking-optical text-text">{para}</p>
+            <p key={i} className="m-0 text-pretty text-body leading-[1.65] tracking-optical text-text"><LinkedText>{para}</LinkedText></p>
           ))}
         </div>
       )}

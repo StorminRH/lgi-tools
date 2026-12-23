@@ -35,4 +35,15 @@ describe('EntryCard', () => {
     expect(empty).toContain('a thing');
     expect(empty).not.toContain('<p');
   });
+
+  it('shows links in the overview and in bullets', () => {
+    const html = renderToStaticMarkup(createElement(EntryCard, {
+      entry: entry({
+        summary: ['With [the new API](https://a.example/sde), data stays current.'],
+        groups: [{ type: 'Changed', items: ['Adopted [caching rules](https://a.example/cache).'] }],
+      }),
+    }));
+    expect(html).toMatch(/With <a href="https:\/\/a\.example\/sde"[^>]*>the new API<\/a>, data stays current\./);
+    expect(html).toMatch(/Adopted <a href="https:\/\/a\.example\/cache"[^>]*>caching rules<\/a>\./);
+  });
 });
