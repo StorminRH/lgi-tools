@@ -4,10 +4,10 @@ import { SCHEDULED_TASKS_ANCHOR } from '../admin-sections';
 import { AdminPageFrame } from '../AdminFrame';
 import { AdminSection } from '../AdminSection';
 import type { RangeSearchParams } from '../RangeControl';
-import { EventLog, FailureLog, loadServiceLevels } from './HealthCards';
+import { EventLog, loadServiceLevels } from './HealthCards';
 import { loadScheduledTasks, ScheduledTaskRows } from './ScheduledTasks';
 import { SdeRecovery } from './SdeRecovery';
-import { getFeatureFailuresShared, getSdeOperationsShared } from '../shared-reads';
+import { getSdeOperationsShared } from '../shared-reads';
 import { ServiceLevelRows } from './ServiceLevelRows';
 
 type HealthSearchParams = Promise<Awaited<RangeSearchParams> & { sde?: string | string[] }>;
@@ -51,19 +51,10 @@ async function HealthContent({ searchParams }: { searchParams: HealthSearchParam
         {(state) => <SdeRecovery state={state} outcome={params.sde} />}
       </AdminSection>
       <AdminSection
-        title="Failures"
-        name="failures"
-        rows={6}
-        reveal={4}
-        load={() => getFeatureFailuresShared(range)}
-      >
-        {(failures) => <FailureLog failures={failures} />}
-      </AdminSection>
-      <AdminSection
         title="Event log"
         name="event-log"
         rows={6}
-        reveal={5}
+        reveal={4}
         load={() => listRecentDomainEvents(EVENT_LOG_LENGTH)}
       >
         {(events) => <EventLog events={events} />}

@@ -1,9 +1,7 @@
-import { reportFailure } from './failure-report';
-
 /**
  * Runs a side effect whose failure must not stop the caller. A rejection, or a
- * synchronous throw from `action`, is reported through `reportFailure` and the
- * call resolves.
+ * synchronous throw from `action`, is logged as `[scope] label failed`, with
+ * ` for subject` appended when a subject is given, and the call resolves.
  */
 export async function bestEffort(
   scope: string,
@@ -14,6 +12,7 @@ export async function bestEffort(
   try {
     await action();
   } catch (error) {
-    await reportFailure(scope, label, error, { subject });
+    const target = subject === null ? '' : ` for ${subject}`;
+    console.error(`[${scope}] ${label} failed${target}`, error);
   }
 }

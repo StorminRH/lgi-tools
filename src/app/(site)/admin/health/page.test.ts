@@ -40,7 +40,7 @@ vi.mock('../shared-reads', () => ({
   getEsiClientErrorsShared: m.clientErrors,
   getSdeOperationsShared: m.operations,
   readJobRunsShared: m.jobRuns,
-  getFeatureFailuresShared: m.failures,
+  getJobFailuresShared: m.failures,
 }));
 vi.mock('@/data/domain-events/queries', () => ({ listRecentDomainEvents: m.events }));
 
@@ -108,7 +108,6 @@ test('admin health renders each titled card, scheduled tasks at #scheduled, with
   for (const [name, title] of [
     ['service-levels', 'Service levels'],
     ['scheduled-tasks', 'Scheduled tasks'],
-    ['failures', 'Failures'],
     ['sde-recovery', 'SDE recovery'],
     ['event-log', 'Event log'],
   ]) {
@@ -225,28 +224,26 @@ test('keeps the scheduled task history available if the live SDE read fails', as
   expect(html).not.toContain('Retry SDE check');
 });
 
-test('names every job, and shows a failure in the log and under its own job', async () => {
+test('names every job, and shows a failure under its own job', async () => {
   stubReads();
   const failure = {
     step: 'run', service: 'esi.evetech.net', errorClass: 'TimeoutError', lastSeen: new Date('2026-12-23T12:28:00Z'),
   };
   m.failures.mockResolvedValue([
     { ...failure, scope: 'cron:prices', reason: 'A request timed out', count: 2 },
-    { ...failure, scope: 'station-names', reason: 'Database error 42P01', count: 1_200 },
+    { ...failure, scope: 'cron:sde', reason: 'Database error 42P01', count: 1_200 },
   ]);
   const html = await page();
   for (const { label } of DAILY_JOBS) expect(html).toContain(`>${label}</span>`);
-  expect(html).toContain('>cron:prices: A request timed out</span>');
   expect(html).toContain('>A request timed out</span>');
   expect(html).toContain('run · esi.evetech.net · TimeoutError · last 2026-12-23 12:28');
-  expect(html).toContain('station-names: Database error 42P01');
-  expect(html).not.toContain('>Database error 42P01</span>');
+  expect(html).toContain('>Database error 42P01</span>');
   expect(html).toContain('1,200×');
 });
 
 test('keeps job statuses when only the failure history cannot be read', async () => {
   stubReads();
-  const error = silenceConsolePrefixes('error', ['[admin] failures section unavailable', '[admin] job-failures section unavailable']);
+  const error = silenceConsolePrefixes('error', ['[admin] job-failures section unavailable']);
   onTestFinished(() => { error.mockRestore(); });
   m.failures.mockRejectedValue(new Error('offline'));
   const html = await page();

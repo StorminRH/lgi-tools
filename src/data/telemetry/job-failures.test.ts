@@ -4,7 +4,7 @@ import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 vi.mock('@/db', () => ({ db: {} }));
 vi.mock('./log', () => ({ logUsageEvent: () => Promise.reject(new Error('offline')) }));
 
-import { createFailureSink } from './feature-failures';
+import { createFailureSink } from './job-failures';
 
 it('logs a failed write without reporting it again', async () => {
   const errors = silenceConsolePrefixes('error', ['[failure-report] write failed']);

@@ -38,7 +38,7 @@ export type ServerUsageAction =
   | 'account_purge'
   | 'auth_merge'
   | 'capability_outcome'
-  | 'feature_failure';
+  | 'job_failure';
 export type UsageAction = 'page_view' | FeatureAction | ServerUsageAction;
 
 export interface DateRange {

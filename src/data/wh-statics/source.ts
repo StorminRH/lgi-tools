@@ -44,7 +44,7 @@ export async function fetchStaticsFeed(
       lastModified: response.headers.get('last-modified'),
     };
   } catch (error) {
-    await reportFailure('wh-statics', 'feed request', error);
+    await reportFailure('cron:wh-statics', 'feed request', error);
     return {
       status: 'unavailable',
       reason: `anoik.is request failed: ${describeFailure(error).reason}`,

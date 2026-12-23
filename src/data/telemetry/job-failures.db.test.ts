@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import type { FailureReport } from '@/lib/failure-report';
-import { createFailureSink, getFeatureFailures } from './feature-failures';
+import { createFailureSink, getJobFailures } from './job-failures';
 import { usageLogs } from './schema';
 
 const harness = await createDbTestHarness({
-  schema: 'test_feature_failures',
+  schema: 'test_job_failures',
   tables: ['usage_logs'],
   steerDbProxy: true,
 });
@@ -42,7 +42,7 @@ it('stores a failure once a minute and counts the repeats on the next row', asyn
 });
 
 it('groups the failures in a range by what failed and why, latest first', async () => {
-  const row = (hour: number, changes: object = {}, action = 'feature_failure' as const) => ({
+  const row = (hour: number, changes: object = {}, action = 'job_failure' as const) => ({
     action, timestamp: new Date(RANGE.from.getTime() + hour * 3_600_000), metadata: { ...REPORT, count: 1, ...changes },
   });
   await harness.db.insert(usageLogs).values([
@@ -52,7 +52,7 @@ it('groups the failures in a range by what failed and why, latest first', async 
     { ...row(6), action: 'cron_prices' },
   ]);
   const { scope, step, service, errorClass, reason } = REPORT;
-  expect(await getFeatureFailures(RANGE)).toEqual([
+  expect(await getJobFailures(RANGE)).toEqual([
     { scope: 'station-names', step, service: null, errorClass, reason: 'Database error 42P01', count: 1, lastSeen: new Date('2033-05-10T09:00:00Z') },
     { scope, step, service, errorClass, reason, count: 5, lastSeen: new Date('2033-05-10T05:00:00Z') },
   ]);

@@ -33,7 +33,7 @@ Recording never stops a job. If the start cannot be written, the job still runs 
 
 A run fails when it throws or when part of its work does not finish: one GSC surface, one industry dataset, one map, one account, one housekeeping task, or an unreachable CCP manifest or statics feed. Whatever succeeded is kept. The run answers 500, its record holds the reason, and recovery treats it like any other failure.
 
-The gate reports every failure through [failure-report.ts](../src/lib/failure-report.ts). That stores a `feature_failure` usage event with the job, step, service, kind of error, safe reason and attempts. The raw error goes only to the server log. The same failure within a minute is stored once per server instance, and the next row counts the repeats.
+The gate reports every failure through [failure-report.ts](../src/lib/failure-report.ts). That stores a `job_failure` usage event with the job, step, service, kind of error, safe reason and attempts. The raw error goes only to the server log. The same failure within a minute is stored once per server instance, and the next row counts the repeats.
 
 Discord (`DISCORD_ALERT_WEBHOOK_URL`) gets one message when nothing will retry the job today: it failed on the last delivery, that delivery had no time for it, or a repeat cannot help. A failure that recovery still owes sends nothing. If Vercel kills the run on the last delivery, no message is sent, but the dashboard shows the run stopped before it finished.
 

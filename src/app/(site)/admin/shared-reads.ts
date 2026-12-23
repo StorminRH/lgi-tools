@@ -3,7 +3,7 @@ import { getWhStaticsOperatorReview, getWhStaticsOperatorSummary } from '@/compo
 import { getSdeOperations } from '@/data/eve-data/sde-operations';
 import { getLastSyncedAt, getLatestReportDate, getSearchTrend } from '@/data/gsc/queries';
 import { readJobRuns } from '@/data/job-runs/queries';
-import { getFeatureFailures } from '@/data/telemetry/feature-failures';
+import { getJobFailures } from '@/data/telemetry/job-failures';
 import {
   getCronOutcomes,
   getLastCronRuns,
@@ -49,7 +49,7 @@ export const getLastCronRunsShared = cache(getLastCronRuns);
 export const readJobRunsShared = cache(readJobRuns);
 /** The live SDE installation and its record, for its card and the job list. */
 export const getSdeOperationsShared = cache(getSdeOperations);
-export const getFeatureFailuresShared = sharedRangeRead(getFeatureFailures);
+export const getJobFailuresShared = sharedRangeRead(getJobFailures);
 export const getPriceRefreshDaysShared = sharedRangeRead(getPriceRefreshDays);
 export const getPriceSourceDegradationShared = sharedRangeRead(getPriceSourceDegradation);
 

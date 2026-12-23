@@ -1,6 +1,5 @@
 import { after } from 'next/server';
 import { bestEffort } from './best-effort';
-import { reportFailure } from './failure-report';
 import type { WorkDeferrer } from './deferred-work';
 
 type Scheduled = { ok: true } | { ok: false; error: unknown };
@@ -25,7 +24,7 @@ function scheduleAfter(task: () => Promise<unknown>): Scheduled {
  */
 export function runAfterResponse(scope: string, label: string, task: () => Promise<unknown>): void {
   const scheduled = scheduleAfter(() => bestEffort(scope, `${label} write`, null, task));
-  if (!scheduled.ok) void reportFailure(scope, `${label} scheduling`, scheduled.error);
+  if (!scheduled.ok) console.error(`[${scope}] ${label} scheduling failed`, scheduled.error);
 }
 
 /**

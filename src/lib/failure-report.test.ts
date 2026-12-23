@@ -1,6 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { silenceConsolePrefixes } from './__tests__/console-tags';
-import { bestEffort } from './best-effort';
 import { recordFailure, recordFailureDetail, reportFailure, setFailureSink } from './failure-report';
 
 afterEach(() => {
@@ -39,12 +38,4 @@ test('only logs when no sink is installed', async () => {
   await reportFailure('scope', 'step', down());
   await recordFailureDetail({ scope: 'scope', step: 'step', attempts: null, ...DOWN });
   expect(errors).toHaveBeenCalledOnce();
-});
-
-test('bestEffort stores what it swallows', async () => {
-  silenceConsolePrefixes('error', ['[ops] ']);
-  const sink = vi.fn().mockResolvedValue(undefined);
-  setFailureSink(sink);
-  await bestEffort('ops', 'alert', 'job 7', () => Promise.reject(down()));
-  expect(sink).toHaveBeenCalledExactlyOnceWith({ scope: 'ops', step: 'alert', attempts: null, ...DOWN });
 });

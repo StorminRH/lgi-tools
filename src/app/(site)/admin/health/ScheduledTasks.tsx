@@ -4,14 +4,14 @@ import { EmptyState } from '@/components/ui/empty-state';
 import type { ShareSegment } from '@/components/ui/stacked-share-bar';
 import { DAILY_JOBS, type DailyJobEntry } from '@/config/daily-jobs';
 import { refreshVolume as refreshVolumeOf } from '@/data/telemetry/cron-stats';
-import type { FeatureFailure } from '@/data/telemetry/feature-failures';
+import type { StoredJobFailure } from '@/data/telemetry/job-failures';
 import { JOB_OUTCOME_RULES, refreshVolumeSummary, type SubsystemStatus } from '@/data/telemetry/health-metrics';
 import type { DateRange, RefreshVolumePoint } from '@/data/telemetry/types';
 import { AdminTrendChart } from '../charts';
 import { trendSeries } from '../period';
 import { loadSection, SECTION_LOAD_FAILED } from '../load-section';
 import { loadCronSignals } from '../load-signals';
-import { getFeatureFailuresShared, getPriceRefreshDaysShared } from '../shared-reads';
+import { getJobFailuresShared, getPriceRefreshDaysShared } from '../shared-reads';
 import { deriveJobStatus, mapLoaded, type Loaded } from '../signals';
 import { TitledBlock } from '../TitledBlock';
 import { formatDurationMs, toneOutcomes, type TonedOutcome } from './cron-outcomes';
@@ -86,7 +86,7 @@ function GscCaption({ configured, lastSyncedAt }: { configured: boolean; lastSyn
 }
 
 /** The job's failures in the period, latest first, so the last reason stays visible after it recovers. */
-function JobFailures({ failures }: { failures: Loaded<FeatureFailure[]> }) {
+function JobFailures({ failures }: { failures: Loaded<StoredJobFailure[]> }) {
   if (failures === SECTION_LOAD_FAILED) return <DetailCaption>Failure history unavailable.</DetailCaption>;
   if (failures.length === 0) return <DetailCaption>No failures recorded this period.</DetailCaption>;
   return (
@@ -100,7 +100,7 @@ interface JobTask {
   job: DailyJobEntry;
   status: SubsystemStatus;
   outcomes: TonedOutcome[];
-  failures: Loaded<FeatureFailure[]>;
+  failures: Loaded<StoredJobFailure[]>;
 }
 
 export type ScheduledTasks = Awaited<ReturnType<typeof loadScheduledTasks>>;
@@ -117,7 +117,7 @@ export async function loadScheduledTasks(range: DateRange) {
   const [crons, refreshDays, failures] = await Promise.all([
     loadCronSignals(range),
     getPriceRefreshDaysShared(range),
-    loadSection('job-failures', () => getFeatureFailuresShared(range)),
+    loadSection('job-failures', () => getJobFailuresShared(range)),
   ]);
   return {
     jobs: DAILY_JOBS.map((job): JobTask => ({

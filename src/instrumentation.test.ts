@@ -5,9 +5,9 @@ vi.mock('next/server', () => ({ after: afterMock }));
 const logUsageEvent = vi.hoisted(() => vi.fn());
 vi.mock('@/data/telemetry/log', () => ({ logUsageEvent }));
 
-import { onRequestError, register } from '@/instrumentation';
+import { register } from '@/instrumentation';
 import { deferWork, setWorkDeferrer } from '@/lib/deferred-work';
-import { setFailureSink } from '@/lib/failure-report';
+import { recordFailure, setFailureSink } from '@/lib/failure-report';
 
 afterEach(() => {
   setWorkDeferrer(null);
@@ -38,27 +38,16 @@ test('register installs a deferrer that hands work to after() in a request and r
   expect(immediate).toHaveBeenCalledOnce();
 });
 
-test('stores an unhandled error under its route pattern, without the request, and only on the server', async () => {
-  const request = { path: '/maps/secret-id?token=x', method: 'GET', headers: { cookie: 'secret' } };
-  const context = {
-    routerKind: 'App Router', routePath: '/maps/[id]', routeType: 'render', revalidateReason: undefined,
-  } as const;
-  const failure = Object.assign(new Error('select secret'), { name: 'PostgresError', code: '42P01' });
-
-  await register();
-  await onRequestError(failure, request, context);
-  expect(logUsageEvent).not.toHaveBeenCalled();
-
+test('register installs the store for job failures', async () => {
   vi.stubEnv('NEXT_RUNTIME', 'nodejs');
   afterMock.mockImplementation(() => { throw new Error('`after` was called outside a request scope.'); });
   logUsageEvent.mockResolvedValue(undefined);
   await register();
-  await onRequestError(failure, request, context);
-
+  await recordFailure('cron:prices', 'run', Object.assign(new Error('select secret'), { name: 'PostgresError', code: '42P01' }));
   expect(logUsageEvent).toHaveBeenCalledExactlyOnceWith({
-    action: 'feature_failure',
+    action: 'job_failure',
     metadata: expect.objectContaining({
-      scope: '/maps/[id]', step: 'unhandled render error', service: 'database', errorClass: '42P01', reason: 'Database error 42P01',
+      scope: 'cron:prices', step: 'run', service: 'database', errorClass: '42P01', reason: 'Database error 42P01',
     }),
   });
   expect(JSON.stringify(logUsageEvent.mock.calls)).not.toContain('secret');

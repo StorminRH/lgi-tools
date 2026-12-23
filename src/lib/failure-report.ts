@@ -1,8 +1,8 @@
 import { classifyFailure, type FailureDetail } from './failure-reason';
 
-/** One failure, in the form every feature and job reports it. */
+/** One failure, in the form every scheduled job reports it. */
 export interface FailureReport extends FailureDetail {
-  /** The feature or job, as it appears in the server log: `cron:prices`, `esi-dispatch`. */
+  /** The job, as it appears in the server log: `cron:prices`. */
   readonly scope: string;
   /** What it was doing. */
   readonly step: string;
@@ -51,7 +51,7 @@ export async function recordFailure(
 }
 
 /**
- * The one way to report a failure that is handled where it happens. It logs
+ * The one way a job reports a failure it handles where it happens. It logs
  * `[scope] step failed`, with ` for subject` when one is given, and stores
  * the failure without the subject or the error's own text.
  */

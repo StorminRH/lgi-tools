@@ -8,7 +8,6 @@ import {
   esiFailureGroups,
   type EsiClientErrorGroup,
 } from '@/data/telemetry/capability-stats';
-import type { FeatureFailure } from '@/data/telemetry/feature-failures';
 import type { DateRange } from '@/data/telemetry/types';
 import { loadSection } from '../load-section';
 import { loadSliReads } from '../load-signals';
@@ -16,7 +15,6 @@ import { summarizeDomainEvent } from '../ops-view';
 import { getEsiClientErrorsShared } from '../shared-reads';
 import { deriveSliSignals, mapLoaded, type Loaded, type SliReads } from '../signals';
 import { deriveServiceLevels } from './health-view';
-import { FailureRows } from './FailureRows';
 import type { ServiceLevelDetails } from './ServiceLevelRows';
 import { formatUtcMinute } from '@/lib/format/time';
 
@@ -46,16 +44,6 @@ function serviceLevelDetails(
     esi: mapLoaded(reads.outcomes, (stats) => esiFailureGroups(stats, range)),
     esiClientErrors: mapLoaded(reads.clientErrors, esiClientErrors),
   };
-}
-
-/** Everything features and jobs reported in the period, latest first. */
-export function FailureLog({ failures }: { failures: FeatureFailure[] }) {
-  if (failures.length === 0) return <EmptyState kind="clear">No failures recorded this period.</EmptyState>;
-  return (
-    <div className={cn(scrollArea, 'max-h-[420px] overflow-y-auto')}>
-      <FailureRows failures={failures} showScope />
-    </div>
-  );
 }
 
 export function EventLog({ events }: { events: DomainEventRow[] }) {

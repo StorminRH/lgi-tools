@@ -28,14 +28,14 @@ export function createFailureSink(): FailureSink {
     }
     recent.set(key, { until: Date.now() + REPEAT_WINDOW_MS, repeats: 0 });
     const metadata = { ...report, count: 1 + (last?.repeats ?? 0), appVersion: APP_VERSION };
-    await deferWork(() => logUsageEvent({ action: 'feature_failure', metadata }).catch((error: unknown) => {
+    await deferWork(() => logUsageEvent({ action: 'job_failure', metadata }).catch((error: unknown) => {
       console.error('[failure-report] write failed', error);
     }));
   };
 }
 
 /** One kind of failure in one step, over a range. */
-export interface FeatureFailure {
+export interface StoredJobFailure {
   scope: string;
   step: string;
   service: string | null;
@@ -49,7 +49,7 @@ export interface FeatureFailure {
 const MAX_GROUPS = 100;
 
 /** Every failure in the range, grouped by what failed and why, latest first. */
-export async function getFeatureFailures(range: DateRange): Promise<FeatureFailure[]> {
+export async function getJobFailures(range: DateRange): Promise<StoredJobFailure[]> {
   const field = (key: string) => sql<string>`${usageLogs.metadata} ->> ${sql.raw(`'${key}'`)}`;
   const groups = {
     scope: field('scope'),
@@ -62,7 +62,7 @@ export async function getFeatureFailures(range: DateRange): Promise<FeatureFailu
   return db
     .select({ ...groups, count: summedInt('count'), lastSeen })
     .from(usageLogs)
-    .where(and(inRange(range), eq(usageLogs.action, 'feature_failure')))
+    .where(and(inRange(range), eq(usageLogs.action, 'job_failure')))
     .groupBy(...Object.values(groups))
     .orderBy(desc(lastSeen), groups.scope, groups.step)
     .limit(MAX_GROUPS);

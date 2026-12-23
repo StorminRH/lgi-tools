@@ -112,7 +112,7 @@ async function refreshDataset<T>(
     await commit([source.meta], { tag: INDUSTRY_INDICES_TAG });
     return { ok: true, written };
   } catch (err) {
-    await reportFailure('industry-indices', `${dataset} refresh`, err);
+    await reportFailure('cron:industry-indices', `${dataset} refresh`, err);
     return { ok: false, written: 0, error: describeFailure(err) };
   }
 }
