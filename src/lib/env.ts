@@ -40,7 +40,6 @@ const VERBATIM_ENV = {
   VERCEL_GIT_COMMIT_REF: verbatim,
   VERCEL_TARGET_ENV: verbatim,
   LGI_PREVIEW_LINE: verbatim,
-  NEXT_RUNTIME: verbatim,
   LGI_FORCE_TREE_REBUILD: verbatim,
   LGI_SITES_SAMPLE: verbatim,
   SDE_DEPLOYMENT_URL: verbatim,
