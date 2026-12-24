@@ -263,6 +263,21 @@ test('a failed source raises one attention item per page, linked to it, even whe
   expect(attention(esiFailed).map((i) => i.action.href)).toEqual(['/admin/esi']);
 });
 
+test('a missed update shows its next opportunity instead of the previous day’s result', () => {
+  const missed: JobRecord = {
+    state: 'Missed', reason: null, attempts: 1, startedAt: hoursAgo(24), next: new Date('2026-09-26T13:15:00Z'),
+  };
+  const crons = withLastRun('cron_prices', { outcome: 'refreshed', timestamp: missed.startedAt });
+  const records = new Map([['cron:prices', missed]] as const);
+  expect(deriveJobStatus({ ...crons, records }, job('cron:prices'), NOW)).toEqual({
+    level: 'amber', value: 'missed', note: 'next run 2026-09-26 13:15 UTC',
+  });
+  const previous = { ...missed, reason: 'A request timed out', attempts: 4 };
+  expect(withJobRecord({ level: 'red', value: 'stale' }, previous, NOW)).toEqual({
+    level: 'red', value: 'missed', note: 'next run 2026-09-26 13:15 UTC',
+  });
+});
+
 test('withJobRecord explains a failed latest run and says whether it will be tried again', () => {
   const status = { level: 'green', value: 'healthy', note: 'last run 2h ago' } as const;
   const record = {

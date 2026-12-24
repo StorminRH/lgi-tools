@@ -15,13 +15,17 @@ describe('a job nobody has recorded today', () => {
     expect(plan(null, '09:00')).toEqual({ due: false, state: 'Scheduled', next: '12-23T11:36' });
     // Vercel brought the 11:36 batch at 12:28 on 23 December, after a recovery slot had passed.
     expect(plan(null, '12:28')).toEqual({ due: false, state: 'Scheduled', next: '12-23T12:28' });
-    expect(plan(null, '12:36')).toEqual({ due: true, state: 'Missed', next: '12-23T12:36' });
+    expect(plan(null, '12:36')).toMatchObject({ due: false, state: 'Scheduled' });
+    expect(plan(null, '12:41')).toEqual({ due: true, state: 'Missed', next: '12-23T12:41' });
+    // A standalone job never waits for an earlier step of the batch.
+    expect(planJobRecovery(null, '11:32', at('12:32').getTime())).toMatchObject({ due: true, state: 'Missed' });
     expect(plan(null, '18:00')).toEqual({ due: true, state: 'Missed', next: TOMORROW });
   });
 
   it('ignores yesterday, and a manual run from before the scheduled hour', () => {
     const yesterday = { ...run('12:07', 'complete'), startedAt: at('12:07', '2026-12-22') };
-    expect(plan(yesterday, '12:40')).toMatchObject({ due: true, state: 'Missed' });
+    expect(plan(yesterday, '12:40')).toMatchObject({ due: false, state: 'Scheduled' });
+    expect(plan(yesterday, '12:41')).toMatchObject({ due: true, state: 'Missed' });
     expect(plan(run('02:00', 'complete'), '12:00')).toMatchObject({ due: false, state: 'Scheduled' });
     expect(plan(run('11:05', 'complete'), '12:40')).toMatchObject({ due: false, state: 'Complete' });
   });

@@ -1,4 +1,4 @@
-import type { UtcClock } from '@/config/daily-jobs';
+import { DAILY_BATCH_PRIMARY, type UtcClock } from '@/config/daily-jobs';
 import { DAY_MS, HOUR_MS } from './iso-date';
 
 const MINUTE_MS = 60_000;
@@ -131,7 +131,9 @@ export function planJobRecovery(attempt: JobAttempt | null, primary: UtcClock, n
     return plan(failedState(latest, slot !== undefined), Math.max(slot ?? following, now, from), due);
   }
 
-  const lateBy = primaryAt + HOUR_MS;
+  // The batch can arrive at the end of the delivery window. Later steps have
+  // no start record while earlier ones are still using that invocation.
+  const lateBy = primaryAt + HOUR_MS + (primary === DAILY_BATCH_PRIMARY ? RUN_LIMIT_MS : 0);
   if (now < lateBy) return plan('Scheduled', Math.max(primaryAt, now));
   const slot = nextSlot(null, lateBy, midnight, now);
   return plan('Missed', Math.max(slot ?? following, now), true);

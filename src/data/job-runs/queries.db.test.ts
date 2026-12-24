@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
+import * as retry from '@/lib/neon-cold-start-retry';
 import {
   finishJobRun, readJobRuns, recordJobGivenUp, recordJobNotRun, startJobRun, type JobRun, type JobStart, type RunClaim,
 } from './queries';
@@ -42,11 +43,28 @@ describe.skipIf(!harness.reachable)('job run records (real Postgres)', () => {
   it('refuses a second start while a run is going, and lets one replace a run that died', async () => {
     await claim('2026-12-23T12:28:00Z');
     expect(await claim('2026-12-23T12:32:59Z')).toBeNull();
-    // A retried write of the same start is the same run.
-    expect(await claim('2026-12-23T12:28:00Z')).toBe(1);
-    // Another delivery that starts in the same millisecond is not.
+    // Even a second primary can arrive in the same millisecond.
+    expect(await claim('2026-12-23T12:28:00Z')).toBeNull();
     expect(await recover('2026-12-23T12:28:00Z', null)).toBeNull();
     expect(await claim('2026-12-23T12:33:00Z')).toBe(2);
+  });
+
+  it('keeps a claim when the database accepted the write but its reply was lost', async () => {
+    const repeat = vi.spyOn(retry, 'withColdStartRetry').mockImplementationOnce(async (write) => {
+      await write();
+      return write();
+    });
+    onTestFinished(() => { repeat.mockRestore(); });
+    expect(await claim('2026-12-23T12:28:00Z')).toBe(1);
+    expect(repeat).toHaveBeenCalledOnce();
+    expect(await stored()).toMatchObject({ attempts: 1, result: 'running' });
+  });
+
+  it('lets only one of two simultaneous recoveries claim the same failed run', async () => {
+    await finishJobRun(start('2026-12-23T12:28:00Z'), { result: 'retryable', reason: 'A request timed out' });
+    const planned = (await stored())!;
+    const deliver = () => recover('2026-12-23T13:15:00Z', planned);
+    expect((await Promise.all([deliver(), deliver()])).toSorted()).toEqual([2, null]);
   });
 
   it('refuses a recovery run when the job has moved on since it was planned', async () => {

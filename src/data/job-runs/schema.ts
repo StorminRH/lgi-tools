@@ -1,4 +1,4 @@
-import { integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 /**
  * The latest run of each daily job, one row per job. A run records its start
@@ -7,6 +7,8 @@ import { integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
  */
 export const jobRuns = pgTable('job_runs', {
   job: text('job').primaryKey(),
+  /** Identifies one invocation across retries of its start write. Absent on older rows and missed runs. */
+  claimId: uuid('claim_id'),
   startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
   finishedAt: timestamp('finished_at', { withTimezone: true }),
   trigger: text('trigger', { enum: ['primary', 'recovery'] }).notNull(),

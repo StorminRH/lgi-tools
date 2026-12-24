@@ -50,9 +50,9 @@ function unchangedSince(planned: JobRun | null): SQL | undefined {
 }
 
 /** The rows a new start may take over. */
-function claimable(startedAt: Date, claim: RunClaim): SQL | undefined {
-  // The same start written twice, after a cold-start retry.
-  const repeated = and(eq(jobRuns.startedAt, startedAt), eq(jobRuns.trigger, claim.trigger));
+function claimable(startedAt: Date, claim: RunClaim, claimId: string): SQL | undefined {
+  // Different deliveries can have identical timestamps. Only the same write may reclaim its running row.
+  const repeated = and(eq(jobRuns.claimId, claimId), eq(jobRuns.result, 'running'));
   if (claim.trigger === 'primary') return or(ne(jobRuns.result, 'running'), diedBefore(startedAt), repeated);
   return or(unchangedSince(claim.replaces), repeated);
 }
@@ -60,16 +60,17 @@ function claimable(startedAt: Date, claim: RunClaim): SQL | undefined {
 /** Records a start and returns the day's attempt number, or null when another run has the job. */
 export async function startJobRun(job: string, startedAt: Date, claim: RunClaim): Promise<number | null> {
   const { trigger } = claim;
+  const claimId = crypto.randomUUID();
   const [row] = await withColdStartRetry(() => db
     .insert(jobRuns)
-    .values({ job, trigger, startedAt, result: 'running', attempts: 1 })
+    .values({ job, claimId, trigger, startedAt, result: 'running', attempts: 1 })
     .onConflictDoUpdate({
       target: jobRuns.job,
       set: {
-        ...excludedSet(jobRuns, ['trigger', 'startedAt', 'finishedAt', 'result', 'reason']),
+        ...excludedSet(jobRuns, ['claimId', 'trigger', 'startedAt', 'finishedAt', 'result', 'reason']),
         attempts: attemptsAfter(startedAt, 1),
       },
-      setWhere: claimable(startedAt, claim),
+      setWhere: claimable(startedAt, claim, claimId),
     })
     .returning({ attempts: jobRuns.attempts }));
   return row?.attempts ?? null;
@@ -103,7 +104,7 @@ function writeNotRun({ job, trigger, startedAt }: JobStart, reason: string, setW
     .onConflictDoUpdate({
       target: jobRuns.job,
       set: {
-        ...excludedSet(jobRuns, ['trigger', 'startedAt', 'finishedAt', 'result', 'reason']),
+        ...excludedSet(jobRuns, ['claimId', 'trigger', 'startedAt', 'finishedAt', 'result', 'reason']),
         attempts: attemptsAfter(startedAt, 0),
       },
       setWhere,

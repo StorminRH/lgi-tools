@@ -1,5 +1,7 @@
 export type UtcClock = `${number}:${number}`;
 
+export const DAILY_BATCH_PRIMARY = '11:36';
+
 interface DailyJob {
   /** The declaration's name, and the job's key in `job_runs`. */
   readonly name: `cron:${string}`;
@@ -18,14 +20,14 @@ interface DailyJob {
  * the two disagree.
  */
 export const DAILY_JOBS = [
-  { name: 'cron:prices', label: 'Price cron', action: 'cron_prices', primary: '11:36' },
+  { name: 'cron:prices', label: 'Price cron', action: 'cron_prices', primary: DAILY_BATCH_PRIMARY },
   { name: 'cron:sde', label: 'SDE cron', action: 'cron_sde', primary: '11:30' },
   { name: 'cron:gsc', label: 'GSC sync', action: 'cron_gsc', primary: '11:32' },
-  { name: 'cron:net-worth', label: 'Net worth', action: 'cron_net_worth', primary: '11:36' },
-  { name: 'cron:industry-indices', label: 'Industry indices', action: 'cron_industry_indices', primary: '11:36' },
-  { name: 'cron:wh-statics', label: 'Wormhole statics', action: 'cron_wh_statics', primary: '11:36', weekday: 1 },
-  { name: 'cron:purge-maps', label: 'Map purge', action: 'cron_map_purge', primary: '11:36' },
-  { name: 'cron:housekeeping', label: 'Housekeeping', action: 'cron_housekeeping', primary: '11:36' },
+  { name: 'cron:net-worth', label: 'Net worth', action: 'cron_net_worth', primary: DAILY_BATCH_PRIMARY },
+  { name: 'cron:industry-indices', label: 'Industry indices', action: 'cron_industry_indices', primary: DAILY_BATCH_PRIMARY },
+  { name: 'cron:wh-statics', label: 'Wormhole statics', action: 'cron_wh_statics', primary: DAILY_BATCH_PRIMARY, weekday: 1 },
+  { name: 'cron:purge-maps', label: 'Map purge', action: 'cron_map_purge', primary: DAILY_BATCH_PRIMARY },
+  { name: 'cron:housekeeping', label: 'Housekeeping', action: 'cron_housekeeping', primary: DAILY_BATCH_PRIMARY },
 ] as const satisfies readonly DailyJob[];
 
 export type DailyJobEntry = (typeof DAILY_JOBS)[number];

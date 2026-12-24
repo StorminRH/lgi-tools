@@ -21,13 +21,15 @@ Every job declares a `retry` policy in its `declaration.ts`. The type requires b
 | Failed, and a repeat can help | Runs it again, unless it ended within the last 10 minutes |
 | Failed, and a repeat cannot help (access refused, a statement the database rejects) | Nothing. It needs attention |
 | Started over 5 minutes ago with no result | Runs it again at once. The first run died |
-| None | Runs it from an hour after its schedule, once Vercel can no longer deliver the first run |
+| None | Waits an hour for delivery. For a batch job it also allows five minutes for a late batch to reach that step. |
 
 Net worth needs that day's prices. When the price sweep fails, net worth is recorded as waiting. It runs in the same delivery that gets prices through, without a wait. It takes only the accounts not yet done since the day's price sweep, so a repeat goes on where the last run stopped.
 
 A job starts only if the invocation has time left for it. Otherwise it stays owed to the next delivery. After the last one, the next attempt is the job's next ordinary run. Vercel can also deliver early within the hour, so a run from 15:00 on counts as the last one, and a second delivery after it owes that job nothing.
 
 Two runs never do the same work. A start claims the job's record, and a run that finds another going skips the job, which does not count as success for a job that needs it. A recovery run claims only the record it was planned from, so it cannot repeat a job that has finished since. It leaves a waiting job alone while another delivery is running the job it needs, and only one delivery can give up on a job and alert.
+
+Each start has a unique claim ID. Retrying the database write reuses that ID, while two deliveries in the same millisecond have different IDs.
 
 Recording never stops a job. If the start cannot be written, the job still runs and its end is recorded. A run that finishes after a newer one has started does not overwrite the newer record. Stored reasons come from `describeFailure`, which names the kind of failure and never copies an error message.
 
