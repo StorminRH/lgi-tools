@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { adminSessionFixture } from '@/composition/__tests__/session-fixture';
 import type { BetterAuthSession } from '@/composition/route-guards';
 
@@ -41,53 +41,38 @@ import { POST } from './route';
 
 const ROUTE = '/api/admin/characters/reassign';
 
-function locationOf(res: Response): string {
-  return res.headers.get('location') ?? '';
-}
+test('refuses non-admins, a malformed form, a no-op self-move, and an unowned character, then moves the character onto the caller', async () => {
+  getSessionMock.mockResolvedValue({ ...ADMIN_SESSION, isAdmin: false });
+  expect(
+    (await POST(postForm(ROUTE, { fromUserId: 'eve-user-2', characterId: '200' }))).status,
+  ).toBe(403);
 
-describe('POST /api/admin/characters/reassign', () => {
-  beforeEach(() => {
-    getSessionMock.mockReset();
-    accountBelongsToUserMock.mockReset();
-    reassignCharacterMock.mockReset();
-    emitUsageEventMock.mockReset();
+  getSessionMock.mockResolvedValue(ADMIN_SESSION);
+  expect((await POST(postForm(ROUTE, { characterId: '200' }))).status).toBe(400);
+  expect((await POST(postForm(ROUTE, { fromUserId: 'admin-1', characterId: '200' }))).status).toBe(
+    400,
+  );
+
+  accountBelongsToUserMock.mockResolvedValue(false);
+  expect(
+    (await POST(postForm(ROUTE, { fromUserId: 'eve-user-2', characterId: '200' }))).status,
+  ).toBe(404);
+  expect(reassignCharacterMock).not.toHaveBeenCalled();
+  expect(emitUsageEventMock).not.toHaveBeenCalled();
+
+  accountBelongsToUserMock.mockResolvedValue(true);
+  reassignCharacterMock.mockResolvedValue({ sourceDeleted: true });
+  const res = await POST(postForm(ROUTE, { fromUserId: 'eve-user-2', characterId: '200' }));
+  expect(res.status).toBe(303);
+  expect(res.headers.get('location')).toBe('http://localhost:3000/admin/users/admin-1');
+  expect(reassignCharacterMock).toHaveBeenCalledWith({
+    characterId: 200,
+    fromUserId: 'eve-user-2',
+    toUserId: 'admin-1',
+    runners: identityProjectionRunners,
   });
-
-  it('refuses non-admins, a malformed form, a no-op self-move, and an unowned character', async () => {
-    getSessionMock.mockResolvedValue({ ...ADMIN_SESSION, isAdmin: false });
-    expect(
-      (await POST(postForm(ROUTE, { fromUserId: 'eve-user-2', characterId: '200' }))).status,
-    ).toBe(403);
-
-    getSessionMock.mockResolvedValue(ADMIN_SESSION);
-    expect((await POST(postForm(ROUTE, { characterId: '200' }))).status).toBe(400);
-    expect((await POST(postForm(ROUTE, { fromUserId: 'admin-1', characterId: '200' }))).status).toBe(
-      400,
-    );
-
-    accountBelongsToUserMock.mockResolvedValue(false);
-    expect(
-      (await POST(postForm(ROUTE, { fromUserId: 'eve-user-2', characterId: '200' }))).status,
-    ).toBe(404);
-    expect(reassignCharacterMock).not.toHaveBeenCalled();
-  });
-
-  it('moves the character onto the caller and redirects to the caller\'s detail page', async () => {
-    getSessionMock.mockResolvedValue(ADMIN_SESSION);
-    accountBelongsToUserMock.mockResolvedValue(true);
-    reassignCharacterMock.mockResolvedValue({ sourceDeleted: true });
-    const res = await POST(postForm(ROUTE, { fromUserId: 'eve-user-2', characterId: '200' }));
-    expect(res.status).toBe(303);
-    expect(locationOf(res)).toBe('http://localhost:3000/admin/users/admin-1');
-    expect(reassignCharacterMock).toHaveBeenCalledWith({
-      characterId: 200,
-      fromUserId: 'eve-user-2',
-      toUserId: 'admin-1',
-      runners: identityProjectionRunners,
-    });
-    expect(emitUsageEventMock).toHaveBeenCalledExactlyOnceWith(
-      'admin/characters/reassign',
-      expect.objectContaining({ action: 'admin_character_reassign', characterId: ADMIN_SESSION.characterId }),
-    );
-  });
+  expect(emitUsageEventMock).toHaveBeenCalledExactlyOnceWith(
+    'admin/characters/reassign',
+    expect.objectContaining({ action: 'admin_character_reassign', characterId: ADMIN_SESSION.characterId }),
+  );
 });

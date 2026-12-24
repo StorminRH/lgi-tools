@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { sessionFixture } from '@/composition/__tests__/session-fixture';
 import type { BetterAuthSession } from '@/composition/route-guards';
 
@@ -41,14 +41,7 @@ import { POST } from './route';
 
 const ROUTE = '/api/account/purge-character';
 
-beforeEach(() => {
-  getSessionMock.mockReset();
-  accountBelongsToUserMock.mockReset();
-  purgeOwnCharacterMock.mockReset();
-  emitUsageEventMock.mockReset();
-});
-
-test('refuses anonymous, invalid, and unowned character purges', async () => {
+test('refuses anonymous, invalid, and unowned purges, then purges the caller\'s own character with an identity-free counter', async () => {
   getSessionMock.mockResolvedValue(null);
   expect((await POST(postJson(ROUTE, { characterId: 200 }))).status).toBe(401);
 
@@ -60,10 +53,8 @@ test('refuses anonymous, invalid, and unowned character purges', async () => {
   expect(unowned.status).toBe(400);
   expect(await unowned.json()).toMatchObject({ code: 'not_linked' });
   expect(purgeOwnCharacterMock).not.toHaveBeenCalled();
-});
+  expect(emitUsageEventMock).not.toHaveBeenCalled();
 
-test('purges the caller\'s own character and logs an identity-free counter', async () => {
-  getSessionMock.mockResolvedValue(SESSION);
   accountBelongsToUserMock.mockResolvedValue(true);
   purgeOwnCharacterMock.mockResolvedValue({ accountEmptied: true });
   const res = await POST(postJson(ROUTE, { characterId: 200 }));
