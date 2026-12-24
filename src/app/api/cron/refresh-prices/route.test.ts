@@ -26,6 +26,8 @@ vi.mock('@/lib/alerts', () => ({
   alertPriceSourceDegradation: (input: unknown) => alertMock(input),
 }));
 
+vi.mock('@/data/job-runs/queries', () => ({ startJobRun: async () => 1, finishJobRun: async () => {} }));
+
 vi.mock('@/db', () => ({ directClient: {} }));
 
 vi.mock('@/db/direct-database', () => ({
@@ -87,7 +89,7 @@ describe('GET /api/cron/refresh-prices', () => {
     const { GET } = await import('./route');
     const res = await GET(cronRequest(ROUTE));
     expect((await res.json()).cached).toBe(true);
-    expect(refreshStalePricesMock).toHaveBeenCalledWith(directDatabaseMock);
+    expect(refreshStalePricesMock).toHaveBeenCalledWith(directDatabaseMock, expect.objectContaining({ take: expect.any(Function) }));
     expect(logUsageEventMock).toHaveBeenCalledWith({
       action: 'cron_prices',
       metadata: expect.objectContaining({ outcome: 'skipped', reason: 'empty-set' }),

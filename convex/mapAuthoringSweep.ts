@@ -3,7 +3,7 @@ import { getOrInsertComputed } from '@/lib/array';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
-import { errorCode } from './lib/errorCode';
+import { reportJobFailure } from './lib/failures';
 import { writeMapEvent } from './lib/mapAuthoringEvents';
 import { trackedPilotSystemsByMap, type TrackedPilotSystems } from './lib/mapTrackedPilots';
 import {
@@ -53,13 +53,9 @@ async function collapseDueRow(
     });
     return true;
   } catch (error) {
-    console.error(JSON.stringify({
-      scope: 'map:ceiling-collapse',
-      outcome: 'fallback',
-      mapId: row.mapId,
-      connectionId: row._id,
-      error: errorCode(error),
-    }));
+    await reportJobFailure(ctx, 'convex:map-ceiling-collapse', 'collapse', error, {
+      subject: `connection ${row._id} on map ${row.mapId}`,
+    });
     return false;
   }
 }
@@ -150,7 +146,7 @@ export const collapseExpiredConnections = internalMutation({
   handler: async (ctx) => {
     const result = await sweepExpiredCeilings(ctx, Date.now());
     if (result.hasMore && result.collapsed + result.removedStubs + result.failed > 0) {
-      await ctx.scheduler.runAfter(0, internal.mapAuthoringSweep.collapseExpiredConnections, {});
+      await ctx.scheduler.runAfter(0, internal.cronRuns.run, { job: 'convex:map-ceiling-collapse' });
     }
     return result;
   },

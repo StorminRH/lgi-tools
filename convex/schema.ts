@@ -17,6 +17,7 @@ import {
   shipSizeValidator,
   wormholeTypeCodeValidator,
 } from './lib/mapEntityContracts';
+import { CONVEX_JOBS } from '@/data/job-runs/convex-jobs';
 import { SYNC_DATASET_HISTORY } from '@/lib/sync-engine';
 import { runObservabilityFields } from './lib/syncFields';
 
@@ -55,6 +56,17 @@ export default defineSchema({
     // schedules a run sooner than the cadence floor after it.
     lastRunAt: v.optional(v.number()),
   }).index('by_user', ['userId']),
+
+  // One row per scheduled job: its latest run.
+  cronRuns: defineTable({
+    job: v.union(...CONVEX_JOBS.map(({ name }) => v.literal(name))),
+    startedAt: v.number(),
+    failedAttempts: v.number(),
+    reason: v.union(v.string(), v.null()),
+    retryAt: v.union(v.number(), v.null()),
+    // When this streak of failures last raised an alert.
+    alertedAt: v.union(v.number(), v.null()),
+  }).index('by_job', ['job']),
 
   syncPresence: defineTable({
     dataset: syncDataset,

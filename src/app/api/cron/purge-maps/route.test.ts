@@ -12,6 +12,8 @@ const lock = createReservedConnectionMock();
 vi.mock('@/composition/map-purge', () => ({
   purgeEligibleMaps: (...args: unknown[]) => h.purgeEligibleMaps(...args),
 }));
+vi.mock('@/data/job-runs/queries', () => ({ startJobRun: async () => 1, finishJobRun: async () => {} }));
+
 vi.mock('@/db', () => ({
   directClient: { reserve: (...args: unknown[]) => lock.reserve(...args) },
 }));
@@ -30,8 +32,10 @@ beforeEach(() => {
   vi.stubEnv('CRON_SECRET', TEST_CRON_SECRET);
   h.purgeEligibleMaps.mockReset().mockResolvedValue({
     selected: 2,
-    tombstoned: 1,
+    tombstoned: 2,
     deletedDocuments: 300,
+    failed: 0,
+    deferred: 0,
   });
   lock.reserve.mockClear();
   lock.reserved.mockClear();
@@ -59,16 +63,26 @@ describe('GET /api/cron/purge-maps', () => {
     await expect(response.json()).resolves.toEqual({
       status: 'purged',
       selected: 2,
-      tombstoned: 1,
+      tombstoned: 2,
       deletedDocuments: 300,
+      failed: 0,
+      deferred: 0,
     });
     expect(h.logUsageEvent).toHaveBeenCalledWith({
       action: 'cron_map_purge',
       metadata: expect.objectContaining({
         outcome: 'purged',
         selected: 2,
-        tombstoned: 1,
+        tombstoned: 2,
       }),
+    });
+  });
+
+  it('fails a sweep that ran out of time, so recovery erases the maps it left', async () => {
+    h.purgeEligibleMaps.mockResolvedValue({ selected: 3, tombstoned: 1, deletedDocuments: 9, failed: 0, deferred: 2 });
+    const { purgeMapsDeclaration } = await import('./declaration');
+    await expect(purgeMapsDeclaration.work({} as never, undefined)).resolves.toMatchObject({
+      outcome: 'partial', failure: { reason: '2 of 3 maps were not erased', retryable: true },
     });
   });
 });

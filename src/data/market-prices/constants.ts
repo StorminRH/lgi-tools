@@ -1,3 +1,5 @@
+import type { RetryPolicy } from '@/lib/retry-budget';
+
 export const JITA_44_STATION_ID = 60003760;
 
 export const NPC_STATION_ID_CEILING = 1e9;
@@ -10,6 +12,13 @@ export const BULK_THRESHOLD = 100;
 
 /** Region-dump pages in flight at once, after page 1 has said how many there are. */
 export const PAGE_CONCURRENCY = 16;
+
+/**
+ * Up to 23 of the dump's 425 or so pages have stalled in one sweep, so the
+ * allowance covers three full waves of pages. A page that stalls twice still
+ * ends the sweep.
+ */
+export const PRICE_SWEEP_RETRIES: RetryPolicy = { retries: 3 * PAGE_CONCURRENCY, withinMs: 60_000 };
 
 /** Per-type order-book calls in flight at once; they share the market-order group's 12000 tokens a window. */
 export const PER_TYPE_CONCURRENCY = 32;

@@ -3,12 +3,17 @@ import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 
 const h = vi.hoisted(() => {
   const order: string[] = [];
-  const workByName = new Map<string, () => Promise<void | { failed: true }>>();
-  const declaration = (name: string) => ({
+  const workByName = new Map<string, () => Promise<void | { failure: { reason: string; retryable: boolean } }>>();
+  const declaration = (name: string, extra: object = {}) => ({
     name,
     action: 'cron_prices',
     capability: 'cron.refresh-prices',
     wakeClass: 'batch',
+    retry: {
+      requests: { mode: 'none', justification: 'test' },
+      laterToday: { mode: 'recover', primary: '11:36', needsSeconds: 60 },
+    },
+    ...extra,
     record: { policy: 'noteworthy' },
     lock: { mode: 'none', justification: 'test step is lock-free' },
     work: async () => {
@@ -17,7 +22,7 @@ const h = vi.hoisted(() => {
       return { outcome: 'idle', workDone: false, body: {}, ...result };
     },
   });
-  return { order, workByName, declaration, logUsageEvent: vi.fn() };
+  return { order, workByName, declaration, logUsageEvent: vi.fn(), recordJobNotRun: vi.fn(async () => {}) };
 });
 
 vi.mock('../housekeeping/declaration', () => ({ housekeepingDeclaration: h.declaration('cron:housekeeping') }));
@@ -26,9 +31,14 @@ vi.mock('../refresh-prices/declaration', () => ({ refreshPricesDeclaration: h.de
 vi.mock('../refresh-industry-indices/declaration', () => ({
   refreshIndustryIndicesDeclaration: h.declaration('cron:industry-indices'),
 }));
-vi.mock('../revalue-net-worth/declaration', () => ({ revalueNetWorthDeclaration: h.declaration('cron:net-worth') }));
-vi.mock('../refresh-wh-statics/declaration', () => ({ refreshWhStaticsDeclaration: h.declaration('cron:wh-statics') }));
+vi.mock('../revalue-net-worth/declaration', () => ({ revalueNetWorthDeclaration: h.declaration('cron:net-worth', { requires: { name: 'cron:prices' } }) }));
+vi.mock('../refresh-wh-statics/declaration', () => ({ refreshWhStaticsDeclaration: h.declaration('cron:wh-statics', { due: (now: Date) => now.getUTCDay() === 1 }) }));
 vi.mock('@/db', () => ({ directClient: {} }));
+vi.mock('@/data/job-runs/queries', () => ({
+  startJobRun: async () => 1,
+  finishJobRun: async () => {},
+  recordJobNotRun: h.recordJobNotRun,
+}));
 vi.mock('@/data/telemetry/log', () => ({
   logUsageEvent: (...args: unknown[]) => h.logUsageEvent(...args),
 }));
@@ -75,9 +85,10 @@ describe('GET /api/cron/daily-batch', () => {
 
   it('skips the net-worth revalue when a maintenance pause cut the price sweep short', async () => {
     vi.setSystemTime(new Date('2026-09-29T12:20:00Z'));
-    h.workByName.set('cron:prices', async () => ({ failed: true }));
+    h.workByName.set('cron:prices', async () => ({ failure: { reason: 'ESI was in maintenance', retryable: true } }));
     await GET(cronRequest(ROUTE));
     expect(h.order).toEqual(['cron:purge-maps', 'cron:prices', 'cron:industry-indices', 'cron:housekeeping']);
+    expect(h.recordJobNotRun).toHaveBeenCalledWith(expect.objectContaining({ job: 'cron:net-worth' }), 'Waiting for cron:prices');
   });
 
   it('skips the net-worth revalue when the price sweep fails', async () => {

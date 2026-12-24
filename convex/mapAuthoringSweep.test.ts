@@ -394,12 +394,10 @@ test('falls back to removing just the connection when a map cannot collapse, and
   const systems = await t.run(async (ctx) => await ctx.db.query('mapSystems').collect());
   expect(systems.every((system) => system.deletedAt === null)).toBe(true);
   expect(errorSpy).toHaveBeenCalledOnce();
-  expect(JSON.parse(errorSpy.mock.calls[0]![0] as string)).toMatchObject({
-    scope: 'map:ceiling-collapse',
-    outcome: 'fallback',
-    mapId: MAP_A,
-    error: 'MAP_TOO_LARGE',
-  });
+  expect(errorSpy.mock.calls[0]).toEqual([
+    `[convex:map-ceiling-collapse] collapse failed for connection ${poisonedA} on map ${MAP_A}`,
+    expect.objectContaining({ data: expect.objectContaining({ code: 'MAP_TOO_LARGE' }) }),
+  ]);
   const events = await t.run(async (ctx) => await ctx.db.query('mapEvents').collect());
   expect(events.filter((event) => event.kind === 'connection_severed_retained')).toHaveLength(2);
 });
@@ -498,7 +496,7 @@ test('never lets failing rows clog the line ahead of healthy ones', async () => 
       purgeAfter: null,
     })),
   );
-  silenceConsolePrefixes('error', ['{"scope":"map:ceiling-collapse",']);
+  silenceConsolePrefixes('error', ['[convex:map-ceiling-collapse] collapse failed for', '[failure-report] send failed']);
 
   expect(await t.mutation(internal.mapAuthoringSweep.collapseExpiredConnections, {}))
     .toMatchObject({ collapsed: 0, removedStubs: 0, failed: CEILING_SWEEP_BATCH, hasMore: true });

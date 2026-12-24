@@ -23,3 +23,15 @@ export const netWorthDays = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.day] })],
 );
+
+/**
+ * When the nightly revalue last finished with each account. An account whose pilots cannot be valued yet
+ * records no day, so its day row cannot say that it was done.
+ */
+export const netWorthRevalues = pgTable('net_worth_revalues', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  /** Just before the account was read, so a price sweep that finishes later leaves it owed. */
+  revaluedAt: timestamp('revalued_at', { withTimezone: true }).notNull(),
+});

@@ -58,7 +58,7 @@ describe('GET /api/cron/refresh-gsc', () => {
 
     expect(response.status).toBe(200);
     expect((await response.json()).status).toBe('skipped');
-    expect(syncGscMock).toHaveBeenCalledWith(directDatabase, ['https://lgi.tools/']);
+    expect(syncGscMock).toHaveBeenCalledWith(directDatabase, ['https://lgi.tools/'], undefined);
   });
 
   it('lets an upstream sitemap failure escape before syncing', async () => {

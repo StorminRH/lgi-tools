@@ -17,6 +17,7 @@ import {
   purgeMapChainDoor,
   purgeUserMapClaimsDoor,
 } from '@/data/maps/convex-doors';
+import { convexJobRunsDoor } from '@/data/job-runs/convex-doors';
 import { purgeOnlineDoor } from '@/data/online-status/convex-doors';
 import {
   mergeUserState,
@@ -25,6 +26,7 @@ import {
   listExpiredTrackingReceipts,
   deleteExpiredTrackingReceipts,
 } from './httpAccountMerge';
+import { cronRuns } from './httpCronRuns';
 import { purgeOnline } from './httpEngine';
 import { jumpEvidence, resolveJump, signatureElimination } from './httpJump';
 import { leaveSync, purgeLocationTracking } from './httpLocation';
@@ -50,6 +52,7 @@ routeDoor(jumpTransitionEvidenceDoor, jumpEvidence);
 routeDoor(authorJumpDoor, resolveJump);
 routeDoor(eliminationEvidenceDoor, signatureElimination);
 routeDoor(purgeOnlineDoor, purgeOnline);
+routeDoor(convexJobRunsDoor, cronRuns);
 routeDoor(leaveSyncDoor, leaveSync);
 routeDoor(purgeLocationTrackingDoor, purgeLocationTracking);
 routeDoor(projectMapAccessDoor, projectMapAccess);

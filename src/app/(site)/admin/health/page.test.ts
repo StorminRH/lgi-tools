@@ -4,6 +4,9 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { postedForms } from '@/lib/__tests__/posted-forms';
 import { sdeAdminFormSchema } from '@/data/eve-data/api-contract';
+import { CONVEX_JOBS } from '@/data/job-runs/convex-jobs';
+import { DAILY_JOBS } from '@/config/daily-jobs';
+import { splitCronOutcomes } from '@/data/telemetry/cron-stats';
 import type { SdeOperations } from '@/data/eve-data/sde-operations';
 import { adminSessionFixture } from '@/composition/__tests__/session-fixture';
 
@@ -16,6 +19,9 @@ const m = vi.hoisted(() => ({
   clientErrors: vi.fn(),
   events: vi.fn(),
   operations: vi.fn(),
+  jobRuns: vi.fn(),
+  convexRuns: vi.fn(),
+  failures: vi.fn(),
 }));
 
 vi.mock('@/composition/route-guards', () => ({ requireAdminPage: async () => adminSessionFixture() }));
@@ -34,8 +40,11 @@ vi.mock('../shared-reads', () => ({
   getCapabilityOutcomeStatsShared: m.outcomeStats,
   getCapabilityLatencyShared: m.latency,
   getEsiClientErrorsShared: m.clientErrors,
+  getSdeOperationsShared: m.operations,
+  readJobRunsShared: m.jobRuns,
+  readConvexJobRunsShared: m.convexRuns,
+  getJobFailuresShared: m.failures,
 }));
-vi.mock('@/data/eve-data/sde-operations', () => ({ getSdeOperations: m.operations }));
 vi.mock('@/data/domain-events/queries', () => ({ listRecentDomainEvents: m.events }));
 
 import AdminHealthPage from './page';
@@ -55,6 +64,7 @@ const operations: SdeOperations = {
   blocked: null, held: false, generation: '9', cachePending: false,
   lastSuccess: '2026-12-17T11:30:00Z', stage: 'download', reason: 'Download timed out',
   retryState: 'Retry pending', nextOpportunity: '2026-12-18T11:45:00Z',
+  lastCheck: { startedAt: '2026-12-18T11:30:00Z', result: 'retryable', reason: 'Download timed out' },
   startedAt: '2026-12-18T11:30:00Z', trigger: 'primary', releaseStatus: 'failed', attempts: 1,
 };
 
@@ -72,12 +82,12 @@ function stubReads() {
     { action: 'cron_prices', timestamp: hoursAgo(3), outcome: 'refreshed' },
     { action: 'cron_sde', timestamp: hoursAgo(5), outcome: 'remote-unreachable' },
   ]);
-  m.cronOutcomes.mockResolvedValue({
-    cron_prices: [{ outcome: 'refreshed', count: 7, avgDurationMs: 900 }],
-    cron_sde: [],
-    cron_gsc: [],
-    cron_housekeeping: [],
-  });
+  m.cronOutcomes.mockResolvedValue(splitCronOutcomes([
+    { action: 'cron_prices', outcome: 'refreshed', count: 7, avgDurationMs: 900 },
+  ]));
+  m.jobRuns.mockResolvedValue(new Map());
+  m.convexRuns.mockResolvedValue([]);
+  m.failures.mockResolvedValue([]);
   m.priceRefreshDays.mockResolvedValue([]);
   m.outcomeStats.mockResolvedValue([]);
   m.latency.mockResolvedValue({ p95: 420, slowest: [] });
@@ -114,8 +124,9 @@ test('admin health renders each titled card, scheduled tasks at #scheduled, with
   expect(html).toContain('Price refresh degraded: 180/200 rows written');
 
   // Scheduled tasks read like the overview's Jobs card.
-  expect(html).toMatch(/>SDE cron<\/span><span[^>]*>remote-unreachable 5h ago<\/span>/);
-  expect(html).toContain('text-tone-red">failing</span>');
+  expect(html).toMatch(/>SDE cron<\/span><span[^>]*>Download timed out · 1 attempt · next try 2026-12-18 11:45 UTC<\/span>/);
+  expect(html).toContain('text-tone-orange">retrying</span>');
+  expect(html).toContain('text-tone-red">never ran</span>');
   expect(html).toContain('<span class="sr-only">Critical</span>');
   expect(html).toContain('aria-label="Price cron runs: 7 refreshed"');
 
@@ -125,6 +136,22 @@ test('admin health renders each titled card, scheduled tasks at #scheduled, with
   expect(html).toContain('Search Console not connected.');
   expect(html).toContain('No failures in this period.');
   expect(html).toContain('No operations in this period.');
+  expect(html).toContain('No failures recorded this period.');
+});
+
+test('a missed price update is visible even when yesterday’s sweep succeeded', async () => {
+  stubReads();
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T14:30:00Z') });
+  onTestFinished(() => { vi.useRealTimers(); });
+  const yesterday = new Date('2026-12-22T12:07:00Z');
+  m.lastCronRuns.mockResolvedValue([{ action: 'cron_prices', timestamp: yesterday, outcome: 'refreshed' }]);
+  m.jobRuns.mockResolvedValue(new Map([['cron:prices', {
+    job: 'cron:prices', startedAt: yesterday, finishedAt: yesterday, trigger: 'primary',
+    result: 'complete', reason: null, attempts: 1, lastSuccessAt: yesterday,
+  }]]));
+  const html = await page();
+  expect(html).toMatch(/>Price cron<\/span><span[^>]*>next run 2026-12-23 15:15 UTC<\/span>/);
+  expect(html).toContain('text-tone-orange">missed</span>');
 });
 
 test('admin health marks only the failed detail of a service level unavailable', async () => {
@@ -206,11 +233,68 @@ test('displays the stored hold, pending cache expiry and no rollback control aft
 
 test('keeps the scheduled task history available if the live SDE read fails', async () => {
   stubReads();
-  const error = silenceConsolePrefixes('error', ['[admin] sde-recovery section unavailable']);
+  const error = silenceConsolePrefixes('error', [
+    '[admin] sde-recovery section unavailable', '[admin] admin-signals.sde-record section unavailable',
+  ]);
   onTestFinished(() => { error.mockRestore(); });
   m.operations.mockRejectedValue(new Error('offline'));
   const html = await page();
   expect(html).toContain('Unable to load this section.');
   expect(html).toContain('>SDE cron</span>');
   expect(html).not.toContain('Retry SDE check');
+});
+
+test('names every job, and shows a failure under its own job', async () => {
+  stubReads();
+  const failure = {
+    step: 'run', service: 'esi.evetech.net', errorClass: 'TimeoutError', lastSeen: new Date('2026-12-23T12:28:00Z'),
+  };
+  m.failures.mockResolvedValue([
+    { ...failure, scope: 'cron:prices', reason: 'A request timed out', count: 2 },
+    { ...failure, scope: 'cron:sde', reason: 'Database error 42P01', count: 1_200 },
+  ]);
+  const html = await page();
+  for (const { label } of [...DAILY_JOBS, ...CONVEX_JOBS]) expect(html).toContain(`>${label}</span>`);
+  expect(html).toContain('>A request timed out</span>');
+  expect(html).toContain('run · esi.evetech.net · TimeoutError · last 2026-12-23 12:28');
+  expect(html).toContain('>Database error 42P01</span>');
+  expect(html).toContain('1,200×');
+});
+
+test('keeps job statuses when only the failure history cannot be read', async () => {
+  stubReads();
+  const error = silenceConsolePrefixes('error', ['[admin] job-failures section unavailable']);
+  onTestFinished(() => { error.mockRestore(); });
+  m.failures.mockRejectedValue(new Error('offline'));
+  const html = await page();
+  expect(html).toContain('Failure history unavailable.');
+  expect(html).toContain('>Price cron</span>');
+});
+
+test.each([
+  ['the run history', () => m.cronOutcomes, 'scheduled-jobs', 'Run history unavailable.'],
+  ['the price refresh days', () => m.priceRefreshDays, 'price-refresh-days', 'Refresh volume unavailable.'],
+])('keeps the Convex statuses when %s cannot be read', async (_label, read, section, caption) => {
+  stubReads();
+  const error = silenceConsolePrefixes('error', [`[admin] ${section} section unavailable`]);
+  onTestFinished(() => { error.mockRestore(); });
+  read().mockRejectedValue(new Error('offline'));
+  m.convexRuns.mockResolvedValue(CONVEX_JOBS.map(({ name }) => ({
+    job: name, startedAt: NOW - 60_000, failedAttempts: 0, reason: null, retryAt: null,
+  })));
+  const html = await page();
+  expect(html).toContain(caption);
+  expect(html.match(/>healthy<\/span>/g)?.length).toBeGreaterThanOrEqual(CONVEX_JOBS.length);
+  expect(html).not.toContain('Unable to load this section.');
+});
+
+test('marks only the Convex jobs unavailable when Convex cannot be asked', async () => {
+  stubReads();
+  const error = silenceConsolePrefixes('error', ['[admin] convex-jobs section unavailable']);
+  onTestFinished(() => { error.mockRestore(); });
+  m.convexRuns.mockRejectedValue(new Error('offline'));
+  const html = await page();
+  expect(html).toContain('>Map chain purge</span>');
+  expect(html).toContain('>unavailable</span>');
+  expect(html).toContain('aria-label="Price cron runs: 7 refreshed"');
 });

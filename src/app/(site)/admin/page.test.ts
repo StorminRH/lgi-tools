@@ -3,6 +3,7 @@ import { prerender } from 'react-dom/static';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { adminSessionFixture } from '@/composition/__tests__/session-fixture';
+import { healthyCrons } from './__tests__/healthy-crons';
 import type { AdminSignals } from './signals';
 
 const m = vi.hoisted(() => ({
@@ -36,19 +37,8 @@ const NOW = new Date('2026-09-26T12:00:00Z');
 
 const SIGNALS: AdminSignals = {
   now: NOW,
-  crons: {
-    lastRuns: [
-      { action: 'cron_prices', timestamp: new Date('2026-09-26T09:00:00Z'), outcome: 'refreshed' },
-      { action: 'cron_sde', timestamp: new Date('2026-09-26T07:00:00Z'), outcome: 'up-to-date' },
-      { action: 'cron_housekeeping', timestamp: new Date('2026-09-26T08:00:00Z'), outcome: 'cleaned' },
-    ],
-    priceOutcomes: [],
-    sdeOutcomes: [],
-    gscOutcomes: [],
-    housekeepingOutcomes: [],
-    gscConfigured: false,
-    gscLastSyncedAt: null,
-  },
+  crons: healthyCrons(NOW),
+  convexJobs: [],
   budget: { effectiveRemaining: 87, selfCount: 2, echo: 90, source: 'shared' },
   fallback: { esi: 100, fallback: 0, perDay: [] },
   budgetExhaustions: 0,

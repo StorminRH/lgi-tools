@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
+import { setFailureSink, type FailureReport } from '@/lib/failure-report';
+import { createRetryBudget } from '@/lib/retry-budget';
 import { EsiServerError } from '@/platform/esi';
 import { UPSERT_CHUNK_SIZE } from './constants';
 import type { RawAdjustedPrice, RawCostIndex } from './types';
@@ -70,6 +73,18 @@ describe('refreshIndustryIndices', () => {
     expect(commitMock).toHaveBeenCalledWith([META], { tag: 'eve:industry_indices' });
   });
 
+  it('asks a dataset that got no answer once more, within the allowance the run gives it', async () => {
+    const timeout = new DOMException('timed out', 'TimeoutError');
+    fetchCostIndicesMock.mockRejectedValueOnce(timeout).mockResolvedValue(fresh([costRow(1)]));
+    fetchAdjustedPricesMock.mockRejectedValue(timeout);
+
+    const summary = await refreshIndustryIndices(fakeDb(1).db as never, createRetryBudget({ retries: 2, withinMs: 1_000 }));
+
+    expect(summary).toMatchObject({ costIndices: { ok: true }, adjustedPrices: { ok: false } });
+    expect(fetchCostIndicesMock).toHaveBeenCalledTimes(2);
+    expect(fetchAdjustedPricesMock).toHaveBeenCalledTimes(2);
+  });
+
   it('writes nothing and commits nothing for a dataset whose answer was unchanged', async () => {
     fetchCostIndicesMock.mockResolvedValue({ kind: 'unchanged' });
     fetchAdjustedPricesMock.mockResolvedValue(fresh([priceRow(34, 2.9)]));
@@ -128,7 +143,7 @@ describe('refreshIndustryIndices', () => {
     const db = fakeDb();
     const summary = await refreshIndustryIndices(db.db as never);
 
-    expect(summary.costIndices).toEqual({ ok: false, written: 0, error: 'EsiServerError' });
+    expect(summary.costIndices).toEqual({ ok: false, written: 0, error: { reason: 'A service answered HTTP 503', retryable: true } });
     expect(summary.adjustedPrices).toMatchObject({ ok: true, written: 1 });
     expect(db.insert).toHaveBeenCalledTimes(1);
     expect(commitMock).toHaveBeenCalledTimes(1);
@@ -141,12 +156,28 @@ describe('refreshIndustryIndices', () => {
 
     const summary = await refreshIndustryIndices(db as never);
 
-    expect(summary.costIndices).toEqual({ ok: false, written: 0, error: 'Error' });
+    expect(summary.costIndices).toEqual({ ok: false, written: 0, error: { reason: 'Unexpected Error', retryable: true } });
     expect(commitMock).not.toHaveBeenCalled();
   });
 });
 
 describe('refreshCostIndicesOnView', () => {
+  it("counts a page view's failure apart from the scheduled job's", async () => {
+    const sink = vi.fn(async (_report: FailureReport) => {});
+    setFailureSink(sink);
+    onTestFinished(() => setFailureSink(null));
+    const errors = silenceConsolePrefixes('error', ['[industry-indices]', '[cron:industry-indices]']);
+    onTestFinished(() => { errors.mockRestore(); });
+    fetchCostIndicesMock.mockImplementation(async () => { throw new Error('offline'); });
+    fetchAdjustedPricesMock.mockImplementation(async () => { throw new Error('offline'); });
+
+    await expect(refreshCostIndicesOnView()).resolves.toMatchObject({ ok: false });
+    expect(sink.mock.calls.map(([report]) => report.scope)).toEqual(['industry-indices']);
+    sink.mockClear();
+    await refreshIndustryIndices(defaultDb as never);
+    expect(sink.mock.calls.map(([report]) => report.scope)).toEqual(['cron:industry-indices', 'cron:industry-indices']);
+  });
+
   it('refreshes the cost indices alone, on the request database', async () => {
     fetchCostIndicesMock.mockResolvedValue(fresh([costRow(1)]));
     const insert = vi.fn(() => ({

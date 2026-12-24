@@ -98,6 +98,7 @@ const TABLE_NAMES = [
   'saved_plans',
   'industry_profiles',
   'net_worth_days',
+  'net_worth_revalues',
   'pending_tracking_merges',
   'pending_deletions',
   'verification',
@@ -160,6 +161,13 @@ const harness = await createDbTestHarness({
     },
     {
       table: 'net_worth_days',
+      column: 'user_id',
+      refTable: 'user',
+      refColumn: 'id',
+      onDelete: 'cascade',
+    },
+    {
+      table: 'net_worth_revalues',
       column: 'user_id',
       refTable: 'user',
       refColumn: 'id',
@@ -239,6 +247,7 @@ describe.skipIf(!harness.reachable)('account-purge queries (real Postgres)', () 
       INSERT INTO net_worth_days (user_id, day, net_worth, liquid_isk, pilots_included, pilots_total, pilots, recorded_at)
       VALUES (${USER_ID}, '2026-09-27', 1, 1, 1, 1, '{}'::jsonb, now())
     `;
+    await harness.sql`INSERT INTO net_worth_revalues (user_id, revalued_at) VALUES (${USER_ID}, now())`;
     await harness.db.insert(maps).values({
       id: '11111111-1111-4111-8111-111111111111',
       userId: USER_ID,
@@ -370,6 +379,7 @@ describe.skipIf(!harness.reachable)('account-purge queries (real Postgres)', () 
     expect(await countClonedRows('custom_structures')).toBe(1);
     expect(await countClonedRows('saved_plans')).toBe(1);
     expect(await countClonedRows('net_worth_days')).toBe(1);
+    expect(await countClonedRows('net_worth_revalues')).toBe(1);
     expect(await harness.db.select().from(maps)).toHaveLength(1);
     expect(await harness.db.select().from(mapAccess)).toMatchObject([
       { ownerType: 'corporation', ownerId: 98000041 },
@@ -437,6 +447,7 @@ describe.skipIf(!harness.reachable)('account-purge queries (real Postgres)', () 
     expect(await countClonedRows('custom_structures')).toBe(0);
     expect(await countClonedRows('saved_plans')).toBe(0);
     expect(await countClonedRows('net_worth_days')).toBe(0);
+    expect(await countClonedRows('net_worth_revalues')).toBe(0);
     expect(await harness.db.select().from(maps)).toHaveLength(0);
     expect(await harness.db.select().from(mapAccess)).toHaveLength(0);
     expect(await harness.db.select().from(session)).toHaveLength(0);

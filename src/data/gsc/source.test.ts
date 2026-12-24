@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GSC_SCOPE, URL_INSPECTION_ENDPOINT } from './constants';
-import { inspectUrl } from './source';
+import { describeFailure } from '@/lib/failure-reason';
+import { createRetryBudget } from '@/lib/retry-budget';
+import { inspectUrl, isPassingGscFailure, querySearchAnalytics } from './source';
 
 const authState = vi.hoisted(() => ({ options: null as Record<string, unknown> | null }));
 
@@ -55,6 +57,18 @@ describe('inspectUrl', () => {
     );
   });
 
+  it.each([
+    [503, true, 'A service answered HTTP 503'],
+    [429, false, 'A service answered HTTP 429'],
+    [403, false, 'Access refused (HTTP 403)'],
+  ])('says whether a %s may pass, and names it without the URL or the answer', async (status, passing, reason) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('secret detail', { status })));
+    const error = await inspectUrl('https://lgi.tools/sites/3').catch((caught: unknown) => caught);
+    expect(isPassingGscFailure(error)).toBe(passing);
+    expect(describeFailure(error).reason).toBe(reason);
+    expect(isPassingGscFailure(new DOMException('x', 'TimeoutError'))).toBe(true);
+  });
+
   it('bounds both outbound legs: the API request and the SDK token fetch', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ inspectionResult: {} }), {
@@ -68,6 +82,25 @@ describe('inspectUrl', () => {
 
     expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
     expect(authState.options?.transporterOptions).toEqual({ timeout: 10_000 });
+  });
+
+  it('repeats only the page of results that failed', async () => {
+    const pages = [
+      () => Response.json({ rows: Array.from({ length: 25_000 }, () => ({})) }),
+      () => { throw new DOMException('x', 'TimeoutError'); },
+      () => Response.json({ rows: [{}] }),
+    ];
+    const startRows: number[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      startRows.push(JSON.parse(init.body as string).startRow);
+      return pages[startRows.length - 1]!();
+    }));
+    const query = { startDate: '2026-12-01', endDate: '2026-12-23', dimensions: ['date'] };
+    const retry = createRetryBudget({ retries: 5, withinMs: 60_000 });
+    await expect(querySearchAnalytics(query, { retry, deadline: Infinity })).resolves.toHaveLength(25_001);
+    expect(startRows).toEqual([0, 25_000, 25_000]);
+    await expect(querySearchAnalytics(query, { retry, deadline: 0 })).rejects.toThrow('GSC sync time limit reached');
+    expect(startRows).toHaveLength(3);
   });
 
   it('returns null for a successful response without index status', async () => {

@@ -296,9 +296,9 @@ const imageVariantSelectors = [
 const processEnvSelectors = [
   {
     selector:
-      "MemberExpression[object.object.name='process'][object.property.name='env'][property.name!='NODE_ENV']:not([property.name=/^NEXT_PUBLIC_/])",
+      "MemberExpression[object.object.name='process'][object.property.name='env'][property.name!='NODE_ENV'][property.name!='NEXT_RUNTIME']:not([property.name=/^NEXT_PUBLIC_/])",
     message:
-      "Read server env through readEnv()/requireEnv() (src/lib/env.ts) — typed, lazy, and registry-documented. Convex reads its SITE_URL through readAppOrigin() (convex/lib/deploymentEnv.ts). NODE_ENV and NEXT_PUBLIC_* stay direct reads.",
+      "Read server env through readEnv()/requireEnv() (src/lib/env.ts) — typed, lazy, and registry-documented. Convex reads its SITE_URL through readAppOrigin() (convex/lib/deploymentEnv.ts). NODE_ENV, NEXT_RUNTIME and NEXT_PUBLIC_* stay direct reads, because Next replaces them at build time.",
   },
 ];
 

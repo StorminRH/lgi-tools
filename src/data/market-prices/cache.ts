@@ -2,6 +2,7 @@ import { desc } from 'drizzle-orm';
 import { cacheLife, cacheTag } from 'next/cache';
 import { db } from '@/db';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
+import type { RetryBudget } from '@/lib/retry-budget';
 import { refreshPrices, type RefreshSummary } from './ingest';
 import { MARKET_PRICES_TAG } from './keys';
 import { listStaleTypeIds } from './queries';
@@ -39,14 +40,14 @@ export async function getCachedPricesFreshness(): Promise<{ lastUpdatedAt: Date 
   return getPricesFreshness(db);
 }
 
-export async function refreshStalePrices(database: PostgresJsDb): Promise<CachedRefreshResult> {
+export async function refreshStalePrices(database: PostgresJsDb, retry?: RetryBudget): Promise<CachedRefreshResult> {
   const typeIds = await withColdStartRetry(() => listStaleTypeIds(database));
   if (typeIds.length === 0) {
     const { lastUpdatedAt } = await getPricesFreshness(database);
     return { status: 'cached', reason: 'empty-set', lastUpdatedAt };
   }
 
-  const summary = await refreshPrices(database, typeIds);
+  const summary = await refreshPrices(database, typeIds, retry);
   const { lastUpdatedAt } = await getPricesFreshness(database);
   return {
     status: 'refreshed',

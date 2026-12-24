@@ -37,7 +37,8 @@ export type ServerUsageAction =
   | 'eve_token_refresh_race'
   | 'account_purge'
   | 'auth_merge'
-  | 'capability_outcome';
+  | 'capability_outcome'
+  | 'job_failure';
 export type UsageAction = 'page_view' | FeatureAction | ServerUsageAction;
 
 export interface DateRange {
