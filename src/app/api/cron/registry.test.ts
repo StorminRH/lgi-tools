@@ -1,9 +1,15 @@
+import { GSC_SYNC_LIMIT_MS } from '@/data/gsc/constants';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CronWakeClass } from '@/composition/pipelines/cron-gate';
-import { recoverSdeDeclaration } from './recover-sde/declaration';
-import { maxDuration as recoveryBudget } from './recover-sde/route';
+import { DAILY_JOBS } from '@/config/daily-jobs';
+import { RECOVERY_SLOTS, RUN_LIMIT_MS } from '@/lib/recovery-schedule';
+import { filesMatching, listSourceFiles } from '@/lib/__tests__/source-scan';
+import { dailyBatchJobs } from './daily-batch/jobs';
+import { recoverSdeDeclaration } from './recover/declaration';
+import { recoverableJobs } from './recover/jobs';
+import { maxDuration as recoveryBudget } from './recover/route';
 import { refreshGscDeclaration } from './refresh-gsc/declaration';
 import { refreshPricesDeclaration } from './refresh-prices/declaration';
 import { refreshSdeDeclaration } from './refresh-sde/declaration';
@@ -24,7 +30,7 @@ const cronRegistry = {
   },
   '/api/cron/refresh-gsc': { declaration: refreshGscDeclaration },
   '/api/cron/refresh-sde': { declaration: refreshSdeDeclaration },
-  '/api/cron/recover-sde': { declaration: recoverSdeDeclaration },
+  '/api/cron/recover': { declaration: recoverSdeDeclaration },
 } satisfies Record<string, CronRegistryEntry>;
 
 const vercelConfig = JSON.parse(
@@ -86,13 +92,14 @@ function scheduleOf(path: string): string {
 const DOWNTIME_END_MINUTE = 11 * 60 + 30;
 
 describe('cron schedule registry', () => {
-  it('keeps the daily check, GSC and batch separate from the four SDE recovery windows', () => {
+  it('keeps the daily check, GSC and batch separate from the four recovery windows', () => {
     expect(scheduleOf('/api/cron/refresh-sde')).toBe('30 11 * * *');
     expect(scheduleOf('/api/cron/refresh-gsc')).toBe('32 11 * * *');
     expect(scheduleOf('/api/cron/daily-batch')).toBe('36 11 * * *');
-    const recovery = vercelConfig.crons.filter(cron => cron.path === '/api/cron/recover-sde');
+    const recovery = vercelConfig.crons.filter(cron => cron.path === '/api/cron/recover');
     expect(recovery.map(cron => cron.schedule)).toEqual(['45 11 * * *', '15 12 * * *', '15 13 * * *', '15 15 * * *']);
-    expect(recoveryBudget).toBe(300);
+    expect(RECOVERY_SLOTS.map(slot => slot.split(':').reverse().join(' ') + ' * * *')).toEqual(recovery.map(cron => cron.schedule));
+    expect(recoveryBudget * 1000).toBe(RUN_LIMIT_MS);
   });
 
   it('fires the SDE refresh once downtime ends and before the daily batch', () => {
@@ -159,5 +166,70 @@ describe('cron schedule registry', () => {
     ).toEqual([
       `${path}: sub-daily schedule requires idle-silent, got batch`,
     ]);
+  });
+});
+
+describe('job retry registry', () => {
+  const clockOf = (path: string) => {
+    const minute = dailyMinuteOf(scheduleOf(path));
+    return `${Math.floor(minute / 60)}:${minute % 60}`;
+  };
+  const batch = new Set(dailyBatchJobs.map((job) => job.name));
+  const routeOf = (name: string) => {
+    if (batch.has(name)) return '/api/cron/daily-batch';
+    return name === 'cron:sde' ? '/api/cron/refresh-sde' : '/api/cron/refresh-gsc';
+  };
+
+  const declared = filesMatching(
+    listSourceFiles({ roots: ['src/app/api/cron'], extensions: ['.ts'], skipSuffixes: ['.test.ts'] }),
+    /^\s+name: 'cron:[\w-]+',$/m,
+  );
+
+  it('covers every declared job, so a new one cannot skip recovery', () => {
+    expect(new Set(recoverableJobs.map((job) => job.name)).size).toBe(recoverableJobs.length);
+    expect(recoverableJobs).toHaveLength(declared.length);
+  });
+
+  it("plans each job from its own route's schedule and fits it in one invocation", () => {
+    for (const { name, laterToday } of recoverableJobs) {
+      expect(laterToday.primary, name).toBe(clockOf(routeOf(name)));
+      if (laterToday.mode === 'self') {
+        expect(laterToday.justification.length, name).toBeGreaterThan(20);
+        continue;
+      }
+      expect(laterToday.needsSeconds * 1000, name).toBeLessThan(RUN_LIMIT_MS);
+    }
+  });
+
+  it('lists every job on the dashboard with the action, schedule and due days it declares', () => {
+    const actions = declared.map((file) => {
+      const source = readFileSync(file, 'utf8');
+      return [/name: '(cron:[\w-]+)'/.exec(source)?.[1], /action: '(cron_\w+)'/.exec(source)?.[1]];
+    });
+    expect(Object.fromEntries(actions)).toEqual(Object.fromEntries(DAILY_JOBS.map((job) => [job.name, job.action])));
+
+    const week = Array.from({ length: 7 }, (_, day) => new Date(Date.UTC(2026, 11, 20 + day, 12)));
+    expect(new Set(DAILY_JOBS.map((job) => job.name))).toEqual(new Set(recoverableJobs.map((job) => job.name)));
+    for (const { name, laterToday, due } of recoverableJobs) {
+      const listed: { primary?: string; weekday?: number } = DAILY_JOBS.find((job) => job.name === name) ?? {};
+      expect(listed.primary, name).toBe(laterToday.primary);
+      const dueDays = week.filter(due).map((day) => day.getUTCDay());
+      expect(dueDays, name).toEqual(listed.weekday === undefined ? [0, 1, 2, 3, 4, 5, 6] : [listed.weekday]);
+    }
+  });
+
+  it('recovers GSC after every other job, with time for all it can take', () => {
+    const gsc = recoverableJobs.at(-1);
+    expect(gsc?.name).toBe('cron:gsc');
+    const { laterToday } = gsc!;
+    expect(laterToday.mode === 'recover' && laterToday.needsSeconds * 1000).toBeGreaterThanOrEqual(GSC_SYNC_LIMIT_MS + 20_000);
+  });
+
+  it('runs a job only after the one it needs', () => {
+    const names = recoverableJobs.map((job) => job.name);
+    for (const job of recoverableJobs) {
+      if (job.requires) expect(names.indexOf(job.requires)).toBeLessThan(names.indexOf(job.name));
+    }
+    expect(recoverableJobs.find((job) => job.name === 'cron:net-worth')?.requires).toBe('cron:prices');
   });
 });

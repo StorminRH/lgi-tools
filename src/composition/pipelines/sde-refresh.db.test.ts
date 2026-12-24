@@ -3,7 +3,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest';
 import { SDE_GENERATION, SDE_META_KEY_FINGERPRINT, SDE_META_KEY_TREE_HASH, SDE_META_KEY_VERSION, SDE_STATUS_REVISION } from '@/data/eve-data/constants';
 import { ExpiredSdeRelease } from '@/data/eve-data/http-download';
 import { parseSdeManifest, SdeUnavailable, type SdeManifest } from '@/data/eve-data/http-manifest';
@@ -17,6 +17,7 @@ import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import { ADVISORY_LOCKS } from '@/db/lock-keys';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
+import { setFailureSink, type FailureReport } from '@/lib/failure-report';
 import { runSdeCheck } from './sde-recovery';
 import { installFromZip, refreshSde, rollbackSde, type RefreshOptions, type RefreshResult } from './sde-refresh';
 
@@ -146,13 +147,27 @@ describe.skipIf(!harness.reachable)('scheduled and bootstrap SDE decisions', () 
 
   afterEach(() => { vi.useRealTimers(); });
 
+  it.each([['primary', 'cron:sde'], ['recovery', 'cron:sde'], ['retry', 'sde']] as const)('counts a failed %s check against %s, on one shared record', async (trigger, scope) => {
+    const db = harness.db as PostgresJsDb;
+    await seedInstalled();
+    const sink = vi.fn(async (_report: FailureReport) => {});
+    setFailureSink(sink);
+    onTestFinished(() => setFailureSink(null));
+    mocks.getSdeManifest.mockResolvedValue(changed);
+    mocks.validate.mockRejectedValueOnce(Object.assign(new Error('DB shutdown'), { code: '57P01' }));
+    vi.setSystemTime('2026-12-20T12:05:00Z');
+    await runSdeCheck(db, trigger);
+    expect(sink.mock.calls.map(([report]) => [report.scope, report.step])).toEqual([[scope, 'publish']]);
+    expect(await readSdeAttempt(db)).toMatchObject({ trigger, result: 'retryable', attempts: 1 });
+  });
+
   it.each(['retryable', 'running'] as const)('publishes 20 minutes late after a %s primary and survives a lost completion record', async result => {
     const db = harness.db as PostgresJsDb;
     await seedInstalled();
     mocks.getSdeManifest.mockResolvedValue(changed);
     vi.setSystemTime('2026-12-20T11:30:00Z');
     mocks.validate.mockRejectedValueOnce(Object.assign(new Error('DB shutdown'), { code: '57P01' }));
-    expect((await runSdeCheck(db, 'primary')).failed).toBe(true);
+    expect((await runSdeCheck(db, 'primary')).failure).toMatchObject({ retryable: expect.any(Boolean) });
     const failed = await readSdeAttempt(db);
     expect(failed).toMatchObject({ result: 'retryable', stage: 'publish', attempts: 1 });
     expect((await readSdeState(db)).installed).toBe(initial.release);

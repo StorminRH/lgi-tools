@@ -1,6 +1,10 @@
 import { cache } from 'react';
 import { getWhStaticsOperatorReview, getWhStaticsOperatorSummary } from '@/composition/wh-statics-refresh';
+import { getSdeOperations } from '@/data/eve-data/sde-operations';
 import { getLastSyncedAt, getLatestReportDate, getSearchTrend } from '@/data/gsc/queries';
+import { readConvexJobRuns } from '@/data/job-runs/convex-runs';
+import { readJobRuns } from '@/data/job-runs/queries';
+import { getJobFailures } from '@/data/telemetry/job-failures';
 import {
   getCronOutcomes,
   getLastCronRuns,
@@ -42,6 +46,13 @@ export const getCapabilityLatencyShared = sharedRangeRead(getCapabilityLatency);
 export const getEsiClientErrorsShared = sharedRangeRead(getEsiClientErrors);
 export const getCronOutcomesShared = sharedRangeRead(getCronOutcomes);
 export const getLastCronRunsShared = cache(getLastCronRuns);
+/** Every job's own record of its latest run, except the SDE's. */
+export const readJobRunsShared = cache(readJobRuns);
+/** Every Convex job's latest run, asked of Convex. */
+export const readConvexJobRunsShared = cache(readConvexJobRuns);
+/** The live SDE installation and its record, for its card and the job list. */
+export const getSdeOperationsShared = cache(getSdeOperations);
+export const getJobFailuresShared = sharedRangeRead(getJobFailures);
 export const getPriceRefreshDaysShared = sharedRangeRead(getPriceRefreshDays);
 export const getPriceSourceDegradationShared = sharedRangeRead(getPriceSourceDegradation);
 

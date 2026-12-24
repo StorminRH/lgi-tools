@@ -129,18 +129,18 @@ describe('runHousekeeping', () => {
     });
     expect(summary.status).toBe('cleaned');
 
-    const errorSpy = silenceConsolePrefixes('error', ['[housekeeping]']);
+    const errorSpy = silenceConsolePrefixes('error', ['[cron:housekeeping]']);
     h.pruneTrackingMergeReceipts.mockRejectedValueOnce(new Error('pending lookup unavailable'));
     await expect(runHousekeeping(NOW)).resolves.toMatchObject({ status: 'partial' });
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
-      '[housekeeping] account_merge_tracking_receipts failed',
+      '[cron:housekeeping] account_merge_tracking_receipts failed',
       expect.any(Error),
     );
     errorSpy.mockRestore();
   });
 
   it('keeps going past a failed delete and marks the run partial', async () => {
-    const errorSpy = silenceConsolePrefixes('error', ['[housekeeping]']);
+    const errorSpy = silenceConsolePrefixes('error', ['[cron:housekeeping]']);
     prunes.pruneUsageLogs.mockRejectedValueOnce(new Error('usage_logs locked'));
 
     const summary = await runHousekeeping(NOW);
@@ -150,11 +150,11 @@ describe('runHousekeeping', () => {
       task: 'usage_logs',
       deleted: 0,
       finished: false,
-      error: 'usage_logs locked',
+      error: { reason: 'Unexpected Error', retryable: true },
     });
     expect(h.order).toContain('market_history');
     expect(h.reconcileTrackingMerges).toHaveBeenCalledOnce();
-    expect(errorSpy).toHaveBeenCalledExactlyOnceWith('[housekeeping] usage_logs failed', expect.any(Error));
+    expect(errorSpy).toHaveBeenCalledExactlyOnceWith('[cron:housekeeping] usage_logs failed', expect.any(Error));
     errorSpy.mockRestore();
   });
 
@@ -169,7 +169,7 @@ describe('runHousekeeping', () => {
   });
 
   it('marks the run partial when a retry fails or throws', async () => {
-    const errorSpy = silenceConsolePrefixes('error', ['[housekeeping]']);
+    const errorSpy = silenceConsolePrefixes('error', ['[cron:housekeeping]']);
     h.retryRequestedDeletions.mockResolvedValueOnce({ succeeded: 0, failed: 1, deferred: 0 });
     await expect(runHousekeeping(NOW)).resolves.toMatchObject({ status: 'partial' });
 
@@ -191,9 +191,9 @@ describe('runHousekeeping', () => {
       succeeded: 0,
       failed: 0,
       deferred: 0,
-      error: 'direct endpoint unavailable',
+      error: { reason: 'Unexpected Error', retryable: true },
     });
-    expect(errorSpy).toHaveBeenCalledExactlyOnceWith('[housekeeping] tracking_merges failed', expect.any(Error));
+    expect(errorSpy).toHaveBeenCalledExactlyOnceWith('[cron:housekeeping] tracking_merges failed', expect.any(Error));
     errorSpy.mockRestore();
   });
 });

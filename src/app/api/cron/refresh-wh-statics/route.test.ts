@@ -23,6 +23,8 @@ vi.mock('@/data/telemetry/log', () => ({
   logUsageEvent: (input: unknown) => logUsageEventMock(input),
 }));
 
+vi.mock('@/data/job-runs/queries', () => ({ startJobRun: async () => 1, finishJobRun: async () => {} }));
+
 vi.mock('@/db', () => ({
   directClient: { reserve: () => reserveMock() },
 }));
@@ -68,7 +70,7 @@ test('finishes an unchanged or unavailable probe before the lock and records eac
       metadata: { outcome: 'unchanged' },
     },
     {
-      feed: { status: 'unavailable', reason: 'anoik.is request failed: offline' },
+      feed: { status: 'unavailable', reason: 'anoik.is request failed: offline', retryable: true },
       body: { status: 'feed-unavailable', reason: 'anoik.is request failed: offline' },
       metadata: { outcome: 'feed-unavailable', reason: 'anoik.is request failed: offline' },
     },
@@ -81,7 +83,7 @@ test('finishes an unchanged or unavailable probe before the lock and records eac
     const response = await GET(cronRequest(ROUTE));
 
     expect(await response.json()).toEqual(body);
-    expect(probeMock).toHaveBeenCalledWith(directDatabaseMock);
+    expect(probeMock).toHaveBeenCalledWith(directDatabaseMock, 'cron:wh-statics', expect.objectContaining({ run: expect.any(Function) }));
     expect(reserveMock).not.toHaveBeenCalled();
     expect(recordChangedMock).not.toHaveBeenCalled();
     expect(logUsageEventMock).toHaveBeenCalledWith({
@@ -155,4 +157,16 @@ test('rejects a request without the cron bearer token', async () => {
 
   expect(response.status).toBe(401);
   expect(probeMock).not.toHaveBeenCalled();
+});
+
+test('blocks a repeat when the feed refuses access, and leaves any other refusal to recovery', async () => {
+  await setup();
+  const { refreshWhStaticsDeclaration: { preLock } } = await import('./declaration');
+  for (const retryable of [false, true]) {
+    probeMock.mockResolvedValue({ feed: { status: 'unavailable', reason: 'anoik.is refused', retryable }, baseline: BASELINE });
+    await expect(preLock?.({ database: {} } as never)).resolves.toMatchObject({
+      done: { outcome: 'feed-unavailable', failure: { reason: 'anoik.is refused', retryable } },
+    });
+  }
+  expect(probeMock).toHaveBeenLastCalledWith(expect.anything(), 'cron:wh-statics', undefined);
 });

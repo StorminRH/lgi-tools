@@ -1,7 +1,9 @@
 import 'server-only';
 
 import { JWT } from 'google-auth-library';
+import type { RetryBudget } from '@/lib/retry-budget';
 import { requireEnv } from '@/lib/env';
+import { isNoAnswerError } from '@/lib/error-chain';
 import {
   fetchWithTimeout,
   OUTBOUND_FETCH_TIMEOUT_MS,
@@ -45,47 +47,81 @@ export function siteUrl(): string {
   return requireEnv('GSC_SITE_URL');
 }
 
-async function authedFetch(url: string, init?: RequestInit): Promise<Response> {
+/** Google refused or failed a request. The message is for the server log only: it holds the URL and Google's answer. */
+class GscRequestError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = 'GscRequestError';
+  }
+}
+
+/** No answer, or a 5xx: Google may answer the same request a moment later. */
+export function isPassingGscFailure(error: unknown): boolean {
+  return isNoAnswerError(error) || (error instanceof GscRequestError && error.status >= 500);
+}
+
+/** One request and its answer. The time limit covers the body too, which Google can stall after the headers. */
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const { token } = await getJwt().getAccessToken();
   if (!token) throw new Error('Failed to obtain a Google access token');
-  const res = await fetchWithTimeout(url, {
-    ...init,
-    headers: { ...init?.headers, Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new Error(`GSC ${res.status} ${res.statusText} for ${url}: ${body.slice(0, 300)}`);
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(new DOMException('signal timed out', 'TimeoutError')), OUTBOUND_FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetchWithTimeout(url, {
+      ...init,
+      headers: { ...init?.headers, Authorization: `Bearer ${token}` },
+      signal: limit.signal,
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new GscRequestError(res.status, `GSC ${res.status} ${res.statusText} for ${url}: ${body.slice(0, 300)}`);
+    }
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
   }
-  return res;
 }
 
 function searchAnalyticsUrl(): string {
   return `${WEBMASTERS_V3_BASE}/sites/${encodeURIComponent(siteUrl())}/searchAnalytics/query`;
 }
 
-export async function querySearchAnalytics(args: {
-  startDate: string;
-  endDate: string;
-  dimensions: string[];
-}): Promise<SearchAnalyticsApiRow[]> {
+/** What one sync may use: its repeats, and the time after which it starts nothing new. */
+export interface GscLimits {
+  readonly retry: RetryBudget;
+  readonly deadline: number;
+}
+
+/** One request, repeated if it failed in passing. None starts at or after the deadline. */
+export async function withinLimits<T>({ retry, deadline }: GscLimits, request: () => Promise<T>): Promise<T> {
+  if (Date.now() >= deadline) throw new DOMException('GSC sync time limit reached', 'TimeoutError');
+  return retry.run(request, isPassingGscFailure);
+}
+
+/** Reads every page. Only the page that failed is repeated. */
+export async function querySearchAnalytics(
+  args: { startDate: string; endDate: string; dimensions: string[] },
+  limits: GscLimits,
+): Promise<SearchAnalyticsApiRow[]> {
   const rows: SearchAnalyticsApiRow[] = [];
   let startRow = 0;
   for (;;) {
-    const res = await authedFetch(searchAnalyticsUrl(), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        startDate: args.startDate,
-        endDate: args.endDate,
-        dimensions: args.dimensions,
-        type: 'web',
-        dataState: 'final',
-        rowLimit: SEARCH_ANALYTICS_ROW_LIMIT,
-        startRow,
-      }),
+    const page = await withinLimits(limits, async () => {
+      const body = await requestJson<{ rows?: SearchAnalyticsApiRow[] }>(searchAnalyticsUrl(), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          startDate: args.startDate,
+          endDate: args.endDate,
+          dimensions: args.dimensions,
+          type: 'web',
+          dataState: 'final',
+          rowLimit: SEARCH_ANALYTICS_ROW_LIMIT,
+          startRow,
+        }),
+      });
+      return body.rows ?? [];
     });
-    const body = (await res.json()) as { rows?: SearchAnalyticsApiRow[] };
-    const page = body.rows ?? [];
     rows.push(...page);
     if (page.length < SEARCH_ANALYTICS_ROW_LIMIT) break;
     startRow += SEARCH_ANALYTICS_ROW_LIMIT;
@@ -95,19 +131,15 @@ export async function querySearchAnalytics(args: {
 
 export async function listSitemaps(): Promise<SitemapApiEntry[]> {
   const url = `${WEBMASTERS_V3_BASE}/sites/${encodeURIComponent(siteUrl())}/sitemaps`;
-  const res = await authedFetch(url);
-  const body = (await res.json()) as { sitemap?: SitemapApiEntry[] };
+  const body = await requestJson<{ sitemap?: SitemapApiEntry[] }>(url);
   return body.sitemap ?? [];
 }
 
 export async function inspectUrl(url: string): Promise<IndexStatusApiResult | null> {
-  const res = await authedFetch(URL_INSPECTION_ENDPOINT, {
+  const body = await requestJson<{ inspectionResult?: { indexStatusResult?: IndexStatusApiResult } }>(URL_INSPECTION_ENDPOINT, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ inspectionUrl: url, siteUrl: siteUrl() }),
   });
-  const body = (await res.json()) as {
-    inspectionResult?: { indexStatusResult?: IndexStatusApiResult };
-  };
   return body.inspectionResult?.indexStatusResult ?? null;
 }

@@ -10,6 +10,7 @@ export type SliceId =
   | 'data/eve-data'
   | 'data/gsc'
   | 'data/industry-indices'
+  | 'data/job-runs'
   | 'data/market-history'
   | 'data/market-prices'
   | 'data/maps'
@@ -789,6 +790,17 @@ export const DATA_OWNERSHIP = [
     dataClass: 'personal',
   },
   {
+    table: schema.netWorthRevalues,
+    owner: 'features/net-worth',
+    reads: [],
+    invariants: ['fk(user_id→user.id)', 'pk(user_id)'],
+    boundary: {
+      kind: 'single-statement',
+      note: "One upsert per account, after the nightly revalue has written the account's day. A run that dies between the two values the account again.",
+    },
+    dataClass: 'personal',
+  },
+  {
     table: schema.characterIndustryJobs,
     owner: 'features/industry-jobs',
     reads: [],
@@ -1048,6 +1060,17 @@ export const DATA_OWNERSHIP = [
     boundary: {
       kind: 'single-statement',
       note: 'Append-only: one insert per emitted event, plus the retention prune. Emission is deliberately outside the emitting write\'s failure path, so an event is only emitted once that write has stood.',
+    },
+    dataClass: 'operational',
+  },
+  {
+    table: schema.jobRuns,
+    owner: 'data/job-runs',
+    reads: [],
+    invariants: ['pk(job)'],
+    boundary: {
+      kind: 'single-statement',
+      note: 'One keyed upsert per write. A start is refused while another run of the job is within its time limit, and an end is refused once a newer run has started, so two overlapping runs never mix their results.',
     },
     dataClass: 'operational',
   },

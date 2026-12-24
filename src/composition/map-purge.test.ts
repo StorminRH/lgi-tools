@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { ProjectionUnavailableError } from './map-access-projection';
 import {
   MapPurgeUnavailableError,
@@ -161,6 +162,8 @@ describe('purgeEligibleMaps', () => {
       selected: 2,
       tombstoned: 0,
       deletedDocuments: 0,
+      failed: 0,
+      deferred: 2,
     });
     expect(purgeChain).not.toHaveBeenCalled();
     expect(fenceAccess).not.toHaveBeenCalled();
@@ -190,6 +193,8 @@ describe('purgeEligibleMaps', () => {
       selected: 2,
       tombstoned: 1,
       deletedDocuments: 9,
+      failed: 0,
+      deferred: 1,
     });
     expect(order).toEqual(['fence:map-a', 'purge:map-a', 'tombstone:map-a']);
   });
@@ -241,6 +246,8 @@ describe('purgeEligibleMaps', () => {
       selected: 2,
       tombstoned: 2,
       deletedDocuments: 18,
+      failed: 0,
+      deferred: 0,
     });
     expect(order).toEqual([
       'fence:map-a',
@@ -252,20 +259,42 @@ describe('purgeEligibleMaps', () => {
     ]);
   });
 
-  it('never tombstones after an interrupted or failed collaborative sweep', async () => {
+  it('never tombstones after a failed collaborative sweep, and still erases the other maps', async () => {
+    const errors = silenceConsolePrefixes('error', ['[cron:purge-maps] map erase failed']);
     const failure = new Error('door down');
-    const tombstoneMap = vi.fn();
+    const tombstoneMap = vi.fn().mockResolvedValue(true);
+    await expect(
+      purgeEligibleMaps({
+        claimMaps: vi.fn().mockResolvedValue([{ id: 'map-a' }, { id: 'map-b' }, { id: 'map-c' }]),
+        purgeChain: vi.fn()
+          .mockRejectedValueOnce(failure)
+          .mockResolvedValueOnce({ deleted: 3, remaining: true })
+          .mockResolvedValueOnce({ deleted: 9, remaining: false }),
+        tombstoneMap,
+        fenceAccess: vi.fn(),
+      }),
+    ).resolves.toEqual({ selected: 3, tombstoned: 1, deletedDocuments: 9, failed: 2, deferred: 0 });
+    expect(tombstoneMap.mock.calls.map(([mapId]) => mapId)).toEqual(['map-c']);
+    expect(errors).toHaveBeenCalledTimes(2);
+    expect(errors).toHaveBeenCalledWith('[cron:purge-maps] map erase failed for map-a', failure);
+    errors.mockRestore();
+  });
+
+  it('counts a map that changed state before its tombstone as failed', async () => {
+    const errors = silenceConsolePrefixes('error', ['[cron:purge-maps] map erase failed']);
     await expect(
       purgeEligibleMaps({
         claimMaps: vi.fn().mockResolvedValue([{ id: 'map-a' }]),
-        purgeChain: vi.fn().mockRejectedValue(failure),
-        tombstoneMap,
+        purgeChain: vi.fn().mockResolvedValue({ deleted: 9, remaining: false }),
+        tombstoneMap: vi.fn().mockResolvedValue(false),
+        fenceAccess: vi.fn(),
       }),
-    ).rejects.toBe(failure);
-    expect(tombstoneMap).not.toHaveBeenCalled();
+    ).resolves.toMatchObject({ tombstoned: 0, failed: 1 });
+    errors.mockRestore();
   });
 
   it('neither purges nor tombstones when the empty-claim fence fails', async () => {
+    const errors = silenceConsolePrefixes('error', ['[cron:purge-maps] map erase failed']);
     const tombstoneMap = vi.fn();
     const purgeChain = vi.fn().mockResolvedValue({ deleted: 4, remaining: false });
     await expect(
@@ -277,7 +306,7 @@ describe('purgeEligibleMaps', () => {
           new ProjectionUnavailableError('Map access projection unavailable: offline'),
         ),
       }),
-    ).rejects.toBeInstanceOf(MapPurgeUnavailableError);
+    ).resolves.toMatchObject({ failed: 1 });
     expect(purgeChain).not.toHaveBeenCalled();
     expect(tombstoneMap).not.toHaveBeenCalled();
 
@@ -288,7 +317,8 @@ describe('purgeEligibleMaps', () => {
         tombstoneMap,
         fenceAccess: vi.fn().mockRejectedValue(new Error('offline')),
       }),
-    ).rejects.toBeInstanceOf(MapPurgeUnavailableError);
+    ).resolves.toMatchObject({ failed: 1 });
     expect(tombstoneMap).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 });

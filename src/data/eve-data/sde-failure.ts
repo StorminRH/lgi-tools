@@ -1,22 +1,9 @@
-import { errorChainSome, isTimeoutError } from '@/lib/error-chain';
-import { isNeonColdStartError } from '@/lib/neon-cold-start-retry';
+import { errorChainSome, isNeonColdStartError, isTimeoutError } from '@/lib/error-chain';
+import { isTransientConnection } from '@/lib/failure-reason';
 import { SdeContractError } from './sde-contract-error';
 import { asRecord } from './coerce';
 import { ExpiredSdeRelease, IncompleteSdeTransfer } from './http-download';
 import { SdeUnavailable } from './http-manifest';
-
-// PostgreSQL serialization, deadlock, lock timeout, query cancellation,
-// capacity and shutdown errors, plus direct-client connection failures.
-const transientCodes = new Set([
-  '40001', '40P01', '55P03', '57014', '53300', '57P01', '57P02', '57P03',
-  'CONNECT_TIMEOUT', 'CONNECTION_CLOSED', 'ECONNRESET', 'ECONNREFUSED',
-  'ETIMEDOUT', 'EPIPE', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH',
-]);
-
-function transientConnection(node: unknown) {
-  const code = asRecord(node)?.code;
-  return typeof code === 'string' && (transientCodes.has(code) || /^08[A-Z0-9]{3}$/.test(code));
-}
 
 function incompleteTransfer(node: unknown) {
   // A prematurely closed JSONL row or manifest can reach JSON.parse without
@@ -63,7 +50,7 @@ export function classifySdeFailure(error: unknown): { retryable: boolean; reason
   if (errorChainSome(error, incompleteTransfer)) {
     return { retryable: true, reason: 'SDE transfer was interrupted or incomplete' };
   }
-  if (isNeonColdStartError(error) || errorChainSome(error, transientConnection)) {
+  if (isNeonColdStartError(error) || errorChainSome(error, isTransientConnection)) {
     return { retryable: true, reason: 'Temporary database or connection failure' };
   }
   return { retryable: true, reason: 'Unexpected SDE failure' };

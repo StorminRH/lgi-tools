@@ -1,5 +1,4 @@
 import { listRecentDomainEvents } from '@/data/domain-events/queries';
-import { getSdeOperations } from '@/data/eve-data/sde-operations';
 import { parseRange, rangeFor } from '../period';
 import { SCHEDULED_TASKS_ANCHOR } from '../admin-sections';
 import { AdminPageFrame } from '../AdminFrame';
@@ -8,6 +7,7 @@ import type { RangeSearchParams } from '../RangeControl';
 import { EventLog, loadServiceLevels } from './HealthCards';
 import { loadScheduledTasks, ScheduledTaskRows } from './ScheduledTasks';
 import { SdeRecovery } from './SdeRecovery';
+import { getSdeOperationsShared } from '../shared-reads';
 import { ServiceLevelRows } from './ServiceLevelRows';
 
 type HealthSearchParams = Promise<Awaited<RangeSearchParams> & { sde?: string | string[] }>;
@@ -33,7 +33,7 @@ async function HealthContent({ searchParams }: { searchParams: HealthSearchParam
         title="Scheduled tasks"
         name="scheduled-tasks"
         anchor={SCHEDULED_TASKS_ANCHOR}
-        rows={4}
+        rows={12}
         reveal={2}
         load={() => loadScheduledTasks(range)}
       >
@@ -46,7 +46,7 @@ async function HealthContent({ searchParams }: { searchParams: HealthSearchParam
         hint="Live"
         rows={6}
         reveal={3}
-        load={getSdeOperations}
+        load={getSdeOperationsShared}
       >
         {(state) => <SdeRecovery state={state} outcome={params.sde} />}
       </AdminSection>

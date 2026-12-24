@@ -5,6 +5,7 @@ import { chunk } from '@/lib/array';
 import type { AnyPgDb } from '@/lib/db-types';
 import { excluded, excludedSet } from '@/lib/db-upsert';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
+import type { RetryBudget } from '@/lib/retry-budget';
 import { readPricedTypeIds } from './queries';
 import { marketPrices } from './schema';
 import { fetchPricesFromSource } from './source';
@@ -24,6 +25,7 @@ export interface RefreshSummary extends PriceSourceCounts {
 export async function refreshPrices(
   db: AnyPgDb,
   typeIds: number[],
+  retry?: RetryBudget,
 ): Promise<RefreshSummary> {
   if (typeIds.length === 0) {
     return {
@@ -39,6 +41,7 @@ export async function refreshPrices(
   const { prices: raw, budgetExhausted, metaByType, paused } = await fetchPricesFromSource(
     typeIds,
     (held) => withColdStartRetry(() => readPricedTypeIds(db, held)),
+    retry,
   );
   const summary = await persistPrices(db, raw, {
     requested: typeIds.length,

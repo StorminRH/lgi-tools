@@ -1,9 +1,11 @@
 import { bestEffort } from '@/lib/best-effort';
-import { errorChainSome, isTimeoutError } from '@/lib/error-chain';
+import { isNeonColdStartError, isTimeoutError } from '@/lib/error-chain';
 import { sleep } from '@/lib/retry';
 
 const MAX_ATTEMPTS = 4;
 const BASE_DELAY_MS = 500;
+/** The metric is stored in the database that has just had trouble, so the read waits only this long for it. */
+const METRIC_WAIT_MS = 1_000;
 
 export interface NeonColdStartMetric {
   outcome: 'recovered' | 'exhausted';
@@ -13,18 +15,22 @@ export interface NeonColdStartMetric {
 
 export type NeonColdStartMetricSink = (metric: NeonColdStartMetric) => void | Promise<void>;
 
-let metricSink: NeonColdStartMetricSink | null = null;
+/** On `globalThis`, because `register()` sets it from a separate copy of this module (see deferred-work.ts). */
+const slot = globalThis as typeof globalThis & { __lgiNeonRetrySink?: NeonColdStartMetricSink | null };
 
 export function configureNeonColdStartMetricSink(
   sink: NeonColdStartMetricSink | null,
 ): void {
-  metricSink = sink;
+  slot.__lgiNeonRetrySink = sink;
 }
 
 async function emitMetric(metric: NeonColdStartMetric): Promise<void> {
-  if (!metricSink) return;
-  const sink = metricSink;
-  await bestEffort('neon-cold-start-retry', 'telemetry write', null, async () => sink(metric));
+  const sink = slot.__lgiNeonRetrySink;
+  if (!sink) return;
+  const write = bestEffort('neon-cold-start-retry', 'telemetry write', null, async () => sink(metric));
+  const answered = new AbortController();
+  await Promise.race([write, sleep(METRIC_WAIT_MS, answered.signal)]);
+  answered.abort();
 }
 
 function isRetryable(error: unknown, retryTimeouts: boolean): boolean {
@@ -56,24 +62,6 @@ async function pauseBeforeRetry(
     `[${label}] attempt ${attempt}/${MAX_ATTEMPTS} failed (${summary}); retrying in ${delayMs}ms`,
   );
   await sleep(delayMs);
-}
-
-function isConnectionFailure(node: unknown): boolean {
-  if (!(node instanceof Error)) return false;
-  const code = (node as { code?: unknown }).code;
-  // postgres.js reconnects on the next query after a socket closes.
-  if (code === 'CONNECTION_CLOSED' || code === 'ECONNRESET' || code === 'EPIPE') return true;
-  if (node.name === 'PostgresError') return code === '57P01';
-  if (node.name !== 'NeonDbError') return false;
-  return (
-    node.message.startsWith('Error connecting to database') ||
-    /^Server error \(HTTP status 5\d\d\)/.test(node.message) ||
-    (typeof code === 'string' && (code.startsWith('08') || code === '57P03'))
-  );
-}
-
-export function isNeonColdStartError(err: unknown): boolean {
-  return !isTimeoutError(err) && errorChainSome(err, isConnectionFailure);
 }
 
 /**

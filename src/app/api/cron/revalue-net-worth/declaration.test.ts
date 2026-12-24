@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NO_RETRIES } from '@/lib/retry-budget';
 
 const revalueAllNetWorth = vi.hoisted(() => vi.fn());
 vi.mock('@/composition/board/net-worth-nightly', () => ({ revalueAllNetWorth }));
 
 import { revalueNetWorthDeclaration } from './declaration';
 
-const context = { database: {} as never, record: async () => {} };
+const context = { database: {} as never, retry: NO_RETRIES, record: async () => {} };
 
 beforeEach(() => {
   revalueAllNetWorth.mockReset();
@@ -17,7 +18,7 @@ describe('revalueNetWorthDeclaration', () => {
     revalueAllNetWorth.mockResolvedValue(summary);
     const started = Date.now();
     const outcome = await revalueNetWorthDeclaration.work(context, undefined);
-    expect(outcome).toEqual({ outcome: 'revalued', workDone: true, failed: false, telemetry: summary, body: summary });
+    expect(outcome).toEqual({ outcome: 'revalued', workDone: true, failure: undefined, telemetry: summary, body: summary });
     const deadline = revalueAllNetWorth.mock.calls[0]![0] as number;
     expect(deadline - started).toBeGreaterThanOrEqual(60_000);
     expect(deadline - Date.now()).toBeLessThanOrEqual(60_000);
@@ -28,16 +29,16 @@ describe('revalueNetWorthDeclaration', () => {
     await expect(revalueNetWorthDeclaration.work(context, undefined)).resolves.toMatchObject({
       outcome: 'partial',
       workDone: true,
-      failed: true,
+      failure: { reason: '1 of 2 accounts were not revalued', retryable: true },
     });
   });
 
-  it('marks a run cut short by its deadline partial, though no account failed', async () => {
+  it('fails a run cut short by its deadline, so recovery takes up the accounts it missed', async () => {
     revalueAllNetWorth.mockResolvedValue({ accounts: 3, revalued: 2, failed: 0, deferred: 1 });
     await expect(revalueNetWorthDeclaration.work(context, undefined)).resolves.toMatchObject({
       outcome: 'partial',
       workDone: true,
-      failed: false,
+      failure: { reason: '1 of 3 accounts were not revalued', retryable: true },
     });
   });
 

@@ -47,6 +47,12 @@ describe('fetchWithTimeout', () => {
     });
   });
 
+  it('marks a failed request with the host alone', async () => {
+    fetchSpy.mockRejectedValueOnce(new TypeError('fetch failed'));
+    const failure = await fetchWithTimeout('https://user@example.test:8443/users/7?token=x').catch((error: unknown) => error);
+    expect(failure).toMatchObject({ name: 'TypeError', service: 'example.test' });
+  });
+
   it('resolves normally when the response beats the timeout', async () => {
     fetchSpy.mockResolvedValueOnce(new Response('ok', { status: 200 }));
 

@@ -2,10 +2,12 @@ import { SDE_PLANNER_CUTOFF_SECONDS } from '@/config/sde';
 import type { CronRefreshSdeResponse } from '@/data/eve-data/api-contract';
 import { SDE_VERSION_CACHE_TAG } from '@/data/eve-data/constants';
 import { classifySdeFailure } from '@/data/eve-data/sde-failure';
-import { isRunning, readSdeAttempt, recoveryPlan, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
+import { readSdeAttempt, recoveryPlan, saveSdeAttempt, type SdeAttempt } from '@/data/eve-data/sde-operations';
 import { busyIfLocked, withSdeWrite } from '@/db/sde-session';
 import { expireNow } from '@/lib/cache-expiry';
 import type { PostgresJsDb } from '@/lib/db-types';
+import { reportFailure } from '@/lib/failure-report';
+import { isStillRunning } from '@/lib/recovery-schedule';
 import type { CronRunOutcome } from './cron-gate';
 import { drainSdeInvalidation } from './sde-invalidation';
 import { summarizeMarketPricesRowCount } from './sde-pipeline';
@@ -61,6 +63,7 @@ async function checkRelease(
   if (result.status === 'remote-unreachable') {
     attempt.result = 'retryable';
     attempt.reason = 'CCP release manifest unavailable';
+    outcome.failure = { reason: attempt.reason, retryable: true };
   } else {
     attempt.result = 'complete';
     attempt.stage = 'complete';
@@ -69,6 +72,7 @@ async function checkRelease(
   await saveSdeAttempt(db, attempt);
   return {
     ...outcome,
+    retriesToday: recoveryPlan(attempt, Date.now()).retriesToday,
     telemetry: { ...outcome.telemetry, ...telemetry(attempt), sdeRelease: result.manifest?.release ?? null },
   };
 }
@@ -84,12 +88,16 @@ async function attemptCheck(
     await drainSdeInvalidation(db);
     return await checkRelease(db, attempt, plannerDeadline);
   } catch (error) {
+    // An admin's own retry is counted apart from the scheduled check.
+    await reportFailure(attempt.trigger === 'retry' ? 'sde' : 'cron:sde', attempt.stage, error, { attempts: attempt.attempts });
     const { reason, retryable } = classifySdeFailure(error);
     attempt.result = retryable ? 'retryable' : 'blocked';
     attempt.reason = reason;
     await saveSdeAttempt(db, attempt);
     return {
-      outcome: 'failed', failed: true, workDone: true,
+      outcome: 'failed', failure: { reason, retryable }, workDone: true,
+      // An early check that failed is made again after 11:30, whatever stopped it.
+      retriesToday: recoveryPlan(attempt, Date.now()).retriesToday,
       telemetry: telemetry(attempt), body: { status: 'failed' },
     };
   }
@@ -110,7 +118,7 @@ function claimCheck(db: PostgresJsDb, trigger: SdeAttempt['trigger']): Promise<S
   return withSdeWrite(db, async tx => {
     const previous = await readSdeAttempt(tx);
     const now = Date.now();
-    if (isRunning(previous, now)) return 'busy';
+    if (isStillRunning(previous, now)) return 'busy';
     const plan = recoveryPlan(previous, now);
     if (trigger === 'recovery' && !plan.due) return 'not-due';
     const attempt: SdeAttempt = {

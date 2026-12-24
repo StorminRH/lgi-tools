@@ -1,15 +1,11 @@
 import { formatCount, formatQuantity } from '@/lib/format/number';
 import { formatIsoDay, formatRelativeTime } from '@/lib/format/time';
+import type { CronAction } from './cron-stats';
 import type {
   CronOutcomeCount,
   FallbackRateData,
   RefreshVolumePoint,
 } from './types';
-
-export const PRICES_HEALTHY_OUTCOMES = ['refreshed', 'skipped'] as const;
-export const SDE_HEALTHY_OUTCOMES = ['up-to-date', 'reingested'] as const;
-export const SDE_NEUTRAL_OUTCOMES = ['busy'] as const;
-export const HOUSEKEEPING_HEALTHY_OUTCOMES = ['cleaned'] as const;
 
 export interface LoginFrequencyBucket {
   label: string;
@@ -88,11 +84,17 @@ export interface SubsystemStatus {
   quiet?: boolean;
 }
 
-export const GSC_OUTCOME_RULES = {
-  healthy: ['synced'],
-  neutral: ['skipped'],
-  degraded: ['partial'],
-} as const satisfies OutcomeRules;
+/** What each job's outcomes mean. The first healthy outcome is its normal result; one not listed is a failure. */
+export const JOB_OUTCOME_RULES = {
+  cron_prices: { healthy: ['refreshed', 'skipped'] },
+  cron_sde: { healthy: ['up-to-date', 'reingested'], neutral: ['busy'] },
+  cron_gsc: { healthy: ['synced'], neutral: ['skipped', 'busy'], degraded: ['partial'] },
+  cron_net_worth: { healthy: ['revalued'], degraded: ['partial'] },
+  cron_industry_indices: { healthy: ['refreshed'], degraded: ['partial'] },
+  cron_wh_statics: { healthy: ['unchanged', 'snapshot-pending'], neutral: ['stale-observation', 'busy'] },
+  cron_map_purge: { healthy: ['purged'], neutral: ['busy'], degraded: ['partial'] },
+  cron_housekeeping: { healthy: ['cleaned'] },
+} as const satisfies Record<CronAction, OutcomeRules>;
 
 const STALE_AMBER_FACTOR = 1.25;
 const STALE_RED_FACTOR = 2;
@@ -173,7 +175,7 @@ export function deriveGscStatus(input: GscStatusInput): SubsystemStatus {
   const base = deriveCronStatus({
     lastRun: input.lastRun,
     outcomes: input.outcomes,
-    ...GSC_OUTCOME_RULES,
+    ...JOB_OUTCOME_RULES.cron_gsc,
     expectedEveryHours: 24,
     now: input.now,
   });
