@@ -1,9 +1,8 @@
 'use client';
 
 import { useEffect, useEffectEvent } from 'react';
-import { dedupe } from '@/lib/array';
-import { apiFetch } from '@/transport/api-client';
-import { refreshHistoryEndpoint } from './api-contract';
+import { dedupe, idsKey } from '@/lib/array';
+import { readHistory } from './refresh-client';
 import type { MarketHistoryInputs } from './types';
 
 // Public Forge history is shared by all views of a product in this document.
@@ -38,20 +37,14 @@ export function useRefreshHistoryOnView(
   useEffect(() => {
     if (!enabled) return;
     const ids = readIds();
-    const start = performance.now();
-    const wallStart = Date.now();
-    const cached = freshHistory(ids, start, wallStart);
+    const cached = freshHistory(ids, performance.now(), Date.now());
     if (cached.size > 0) emitResult(cached);
     const due = ids.filter(id => !cached.has(id));
     if (!due.length) return;
 
     const controller = new AbortController();
     (async () => {
-      const result = await apiFetch(refreshHistoryEndpoint, {
-        body: { typeIds: due },
-        cache: 'no-store',
-        signal: controller.signal,
-      });
+      const { result, start, wallStart } = await readHistory(idsKey(due), controller.signal);
       if (!result.ok || controller.signal.aborted) return;
       const map = new Map(cached);
       const { serverNow } = result.data;

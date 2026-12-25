@@ -125,3 +125,24 @@ test('replays fresh history on return and requests only due IDs, including at ex
     vi.useRealTimers();
   }
 });
+
+test('concurrent product views share one history refresh and can leave independently', async () => {
+  freshMount();
+  const response = Promise.withResolvers<unknown>();
+  h.apiFetch.mockReturnValue(response.promise);
+  const left = vi.fn();
+  const right = vi.fn();
+  const usePair = (showLeft: boolean) => {
+    useRefreshHistoryOnView([701], { enabled: showLeft, onResult: left });
+    useRefreshHistoryOnView([701], { enabled: true, onResult: right });
+  };
+  rt.render(usePair, true);
+  rt.render(usePair, false);
+  expect(h.apiFetch).toHaveBeenCalledOnce();
+  expect(h.apiFetch.mock.calls[0]![1].signal.aborted).toBe(false);
+  response.resolve({ ok: true, data: { inputs: [inputsFor(701)] } });
+  await settle();
+  expect(left).not.toHaveBeenCalled();
+  expect(right).toHaveBeenCalledExactlyOnceWith(new Map([[701, inputsFor(701)]]));
+  rt.unmount();
+});
