@@ -26,9 +26,10 @@ function uniqueIds(ids: readonly number[]): number[] {
 }
 
 /** The typeahead results for a scoped search's first hits, with their names. */
-async function typeaheadResponse(found: readonly number[]): Promise<SearchCharactersResponse> {
+async function typeaheadResponse(found: readonly number[], signal?: AbortSignal): Promise<SearchCharactersResponse> {
   const ids = uniqueIds(found);
-  const names = await resolveEntityNamesStrict(ids, { interactive: true });
+  if (ids.length === 0) return { mode: 'typeahead', results: [] };
+  const names = await resolveEntityNamesStrict(ids, { interactive: true }, signal);
   return {
     mode: 'typeahead',
     results: ids.flatMap((characterId) => {
@@ -40,8 +41,8 @@ async function typeaheadResponse(found: readonly number[]): Promise<SearchCharac
   };
 }
 
-async function searchExactName(search: string): Promise<SearchCharactersResponse> {
-  const response = await esiPassThrough('/universe/ids/', undefined, esiJsonPostInit([search]), { interactive: true });
+async function searchExactName(search: string, signal?: AbortSignal): Promise<SearchCharactersResponse> {
+  const response = await esiPassThrough('/universe/ids/', undefined, { ...esiJsonPostInit([search]), signal }, { interactive: true });
   if (!response.ok) throw new Error(`Exact ESI character search failed (${response.status})`);
 
   const parsed = universeIdsSchema.safeParse(await response.json());
@@ -61,8 +62,10 @@ export async function searchMapCharacters(
   signal?: AbortSignal,
 ): Promise<SearchCharactersResponse> {
   const scoped = await scopedLinkedCharacters(userId, [EVE_CHARACTER_SEARCH_SCOPE]);
-  if (scoped.length === 0) return searchExactName(search);
+  signal?.throwIfAborted();
+  if (scoped.length === 0) return searchExactName(search, signal);
 
   const { first } = await firstScopedSearch(scoped, 'character', search, signal);
-  return typeaheadResponse(first.ids);
+  signal?.throwIfAborted();
+  return typeaheadResponse(first.ids, signal);
 }

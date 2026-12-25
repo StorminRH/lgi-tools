@@ -94,7 +94,7 @@ test('POST /api/maps/search-characters uses one owned scoped token for typeahead
   expect(init.signal).toBe(request.signal);
   // A user is waiting on the typeahead: the search and its names take the gate's interactive floor.
   expect(h.esiFetch.mock.calls[0]![2]).toEqual({ interactive: true });
-  expect(h.resolveEntityNamesStrict).toHaveBeenCalledWith([196379789, 2112625428], { interactive: true });
+  expect(h.resolveEntityNamesStrict).toHaveBeenCalledWith([196379789, 2112625428], { interactive: true }, request.signal);
 });
 
 test('POST /api/maps/search-characters uses the public exact-name fallback only when no linked token carries the scope, keeping the submitted casing', async () => {
@@ -107,7 +107,8 @@ test('POST /api/maps/search-characters uses the public exact-name fallback only 
     Response.json({ characters: [{ id: 196379789, name: 'Chribba' }] }),
   );
 
-  const unscoped = await POST(postJson(ROUTE, { search: 'Chribba' }));
+  const request = postJson(ROUTE, { search: 'Chribba' });
+  const unscoped = await POST(request);
 
   expect(unscoped.status).toBe(200);
   expect(await unscoped.json()).toEqual({
@@ -118,6 +119,7 @@ test('POST /api/maps/search-characters uses the public exact-name fallback only 
   expect(h.resolveEntityNamesStrict).not.toHaveBeenCalled();
   expect(h.esiFetch).toHaveBeenCalledWith('https://esi.test/universe/ids/', {
     method: 'POST',
+    signal: request.signal,
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(['Chribba']),
   }, { interactive: true });

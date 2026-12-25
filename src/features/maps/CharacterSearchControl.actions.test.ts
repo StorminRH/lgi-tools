@@ -134,3 +134,24 @@ test('results stay through an edit that leaves the search unchanged, and a new s
   expect(h.apiFetch).toHaveBeenCalledTimes(3);
   vi.useRealTimers();
 });
+
+test('a pasted name starts immediately and backspacing to a recent match skips a second POST', async () => {
+  vi.useFakeTimers();
+  const { type, busy, root } = mountControl(vi.fn());
+  h.apiFetch.mockResolvedValue({ ok: true, data: { mode: 'typeahead', results: [PILOT] } });
+  type('Pilot');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(root()).toMatchObject({ open: true });
+  type('Pilot O');
+  await vi.advanceTimersByTimeAsync(299);
+  expect(h.apiFetch).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(h.apiFetch).toHaveBeenCalledTimes(2);
+  type('Pilot');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(busy()).toBe('');
+  expect(root()).toMatchObject({ open: true });
+  await vi.advanceTimersByTimeAsync(300);
+  expect(h.apiFetch).toHaveBeenCalledTimes(2);
+  vi.useRealTimers();
+});
