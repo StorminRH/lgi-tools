@@ -56,7 +56,7 @@ export function readConnectionEvidence(
 export function authorJump(
   input: Omit<ConvexDoorRequest<typeof authorJumpDoor>, 'operation'>,
 ): Promise<AuthorJumpResult> {
-  return postConvexHttpDoor(authorJumpDoor, { operation: 'author', ...input }, JUMP_DOOR_OPTIONS);
+  return postConvexHttpDoor(authorJumpDoor, { operation: 'author', ...input, includeSignatureStatus: true }, JUMP_DOOR_OPTIONS);
 }
 
 export function answerJump(

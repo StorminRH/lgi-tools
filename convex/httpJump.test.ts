@@ -100,7 +100,7 @@ describe('jump resolver doors', () => {
     });
   });
 
-  it('dispatches one valid author operation through the resolving door', async () => {
+  it.each([true, undefined])('returns signature status only when requested (%s)', async (includeSignatureStatus) => {
     vi.stubEnv('CONVEX_SERVICE_SECRET', CONVEX_HTTP_SECRET);
     const t = convexTest(schema, modules);
     await t.run(async (ctx) => {
@@ -139,6 +139,7 @@ describe('jump resolver doors', () => {
       headers: { authorization: `Bearer ${CONVEX_HTTP_SECRET}` },
       body: JSON.stringify({
         operation: 'author',
+        includeSignatureStatus,
         userId: 'editor',
         mapId: 'map-jump',
         characterId: 90_000_001,
@@ -151,7 +152,9 @@ describe('jump resolver doors', () => {
       }),
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ status: 'authored' });
+    const reply = await res.json();
+    expect(reply).toMatchObject({ status: 'authored' });
+    expect(reply.noPendingSignatures).toBe(includeSignatureStatus);
     expect(
       await t.run(async (ctx) => await ctx.db.query('mapConnections').collect()),
     ).toEqual([
