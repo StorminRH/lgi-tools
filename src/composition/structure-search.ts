@@ -5,6 +5,7 @@ import { getOrInsertComputed } from '@/lib/array';
 import { mapConcurrent } from '@/lib/fan-out';
 import { esiPassThrough } from '@/data/esi-store';
 import { STRUCTURE_LOOKUP_CONCURRENCY, STRUCTURE_LOOKUP_ROUTE } from '@/features/character-sheet/keys';
+import type { LinkedCharacter } from '@/platform/auth/linked-characters';
 import { EsiBudgetExhaustedError } from '@/platform/esi';
 import { esiAuthInit } from '@/platform/esi/request-init';
 import {
@@ -59,6 +60,34 @@ async function readWithAny(structureId: number, accessTokens: readonly string[],
   return null;
 }
 
+// Later pilots can supply another token for a hit, but cannot displace the first eight IDs.
+function collectHits(page: Map<number, string[]>, { ids, accessToken }: CharacterSearchHit) {
+  for (const id of new Set(ids)) {
+    if (page.size < MAX_STRUCTURE_RESULTS || page.has(id)) {
+      getOrInsertComputed(page, id, () => []).push(accessToken);
+    }
+  }
+}
+
+async function searchRemaining(
+  page: Map<number, string[]>,
+  remaining: readonly LinkedCharacter[],
+  search: string,
+  signal?: AbortSignal,
+) {
+  const outcomes = await Promise.allSettled(
+    remaining.map((character) => searchAsCharacter(character, 'structure', search, signal)),
+  );
+  signal?.throwIfAborted();
+  for (const outcome of outcomes) {
+    if (outcome.status === 'fulfilled') {
+      if (outcome.value !== null) collectHits(page, outcome.value);
+    } else if (outcome.reason instanceof EsiBudgetExhaustedError) {
+      throw outcome.reason;
+    }
+  }
+}
+
 /**
  * Upwell structures any linked character can dock at whose name contains
  * `search`.
@@ -73,27 +102,24 @@ export async function searchUpwellStructures(
   if (scoped.length === 0) return [];
 
   const { first, remaining } = await firstScopedSearch(scoped, 'structure', search, signal);
-  const searched: CharacterSearchHit[] = [first];
-  const outcomes = await Promise.allSettled(
-    remaining.map((character) => searchAsCharacter(character, 'structure', search, signal)),
-  );
-  signal?.throwIfAborted();
-  for (const outcome of outcomes) {
-    if (outcome.status === 'fulfilled') {
-      if (outcome.value !== null) searched.push(outcome.value);
-    } else if (outcome.reason instanceof EsiBudgetExhaustedError) {
-      throw outcome.reason;
-    }
+  const page = new Map<number, string[]>();
+  collectHits(page, first);
+
+  // A full, readable page needs no more searches. On a denial keep the
+  // successful reads and try only other pilots who also saw the missing ID.
+  let firstPage: (StructureSearchResult | null)[] = [];
+  if (page.size === MAX_STRUCTURE_RESULTS && remaining.length > 0) {
+    firstPage = await mapConcurrent([...page], STRUCTURE_LOOKUP_CONCURRENCY,
+      ([id, tokens]) => readWithAny(id, tokens, signal));
+    if (firstPage.every((hit) => hit !== null)) return firstPage;
   }
 
-  const seenBy = new Map<number, string[]>();
-  for (const { accessToken, ids } of searched) {
-    for (const id of ids) getOrInsertComputed(seenBy, id, () => []).push(accessToken);
-  }
+  await searchRemaining(page, remaining, search, signal);
   const read = await mapConcurrent(
-    [...seenBy].slice(0, MAX_STRUCTURE_RESULTS),
+    [...page],
     STRUCTURE_LOOKUP_CONCURRENCY,
-    ([id, accessTokens]) => readWithAny(id, accessTokens, signal),
+    async ([id, tokens], index) => firstPage[index] ??
+      readWithAny(id, firstPage.length ? tokens.slice(1) : tokens, signal),
   );
-  return read.filter((structure): structure is StructureSearchResult => structure !== null);
+  return read.filter((structure) => structure !== null);
 }
