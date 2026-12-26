@@ -161,6 +161,36 @@ describe('useRefreshOnView', () => {
     expect([...subset.mock.calls.at(-1)![0].keys()]).toEqual([930001]);
   });
 
+  // The mocked setters hold no state, so replay their calls.
+  function replay<T>(setter: ReturnType<typeof vi.fn>, initial: T): T {
+    return setter.mock.calls.reduce<T>((state, [next]) => typeof next === 'function' ? next(state) : next, initial);
+  }
+
+  it.each([
+    ['answered', (id: number) => ({ ok: true, data: { prices: [price(id, new Date(Date.now() + 300_000).toISOString())] } }), 1],
+    ['answered without the price', () => ({ ok: true, data: { prices: [] } }), 1],
+    ['failed', () => ({ ok: false, kind: 'network', aborted: false }), 0],
+  ])('stops waiting for an id once its own request has %s, while a slower shared one runs on', async (outcome, reply, published) => {
+    const base = { answered: 950000, 'answered without the price': 951000, failed: 952000 }[outcome]!;
+    const slow = Promise.withResolvers<unknown>();
+    h.apiFetch.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(reply(base + 3));
+    const onBatch = vi.fn();
+    useRefreshOnView([base + 1, base + 2], { enabled: true });
+    useRefreshOnView([base + 2, base + 3], { enabled: true, onBatch });
+    const [setPending, setRefreshing] = h.stateSetters.slice(-2);
+    expect(replay(setPending!, new Set())).toEqual(new Set([base + 2, base + 3]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.apiFetch).toHaveBeenCalledTimes(2);
+    expect(replay(setPending!, new Set())).toEqual(new Set([base + 2]));
+    expect(replay(setRefreshing!, false)).toBe(true);
+    expect(onBatch).toHaveBeenCalledTimes(published);
+
+    slow.resolve({ ok: false, kind: 'network', aborted: false });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(replay(setPending!, new Set())).toEqual(new Set());
+    expect(replay(setRefreshing!, true)).toBe(false);
+  });
+
   it('releases cancelled batches even when the old response arrives after a retry', async () => {
     const old = Promise.withResolvers<unknown>();
     h.apiFetch.mockReturnValueOnce(old.promise).mockReturnValue(new Promise(() => {}));

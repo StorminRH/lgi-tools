@@ -1,13 +1,16 @@
 'use client';
 
-import { Activity, createContext, useContext, useEffect, useRef, useState, ViewTransition, type ReactNode } from 'react';
+import { Activity, createContext, useCallback, useContext, useEffect, useRef, useState, ViewTransition, type ReactNode } from 'react';
 import { usePreference } from '@/components/PreferencesProvider';
 import { backAction, Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { OVERVIEW_MOTION, SHEET_MOTION } from '@/components/ui/focus-motion';
+import { idsKey, parseIdsKey } from '@/lib/array';
 import { useHydrating } from '@/lib/use-hydrating';
 import { sitesView } from '@/lib/preferences';
-import { scannerSite, siteCandidates } from '../site-search';
+import { withVisit } from '../recent-sites';
+import { filteredRowHref } from '../site-guide-url';
+import { scannerSite, siteCandidates, withTotal, type LiveTotals } from '../site-search';
 import { isWaveDrivenSiteType, SITE_TYPE_DISPLAY_ORDER } from '../site-type';
 import type { SiteDetail } from '../types';
 import { IconKey } from './EwarRow';
@@ -18,11 +21,26 @@ import { SITE_TYPE_LABEL } from './wormhole-styles';
 
 const INITIAL: Filters = { classes: [], types: [], query: '', sort: 'class' };
 const RECENT_KEY = 'lgi.sites.recent';
-const TableFilter = createContext<Set<number> | null>(null);
+const TableView = createContext<{ ids: Set<number>; visit: (id: number) => void } | null>(null);
 
-export function useVisibleSites(sites: SiteDetail[]) {
-  const ids = useContext(TableFilter);
-  return ids ? sites.filter(site => ids.has(site.id)) : sites;
+/** The rows the current filters leave in the table, and how a row reports being opened. */
+export function useTableView(sites: SiteDetail[]) {
+  const view = useContext(TableView);
+  return {
+    rows: view ? sites.filter(site => view.ids.has(site.id)) : sites,
+    visit: (id: number) => view?.visit(id),
+  };
+}
+
+/** An open table row puts its own address in the bar. Filtering that row away takes the address with it. */
+function useFilteredRowUrl(rows: SiteDetail[], guide: SiteDetail | null) {
+  const shown = idsKey(rows.map(site => site.id));
+  const guided = guide !== null;
+  useEffect(() => {
+    if (guided) return;
+    const href = filteredRowHref(window.location, window.history.state, parseIdsKey(shown));
+    if (href) window.history.replaceState(null, '', href);
+  }, [shown, guided]);
 }
 
 function readRecent(): number[] {
@@ -37,7 +55,7 @@ function useRecentSites(sites: SiteDetail[]) {
   const [ids, setIds] = useState<number[] | null>(null);
   const current = ids ?? (hydrating ? [] : readRecent());
   function visit(id: number) {
-    const next = [id, ...current.filter(n => n !== id)].slice(0, 5);
+    const next = withVisit(current, id);
     setIds(next);
     try { sessionStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* Keep in memory. */ }
   }
@@ -45,11 +63,12 @@ function useRecentSites(sites: SiteDetail[]) {
   return { recent, visit };
 }
 
-function CardGroups({ results, query, visit, open }: {
+function CardGroups({ results, query, visit, open, onTotal }: {
   results: SiteDetail[];
   query: string;
   visit: (id: number) => void;
   open: (site: SiteDetail) => void;
+  onTotal: (site: SiteDetail, total: number) => void;
 }) {
   return SITE_TYPE_DISPLAY_ORDER.map(type => {
     const group = results.filter(s => s.siteType === type);
@@ -65,7 +84,7 @@ function CardGroups({ results, query, visit, open }: {
         </div>
         <div data-card-grid>
           {group.map(site => (
-            <SiteCard key={site.id} site={site} query={query} onVisit={visit} onGuide={open} />
+            <SiteCard key={site.id} site={site} query={query} onVisit={visit} onGuide={open} onTotal={onTotal} />
           ))}
         </div>
       </section>
@@ -90,15 +109,33 @@ function useRevealSite() {
   return setPending;
 }
 
+/** The sites the search and class filters leave, ordered by what their cards show now. */
+function useCandidates(sites: SiteDetail[], filters: Filters) {
+  const [totals, setTotals] = useState<LiveTotals>(() => new Map());
+  const reportTotal = useCallback((site: SiteDetail, total: number) =>
+    setTotals(current => withTotal(current, site, total)), []);
+  return { candidates: siteCandidates(sites, filters.classes, filters.query, filters.sort, totals), reportTotal };
+}
+
+function NoMatches({ filters, reset }: { filters: Filters; reset: () => void }) {
+  return (
+    <EmptyState>
+      {filters.classes.length && filters.types.includes('ore') ? 'Ore sites have no class assigned. ' : 'No matching sites. '}
+      <Button variant="bare" className="text-isk" onClick={reset}>Reset filters</Button>
+    </EmptyState>
+  );
+}
+
 export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table: ReactNode }) {
   const [view] = usePreference(sitesView);
   const [filters, setFilters] = useState(INITIAL);
   const { recent, visit } = useRecentSites(sites);
   const { guide, open, close, back } = useSiteGuide(sites);
   const focusSite = useRevealSite();
-  const candidates = siteCandidates(sites, filters.classes, filters.query, filters.sort);
+  const { candidates, reportTotal } = useCandidates(sites, filters);
   const results = candidates.filter(s => !filters.types.length || filters.types.includes(s.siteType));
   const root = useRef<HTMLDivElement>(null);
+  useFilteredRowUrl(view === 'table' ? results : [], guide);
 
   function change(patch: Partial<Filters>) {
     setFilters(current => ({ ...current, ...patch }));
@@ -128,14 +165,11 @@ export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table
             <SiteFinder filters={filters} change={change} candidates={candidates} results={results}
               table={view === 'table'} reset={() => change(INITIAL)} recent={recent} reveal={reveal} paste={paste} />
             {!results.length ? (
-              <EmptyState>
-                {filters.classes.length && filters.types.includes('ore') ? 'Ore sites have no class assigned. ' : 'No matching sites. '}
-                <Button variant="bare" className="text-isk" onClick={() => change(INITIAL)}>Reset filters</Button>
-              </EmptyState>
+              <NoMatches filters={filters} reset={() => change(INITIAL)} />
             ) : view === 'table' ? (
-              <TableFilter.Provider value={new Set(results.map(s => s.id))}>{table}</TableFilter.Provider>
+              <TableView.Provider value={{ ids: new Set(results.map(s => s.id)), visit }}>{table}</TableView.Provider>
             ) : (
-              <CardGroups results={results} query={filters.query} visit={visit} open={showGuide} />
+              <CardGroups results={results} query={filters.query} visit={visit} open={showGuide} onTotal={reportTotal} />
             )}
           </div>
         </ViewTransition>

@@ -58,8 +58,13 @@ const readBatch = shareCancellable(async (key, signal) => {
 });
 
 // Join overlapping requests and start one additional request for uncovered IDs.
-// Publish each part as it arrives so a slow shared batch cannot delay new prices.
-function readPrices(ids: number[], signal: AbortSignal, publish: (prices: RefreshedPrice[]) => void) {
+// Settle each part as it ends, answered or not, so a slow shared batch cannot
+// hold back the ids of a finished one.
+function readPrices(
+  ids: number[],
+  signal: AbortSignal,
+  settle: (ids: number[], prices: RefreshedPrice[] | null) => void,
+) {
   const keys = new Set<string>();
   const missing: number[] = [];
   for (const id of ids) {
@@ -71,7 +76,11 @@ function readPrices(ids: number[], signal: AbortSignal, publish: (prices: Refres
   const wanted = new Set(ids);
   return Promise.all([...keys].map(async (key) => {
     const prices = await readBatch(key, signal);
-    if (prices && !signal.aborted) publish(prices.filter((price) => wanted.has(price.typeId)));
+    if (signal.aborted) return;
+    settle(
+      parseIdsKey(key).filter((id) => wanted.has(id)),
+      prices && prices.filter((price) => wanted.has(price.typeId)),
+    );
   }));
 }
 
@@ -111,10 +120,10 @@ export function useRefreshOnView(
       emitBatch(snapshot);
     };
 
-    const clearBatch = (batch: number[]) =>
+    const clearPending = (settled: number[]) =>
       setPending((prev) => {
         const next = new Set(prev);
-        for (const t of batch) next.delete(t);
+        for (const t of settled) next.delete(t);
         return next;
       });
 
@@ -129,18 +138,16 @@ export function useRefreshOnView(
       setRefreshing(true);
       try {
         for (const batch of batches) {
-          try {
-            await readPrices(batch, controller.signal, (prices) => {
-              for (const price of prices) {
-                map.set(price.typeId, price);
-                refreshed.set(price.typeId, price);
-              }
-              publish();
-            });
-            if (controller.signal.aborted) break;
-          } finally {
-            if (!controller.signal.aborted) clearBatch(batch);
-          }
+          await readPrices(batch, controller.signal, (settled, prices) => {
+            clearPending(settled);
+            if (!prices) return;
+            for (const price of prices) {
+              map.set(price.typeId, price);
+              refreshed.set(price.typeId, price);
+            }
+            publish();
+          });
+          if (controller.signal.aborted) break;
         }
       } finally {
         if (!controller.signal.aborted) {

@@ -6,11 +6,20 @@ import type { SiteResource } from '../types';
 import type { LivePriceLookup } from './live-price-lookup';
 import { resourceLiveIsk } from './site-live-context';
 
-export function resourceQuote(resource: SiteResource, live: LivePriceLookup) {
+function resourceQuote(resource: SiteResource, live: LivePriceLookup) {
   const eligible = isLivePricedResource(resource);
   const pending = eligible && live.isPending(resource.typeId);
   const isk = pending ? resource.effectiveIsk : resourceLiveIsk(resource, live);
   return { eligible, pending, isk };
+}
+
+/** The total a site's resources add up to at the prices their rows show. */
+export function resourceTotal(resources: SiteResource[], live: LivePriceLookup) {
+  const quotes = resources.map((resource) => resourceQuote(resource, live));
+  return {
+    isk: quotes.reduce((sum, quote) => sum + (quote.isk ?? 0), 0),
+    pending: quotes.some((quote) => quote.pending),
+  };
 }
 
 export function deriveResourceRowView(resource: SiteResource, live: LivePriceLookup, query: string) {

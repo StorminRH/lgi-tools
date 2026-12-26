@@ -24,20 +24,35 @@ export function scannerSite(sites: SiteDetail[], paste: string) {
 
 export const peakDps = (site: SiteDetail) => Math.max(0, ...site.waves.map(wave => wave.dpsTotal));
 
-function sortValue(site: SiteDetail, sort: string) {
+/** Resource totals a card shows after a price refresh, by site id. Absent means it still shows the stored total. */
+export type LiveTotals = ReadonlyMap<number, number>;
+
+function shownTotal(site: SiteDetail, totals: LiveTotals): number {
+  return totals.get(site.id)
+    ?? displayableResources(site.resources).reduce((sum, resource) => sum + (resource.effectiveIsk ?? 0), 0);
+}
+
+/** Records the total a card shows, handing back the same map when nothing changed. */
+export function withTotal(totals: LiveTotals, site: SiteDetail, total: number): LiveTotals {
+  return shownTotal(site, totals) === total ? totals : new Map(totals).set(site.id, total);
+}
+
+function sortValue(site: SiteDetail, sort: string, totals: LiveTotals) {
   switch (sort) {
     case 'class': return Number(siteClassSet(site)[0]?.slice(1) ?? 7);
     case 'dps': return -peakDps(site);
-    case 'value': return -(primarySiteIsk(site) ?? -1);
+    case 'value': return -(primarySiteIsk({ ...site, resourceValueIsk: shownTotal(site, totals) }) ?? -1);
     default: return 0;
   }
 }
 
-export function siteCandidates(sites: SiteDetail[], classes: WormholeClass[], query: string, sort: string) {
+export function siteCandidates(
+  sites: SiteDetail[], classes: WormholeClass[], query: string, sort: string, totals: LiveTotals = new Map(),
+) {
   return sites.filter(site => matchesClassFilter(siteClassSet(site), classes)
     && (matchesSiteText(site.name, query)
       || displayableResources(site.resources).some(r => matchesSiteText(r.resourceName, query))))
-    .sort((a, b) => sortValue(a, sort) - sortValue(b, sort) || a.name.localeCompare(b.name, 'en'));
+    .sort((a, b) => sortValue(a, sort, totals) - sortValue(b, sort, totals) || a.name.localeCompare(b.name, 'en'));
 }
 
 /** Whether a keydown is a bare "/" pressed outside any editable field. */

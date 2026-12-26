@@ -1,4 +1,13 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+const recentSites = (page: Page) =>
+  page.evaluate(() => JSON.parse(sessionStorage.getItem('lgi.sites.recent') ?? '[]'));
+
+async function openTable(page: Page, path = '/sites') {
+  await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.view', JSON.stringify('table')));
+  await page.goto(path);
+  await expect(page.locator('[data-sites-row="21"]')).toBeVisible();
+}
 
 test('a scanner lookup opens a wave and returns from the guide with the same context', async ({ page }) => {
   await page.goto('/sites');
@@ -46,8 +55,144 @@ test('mobile resource search keeps prices visible while toggling defenders', asy
   await card.getByText('Instrumental Core Reservoir').click();
   const prices = card.getByRole('table', { name: 'Site resources' });
   await expect(prices).toContainText('Fullerite-C320');
+  const arrival = card.getByText('~20 min after warp-in');
+  await expect(arrival).toBeVisible();
   await card.getByText('Defenders', { exact: true }).click();
   await expect(card.locator('[data-npc-name]').first()).toBeVisible();
+  await expect(arrival).toBeVisible();
   await expect(prices).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('an opened table row joins Recent and gives up its address when a filter hides it', async ({ page }) => {
+  await openTable(page, '/sites?sort=name&dir=asc');
+  const row = page.locator('[data-sites-row="21"]');
+  const summary = row.locator('summary').first();
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  const recent = page.getByRole('button', { name: 'Recent' });
+  await expect(recent).toHaveCount(0);
+  await summary.click();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await expect(recent).toBeVisible();
+  await page.locator('[data-sites-row="51"] > summary').click();
+  await expect.poll(() => recentSites(page)).toEqual([51, 21]);
+
+  // Nested waves and closing a row are not visits.
+  const wave = row.locator('[data-pressure]').first();
+  await wave.click();
+  await expect(row.locator('details[open]')).toHaveCount(2);
+  await wave.click();
+  await expect(row.locator('details[open]')).toHaveCount(3);
+  await summary.click();
+  await expect(wave).toBeHidden();
+  expect(await recentSites(page)).toEqual([51, 21]);
+
+  // Hiding one row leaves another open row's address alone.
+  await summary.click();
+  await page.locator('[data-sites-row="51"] > summary').click();
+  await page.locator('[data-sites-row="51"] > summary').click();
+  await expect(page).toHaveURL('/sites/51?sort=name&dir=asc');
+  await search.fill('C320');
+  await expect(row).toHaveCount(0);
+  await expect(page).toHaveURL('/sites/51?sort=name&dir=asc');
+  await search.fill('');
+
+  const hide = [
+    () => search.fill('C320'),
+    () => search.fill('no such site'),
+    () => page.getByRole('group', { name: 'Filter by class' }).getByRole('button', { name: 'C6' }).click(),
+    () => page.getByRole('group', { name: 'Filter by site type' }).getByRole('button', { name: /Ore/ }).click(),
+  ];
+  for (const filter of hide) {
+    await summary.click();
+    await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+    await filter();
+    await expect(row).toHaveCount(0);
+    await expect(page).toHaveURL('/sites?sort=name&dir=asc');
+    await page.getByRole('button', { name: 'Reset', exact: true }).click();
+    await expect(row).toBeVisible();
+  }
+});
+
+test('a finished price shows before a slower shared request, and Value sorts by what cards show', async ({ page }) => {
+  const slow = Promise.withResolvers<void>();
+  // Minor (52) holds C70 and C72; Ordinary (53) shares C72 and adds C84.
+  const sell: Record<number, number> = { 62398: 30_000_000, 62403: 1_000, 62400: 20_000 };
+  await page.route('**/api/market-prices/refresh', async route => {
+    const { typeIds } = route.request().postDataJSON() as { typeIds: number[] };
+    if (typeIds.includes(62398)) await slow.promise;
+    const now = Date.now();
+    await route.fulfill({ json: { prices: typeIds.map(typeId => ({
+      typeId, bestBuy: 1, bestSell: sell[typeId] ?? 1, pct5Buy: null, pct5Sell: null, buyVolume: null, sellVolume: null,
+      buyDepth: null, sellDepth: null, source: 'esi',
+      updatedAt: new Date(now).toISOString(), staleAfter: new Date(now + 300_000).toISOString(),
+    })) } });
+  });
+  await page.goto('/sites');
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  await search.fill('Perimeter Reservoir');
+  const minor = page.locator('[data-site-card="52"]');
+  const ordinary = page.locator('[data-site-card="53"]');
+  await minor.locator('summary').first().click();
+  await minor.getByRole('table', { name: 'Site resources' }).scrollIntoViewIfNeeded();
+  await ordinary.locator('summary').first().click();
+  const prices = ordinary.getByRole('table', { name: 'Site resources' });
+  await prices.scrollIntoViewIfNeeded();
+  await expect(prices.getByRole('row', { name: /C84/ })).toContainText('120.0M');
+  await expect(prices.getByRole('row', { name: /C72/ })).not.toContainText('12.0M');
+  slow.resolve();
+  await expect(prices.getByRole('row', { name: /C72/ })).toContainText('12.0M');
+  await expect(minor.locator('summary').first()).toContainText('360.0B');
+
+  await page.getByRole('combobox', { name: 'Sort sites' }).click();
+  await page.getByRole('option', { name: 'Value' }).click();
+  await expect.poll(() => page.locator('[data-site-card]').evaluateAll(cards =>
+    cards.map(card => card.getAttribute('data-site-card')).filter(id => id === '52' || id === '53'))).toEqual(['52', '53']);
+});
+
+test('a guide names the tab, and a link back to the list closes it', async ({ page }) => {
+  await page.goto('/sites');
+  const card = page.locator('[data-site-card="21"]');
+  const list = 'Wormhole Sites — Live Jita Loot & Resource Values | LGI.tools';
+  const guide = page.locator('[data-presentation="standalone"]').filter({ visible: true });
+  const sitesLink = page.getByRole('link', { name: 'Wormhole Sites' }).first();
+  await expect(page).toHaveTitle(list);
+  await card.getByRole('link', { name: /View guide/ }).click();
+  await expect(guide).toBeVisible();
+  await expect(page).toHaveTitle('Solar Cell — C3 Combat | LGI.tools');
+  await sitesLink.click();
+  await expect(page).toHaveURL('/sites');
+  await expect(guide).toHaveCount(0);
+  await expect(card).toBeVisible();
+  await expect(page).toHaveTitle(list);
+
+  await card.getByRole('link', { name: /View guide/ }).click();
+  await expect(guide).toBeVisible();
+  await page.getByRole('link', { name: 'Industry Planner' }).first().click();
+  await expect(page).toHaveURL(/\/industry/);
+  await expect(page).not.toHaveTitle(/Solar Cell/);
+  await sitesLink.click();
+  await expect(page).toHaveURL('/sites');
+  await expect(card).toBeVisible();
+  await expect(guide).toHaveCount(0);
+  await expect(page).toHaveTitle(list);
+
+  // Back onto a guide's entry from another page opens it again, though this page heard no popstate.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/industry/);
+  await page.goBack();
+  await expect(page).toHaveURL('/sites/21');
+  await expect(guide).toBeVisible();
+  await page.goBack();
+  await expect(guide).toHaveCount(0);
+  await expect(card.getByRole('link', { name: /View guide/ })).toBeFocused();
+});
+
+test('opening a card at the foot of the screen scrolls its waves into view', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 768 });
+  await page.goto('/sites');
+  const card = page.locator('[data-site-card="21"]');
+  await card.evaluate(element => window.scrollBy(0, element.getBoundingClientRect().bottom - innerHeight + 32));
+  await card.locator('summary').first().click();
+  await expect(card.locator('[data-wave-cues]').last()).toBeInViewport({ ratio: 1 });
 });

@@ -11,6 +11,8 @@ import { SiteResourcesLive } from './SiteResourcesLive';
 import { WaveCard } from './WaveCard';
 import { deriveSiteDetailsView } from './site-details-view';
 
+const GAS_WAVE_TIMER = '~20 min after warp-in';
+
 function WaveList({ site, defenders, guide, expanded }: {
   site: SiteDetail;
   defenders: boolean;
@@ -31,7 +33,8 @@ function WaveList({ site, defenders, guide, expanded }: {
   }
   const rows = site.waves.map((wave, i) => (
     <WaveCard key={wave.id} wave={wave} open={shown.includes(wave.id)} onOpenChange={open => toggle(wave.id, open)} guide={guide}
-      peak={wave.dpsTotal === peak} final={i === site.waves.length - 1} defenders={defenders} />
+      peak={wave.dpsTotal === peak} final={i === site.waves.length - 1} defenders={defenders}
+      timer={site.siteType === 'gas' ? GAS_WAVE_TIMER : undefined} />
   ));
   if (!guide) return <NpcNameColScope>{rows}</NpcNameColScope>;
   return (

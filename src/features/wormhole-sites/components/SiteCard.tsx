@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Collapsible } from '@/components/ui/collapsible';
@@ -14,6 +14,8 @@ import { SiteCardHeader } from './SiteCardHeader';
 import { SiteCardLightbox } from './SiteCardLightbox';
 import { SiteDetailsBody } from './SiteDetailsBody';
 import { SiteLiveProvider } from './SiteResourcesLive';
+import { resourceTotal } from './resource-row-view';
+import { useSiteLive } from './site-live-context';
 
 function actionLabel(site: SiteDetail) {
   if (isWaveDrivenSiteType(site.siteType)) return `Waves & triggers (${site.waves.length})`;
@@ -33,12 +35,16 @@ export type CardActions = {
   query?: string;
   onVisit?: (id: number) => void;
   onGuide?: (site: SiteDetail) => void;
+  /** Hears the resource total the card shows, on mount and whenever a refresh changes it. */
+  onTotal?: (site: SiteDetail, total: number) => void;
 };
 
-function CatalogueCard({ site, query, onVisit, onGuide }: CardActions) {
+function CatalogueCard({ site, query, onVisit, onGuide, onTotal }: CardActions) {
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const id = useId();
+  const total = resourceTotal(displayableResources(site.resources), useSiteLive()).isk;
+  useEffect(() => onTotal?.(site, total), [onTotal, site, total]);
   return (
     <div ref={root}>
       <Collapsible className="border-b-0" headerClassName="flex-col items-stretch gap-2 px-4 pt-3 pb-2.5"
@@ -46,7 +52,8 @@ function CatalogueCard({ site, query, onVisit, onGuide }: CardActions) {
           setOpen(next);
           if (next) {
             onVisit?.(site.id);
-            scrollIfCutOff(root.current);
+            // The first opening mounts the body later in this same toggle event.
+            requestAnimationFrame(() => scrollIfCutOff(root.current));
           }
         }} header={<SiteCardHeader site={site} compact query={query} />}>
         <div id={id}><LazySiteDetails site={site} query={query} /></div>

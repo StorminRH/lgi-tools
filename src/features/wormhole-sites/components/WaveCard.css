@@ -11,7 +11,8 @@
 .encounter-wave [data-wave-cues] {
   grid-column: 2 / -1;
 }
-.encounter-wave[open] > summary [data-wave-cues] {
+.encounter-wave[open] > summary [data-wave-cues]:not(:has([data-wave-timer])),
+.encounter-wave[open] > summary [data-wave-cues] > :not([data-wave-timer]) {
   display: none;
 }
 .encounter-wave[open] > summary {

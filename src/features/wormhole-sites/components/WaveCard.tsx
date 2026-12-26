@@ -14,26 +14,33 @@ function cueName(npc: Npc): string {
   return npc.sleeperName;
 }
 
-function waveCues(npcs: Npc[], final: boolean, defenders: boolean) {
+function Cue({ label, tone, children, timer }: {
+  label: string;
+  tone: string;
+  children: string;
+  timer?: boolean;
+}) {
+  return (
+    <span className="flex gap-1" data-wave-timer={timer || undefined}>
+      <span className={'w-[50px] shrink-0 ' + tone}>{label}</span>
+      {children}
+    </span>
+  );
+}
+
+function waveCues(npcs: Npc[], final: boolean, defenders: boolean, timer?: string) {
   const triggers = npcs.filter((npc) => npc.triggerLabel?.includes('Trigger'));
   const scrams = npcs.filter((npc) => npc.scram);
   const names = (ships: Npc[]) => [...new Set(ships.map(cueName))].join(', ');
-  if (!triggers.length && !scrams.length && defenders) return null;
+  if (!timer && !triggers.length && !scrams.length && defenders) return null;
   return (
     <span data-wave-cues className="grid gap-0.5 text-bar font-medium text-name">
+      {timer && <Cue timer label="Trigger:" tone="text-tone-orange">{timer}</Cue>}
       {!triggers.length && final && !defenders && <span className="text-muted">Final wave</span>}
       {(triggers.length > 0 || (!final && !defenders)) && (
-        <span className="flex gap-1">
-          <span className="w-[50px] shrink-0 text-tone-orange">Trigger:</span>
-          {names(triggers) || 'Unconfirmed'}
-        </span>
+        <Cue label="Trigger:" tone="text-tone-orange">{names(triggers) || 'Unconfirmed'}</Cue>
       )}
-      {scrams.length > 0 && (
-        <span className="flex gap-1">
-          <span className="w-[50px] shrink-0 text-tone-red-soft">Scram:</span>
-          {names(scrams)}
-        </span>
-      )}
+      {scrams.length > 0 && <Cue label="Scram:" tone="text-tone-red-soft">{names(scrams)}</Cue>}
     </span>
   );
 }
@@ -46,6 +53,7 @@ export function WaveCard({
   defenders = false,
   guide = false,
   peak = false,
+  timer,
 }: {
   wave: Wave;
   open?: boolean;
@@ -54,6 +62,8 @@ export function WaveCard({
   defenders?: boolean;
   guide?: boolean;
   peak?: boolean;
+  /** When the wave arrives, for one that comes on a timer instead of a kill. */
+  timer?: string;
 }) {
   return (
     <Collapsible
@@ -76,7 +86,7 @@ export function WaveCard({
             {wavePressure(wave)}
           </span>
           <CollapsibleChevron><ChevronDownIcon size={15} /></CollapsibleChevron>
-          {waveCues(wave.npcs, final, defenders)}
+          {waveCues(wave.npcs, final, defenders, timer)}
         </>
       }
     >

@@ -49,3 +49,12 @@ test('a card starts with its waves closed and leaves the guide sections out', ()
 test('a site without waves says so', () => {
   expect(render({ site: siteDetail() })).toContain('No waves recorded');
 });
+
+test('every view of a gas site says when its Sleepers arrive, and no other site does', () => {
+  const arrival = '~20 min after warp-in';
+  for (const props of [{}, { guide: true }, { expanded: true }, { expanded: true, table: true }]) {
+    expect(render({ site: gas, ...props })).toContain(arrival);
+  }
+  expect(render({ site: siteDetail({ ...gas, siteType: 'ore' }) })).not.toContain(arrival);
+  expect(render({ site: siteDetail({ waves }) })).not.toContain(arrival);
+});

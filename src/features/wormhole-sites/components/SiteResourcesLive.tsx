@@ -10,7 +10,7 @@ import { isLivePricedResource } from '../live-isk';
 import type { SiteResource, SiteType } from '../types';
 import { useLivePriceLookup } from './live-price-lookup';
 import { resourceColumns } from './ResourceRow';
-import { deriveResourceRowView, resourceQuote } from './resource-row-view';
+import { deriveResourceRowView, resourceTotal } from './resource-row-view';
 import {
   SiteLiveContext,
   useSiteLive,
@@ -44,11 +44,8 @@ export function SiteLiveProvider({
 }
 
 function LiveSiteTotal({ resources }: { resources: SiteResource[] }) {
-  const live = useSiteLive();
-  const quotes = resources.map((resource) => resourceQuote(resource, live));
-  const total = quotes.reduce((sum, quote) => sum + (quote.isk ?? 0), 0);
-  const pending = quotes.some((quote) => quote.pending);
-  return <LivePrice value={formatIskShort(total, { unit: true })} pending={pending} />;
+  const { isk, pending } = resourceTotal(resources, useSiteLive());
+  return <LivePrice value={formatIskShort(isk, { unit: true })} pending={pending} />;
 }
 
 function ViewSentinel() {

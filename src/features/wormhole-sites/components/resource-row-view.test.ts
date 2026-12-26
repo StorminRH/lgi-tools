@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { withHostNumberLocale } from '@/lib/__tests__/host-locale';
 import { siteResource } from '../__tests__/site-fixtures';
 import { NO_LIVE_PRICES } from './live-price-lookup';
-import { deriveResourceRowView } from './resource-row-view';
+import { deriveResourceRowView, resourceTotal } from './resource-row-view';
 
 describe('resource row view', () => {
   it('groups units, volume and ISK per m³ in en-US under any host locale', () => {
@@ -32,6 +32,18 @@ describe('resource row view', () => {
       rate: '—',
       value: '—',
     });
+  });
+
+  it('totals the prices the rows show, holding the stored one only while its own refresh runs', () => {
+    const resources = [62403, 62400].map((typeId, id) =>
+      siteResource({ id, typeId, units: 10, liveEligible: true, effectiveIsk: 100 }));
+    const live = (...pending: number[]) => ({
+      priceOf: () => ({ bestSell: 20 }) as ReturnType<typeof NO_LIVE_PRICES.priceOf>,
+      isPending: (typeId: number) => pending.includes(typeId),
+    });
+    expect(resourceTotal(resources, NO_LIVE_PRICES)).toEqual({ isk: 200, pending: false });
+    expect(resourceTotal(resources, live(62403))).toEqual({ isk: 300, pending: true });
+    expect(resourceTotal(resources, live())).toEqual({ isk: 400, pending: false });
   });
 
   it('does not divide by zero or treat a missing price as free', () => {

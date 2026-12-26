@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { siteDetail, siteResource, siteWave } from './__tests__/site-fixtures';
-import { isSearchShortcut, orderedResources, scannerSite, siteCandidates } from './site-search';
+import { isSearchShortcut, orderedResources, scannerSite, siteCandidates, withTotal } from './site-search';
 
 const solar = siteDetail({ id: 21, name: 'Solar Cell', wormholeClass: 'C3', blueLootIsk: 43_000_000 });
 const gas = siteDetail({
@@ -36,6 +36,35 @@ test('orders by class, damage, value or name without reordering the source', () 
   expect(siteCandidates(sites, [], '', 'dps')[0]).toBe(gas);
   expect(siteCandidates(sites, [], '', 'name')).toEqual([gas, ore, solar]);
   expect(sites[0]).toBe(ore);
+});
+
+test('value order follows the totals cards show after a refresh and leaves blue loot alone', () => {
+  const reservoir = (id: number, name: string, effectiveIsk: number) => siteDetail({
+    id, name, siteType: 'gas', wormholeClass: null, resourceValueIsk: effectiveIsk,
+    resources: [siteResource({ resourceKind: 'gas', units: 1, effectiveIsk })],
+  });
+  const minor = reservoir(52, 'Minor Perimeter Reservoir', 50_000_000);
+  const ordinary = reservoir(53, 'Ordinary Perimeter Reservoir', 69_500_000);
+  const priced = [minor, ordinary, solar];
+  const byValue = (totals?: Parameters<typeof siteCandidates>[4]) =>
+    siteCandidates(priced, [], '', 'value', totals).map(site => site.id);
+  expect(byValue()).toEqual([53, 52, 21]);
+
+  const stored: ReadonlyMap<number, number> = new Map();
+  expect(withTotal(stored, minor, 50_000_000)).toBe(stored);
+  const refreshed = withTotal(withTotal(stored, minor, 600_000_000_000), ordinary, 120_000_000);
+  expect(byValue(refreshed)).toEqual([52, 53, 21]);
+  expect(byValue(withTotal(refreshed, solar, 900_000_000_000))).toEqual([52, 53, 21]);
+  expect(byValue(withTotal(refreshed, minor, 50_000_000))).toEqual([53, 52, 21]);
+});
+
+test('value order skips resources a card leaves out', () => {
+  const priced = siteDetail({ id: 70, name: 'Priced', siteType: 'ore', resources: [siteResource({ units: 1, effectiveIsk: 5 })] });
+  const hidden = siteDetail({
+    id: 71, name: 'Hidden', siteType: 'ore', resourceValueIsk: 100,
+    resources: [siteResource({ units: 0, effectiveIsk: 100 })],
+  });
+  expect(siteCandidates([hidden, priced], [], '', 'value')).toEqual([priced, hidden]);
 });
 
 test('a bare slash focuses search unless a modifier is held or the visitor is typing in a field', () => {
