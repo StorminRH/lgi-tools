@@ -26,6 +26,7 @@ describe('ActiveSiteViewer', () => {
     expect(markup).toContain('data-signature-editor-layer');
     expect(markup).toContain('aria-label="Wormhole site card widget"');
     expect(markup).toContain('data-site-id="49"');
+    expect(markup).not.toContain('<header');
     expect(markup).not.toContain('data-map-connection-fields');
     expect(markup).not.toContain('data-map-window="signature-editor"');
   });

@@ -304,6 +304,7 @@ export function ScannerAnchoredPanel({
         placement={{ kind: 'scanner-anchored', measure }}
         stackIndex={3}
         onClose={onClose}
+        showHeader={measure !== 'site'}
         showCloseButton={showCloseButton}
         onActivate={() => undefined}
       >
