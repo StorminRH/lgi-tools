@@ -1,252 +1,157 @@
 'use client';
 
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type PropsWithChildren,
-  type ReactNode,
-} from 'react';
+import { Activity, createContext, useContext, useEffect, useRef, useState, ViewTransition, type ReactNode } from 'react';
 import { usePreference } from '@/components/PreferencesProvider';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { ChipToggle, ChipToggleGroup, ToggleRow } from '@/components/ui/chip-toggle';
-import { Dot } from '@/components/ui/dot';
+import { backAction, Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
-import { SegmentedControl } from '@/components/ui/segmented';
-import { eyebrow } from '@/components/ui/type-roles';
-import { sitesDetailMode, sitesView } from '@/lib/preferences';
-import { matchesClassFilter, matchesFilter } from '../site-filter';
-import { WORMHOLE_CLASSES } from '../site-taxonomy';
-import { SITE_TYPE_DISPLAY_ORDER } from '../site-type';
-import type { SiteType, WormholeClass } from '../types';
-import {
-  CLASS_TONE,
-  SITE_TYPE_DOT_TONE,
-  SITE_TYPE_LABEL,
-} from './wormhole-styles';
+import { OVERVIEW_MOTION, SHEET_MOTION } from '@/components/ui/focus-motion';
+import { useHydrating } from '@/lib/use-hydrating';
+import { sitesView } from '@/lib/preferences';
+import { scannerSite, siteCandidates } from '../site-search';
+import { isWaveDrivenSiteType, SITE_TYPE_DISPLAY_ORDER } from '../site-type';
+import type { SiteDetail } from '../types';
+import { IconKey } from './EwarRow';
+import { SiteCard } from './SiteCard';
+import { SiteFinder, type Filters } from './SiteFinder';
+import { useSiteGuide } from './use-site-guide';
+import { SITE_TYPE_LABEL } from './wormhole-styles';
 
-const DETAIL_OPTIONS = [
-  { value: 'lightbox', label: 'Lightbox' },
-  { value: 'expand', label: 'Expand' },
-] as const;
-const VIEW_OPTIONS = [
-  { value: 'cards', label: 'Cards' },
-  { value: 'table', label: 'Table' },
-] as const;
-// The quiet link-style button that clears every filter.
-const RESET_FILTERS_CLASS = 'text-ui text-faint underline underline-offset-3 hover:text-isk';
+const INITIAL: Filters = { classes: [], types: [], query: '', sort: 'class' };
+const RECENT_KEY = 'lgi.sites.recent';
+const TableFilter = createContext<Set<number> | null>(null);
 
-export interface SiteFilterMeta {
-  id: number;
-  type: SiteType;
-  clsSet: WormholeClass[];
+export function useVisibleSites(sites: SiteDetail[]) {
+  const ids = useContext(TableFilter);
+  return ids ? sites.filter(site => ids.has(site.id)) : sites;
 }
 
-export interface SiteCardItem {
-  meta: SiteFilterMeta;
-  node: ReactNode;
+function readRecent(): number[] {
+  try {
+    const stored: unknown = JSON.parse(sessionStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(stored) ? stored.filter(Number.isInteger).slice(0, 5) : [];
+  } catch { return []; }
 }
 
-interface SitesFilterState {
-  cls: WormholeClass[];
-  types: SiteType[];
-  reset: () => void;
+function useRecentSites(sites: SiteDetail[]) {
+  const hydrating = useHydrating();
+  const [ids, setIds] = useState<number[] | null>(null);
+  const current = ids ?? (hydrating ? [] : readRecent());
+  function visit(id: number) {
+    const next = [id, ...current.filter(n => n !== id)].slice(0, 5);
+    setIds(next);
+    try { sessionStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* Keep in memory. */ }
+  }
+  const recent = current.flatMap(id => sites.filter(s => s.id === id));
+  return { recent, visit };
 }
 
-const SitesFilterContext = createContext<SitesFilterState | null>(null);
-
-function useSitesFilter(): SitesFilterState {
-  const value = useContext(SitesFilterContext);
-  if (!value) throw new Error('Sites results must render inside SitesFilterLayout');
-  return value;
-}
-
-export function SitesFilterLayout({
-  sites,
-  total,
-  tools,
-  children,
-}: PropsWithChildren<{
-  sites: SiteFilterMeta[];
-  total: number;
-  tools: ReactNode;
-}>) {
-  const [cls, setCls] = useState<WormholeClass[]>([]);
-  const [types, setTypes] = useState<SiteType[]>([]);
-
-  const matches = (m: SiteFilterMeta) => matchesFilter(m, { cls, types });
-  const filteredCount = sites.filter(matches).length;
-  const typeCount = (t: SiteType) =>
-    sites.filter((site) => site.type === t && matchesClassFilter(site.clsSet, cls)).length;
-
-  const reset = () => {
-    setCls([]);
-    setTypes([]);
-  };
-
-  return (
-    <SitesFilterContext.Provider value={{ cls, types, reset }}>
-      <h1 className="sr-only">Wormhole sites</h1>
-      <span className="sr-only" aria-live="polite">
-        {filteredCount} of {total} sites
-      </span>
-
-      <div className="pb-16">
-        <div className="grid items-start gap-[22px] split:grid-cols-[224px_1fr]">
-          <Card className="reveal reveal-1 p-4 split:sticky split:top-24">
-            <div className="flex flex-col gap-5">
-              <div>
-                <span className={eyebrow({ font: 'inherit', weight: 'inherit' })}>Display</span>
-                <div className="mt-2">{tools}</div>
-              </div>
-              <div>
-                <span className={eyebrow({ font: 'inherit', weight: 'inherit' })}>Class</span>
-                <ChipToggleGroup
-                  label="Filter by class"
-                  value={cls}
-                  onValueChange={(next) => setCls(next as WormholeClass[])}
-                  className="mt-2 grid grid-cols-3 gap-2"
-                >
-                  {WORMHOLE_CLASSES.map((c) => (
-                    <ChipToggle
-                      key={c}
-                      value={c}
-                      tone={CLASS_TONE[c]}
-                      className="w-full justify-center px-2 py-1.5 text-ui"
-                    >
-                      {c}
-                    </ChipToggle>
-                  ))}
-                </ChipToggleGroup>
-              </div>
-
-              <div>
-                <span className={eyebrow({ font: 'inherit', weight: 'inherit' })}>Type</span>
-                <ChipToggleGroup
-                  label="Filter by site type"
-                  value={types}
-                  onValueChange={(next) => setTypes(next as SiteType[])}
-                  className="mt-2 flex-col items-stretch"
-                >
-                  {SITE_TYPE_DISPLAY_ORDER.map((t) => (
-                    <ToggleRow key={t} value={t} className="w-full gap-2">
-                      <Dot
-                        tone={SITE_TYPE_DOT_TONE[t]}
-                        size="md"
-                        className={`shadow-none transition-opacity ${
-                          types.includes(t) ? 'opacity-100' : 'opacity-[0.45]'
-                        }`}
-                      />
-                      <span className="flex-1 text-left">{SITE_TYPE_LABEL[t]}</span>
-                      <span className="text-faint">{typeCount(t)}</span>
-                    </ToggleRow>
-                  ))}
-                </ChipToggleGroup>
-              </div>
-
-              <Button variant="bare" type="button" className={RESET_FILTERS_CLASS} onClick={reset}>
-                reset filters
-              </Button>
-            </div>
-          </Card>
-
-          <div className="reveal reveal-3 min-w-0">{children}</div>
+function CardGroups({ results, query, visit, open }: {
+  results: SiteDetail[];
+  query: string;
+  visit: (id: number) => void;
+  open: (site: SiteDetail) => void;
+}) {
+  return SITE_TYPE_DISPLAY_ORDER.map(type => {
+    const group = results.filter(s => s.siteType === type);
+    if (!group.length) return null;
+    return (
+      <section key={type} className="mb-9">
+        <div className="mb-3 flex items-center gap-3">
+          <h2 className="text-nav font-semibold text-name">{SITE_TYPE_LABEL[type]} sites
+            <span className="ml-2 rounded-full bg-row-sites-hover px-2 py-0.5 font-data text-caption text-muted">{group.length}</span>
+          </h2>
+          <span className="h-px flex-1 bg-border" />
+          <span className="text-small text-muted">{isWaveDrivenSiteType(type) ? 'Blue loot · ISK' : 'Resource value · ISK'}</span>
         </div>
-      </div>
-    </SitesFilterContext.Provider>
-  );
+        <div data-card-grid>
+          {group.map(site => (
+            <SiteCard key={site.id} site={site} query={query} onVisit={visit} onGuide={open} />
+          ))}
+        </div>
+      </section>
+    );
+  });
 }
 
-export function SitesViewTools() {
-  const [view, setView] = usePreference(sitesView);
-  const [detailMode, setDetailMode] = usePreference(sitesDetailMode);
+function useRevealSite() {
+  const [pending, setPending] = useState<number | null>(null);
+  useEffect(() => {
+    if (pending === null) return;
+    const frame = requestAnimationFrame(() => {
+      const item = document.querySelector<HTMLElement>(`[data-site-card="${pending}"],[data-sites-row="${pending}"]`);
+      const summary = item?.querySelector('summary');
+      if (summary && !summary.closest('details')?.open) summary.click();
+      summary?.focus({ preventScroll: true });
+      item?.scrollIntoView({ block: 'center' });
+      setPending(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pending]);
+  return setPending;
+}
+
+export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table: ReactNode }) {
+  const [view] = usePreference(sitesView);
+  const [filters, setFilters] = useState(INITIAL);
+  const { recent, visit } = useRecentSites(sites);
+  const { guide, open, close, back } = useSiteGuide(sites);
+  const focusSite = useRevealSite();
+  const candidates = siteCandidates(sites, filters.classes, filters.query, filters.sort);
+  const results = candidates.filter(s => !filters.types.length || filters.types.includes(s.siteType));
+  const root = useRef<HTMLDivElement>(null);
+
+  function change(patch: Partial<Filters>) {
+    setFilters(current => ({ ...current, ...patch }));
+    if (root.current && root.current.getBoundingClientRect().top < 0) window.scrollTo(0, 0);
+  }
+  function reveal(id: number) {
+    if (!results.some(s => s.id === id)) change(INITIAL);
+    focusSite(id);
+    visit(id);
+  }
+  function paste(text: string) {
+    const match = scannerSite(sites, text);
+    if (!match) return false;
+    change({ query: match.name, types: [], classes: [] });
+    return true;
+  }
+  function showGuide(site: SiteDetail) {
+    visit(site.id);
+    open(site);
+  }
+
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <SegmentedControl
-        label="Sites view"
-        value={view}
-        onChange={(next) => setView(next as typeof view)}
-        options={VIEW_OPTIONS}
-      />
-      {view === 'cards' && (
-        <SegmentedControl
-          label="Site detail behavior"
-          value={detailMode}
-          onChange={(next) => setDetailMode(next as typeof detailMode)}
-          options={DETAIL_OPTIONS}
-        />
+    <div ref={root} className="pb-16">
+      <Activity mode={guide ? 'hidden' : 'visible'}>
+        <ViewTransition {...OVERVIEW_MOTION} default="none">
+          <div>
+            <SiteFinder filters={filters} change={change} candidates={candidates} results={results}
+              table={view === 'table'} reset={() => change(INITIAL)} recent={recent} reveal={reveal} paste={paste} />
+            {!results.length ? (
+              <EmptyState>
+                {filters.classes.length && filters.types.includes('ore') ? 'Ore sites have no class assigned. ' : 'No matching sites. '}
+                <Button variant="bare" className="text-isk" onClick={() => change(INITIAL)}>Reset filters</Button>
+              </EmptyState>
+            ) : view === 'table' ? (
+              <TableFilter.Provider value={new Set(results.map(s => s.id))}>{table}</TableFilter.Provider>
+            ) : (
+              <CardGroups results={results} query={filters.query} visit={visit} open={showGuide} />
+            )}
+          </div>
+        </ViewTransition>
+      </Activity>
+      {guide && (
+        <ViewTransition {...SHEET_MOTION} default="none">
+          <div className="mx-auto max-w-[56rem]">
+            <div className="mb-5 flex items-center justify-between">
+              <Button ref={back} variant="bare" className={backAction} onClick={close}>← Back to sites</Button>
+              <IconKey />
+            </div>
+            <h1 className="sr-only">{guide.name}</h1>
+            <SiteCard site={guide} presentation="standalone" query={filters.query} />
+          </div>
+        </ViewTransition>
       )}
     </div>
-  );
-}
-
-export function SitesResults({ cards, table }: { cards: SiteCardItem[]; table: ReactNode }) {
-  const { cls, types, reset } = useSitesFilter();
-  const [view] = usePreference(sitesView);
-  const tableRef = useRef<HTMLDivElement>(null);
-  const matches = (meta: SiteFilterMeta) => matchesFilter(meta, { cls, types });
-  const filteredCount = cards.filter((card) => matches(card.meta)).length;
-
-  useEffect(() => {
-    const root = tableRef.current;
-    if (!root) return;
-    root.querySelectorAll<HTMLElement>('[data-sites-row]').forEach((details) => {
-      const rowType = details.getAttribute('data-site-type') as SiteType | null;
-      const rowCls = (details.getAttribute('data-site-cls') ?? '')
-        .split(',')
-        .filter(Boolean) as WormholeClass[];
-      const ok = matchesFilter({ type: rowType, clsSet: rowCls }, { cls, types });
-      const wrapper = details.parentElement;
-      if (wrapper) wrapper.hidden = !ok;
-    });
-  });
-
-  return (
-    <>
-      {filteredCount === 0 ? (
-        <EmptyState>
-          No sites match —{' '}
-          <Button
-            variant="bare"
-            type="button"
-            className={RESET_FILTERS_CLASS}
-            onClick={reset}
-          >
-            reset filters
-          </Button>
-        </EmptyState>
-      ) : view === 'cards' ? (
-        SITE_TYPE_DISPLAY_ORDER.map((type) => {
-          const sectionCards = cards.filter(
-            (card) => card.meta.type === type && matches(card.meta),
-          );
-          if (sectionCards.length === 0) return null;
-          return (
-            <section key={type} className="mb-12 last:mb-0">
-              <div className="w-full flex items-center gap-3.5 mb-5">
-                <span
-                  className={eyebrow({
-                    font: 'inherit',
-                    weight: 'semibold',
-                    className: 'whitespace-nowrap',
-                  })}
-                >
-                  {SITE_TYPE_LABEL[type]} sites
-                </span>
-                <div className="flex-1 h-px bg-border" />
-              </div>
-              <div className="grid items-start gap-4 split:grid-cols-2">
-                {sectionCards.map((card) => card.node)}
-              </div>
-            </section>
-          );
-        })
-      ) : (
-        <div ref={tableRef}>{table}</div>
-      )}
-    </>
   );
 }

@@ -6,7 +6,7 @@ export interface ShipClassSummary {
   count: number;
 }
 
-export function summariseSiteShipClasses(site: SiteDetail): ShipClassSummary[] {
+export function summariseSiteShipClasses(site: Pick<SiteDetail, 'waves'>): ShipClassSummary[] {
   const counts = new Map<SleeperClassCode, number>();
 
   for (const wave of site.waves) {

@@ -1,51 +1,94 @@
-import { Collapsible } from '@/components/ui/collapsible';
-import { eyebrow } from '@/components/ui/type-roles';
+import { Collapsible, CollapsibleChevron } from '@/components/ui/collapsible';
+import { ChevronDownIcon } from '@/components/ui/icons';
 import { formatQuantity } from '@/lib/format/number';
-import { waveEwarCounts } from '../ewar';
-import type { Wave } from '../types';
+import type { Npc, Wave } from '../types';
+import { optionalNpc, wavePressure } from '../wave-damage';
 import { EwarRow } from './EwarRow';
 import { NpcRow } from './NpcRow';
+import { SiteShipClasses } from './SiteShipClasses';
+
+function cueName(npc: Npc): string {
+  if (optionalNpc(npc)) return npc.sleeperName + ' (optional)';
+  if (npc.triggerLabel?.includes('Attack')) return npc.sleeperName + ' (on attack)';
+  if (npc.triggerLabel === '1st Death Trigger') return npc.sleeperName + ' (first kill)';
+  return npc.sleeperName;
+}
+
+function waveCues(npcs: Npc[], final: boolean, defenders: boolean) {
+  const triggers = npcs.filter((npc) => npc.triggerLabel?.includes('Trigger'));
+  const scrams = npcs.filter((npc) => npc.scram);
+  const names = (ships: Npc[]) => [...new Set(ships.map(cueName))].join(', ');
+  if (!triggers.length && !scrams.length && defenders) return null;
+  return (
+    <span data-wave-cues className="grid gap-0.5 text-bar font-medium text-name">
+      {!triggers.length && final && !defenders && <span className="text-muted">Final wave</span>}
+      {(triggers.length > 0 || (!final && !defenders)) && (
+        <span className="flex gap-1">
+          <span className="w-[50px] shrink-0 text-tone-orange">Trigger:</span>
+          {names(triggers) || 'Unconfirmed'}
+        </span>
+      )}
+      {scrams.length > 0 && (
+        <span className="flex gap-1">
+          <span className="w-[50px] shrink-0 text-tone-red-soft">Scram:</span>
+          {names(scrams)}
+        </span>
+      )}
+    </span>
+  );
+}
 
 export function WaveCard({
   wave,
-  label,
-  defaultOpen = false,
-  showEwar = false,
+  open = false,
+  onOpenChange,
+  final = false,
+  defenders = false,
+  guide = false,
+  peak = false,
 }: {
   wave: Wave;
-  label?: string;
-  defaultOpen?: boolean;
-  showEwar?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  final?: boolean;
+  defenders?: boolean;
+  guide?: boolean;
+  peak?: boolean;
 }) {
-  const displayLabel = label ?? wave.waveLabel;
   return (
     <Collapsible
-      defaultOpen={defaultOpen}
-      headerClassName="bg-bg-deep/60 border-t border-border border-b border-border py-[10px]"
+      open={open}
+      onOpenChange={onOpenChange}
+      className="encounter-wave border-t border-b-0 border-border"
+      headerClassName="grid gap-x-2.5 gap-y-1.5 px-4 py-2.5 text-left"
       header={
         <>
-          <span
-            className={eyebrow({
-              font: 'inherit',
-              tone: 'inherit',
-              weight: 'bold',
-              className: 'text-text shrink-0',
-            })}
-          >
-            {displayLabel}
+          {defenders ? (
+            <span data-defenders className="text-ui font-semibold text-name">Defenders</span>
+          ) : (
+            <span data-wave-number className="rounded-md border border-border px-1 py-0.5 font-data text-small">
+              <span className="sr-only">{wave.waveLabel}</span>
+              <span aria-hidden>{guide && 'Wave '}{String(wave.waveNumber).padStart(2, '0')}</span>
+            </span>
+          )}
+          <EwarRow npcs={wave.npcs} />
+          <span className={peak && !defenders ? 'text-tone-orange' : 'text-text'} data-pressure>
+            {wavePressure(wave)}
           </span>
-          <span className="ml-auto text-micro font-semibold tracking-label text-text">
-            DPS {formatQuantity(wave.dpsTotal)}
-          </span>
+          <CollapsibleChevron><ChevronDownIcon size={15} /></CollapsibleChevron>
+          {waveCues(wave.npcs, final, defenders)}
         </>
       }
     >
-      {showEwar && <EwarRow counts={waveEwarCounts(wave)} />}
-      <div className="grid grid-cols-[44px_var(--npc-name-col,minmax(0,auto))_auto_1fr] px-3.5">
-        {wave.npcs.map((npc) => (
-          <NpcRow key={npc.id} npc={npc} />
-        ))}
+      <div className="bg-bg-deep/50 px-3.5 py-0.5">
+        {wave.npcs.map((npc) => <NpcRow key={npc.id} npc={npc} guide={guide} />)}
       </div>
+      {guide && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-soft px-3.5 py-2 text-caption text-muted">
+          <span><SiteShipClasses site={{ waves: [wave] }} labels /></span>
+          <span>Alpha {formatQuantity(wave.alphaTotal)} · {formatQuantity(wave.ehpTotal)} EHP</span>
+        </div>
+      )}
     </Collapsible>
   );
 }

@@ -8,10 +8,12 @@ import { SiteDetailsBody } from './SiteDetailsBody';
 
 export function LazySiteDetails({
   site,
-  zoom = false,
+  query,
+  table = false,
 }: {
   site: SiteDetail;
-  zoom?: boolean;
+  query?: string;
+  table?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -36,8 +38,8 @@ export function LazySiteDetails({
   }, [open]);
 
   return (
-    <div ref={ref} data-lazy-details className={zoom ? 'sites-detail-zoom' : 'contents'}>
-      {open ? <SiteDetailsBody site={site} /> : null}
+    <div ref={ref} data-lazy-details className="contents">
+      {open ? <SiteDetailsBody site={site} query={query} table={table} expanded={table} /> : null}
     </div>
   );
 }
