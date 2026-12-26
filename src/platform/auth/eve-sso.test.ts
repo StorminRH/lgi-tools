@@ -59,7 +59,7 @@ describe('exchangeCodeForToken outbound headers', () => {
     vi.unstubAllEnvs();
   });
 
-  it('sends the outbound User-Agent to the EVE token endpoint', async () => {
+  it('sends the outbound User-Agent and a timeout signal to the EVE token endpoint', async () => {
     fetchSpy.mockResolvedValueOnce(
       new Response(
         JSON.stringify({ access_token: 'tok', token_type: 'Bearer' }),
@@ -76,22 +76,6 @@ describe('exchangeCodeForToken outbound headers', () => {
     expect(new Headers(init?.headers).get('User-Agent')).toBe(
       OUTBOUND_USER_AGENT,
     );
-  });
-
-  it('attaches a timeout abort signal to the token request', async () => {
-    fetchSpy.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({ access_token: 'tok', token_type: 'Bearer' }),
-        { status: 200 },
-      ),
-    );
-
-    await exchangeCodeForToken({
-      code: 'auth-code',
-      codeVerifier: 'verifier',
-    });
-
-    const [, init] = fetchSpy.mock.calls[0];
     expect(init?.signal).toBeInstanceOf(AbortSignal);
   });
 
