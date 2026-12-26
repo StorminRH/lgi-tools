@@ -55,6 +55,9 @@ const npcSchema = z.object({
   distance: z.number().nullable(),
   velocity: z.number().nullable(),
   dps: z.number().nullable(),
+  // Optional for older scanner responses. Existing DPS and EWAR counts stay per ship.
+  groupDps: z.number().nullable().optional(),
+  neutGjPerSecond: z.number().nullable().optional(),
   alpha: z.number().nullable(),
   ehp: z.number().nullable(),
 });

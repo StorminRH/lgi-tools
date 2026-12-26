@@ -15,17 +15,26 @@ vi.mock('@/data/eve-data/queries', () => ({
 }));
 
 vi.mock('./math', () => ({
+  neutralizationRate: (attrs: AttrMap) => attrs[97],
   missileTypeIdFor: h.missileTypeIdFor,
   composeCombatStats: h.composeCombatStats,
 }));
 
-import { getCombatStatsBatch } from './queries';
+import { getCombatStatsBatch, getEncounterStatsBatch } from './queries';
 
 beforeEach(() => {
   h.withSdeSnapshot.mockReset().mockImplementation(read => read(h.database));
   h.getTypeAttributesBatch.mockReset();
   h.missileTypeIdFor.mockReset();
   h.composeCombatStats.mockReset();
+});
+
+it('enriches site stats with the rate from the same sleeper attributes', async () => {
+  h.getTypeAttributesBatch.mockResolvedValueOnce(new Map([[1, { 97: 8 }]])).mockResolvedValueOnce(new Map());
+  h.composeCombatStats.mockReturnValueOnce({ fixture: 'sleeper' });
+  const result = await getEncounterStatsBatch([1]);
+  expect(result.get(1)).toEqual({ fixture: 'sleeper', neutGjPerSecond: 8 });
+  expect(h.withSdeSnapshot).toHaveBeenCalledOnce();
 });
 
 describe('getCombatStatsBatch', () => {
