@@ -78,7 +78,7 @@ export function IconKey() {
       <div className="grid grid-cols-2 gap-2">
         {SLEEPER_CLASS_CODES.map((code) => (
           <span className="flex items-center gap-1" key={code}>
-            <ShipClassIcon code={code} />
+            <ShipClassIcon code={code} decorative />
             {SLEEPER_CLASS_LABEL[code]}
           </span>
         ))}

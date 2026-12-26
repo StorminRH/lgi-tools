@@ -63,9 +63,10 @@ export function SiteDetailsBody({ site, guide = false, expanded = false, query =
 }) {
   const view = deriveSiteDetailsView(site);
   const resources = orderedResources(site, query);
+  // The header already totals gas and ore; for the other types it shows blue loot.
   const materials = (
     <SiteResourcesLive resources={resources} siteType={site.siteType} query={query}
-      guide={guide} footerLabel={table ? view.footerLabel : undefined} />
+      guide={guide} footerLabel={table || view.isWaveDriven ? view.footerLabel : undefined} />
   );
   return (
     <>

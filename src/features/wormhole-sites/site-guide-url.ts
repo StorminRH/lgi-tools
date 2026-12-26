@@ -23,6 +23,11 @@ export function guideAt(
   return state?.lgiSiteGuide === id ? sites.find(site => site.id === id) ?? null : null;
 }
 
+/** The address an open table row holds, keeping the table's sort. */
+export function rowHref(id: number, search: string): string {
+  return `/sites/${id}${search}`;
+}
+
 /** Where to send the address when it names a site the list no longer shows, or null to leave it alone. */
 export function filteredRowHref(
   { pathname, search }: Pick<Location, 'pathname' | 'search'>, state: GuideHistoryState, shown: number[],

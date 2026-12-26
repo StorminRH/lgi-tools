@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Collapsible } from '@/components/ui/collapsible';
@@ -44,7 +44,8 @@ function CatalogueCard({ site, query, onVisit, onGuide, onTotal }: CardActions) 
   const [open, setOpen] = useState(false);
   const id = useId();
   const total = resourceTotal(displayableResources(site.resources), useSiteLive()).isk;
-  useEffect(() => onTotal?.(site, total), [onTotal, site, total]);
+  // Before paint, so the Value order never lags the header.
+  useLayoutEffect(() => onTotal?.(site, total), [onTotal, site, total]);
   return (
     <div ref={root}>
       <Collapsible className="border-b-0" headerClassName="flex-col items-stretch gap-2 px-4 pt-3 pb-2.5"
@@ -74,7 +75,7 @@ function CatalogueCard({ site, query, onVisit, onGuide, onTotal }: CardActions) 
           View guide →
         </Link>
       </div>
-      <SiteCardLightbox site={site} onVisit={onVisit} />
+      <SiteCardLightbox site={site} query={query} onVisit={onVisit} />
     </div>
   );
 }

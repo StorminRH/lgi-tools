@@ -84,8 +84,8 @@ export function SitesTable({
   sortDir: SortDir;
   currentParams: Record<string, string | undefined>;
 }) {
-  const { rows, visit } = useTableView(sites);
-  const sorted = sortSitesForTable(rows, sortKey, sortDir);
+  const { hides, query, visit } = useTableView();
+  const sorted = sortSitesForTable(sites, sortKey, sortDir);
 
   return (
     <Card className="overflow-hidden">
@@ -106,6 +106,7 @@ export function SitesTable({
             basePath="/sites"
             entityId={row.id}
             className={cn(floatingRow, 'overflow-hidden')}
+            hidden={hides(row.id)}
           >
             <details
               data-sites-row={row.id}
@@ -127,7 +128,7 @@ export function SitesTable({
               </summary>
               <SiteLiveProvider resources={displayableResources(row.resources)}>
                 <div className="border-t border-border-soft bg-bg-deep/60">
-                  <LazySiteDetails site={row} table />
+                  <LazySiteDetails site={row} query={query} table />
                 </div>
               </SiteLiveProvider>
             </details>

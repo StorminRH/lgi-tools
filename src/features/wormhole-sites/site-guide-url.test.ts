@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { siteDetail } from './__tests__/site-fixtures';
-import { filteredRowHref, guideAt } from './site-guide-url';
+import { filteredRowHref, guideAt, rowHref } from './site-guide-url';
 
 const solar = siteDetail({ id: 21 });
 const gas = siteDetail({ id: 51 });
@@ -24,6 +24,7 @@ test('only a row the list no longer shows gives up its address, and the sort sta
   expect(filteredRowHref(at('/sites/21'), null, [51, 57])).toBe('/sites?sort=isk&dir=asc');
   expect(filteredRowHref(at('/sites/21'), null, [])).toBe('/sites?sort=isk&dir=asc');
   expect(filteredRowHref(at('/sites/51'), null, [51, 57])).toBeNull();
+  expect(rowHref(21, '?sort=isk&dir=asc')).toBe('/sites/21?sort=isk&dir=asc');
   expect(filteredRowHref(at('/sites'), null, [])).toBeNull();
   expect(filteredRowHref(at('/sites/21'), { lgiSiteGuide: 21 }, [])).toBeNull();
 });

@@ -21,6 +21,16 @@ interface RecentAnswer<R> extends SearchAnswer<R> {
   readonly source: (query: string, signal: AbortSignal) => Promise<R>;
 }
 
+/** How many characters an edit put in. A paste over a selection counts in full, whatever it replaced. */
+function insertedLength(before: string, after: string): number {
+  const shared = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < shared && before[start] === after[start]) start++;
+  let end = 0;
+  while (end < shared - start && before.at(-1 - end) === after.at(-1 - end)) end++;
+  return after.length - start - end;
+}
+
 /**
  * The latest settled answer for a field as it is typed, tagged with the query
  * it answered, so a caller can tell whether it answers what the field holds
@@ -43,7 +53,7 @@ export function useSearchAnswer<R>(
   const previous = useRef('');
 
   useEffect(() => {
-    const inserted = query.length - previous.current.length;
+    const inserted = insertedLength(previous.current, query);
     previous.current = query;
     const hit = reusable && recent.current.find(
       (entry) => entry.source === search && entry.query === query && entry.expires > Date.now(),

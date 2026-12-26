@@ -93,9 +93,11 @@ test('an opened table row joins Recent and gives up its address when a filter hi
   await page.locator('[data-sites-row="51"] > summary').click();
   await expect(page).toHaveURL('/sites/51?sort=name&dir=asc');
   await search.fill('C320');
-  await expect(row).toHaveCount(0);
+  await expect(row).toBeHidden();
   await expect(page).toHaveURL('/sites/51?sort=name&dir=asc');
   await search.fill('');
+  await summary.click();
+  await expect(page).toHaveURL('/sites/51?sort=name&dir=asc');
 
   const hide = [
     () => search.fill('C320'),
@@ -107,26 +109,108 @@ test('an opened table row joins Recent and gives up its address when a filter hi
     await summary.click();
     await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
     await filter();
-    await expect(row).toHaveCount(0);
+    await expect(row).toBeHidden();
     await expect(page).toHaveURL('/sites?sort=name&dir=asc');
     await page.getByRole('button', { name: 'Reset', exact: true }).click();
-    await expect(row).toBeVisible();
+    await expect(wave).toBeVisible();
+    await summary.click();
+    await expect(wave).toBeHidden();
   }
 });
 
-test('a finished price shows before a slower shared request, and Value sorts by what cards show', async ({ page }) => {
-  const slow = Promise.withResolvers<void>();
-  // Minor (52) holds C70 and C72; Ordinary (53) shares C72 and adds C84.
-  const sell: Record<number, number> = { 62398: 30_000_000, 62403: 1_000, 62400: 20_000 };
+test('a table row keeps its open waves through a filter, and Recent and Enter give it the address', async ({ page }) => {
+  await openTable(page, '/sites?sort=name&dir=asc');
+  const solar = page.locator('[data-sites-row="21"]');
+  const reservoir = page.locator('[data-sites-row="51"]');
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  const openWaves = solar.locator('details[open]');
+  await solar.locator('summary').first().click();
+  await expect(openWaves).toHaveCount(3);
+  await solar.locator('[data-pressure]').first().click();
+  await expect(openWaves).toHaveCount(2);
+  for (const text of ['C320', 'no such site']) {
+    await search.fill(text);
+    await expect(solar).toBeHidden();
+    await search.fill('');
+    await expect(solar).toHaveAttribute('open', '');
+    await expect(openWaves).toHaveCount(2);
+  }
+
+  await reservoir.locator('summary').first().click();
+  await expect(page).toHaveURL('/sites/51?sort=name&dir=asc');
+  await page.getByRole('button', { name: 'Recent' }).click();
+  await page.getByRole('menuitem', { name: 'Solar Cell' }).click();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await expect(solar.locator('summary').first()).toBeFocused();
+  expect(await recentSites(page)).toEqual([21, 51]);
+  await reservoir.locator('summary').first().click();
+  await expect(reservoir).not.toHaveAttribute('open');
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+
+  await search.fill('C320');
+  await expect(page).toHaveURL('/sites?sort=name&dir=asc');
+  await search.fill('Solar Cell');
+  await search.press('Enter');
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await expect(openWaves).toHaveCount(2);
+});
+
+for (const place of ['table', 'lightbox'] as const) {
+  test(`a resource search marks its match and puts it first in the ${place}`, async ({ page }) => {
+    if (place === 'table') await openTable(page);
+    else {
+      await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.detailMode', JSON.stringify('lightbox')));
+      await page.goto('/sites');
+    }
+    await page.getByRole('searchbox', { name: 'Search sites' }).fill('C320');
+    await page.locator('[data-sites-row="51"] summary, [data-site-card="51"] summary').first().click();
+    const scope = place === 'table' ? page.locator('[data-sites-row="51"]') : page.getByRole('dialog');
+    const names = scope.getByRole('table', { name: 'Site resources' }).getByRole('rowheader');
+    await expect(names.first()).toHaveText('Fullerite-C320');
+    await expect(names.first().locator('.text-isk')).toHaveCount(1);
+    await expect(names.nth(1).locator('.text-isk')).toHaveCount(0);
+  });
+}
+
+// Minor (52) holds C70 and C72; Ordinary (53) shares C72 and adds C84.
+const SELL: Record<number, number> = { 62398: 30_000_000, 62403: 1_000, 62400: 20_000 };
+
+/** Answers price requests from SELL, each price good for five minutes, and lists the type ids asked for. */
+async function mockPrices(page: Page, beforeReply?: (typeIds: number[]) => Promise<void>) {
+  const requests: number[][] = [];
   await page.route('**/api/market-prices/refresh', async route => {
     const { typeIds } = route.request().postDataJSON() as { typeIds: number[] };
-    if (typeIds.includes(62398)) await slow.promise;
+    requests.push(typeIds);
+    await beforeReply?.(typeIds);
     const now = Date.now();
     await route.fulfill({ json: { prices: typeIds.map(typeId => ({
-      typeId, bestBuy: 1, bestSell: sell[typeId] ?? 1, pct5Buy: null, pct5Sell: null, buyVolume: null, sellVolume: null,
+      typeId, bestBuy: 1, bestSell: SELL[typeId] ?? 1, pct5Buy: null, pct5Sell: null, buyVolume: null, sellVolume: null,
       buyDepth: null, sellDepth: null, source: 'esi',
       updatedAt: new Date(now).toISOString(), staleAfter: new Date(now + 300_000).toISOString(),
     })) } });
+  });
+  // CI has no EVE item data, so nothing in its catalogue is live priced until marked here.
+  await page.route('**/sites', async route => {
+    const response = await route.fetch();
+    const body = await response.text();
+    if (body.includes('\\"liveEligible\\":true')) return route.continue();
+    await route.fulfill({ response, body: body.replaceAll('\\"liveEligible\\":false', '\\"liveEligible\\":true') });
+  });
+  return requests;
+}
+
+async function sortByValue(page: Page) {
+  await page.getByRole('combobox', { name: 'Sort sites' }).click();
+  await page.getByRole('option', { name: 'Value' }).click();
+}
+
+const cardOrder = (page: Page) => page.locator('[data-site-card]').evaluateAll(cards =>
+  cards.map(card => Number(card.getAttribute('data-site-card'))));
+
+test('a finished price shows before a slower shared request, and Value sorts by what cards show', async ({ page }) => {
+  const slow = Promise.withResolvers<void>();
+  await mockPrices(page, async typeIds => {
+    if (typeIds.includes(62398)) await slow.promise;
   });
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
@@ -144,10 +228,55 @@ test('a finished price shows before a slower shared request, and Value sorts by 
   await expect(prices.getByRole('row', { name: /C72/ })).toContainText('12.0M');
   await expect(minor.locator('summary').first()).toContainText('360.0B');
 
-  await page.getByRole('combobox', { name: 'Sort sites' }).click();
-  await page.getByRole('option', { name: 'Value' }).click();
-  await expect.poll(() => page.locator('[data-site-card]').evaluateAll(cards =>
-    cards.map(card => card.getAttribute('data-site-card')).filter(id => id === '52' || id === '53'))).toEqual(['52', '53']);
+  await sortByValue(page);
+  await expect.poll(async () => (await cardOrder(page)).filter(id => id === 52 || id === 53)).toEqual([52, 53]);
+});
+
+test('a refreshed price survives a filter and a guide until it expires, without asking again', async ({ page }) => {
+  const requests = await mockPrices(page);
+  await page.goto('/sites');
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  await search.fill('Perimeter Reservoir');
+  await sortByValue(page);
+  const minor = page.locator('[data-site-card="52"]');
+  const header = minor.locator('summary').first();
+  await expect(header).not.toContainText('360.0B');
+  const stored = await cardOrder(page);
+  expect(stored[0]).not.toBe(52);
+
+  // Pricing the guide of a card that was never opened prices the card too.
+  await minor.getByRole('link', { name: /View guide/ }).click();
+  const guide = page.locator('[data-presentation="standalone"]');
+  await guide.getByRole('table', { name: 'Site resources' }).scrollIntoViewIfNeeded();
+  await expect(guide.locator('header')).toContainText('360.0B');
+  await page.keyboard.press('Escape');
+  await expect(header).toContainText('360.0B');
+  expect((await cardOrder(page))[0]).toBe(52);
+
+  const filterAway = async () => {
+    await search.fill('Ordinary Perimeter');
+    await expect(minor).toHaveCount(0);
+    await search.fill('Perimeter Reservoir');
+  };
+  await filterAway();
+  await expect(header).toContainText('360.0B');
+  expect((await cardOrder(page))[0]).toBe(52);
+  await header.click();
+  const row = minor.getByRole('row', { name: /C70/ });
+  await expect(row).toContainText('360.0B');
+  expect(requests).toHaveLength(1);
+
+  // Past its expiry a card falls back to its stored price, and asks again only once it is opened.
+  await page.clock.setSystemTime(Date.now() + 301_000);
+  await filterAway();
+  await expect(header).not.toContainText('360.0B');
+  // Ordinary (53) never left the list, so it keeps the price it is showing.
+  const others = (ids: number[]) => ids.filter(id => id !== 53);
+  expect(others(await cardOrder(page))).toEqual(others(stored));
+  expect(requests).toHaveLength(1);
+  await header.click();
+  await minor.getByRole('table', { name: 'Site resources' }).scrollIntoViewIfNeeded();
+  await expect.poll(() => requests.length).toBe(2);
 });
 
 test('a guide names the tab, and a link back to the list closes it', async ({ page }) => {

@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useEffectEvent, useState } from 'react';
+import {
+  useCallback, useEffect, useEffectEvent, useLayoutEffect, useState, type Dispatch, type SetStateAction,
+} from 'react';
 import { apiFetch } from '@/transport/api-client';
 import { chunk, dedupe, idsKey, parseIdsKey } from '@/lib/array';
 import { shareCancellable } from '@/lib/memoize';
@@ -28,6 +30,16 @@ function freshPrices(typeIds: readonly number[], now: number): Map<number, Refre
     if (price !== undefined && price.staleAfterMs > now) fresh.set(typeId, price);
   }
   return fresh;
+}
+
+/** Puts the fresh prices held for these ids on screen. Nothing held and nothing shown leaves the reader as it was. */
+function showHeld(
+  typeIds: readonly number[],
+  now: number,
+  setPrices: Dispatch<SetStateAction<Map<number, RefreshedPrice>>>,
+) {
+  const fresh = freshPrices(typeIds, now);
+  setPrices((shown) => (fresh.size > 0 || shown.size > 0 ? fresh : shown));
 }
 
 // Each type belongs to just one active batch. A late response from a cancelled
@@ -103,6 +115,13 @@ export function useRefreshOnView(
   const { enabled, onBatch, refreshKey } = opts;
   const readIds = useEffectEvent(() => dedupe(typeIds));
   const emitBatch = useEffectEvent((snapshot: Map<number, RefreshedPrice>) => onBatch?.(snapshot));
+
+  // A reader that has not asked for prices still shows the fresh ones this
+  // document holds, set before paint so a card that mounts again or returns
+  // from a hidden page never flashes its stored price.
+  useLayoutEffect(() => {
+    if (!enabled) showHeld(readIds(), Date.now(), setPrices);
+  }, [enabled, refreshKey]);
 
   useEffect(() => {
     if (!enabled) return;

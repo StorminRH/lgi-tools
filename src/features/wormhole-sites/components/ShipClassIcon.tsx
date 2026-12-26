@@ -12,16 +12,20 @@ export function ShipClassIcon({
   code,
   size = 16,
   className,
+  decorative = false,
 }: {
   code: string;
   size?: number;
   className?: string;
+  /** The class is named in text beside the icon, so the icon stays silent. */
+  decorative?: boolean;
 }) {
   if (!isSleeperClassCode(code)) return null;
   return (
     <svg
-      role="img"
-      aria-label={SLEEPER_CLASS_LABEL[code]}
+      role={decorative ? undefined : 'img'}
+      aria-label={decorative ? undefined : SLEEPER_CLASS_LABEL[code]}
+      aria-hidden={decorative || undefined}
       width={size}
       height={size}
       className={cn(

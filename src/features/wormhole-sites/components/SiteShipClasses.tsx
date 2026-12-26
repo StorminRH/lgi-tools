@@ -14,7 +14,7 @@ export function SiteShipClasses({ site, labels = false }: {
     <span className="ml-auto inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted">
       {classes.map(({ code, count }) => (
         <span key={code} className="inline-flex items-center gap-1">
-          <ShipClassIcon code={code} size={16} />
+          <ShipClassIcon code={code} size={16} decorative />
           <span className={labels ? undefined : 'sr-only'}>{SLEEPER_CLASS_LABEL[code]}</span>
           <span className="font-data text-text">{count}</span>
         </span>

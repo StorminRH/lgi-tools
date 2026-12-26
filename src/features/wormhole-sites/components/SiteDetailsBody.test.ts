@@ -46,6 +46,13 @@ test('a card starts with its waves closed and leaves the guide sections out', ()
   expect(table).toContain('data-resources="Total gas value"');
 });
 
+test('a container site totals its containers, since its header shows blue loot', () => {
+  const relic = siteDetail({ siteType: 'relic', waves, resources: [siteResource({ units: 1, totalIsk: 5 })] });
+  for (const props of [{}, { guide: true }, { expanded: true }]) {
+    expect(render({ site: relic, ...props })).toContain('data-resources="Total container value"');
+  }
+});
+
 test('a site without waves says so', () => {
   expect(render({ site: siteDetail() })).toContain('No waves recorded');
 });

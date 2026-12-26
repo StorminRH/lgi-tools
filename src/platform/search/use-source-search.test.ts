@@ -118,6 +118,24 @@ test('field hits are one shared frozen empty list before the first answer, then 
   vi.useRealTimers();
 });
 
+test('a paste over a selection searches at once, whatever length it replaced', async () => {
+  vi.useFakeTimers();
+  rt.unmount();
+  const { search } = heldSearch();
+  const type = async (query: string) => {
+    rt.render(useSearchAnswer<string[]>, query, search, 100, Boolean);
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  await type('pilot one');
+  await type('pilot two');
+  expect(search.mock.calls.map(([query]) => query)).toEqual(['pilot one', 'pilot two']);
+  // A keystroke, a deletion and a repeated letter still wait.
+  for (const query of ['pilot twos', 'pilot two', 'pilot twoo']) await type(query);
+  expect(search).toHaveBeenCalledTimes(2);
+  rt.unmount();
+  vi.useRealTimers();
+});
+
 test('remote searches cancel on edit and only reuse fresh matches from the same field and source', async () => {
   vi.useFakeTimers();
   rt.unmount();

@@ -6,7 +6,9 @@ import type { SiteDetail, WormholeClass } from './types';
 const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export function matchesSiteText(text: string, query: string): boolean {
-  return normalize(text).includes(normalize(query));
+  const wanted = normalize(query);
+  // A query of symbols alone finds nothing; only a blank one matches everything.
+  return wanted ? normalize(text).includes(wanted) : !query.trim();
 }
 
 export function orderedResources(site: SiteDetail, query = '') {

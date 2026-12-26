@@ -9,7 +9,7 @@ import { idsKey, parseIdsKey } from '@/lib/array';
 import { useHydrating } from '@/lib/use-hydrating';
 import { sitesView } from '@/lib/preferences';
 import { withVisit } from '../recent-sites';
-import { filteredRowHref } from '../site-guide-url';
+import { filteredRowHref, rowHref } from '../site-guide-url';
 import { scannerSite, siteCandidates, withTotal, type LiveTotals } from '../site-search';
 import { isWaveDrivenSiteType, SITE_TYPE_DISPLAY_ORDER } from '../site-type';
 import type { SiteDetail } from '../types';
@@ -21,13 +21,17 @@ import { SITE_TYPE_LABEL } from './wormhole-styles';
 
 const INITIAL: Filters = { classes: [], types: [], query: '', sort: 'class' };
 const RECENT_KEY = 'lgi.sites.recent';
-const TableView = createContext<{ ids: Set<number>; visit: (id: number) => void } | null>(null);
+const TableView = createContext<{ ids: Set<number>; query: string; visit: (id: number) => void } | null>(null);
 
-/** The rows the current filters leave in the table, and how a row reports being opened. */
-export function useTableView(sites: SiteDetail[]) {
+/**
+ * Which rows the current filters hide, the search they match, and how a row
+ * reports being opened. A hidden row stays mounted to keep its open waves.
+ */
+export function useTableView() {
   const view = useContext(TableView);
   return {
-    rows: view ? sites.filter(site => view.ids.has(site.id)) : sites,
+    hides: (id: number) => view !== null && !view.ids.has(id),
+    query: view?.query,
     visit: (id: number) => view?.visit(id),
   };
 }
@@ -99,7 +103,9 @@ function useRevealSite() {
     const frame = requestAnimationFrame(() => {
       const item = document.querySelector<HTMLElement>(`[data-site-card="${pending}"],[data-sites-row="${pending}"]`);
       const summary = item?.querySelector('summary');
-      if (summary && !summary.closest('details')?.open) summary.click();
+      if (!summary?.closest('details')?.open) summary?.click();
+      // Opening a row sends its address to the bar; one that is already open has to be sent here.
+      else if (item?.dataset.sitesRow) window.history.replaceState(null, '', rowHref(pending, window.location.search));
       summary?.focus({ preventScroll: true });
       item?.scrollIntoView({ block: 'center' });
       setPending(null);
@@ -164,10 +170,11 @@ export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table
           <div>
             <SiteFinder filters={filters} change={change} candidates={candidates} results={results}
               table={view === 'table'} reset={() => change(INITIAL)} recent={recent} reveal={reveal} paste={paste} />
-            {!results.length ? (
-              <NoMatches filters={filters} reset={() => change(INITIAL)} />
-            ) : view === 'table' ? (
-              <TableView.Provider value={{ ids: new Set(results.map(s => s.id)), visit }}>{table}</TableView.Provider>
+            {!results.length && <NoMatches filters={filters} reset={() => change(INITIAL)} />}
+            {view === 'table' ? (
+              <TableView.Provider value={{ ids: new Set(results.map(s => s.id)), query: filters.query, visit }}>
+                <div hidden={!results.length}>{table}</div>
+              </TableView.Provider>
             ) : (
               <CardGroups results={results} query={filters.query} visit={visit} open={showGuide} onTotal={reportTotal} />
             )}

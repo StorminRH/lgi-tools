@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 import { withHostNumberLocale } from '@/lib/__tests__/host-locale';
 import { siteNpc, siteWave } from '../__tests__/site-fixtures';
+import { SiteShipClasses } from './SiteShipClasses';
 import { WaveCard } from './WaveCard';
 
 test('wave DPS groups in en-US under any host locale, like the site card header', () => {
@@ -43,4 +44,15 @@ test('defenders omit wave progression and highlight special attack triggers only
   expect(renderToStaticMarkup(createElement(WaveCard, { wave: trigger }))).toContain('Test Sleeper (on attack)');
   expect(renderToStaticMarkup(createElement(WaveCard, { wave, final: true }))).toContain('Final wave');
   expect(renderToStaticMarkup(createElement(WaveCard, { wave }))).toContain('Unconfirmed');
+});
+
+test('a ship class is named once: by its text where there is some, by its icon alone otherwise', () => {
+  const wave = siteWave({ npcs: [siteNpc({ sleeperClassCode: 'C' })] });
+  for (const labels of [false, true]) {
+    const summary = renderToStaticMarkup(createElement(SiteShipClasses, { site: { waves: [wave] }, labels }));
+    expect(summary.match(/Cruiser/g)).toHaveLength(1);
+    expect(summary).toMatch(/<svg aria-hidden="true"/);
+  }
+  const row = renderToStaticMarkup(createElement(WaveCard, { wave, open: true })).split('data-npc-group')[1];
+  expect(row).toContain('role="img" aria-label="Cruiser"');
 });

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { siteDetail, siteResource, siteWave } from './__tests__/site-fixtures';
-import { isSearchShortcut, orderedResources, scannerSite, siteCandidates, withTotal } from './site-search';
+import { isSearchShortcut, matchesSiteText, orderedResources, scannerSite, siteCandidates, withTotal } from './site-search';
 
 const solar = siteDetail({ id: 21, name: 'Solar Cell', wormholeClass: 'C3', blueLootIsk: 43_000_000 });
 const gas = siteDetail({
@@ -78,4 +78,11 @@ test('a bare slash focuses search unless a modifier is held or the visitor is ty
     expect(isSearchShortcut({ ...press, [modifier]: true }), modifier).toBe(false);
   }
   expect(isSearchShortcut({ ...press, target: target(true) })).toBe(false);
+});
+
+test('a query of symbols alone matches nothing, and a blank one matches everything', () => {
+  expect(siteCandidates(sites, [], '???', 'class')).toEqual([]);
+  expect(matchesSiteText('Bistot', '???')).toBe(false);
+  expect(siteCandidates(sites, [], '  ', 'class')).toHaveLength(3);
+  expect(matchesSiteText('Fullerite-C320', 'c-320')).toBe(true);
 });

@@ -13,6 +13,7 @@ vi.mock('react', () => ({
     if (cleanup) h.cleanups.push(cleanup);
   },
   useEffectEvent: <F>(fn: F): F => fn,
+  useLayoutEffect: (effect: () => void) => effect(),
   useState: <T>(initial: T | (() => T)) => {
     const setter = vi.fn();
     h.stateSetters.push(setter);
@@ -204,6 +205,34 @@ describe('useRefreshOnView', () => {
     h.cleanups[1]!();
     h.cleanups[2]!();
     expect(h.apiFetch.mock.calls[1]![1].signal.aborted).toBe(true);
+  });
+
+  it('shows a reader that asked for nothing the fresh prices already here, until they expire', async () => {
+    const now = Date.now();
+    h.apiFetch.mockResolvedValueOnce({ ok: true, data: { prices: [
+      price(960001, new Date(now + 300_000).toISOString()),
+    ] } });
+    useRefreshOnView([960001], { enabled: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const onBatch = vi.fn();
+    useRefreshOnView([960001, 960002], { enabled: false, onBatch });
+    expect([...replay(h.stateSetters.at(-3)!, new Map()).keys()]).toEqual([960001]);
+
+    // With nothing held, the same map comes back and the reader does not render again.
+    const nothing = new Map();
+    useRefreshOnView([960002], { enabled: false, onBatch });
+    expect(replay(h.stateSetters.at(-3)!, nothing)).toBe(nothing);
+
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 300_000);
+    try {
+      useRefreshOnView([960001], { enabled: false, onBatch });
+      expect(replay(h.stateSetters.at(-3)!, new Map([[960001, {}]]))).toEqual(new Map());
+    } finally {
+      clock.mockRestore();
+    }
+    expect(onBatch).not.toHaveBeenCalled();
+    expect(h.apiFetch).toHaveBeenCalledTimes(1);
   });
 
   it('requests a price again on a view at the five-minute expiry', async () => {
