@@ -9,6 +9,7 @@ import { Menu, MenuItem, menuRow } from '@/components/ui/menu';
 import { isPopupOpen } from '@/components/ui/popup-open';
 import { Select } from '@/components/ui/select';
 import { pageTitle } from '@/components/ui/type-roles';
+import { isSearchShortcut } from '../site-search';
 import { WORMHOLE_CLASSES } from '../site-taxonomy';
 import { SITE_TYPE_DISPLAY_ORDER } from '../site-type';
 import type { SiteDetail, SiteType, WormholeClass } from '../types';
@@ -66,8 +67,7 @@ function SiteSearch({ filters, change, paste, results, reveal }: FinderProps) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
-      if (event.key !== '/' || event.metaKey || event.altKey || event.ctrlKey || isPopupOpen()) return;
-      if ((event.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]')) return;
+      if (!isSearchShortcut(event) || isPopupOpen()) return;
       event.preventDefault();
       ref.current?.select();
     }

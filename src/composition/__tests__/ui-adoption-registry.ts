@@ -108,6 +108,5 @@ export const uiAdoptionRegistry = {
     'nav-search',
     'prose-copy',
     'sites-lightbox',
-    'sites-table-expanded',
   ],
 } as const;

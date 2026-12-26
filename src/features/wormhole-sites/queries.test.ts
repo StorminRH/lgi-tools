@@ -75,8 +75,12 @@ function combatStats(values: {
   velocity?: number;
 }): EncounterStats {
   const damage = () => ({ em: 0, therm: 0, kin: 0, exp: 0, total: 0 });
+  const stats = { scram: 0, web: 0, neut: 0, rrep: 0, sig: 0, speed: 0, distance: 0, velocity: 0, ...values };
+  const drain = stats.neut
+    ? { gjPerSecond: 6, amount: 30, duration: 5000 }
+    : { gjPerSecond: null, amount: 0, duration: 0 };
   return {
-    neutGjPerSecond: values.neut ? 6 : null,
+    neutGjPerSecond: drain.gjPerSecond,
     turret: { dps: damage(), alpha: damage() },
     missile: { dps: damage(), alpha: damage() },
     total: { dps: values.dps, alpha: values.alpha },
@@ -89,20 +93,20 @@ function combatStats(values: {
       armorRes: { em: 0, exp: 0, kin: 0, therm: 0 },
     },
     ewar: {
-      scram: values.scram ?? 0,
-      web: values.web ?? 0,
-      neutAmount: values.neut ? 30 : 0,
-      neutDuration: values.neut ? 5000 : 0,
-      neutCount: values.neut ?? 0,
+      scram: stats.scram,
+      web: stats.web,
+      neutAmount: drain.amount,
+      neutDuration: drain.duration,
+      neutCount: stats.neut,
       rrepAmount: 0,
       rrepDuration: 0,
-      rrepCount: values.rrep ?? 0,
+      rrepCount: stats.rrep,
     },
     movement: {
-      sigRadius: values.sig ?? 0,
-      maxVelocity: values.speed ?? 0,
-      orbitDistance: values.distance ?? 0,
-      orbitVelocity: values.velocity ?? 0,
+      sigRadius: stats.sig,
+      maxVelocity: stats.speed,
+      orbitDistance: stats.distance,
+      orbitVelocity: stats.velocity,
     },
   };
 }

@@ -22,6 +22,12 @@ function actionLabel(site: SiteDetail) {
   return `${units} ${site.siteType === 'gas' ? 'clouds' : 'materials'} · ${count} defender${count === 1 ? '' : 's'}`;
 }
 
+function scrollIfCutOff(card: HTMLElement | null) {
+  if (card && card.getBoundingClientRect().bottom > window.innerHeight - 30) {
+    card.parentElement?.scrollIntoView({ block: 'start' });
+  }
+}
+
 export type CardActions = {
   site: SiteDetail;
   query?: string;
@@ -40,10 +46,7 @@ function CatalogueCard({ site, query, onVisit, onGuide }: CardActions) {
           setOpen(next);
           if (next) {
             onVisit?.(site.id);
-            const card = root.current;
-            if (card && card.getBoundingClientRect().bottom > window.innerHeight - 30) {
-              card.parentElement?.scrollIntoView({ block: 'start' });
-            }
+            scrollIfCutOff(root.current);
           }
         }} header={<SiteCardHeader site={site} compact query={query} />}>
         <div id={id}><LazySiteDetails site={site} query={query} /></div>

@@ -39,3 +39,11 @@ export function siteCandidates(sites: SiteDetail[], classes: WormholeClass[], qu
       || displayableResources(site.resources).some(r => matchesSiteText(r.resourceName, query))))
     .sort((a, b) => sortValue(a, sort) - sortValue(b, sort) || a.name.localeCompare(b.name, 'en'));
 }
+
+/** Whether a keydown is a bare "/" pressed outside any editable field. */
+export function isSearchShortcut(
+  event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'altKey' | 'ctrlKey' | 'target'>,
+): boolean {
+  if (event.key !== '/' || event.metaKey || event.altKey || event.ctrlKey) return false;
+  return !(event.target as HTMLElement | null)?.closest('input,textarea,select,[contenteditable]');
+}

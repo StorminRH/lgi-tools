@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { siteDetail, siteResource, siteWave } from './__tests__/site-fixtures';
-import { orderedResources, scannerSite, siteCandidates } from './site-search';
+import { isSearchShortcut, orderedResources, scannerSite, siteCandidates } from './site-search';
 
 const solar = siteDetail({ id: 21, name: 'Solar Cell', wormholeClass: 'C3', blueLootIsk: 43_000_000 });
 const gas = siteDetail({
@@ -36,4 +36,17 @@ test('orders by class, damage, value or name without reordering the source', () 
   expect(siteCandidates(sites, [], '', 'dps')[0]).toBe(gas);
   expect(siteCandidates(sites, [], '', 'name')).toEqual([gas, ore, solar]);
   expect(sites[0]).toBe(ore);
+});
+
+test('a bare slash focuses search unless a modifier is held or the visitor is typing in a field', () => {
+  const target = (editable: boolean) =>
+    ({ closest: () => (editable ? {} : null) }) as unknown as EventTarget;
+  const press = { key: '/', metaKey: false, altKey: false, ctrlKey: false, target: target(false) };
+  expect(isSearchShortcut(press)).toBe(true);
+  expect(isSearchShortcut({ ...press, target: null })).toBe(true);
+  expect(isSearchShortcut({ ...press, key: 'a' })).toBe(false);
+  for (const modifier of ['metaKey', 'altKey', 'ctrlKey']) {
+    expect(isSearchShortcut({ ...press, [modifier]: true }), modifier).toBe(false);
+  }
+  expect(isSearchShortcut({ ...press, target: target(true) })).toBe(false);
 });

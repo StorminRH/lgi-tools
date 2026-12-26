@@ -121,7 +121,7 @@ export function SitesTable({
                 {cells}
               </summary>
               <SiteLiveProvider resources={displayableResources(row.resources)}>
-                <div className="sites-table-expanded">
+                <div className="border-t border-border-soft bg-bg-deep/60">
                   <LazySiteDetails site={row} table />
                 </div>
               </SiteLiveProvider>

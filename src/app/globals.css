@@ -31,7 +31,10 @@
 @import "../components/composition/board/HomeBoardView.css";
 @import "../components/composition/industry-workspace/IndustryShell.css";
 @import "../components/type-icon.css";
-@import "../features/wormhole-sites/sites.css";
+@import "../features/wormhole-sites/components/SiteResourcesLive.css";
+@import "../features/wormhole-sites/components/WaveCard.css";
+@import "../features/wormhole-sites/components/SitesFilterLayout.css";
+@import "../features/wormhole-sites/components/SiteCardLightbox.css";
 @import "../mapper/fog/FogLayer.css";
 @import "../mapper/motion/motion-contract.css";
 @import "../mapper/signatures/scanner-row-cells.css";
