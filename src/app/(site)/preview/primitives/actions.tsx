@@ -12,6 +12,7 @@ import {
   CopyIcon,
   InboxIcon,
   InfoIcon,
+  RetryIcon,
   SearchIcon,
   StarIcon,
 } from '@/components/ui/icons';
@@ -21,6 +22,7 @@ import { ReferenceGroup, Specimen, Variant } from './specimen';
 const BUTTON_VARIANTS = ['primary', 'secondary', 'ghost', 'danger'] as const;
 
 const ICONS = [
+  { name: 'Retry', Icon: RetryIcon },
   { name: 'Search', Icon: SearchIcon },
   { name: 'Copy', Icon: CopyIcon },
   { name: 'Check', Icon: CheckIcon },

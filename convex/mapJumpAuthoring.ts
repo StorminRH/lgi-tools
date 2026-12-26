@@ -6,6 +6,7 @@ import {
   type QueryCtx,
 } from './_generated/server';
 import { requireMapAccessForUser } from './lib/mapAccess';
+import { unlinkedSignatureId } from './lib/mapConnectionLookup';
 import { setRemovedPurgeAfter } from './lib/mapConnectionTombstone';
 import { findSystem, requireSystemId } from './lib/mapSystemLookup';
 import { upsertLiveDestination } from './mapAuthoringHome';
@@ -86,6 +87,7 @@ async function readPairRows(
 ): Promise<{
   readonly pairRows: Doc<'mapConnections'>[];
   readonly forward: Doc<'mapConnections'>[];
+  readonly reverse: Doc<'mapConnections'>[];
 }> {
   const [forward, reverse] = await Promise.all([
     readConnectionsFrom(ctx, mapId, fromSystemId, 'pair'),
@@ -93,6 +95,7 @@ async function readPairRows(
   ]);
   return {
     forward,
+    reverse,
     pairRows: [
       ...forward.filter((row) => row.toSystemId === toSystemId
         || (row.resolution.kind === 'awaiting-signature'
@@ -379,6 +382,19 @@ async function authorNewTopology(
   return authored;
 }
 
+// The pair scans are complete or throw. The newly resolved connection is
+// the only stub we linked since those scans, all in this same transaction.
+function signatureStatus(
+  connection: Doc<'mapConnections'>,
+  forward: Doc<'mapConnections'>[],
+  reverse: Doc<'mapConnections'>[],
+) {
+  if (connection.toSystemId === null) return {};
+  const pending = (row: Doc<'mapConnections'>) =>
+    row._id !== connection._id && unlinkedSignatureId(row) !== null;
+  return forward.some(pending) || reverse.some(pending) ? {} : { noPendingSignatures: true as const };
+}
+
 export const resolveJumpAuthoring = internalMutation({
   args: {
     userId: v.string(),
@@ -390,6 +406,7 @@ export const resolveJumpAuthoring = internalMutation({
     observedShipMassKg: v.union(v.number(), v.null()),
     observationKey: v.string(),
     decision: jumpDecisionValidator,
+    includeSignatureStatus: v.optional(v.literal(true)),
   },
   handler: async (ctx, args) => {
     await requireMapAccessForUser(ctx, args.mapId, args.userId, 'edit');
@@ -408,7 +425,7 @@ export const resolveJumpAuthoring = internalMutation({
     const lapse = await endpointLapse(ctx, args);
     if (lapse !== null) return lapse;
 
-    const { pairRows, forward } = await readPairRows(
+    const { pairRows, forward, reverse } = await readPairRows(
       ctx,
       args.mapId,
       args.fromSolarSystemId,
@@ -443,6 +460,7 @@ export const resolveJumpAuthoring = internalMutation({
     const emission: EmissionFacts = emissionFacts(topology.connection);
     return {
       status: topology.outcome,
+      ...(args.includeSignatureStatus ? signatureStatus(topology.connection, forward, reverse) : {}),
       emission,
     };
   },

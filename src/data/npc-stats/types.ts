@@ -36,6 +36,10 @@ export interface CombatStats {
   };
 }
 
+export interface EncounterStats extends CombatStats {
+  neutGjPerSecond: number | null;
+}
+
 export interface WaveTotals {
   dpsTotal: number;
   alphaTotal: number;

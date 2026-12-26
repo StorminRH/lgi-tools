@@ -7,11 +7,13 @@ export function UrlSync({
   basePath,
   entityId,
   className,
+  hidden,
   children,
 }: {
   basePath: string;
   entityId: number | string;
   className?: string;
+  hidden?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -23,12 +25,14 @@ export function UrlSync({
     if (!details) return;
 
     const onToggle = () => {
-      const url = new URL(basePath, window.location.origin);
-      if (details.open) {
-        if (basePath.includes('#')) url.hash += `/${entityId}`;
-        else url.pathname += `/${entityId}`;
-      }
-      url.search = window.location.search;
+      const { origin, search, pathname, hash } = window.location;
+      const own = new URL(basePath, origin);
+      if (basePath.includes('#')) own.hash += `/${entityId}`;
+      else own.pathname += `/${entityId}`;
+      // Another entry may hold the address by now; closing this one leaves it alone.
+      if (!details.open && (own.pathname !== pathname || own.hash !== hash)) return;
+      const url = details.open ? own : new URL(basePath, origin);
+      url.search = search;
       window.history.replaceState(null, '', url);
     };
 
@@ -36,5 +40,5 @@ export function UrlSync({
     return () => details.removeEventListener('toggle', onToggle);
   }, [basePath, entityId]);
 
-  return <div ref={ref} className={className}>{children}</div>;
+  return <div ref={ref} className={className} hidden={hidden}>{children}</div>;
 }

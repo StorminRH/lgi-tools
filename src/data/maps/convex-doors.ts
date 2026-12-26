@@ -107,6 +107,8 @@ export const authorJumpDoor = defineConvexDoor({
     observedShipMassKg: z.number().finite().positive().nullable(),
     observationKey: nonEmptyString,
     decision: jumpDecisionSchema,
+    // Older callers validate the reply strictly. Only send the hint on request.
+    includeSignatureStatus: z.literal(true).optional(),
   }),
   response: z.union([
     z.strictObject({ status: z.literal('stale'), reason: nonEmptyString }),
@@ -114,6 +116,7 @@ export const authorJumpDoor = defineConvexDoor({
     z.strictObject({
       status: z.enum(['authored', 'converged']),
       emission: emissionFactsSchema,
+      noPendingSignatures: z.literal(true).optional(),
     }),
   ]),
 });

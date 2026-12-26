@@ -43,7 +43,10 @@ export function Collapsible({
   return (
     <details
       open={open ?? defaultOpen}
-      onToggle={onOpenChange ? (event) => onOpenChange(event.currentTarget.open) : undefined}
+      onToggle={onOpenChange ? (event) => {
+        // A nested disclosure's toggle reaches here too in builds of React where toggle bubbles.
+        if (event.target === event.currentTarget) onOpenChange(event.currentTarget.open);
+      } : undefined}
       data-collapsible
       className={cn('border-b border-border-soft last:border-b-0 group', className)}
     >

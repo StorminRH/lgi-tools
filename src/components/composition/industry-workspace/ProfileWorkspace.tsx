@@ -23,7 +23,7 @@ import { useAvailableStructures } from '@/features/industry-planner/use-availabl
 import { unresolvedName } from '@/lib/format/names';
 import { industryProfile } from '@/lib/preferences';
 import { useAuth } from '@/platform/auth/components/AuthProvider';
-import { OVERVIEW_MOTION } from '../board/board-motion';
+import { OVERVIEW_MOTION } from '@/components/ui/focus-motion';
 import { FOCUS_OVERVIEW_GRID, FOCUS_SHEET_GRID } from '../board/focus-rail';
 import { useFocusView } from '../board/use-focus-view';
 import type { HullName } from './FacilitiesPanel';

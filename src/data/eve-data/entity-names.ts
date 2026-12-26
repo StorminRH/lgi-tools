@@ -81,13 +81,14 @@ function absorbBatch(chunk: readonly number[], data: readonly UniverseNameRow[],
  */
 async function askBatch(
   ids: readonly number[],
-  budget: { postsLeft: number },
+  budget: { postsLeft: number; signal?: AbortSignal },
   into: EsiNames,
   opts: EsiFetchOptions | undefined,
 ): Promise<void> {
   let posted: Awaited<ReturnType<typeof postUniverseNames>>;
   try {
-    posted = await postUniverseNames(ids, opts);
+    budget.signal?.throwIfAborted();
+    posted = await postUniverseNames(ids, opts, budget.signal);
   } catch (err) {
     into.unresolved.push(...ids);
     into.failure ??= err;
@@ -115,9 +116,9 @@ async function askBatch(
   await Promise.all([askBatch(ids.slice(0, half), budget, into, opts), askBatch(ids.slice(half), budget, into, opts)]);
 }
 
-async function askEsi(ids: readonly number[], opts: EsiFetchOptions | undefined): Promise<EsiNames> {
+async function askEsi(ids: readonly number[], opts: EsiFetchOptions | undefined, signal?: AbortSignal): Promise<EsiNames> {
   const result: EsiNames = { found: [], missing: [], unresolved: [], failure: null };
-  const budget = { postsLeft: SPLIT_POST_LIMIT };
+  const budget = { postsLeft: SPLIT_POST_LIMIT, signal };
   for (let i = 0; i < ids.length; i += NAMES_PER_POST) {
     await askBatch(ids.slice(i, i + NAMES_PER_POST), budget, result, opts);
   }
@@ -140,7 +141,7 @@ function remember(answers: EsiNames): Promise<void> {
   });
 }
 
-async function resolve(ids: readonly number[], opts: EsiFetchOptions | undefined): Promise<Resolution> {
+async function resolve(ids: readonly number[], opts: EsiFetchOptions | undefined, signal?: AbortSignal): Promise<Resolution> {
   const unique = [...new Set(ids)];
   const resolvable = unique.filter(isResolvableId);
   const names: Record<string, string> = {};
@@ -157,7 +158,7 @@ async function resolve(ids: readonly number[], opts: EsiFetchOptions | undefined
   }
   if (toAsk.length === 0) return { names, unnamed, pending: [], failure: null };
 
-  const answers = await askEsi(toAsk, opts);
+  const answers = await askEsi(toAsk, opts, signal);
   for (const row of answers.found) names[String(row.id)] = row.name;
   unnamed.push(...answers.missing);
   // ESI could not answer for these this time: an older stored name (rows are
@@ -192,8 +193,8 @@ export async function resolveEntityNamesWithPending(
 }
 
 /** Names for every id, or a throw when any id cannot be named right now. */
-export async function resolveEntityNamesStrict(ids: number[], opts?: EsiFetchOptions): Promise<Record<string, string>> {
-  const { names, unnamed, failure } = await resolve(ids, opts);
+export async function resolveEntityNamesStrict(ids: number[], opts?: EsiFetchOptions, signal?: AbortSignal): Promise<Record<string, string>> {
+  const { names, unnamed, failure } = await resolve(ids, opts, signal);
   if (failure !== null) throw failure;
   if (unnamed.length > 0) throw new Error(`EVE entity name missing for ${unnamed[0]}`);
   return names;

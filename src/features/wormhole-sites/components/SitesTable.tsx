@@ -11,6 +11,7 @@ import { displayableResources } from '../resource-display';
 import { siteClassSet } from '../site-filter';
 import { primarySiteIsk } from '../site-type';
 import type { SiteDetail } from '../types';
+import { useTableView } from './SitesFilterLayout';
 import { LazySiteDetails } from './LazySiteDetails';
 import { SiteLiveProvider } from './SiteResourcesLive';
 import { SITE_TYPE_LABEL, SITE_TYPE_TONE, siteClassPill } from './wormhole-styles';
@@ -83,6 +84,7 @@ export function SitesTable({
   sortDir: SortDir;
   currentParams: Record<string, string | undefined>;
 }) {
+  const { hides, query, visit } = useTableView();
   const sorted = sortSitesForTable(sites, sortKey, sortDir);
 
   return (
@@ -104,12 +106,17 @@ export function SitesTable({
             basePath="/sites"
             entityId={row.id}
             className={cn(floatingRow, 'overflow-hidden')}
+            hidden={hides(row.id)}
           >
             <details
-              data-sites-row
+              data-sites-row={row.id}
               className="[&[open]>summary]:bg-row-sites-on [&>summary>*]:min-w-0"
               data-site-type={row.siteType}
               data-site-cls={siteClassSet(row).join(',')}
+              onToggle={event => {
+                // A nested wave's toggle reaches here too in builds of React where toggle bubbles.
+                if (event.target === event.currentTarget && event.currentTarget.open) visit(row.id);
+              }}
             >
               <summary
                 className={cn(
@@ -119,9 +126,9 @@ export function SitesTable({
               >
                 {cells}
               </summary>
-              <SiteLiveProvider resources={displayableResources(row.resources)}>
-                <div className="sites-table-expanded">
-                  <LazySiteDetails site={row} />
+              <SiteLiveProvider resources={displayableResources(row.resources)} paused={hides(row.id)}>
+                <div className="border-t border-border-soft bg-bg-deep/60">
+                  <LazySiteDetails site={row} query={query} table />
                 </div>
               </SiteLiveProvider>
             </details>

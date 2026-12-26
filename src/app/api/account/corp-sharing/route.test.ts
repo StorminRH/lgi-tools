@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { sessionFixture } from '@/composition/__tests__/session-fixture';
 import type { SessionCheckResult } from '@/composition/route-guards';
 
@@ -47,22 +47,17 @@ function pilotIn(corporationId: number) {
   }];
 }
 
-beforeEach(() => {
-  h.checkSession.mockReset().mockResolvedValue({
+test('refuses a pilot outside the corporation and a member who is not a Director, then lets a Director turn sharing on', async () => {
+  h.checkSession.mockResolvedValue({
     ok: true,
     session: sessionFixture({ user: { id: 'user-1' }, characterId: ACTIVE_CHARACTER }),
   });
-  h.getUserAffiliations.mockReset().mockResolvedValue(pilotIn(CORP));
-  h.probeAndStoreRoles.mockReset().mockResolvedValue(['Director']);
-  h.switches.clear();
-});
-
-test('refuses a pilot outside the corporation and a member who is not a Director', async () => {
-  h.getUserAffiliations.mockResolvedValueOnce(pilotIn(98000002));
+  h.getUserAffiliations.mockResolvedValue(pilotIn(98000002));
   const outsider = await POST(postJson(ROUTE, { corporationId: CORP, enabled: true }));
   expect(outsider.status).toBe(403);
   expect(problemBodySchema.parse(await outsider.json())).toMatchObject({ code: 'not_corp_member' });
 
+  h.getUserAffiliations.mockResolvedValue(pilotIn(CORP));
   h.probeAndStoreRoles.mockResolvedValue(['Station_Manager', 'Factory_Manager']);
   const member = await POST(postJson(ROUTE, { corporationId: CORP, enabled: true }));
   expect(member.status).toBe(403);
@@ -71,9 +66,9 @@ test('refuses a pilot outside the corporation and a member who is not a Director
     detail: 'Requires the Director role',
   });
   expect(h.switches.size).toBe(0);
-});
 
-test('lets a Director turn sharing on', async () => {
+  h.getUserAffiliations.mockClear();
+  h.probeAndStoreRoles.mockResolvedValue(['Director']);
   const res = await POST(postJson(ROUTE, { corporationId: CORP, enabled: true }));
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ corporationId: CORP, enabled: true });

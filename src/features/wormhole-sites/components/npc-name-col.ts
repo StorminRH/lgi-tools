@@ -44,13 +44,18 @@ export function useNpcNameColScope(ref: RefObject<HTMLDivElement | null>): void 
       const root = ref.current;
       if (!root || cancelled) return;
       root.style.setProperty('--npc-name-col', 'max-content');
-      const rows = [...root.querySelectorAll<HTMLElement>('[data-npc-name]')].map(readNpcRow);
+      const rows = [...root.querySelectorAll<HTMLElement>('[data-npc-name]')]
+        .filter((name) => name.offsetWidth > 0)
+        .map(readNpcRow);
       const width = deriveNpcNameColWidth(rows);
       if (width != null) root.style.setProperty('--npc-name-col', `${width}px`);
     };
+    const target = ref.current;
+    target?.addEventListener('toggle', measure, true);
     const raf = requestAnimationFrame(measure);
     document.fonts?.ready.then(measure).catch(() => {});
     return () => {
+      target?.removeEventListener('toggle', measure, true);
       cancelled = true;
       cancelAnimationFrame(raf);
     };

@@ -91,6 +91,7 @@ export const resolveJump: PublicHttpAction = authorizedJsonAction(resolveJumpBod
       transitionObservedAt: body.transitionObservedAt,
       observedShipMassKg: body.observedShipMassKg,
       observationKey: body.observationKey,
+      includeSignatureStatus: body.includeSignatureStatus,
       decision,
     }),
   );

@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { pickOrType } from './combobox-pick';
+import { isPasted, pickOrType } from './combobox-pick';
 
 const ROWS = new Map([
   ['30002537', { id: 30002537, name: 'Amamake' }],
@@ -41,4 +41,14 @@ test('without a lookup every pressed value is the pick, even an empty one', () =
   pickOrType('C2', { reason: 'input-change' }, route);
   expect(onType).toHaveBeenCalledExactlyOnceWith('C2');
   expect(onPick).toHaveBeenCalledTimes(2);
+});
+
+test('a paste or a drop is told apart from typing by the input event alone', () => {
+  const input = (inputType: string) => Object.assign(new Event('input'), { inputType });
+  expect(['insertFromPaste', 'insertFromDrop'].map((how) => isPasted({ event: input(how) }))).toEqual([true, true]);
+  for (const how of ['insertText', 'deleteContentBackward', 'insertReplacementText', '']) {
+    expect(isPasted({ event: input(how) })).toBe(false);
+  }
+  // An IME commit and a pick carry no input type.
+  expect(isPasted({ event: new Event('compositionend') })).toBe(false);
 });

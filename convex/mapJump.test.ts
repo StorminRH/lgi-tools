@@ -112,6 +112,7 @@ function authorArgs(
   return {
     userId: EDITOR,
     mapId: MAP,
+    includeSignatureStatus: true as const,
     characterId: input.characterId ?? CHARACTER,
     fromSolarSystemId: input.fromSolarSystemId ?? ORIGIN,
     toSolarSystemId: input.toSolarSystemId ?? DESTINATION,
@@ -205,6 +206,8 @@ test('returns one access-safe evidence packet and resolves a repeated doorbell e
     'converged',
   ]);
 
+  expect(concurrentShaped.find((result) => result.status === 'authored'))
+    .toMatchObject({ noPendingSignatures: true });
   const repeated = await t.mutation(
     jump.resolveJumpAuthoring,
     args,
@@ -466,7 +469,7 @@ test('inserts without candidates and converges a reverse crossing onto the same 
       decision: { kind: 'insert', candidateIds: [], survivors: [] },
     }),
   );
-  expect(reverse.status).toBe('converged');
+  expect(reverse).toMatchObject({ status: 'converged', noPendingSignatures: true });
   const state = await mapState(t);
   expect(state.systems).toHaveLength(2);
   expect(state.connections).toHaveLength(1);
@@ -477,6 +480,20 @@ test('inserts without candidates and converges a reverse crossing onto the same 
     observationKey: 'observation-key',
   });
   expect(state.stamps).toHaveLength(2);
+});
+
+test.each([ORIGIN, DESTINATION])('keeps elimination when a signature remains at %i', async (fromSystemId) => {
+  const t = convexTest(schema, modules);
+  await grantMapAccess(t, MAP, EDITOR, ['editor']);
+  await seedTrackedTransition(t);
+  const id = await t.run((ctx) => ctx.db.insert('mapConnections', connectionInsert({
+    mapId: MAP, fromSystemId, toSystemId: null, fromSignatureId: 'ABC-123',
+  })));
+  const result = await t.mutation(jump.resolveJumpAuthoring, authorArgs({
+    decision: { kind: 'insert', candidateIds: fromSystemId === ORIGIN ? [id] : [], survivors: [] },
+  }));
+  expect(result.status).toBe('authored');
+  expect(result).not.toHaveProperty('noPendingSignatures');
 });
 
 test('clears the processed stamp on untrack so a later retrack can author a new transition', async () => {

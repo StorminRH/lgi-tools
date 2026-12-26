@@ -35,3 +35,9 @@ export function pickOrType<T>(
   if (picked === undefined) route.onType(next);
   else route.onPick(picked);
 }
+
+/** Whether a search field's change came from a paste or a drop rather than a keystroke, going by the browser's input event. */
+export function isPasted({ event }: { readonly event: Event }): boolean {
+  const how = 'inputType' in event ? event.inputType : null;
+  return how === 'insertFromPaste' || how === 'insertFromDrop';
+}

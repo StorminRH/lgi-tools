@@ -1,5 +1,5 @@
 import { SDE_CACHE_TAG } from '@/data/eve-data/constants';
-import type { CombatStats } from '@/data/npc-stats/types';
+import type { EncounterStats } from '@/data/npc-stats/types';
 import { expect, test, vi } from 'vitest';
 import type { SiteListItem } from './types';
 
@@ -11,7 +11,7 @@ const { chain, state, reset } = await vi.hoisted(async () => {
 const h = vi.hoisted(() => ({
   cacheLife: vi.fn(),
   cacheTag: vi.fn(),
-  getCombatStatsBatch: vi.fn(),
+  getEncounterStatsBatch: vi.fn(),
   overlayLivePrices: vi.fn(),
   withColdStartRetry: vi.fn(),
 }));
@@ -24,7 +24,7 @@ vi.mock('next/cache', () => ({
 vi.mock('@/db', () => ({ db: chain }));
 
 vi.mock('@/data/npc-stats/queries', () => ({
-  getCombatStatsBatch: h.getCombatStatsBatch,
+  getEncounterStatsBatch: h.getEncounterStatsBatch,
 }));
 
 vi.mock('@/lib/neon-cold-start-retry', () => ({
@@ -73,9 +73,14 @@ function combatStats(values: {
   speed?: number;
   distance?: number;
   velocity?: number;
-}): CombatStats {
+}): EncounterStats {
   const damage = () => ({ em: 0, therm: 0, kin: 0, exp: 0, total: 0 });
+  const stats = { scram: 0, web: 0, neut: 0, rrep: 0, sig: 0, speed: 0, distance: 0, velocity: 0, ...values };
+  const drain = stats.neut
+    ? { gjPerSecond: 6, amount: 30, duration: 5000 }
+    : { gjPerSecond: null, amount: 0, duration: 0 };
   return {
+    neutGjPerSecond: drain.gjPerSecond,
     turret: { dps: damage(), alpha: damage() },
     missile: { dps: damage(), alpha: damage() },
     total: { dps: values.dps, alpha: values.alpha },
@@ -88,20 +93,20 @@ function combatStats(values: {
       armorRes: { em: 0, exp: 0, kin: 0, therm: 0 },
     },
     ewar: {
-      scram: values.scram ?? 0,
-      web: values.web ?? 0,
-      neutAmount: 0,
-      neutDuration: 0,
-      neutCount: values.neut ?? 0,
+      scram: stats.scram,
+      web: stats.web,
+      neutAmount: drain.amount,
+      neutDuration: drain.duration,
+      neutCount: stats.neut,
       rrepAmount: 0,
       rrepDuration: 0,
-      rrepCount: values.rrep ?? 0,
+      rrepCount: stats.rrep,
     },
     movement: {
-      sigRadius: values.sig ?? 0,
-      maxVelocity: values.speed ?? 0,
-      orbitDistance: values.distance ?? 0,
-      orbitVelocity: values.velocity ?? 0,
+      sigRadius: stats.sig,
+      maxVelocity: stats.speed,
+      orbitDistance: stats.distance,
+      orbitVelocity: stats.velocity,
     },
   };
 }
@@ -114,7 +119,7 @@ function fresh(): void {
   vi.setSystemTime(NOW);
   h.cacheLife.mockReset();
   h.cacheTag.mockReset();
-  h.getCombatStatsBatch.mockReset();
+  h.getEncounterStatsBatch.mockReset();
   h.overlayLivePrices.mockReset();
   h.overlayLivePrices.mockImplementation(async (sites: unknown[]) => sites);
   h.withColdStartRetry.mockReset();
@@ -128,7 +133,7 @@ test('tags the price-overlaid catalogue for both price writes and SDE publicatio
   const site = siteRow(1);
   const resource = { id: 501, siteId: 1, orderInSite: 1, resourceKind: 'gas', resourceName: 'A', units: 1, volumeM3: 1, iskPerM3: 1, totalIsk: 1, typeId: 1_001 };
   state.results = [[site], [], [resource]];
-  h.getCombatStatsBatch.mockResolvedValue(new Map());
+  h.getEncounterStatsBatch.mockResolvedValue(new Map());
 
   const priced = await listPricedSiteDetails();
 
@@ -152,7 +157,7 @@ test('overlays prices on a site detail cached under the SDE tag, and returns nul
   fresh();
   const site = siteRow(9);
   state.results = [[site], [], [], []];
-  h.getCombatStatsBatch.mockResolvedValue(new Map());
+  h.getEncounterStatsBatch.mockResolvedValue(new Map());
 
   await expect(getPricedSiteDetail(9)).resolves.toEqual({
     ...site,
@@ -286,7 +291,7 @@ test('caches an empty catalogue under the SDE tag, then assembles every site wit
       },
     ],
   ];
-  h.getCombatStatsBatch.mockResolvedValue(new Map([
+  h.getEncounterStatsBatch.mockResolvedValue(new Map([
     [100, statsA],
     [200, statsB],
   ]));
@@ -324,6 +329,8 @@ test('caches an empty catalogue under the SDE tag, then assembles every site wit
     distance: 15_000,
     velocity: 80,
     dps: 10,
+    groupDps: 31,
+    neutGjPerSecond: 6,
     alpha: 20,
     ehp: 100,
   });

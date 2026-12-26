@@ -118,6 +118,7 @@ describe('jump resolver Convex doors', () => {
         decision: { kind: 'insert', candidateIds: [], survivors: [] },
       }),
     ).resolves.toMatchObject({ status: 'authored' });
+    expect(JSON.parse(h.fetchWithTimeout.mock.calls[0]![1].body)).toMatchObject({ includeSignatureStatus: true });
     await expect(
       answerJump({
         operation: 'confirm',

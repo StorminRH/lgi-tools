@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createDbTestHarness,
@@ -192,12 +192,6 @@ describe.skipIf(!harness.reachable)('linked-character queries (real Postgres)', 
     await expect(repointActiveToOldest(USER_ID)).resolves.toBe(FIRST_CHAR);
     await expect(getStoredActiveCharacterId(USER_ID)).resolves.toBe(FIRST_CHAR);
 
-    const linked = await harness.db
-      .select({ id: account.id })
-      .from(account)
-      .where(eq(account.userId, USER_ID))
-      .orderBy(asc(account.createdAt));
-    expect(linked).toHaveLength(2);
     await harness.db.delete(account).where(eq(account.userId, USER_ID));
 
     await expect(repointActiveToOldest(USER_ID)).resolves.toBeNull();

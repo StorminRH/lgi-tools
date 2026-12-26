@@ -121,9 +121,13 @@ export async function raceCappedCreates(sql: Sql, capped: CappedTable) {
   const [stored] = await sql.unsafe<{ rows: number }[]>(
     `select count(*)::integer as rows from "${capped.table}" where user_id = 'z-pilot'`,
   );
+  // Read this table's indexes alone. pg_indexes deparses every suite's, and
+  // fails when another suite drops its schema meanwhile.
   const [userIndex] = await sql<{ indexname: string }[]>`
-    select indexname from pg_indexes
-    where schemaname = current_schema() and tablename = ${capped.table} and indexdef like '%(user_id)%'`;
+    select c.relname as indexname from pg_index i join pg_class c on c.oid = i.indexrelid
+    where i.indrelid = to_regclass(quote_ident(${capped.table}))
+      and i.indkey::text = (
+        select attnum::text from pg_attribute where attrelid = i.indrelid and attname = 'user_id')`;
   await sql.unsafe(`drop index "${userIndex?.indexname}"`);
   const withoutIndex = await overlapSerializable(sql, [
     () => capped.create('b-pilot', 'b-1'),

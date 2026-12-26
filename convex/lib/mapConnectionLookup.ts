@@ -6,6 +6,13 @@ import { takeIndexedOrThrow } from './indexedQuery';
 
 export const MAP_CONNECTION_SIGNATURE_SCAN_LIMIT = 128;
 
+// Only live, unlinked origin signatures participate in elimination.
+export function unlinkedSignatureId(connection: Doc<'mapConnections'>): string | null {
+  return connection.toSystemId === null && !isTombstoned(connection)
+    ? connection.from.signatureId
+    : null;
+}
+
 export type ConnectionScanOptions = {
   readonly limit?: number;
   readonly errorCode?: string;

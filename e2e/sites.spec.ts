@@ -1,0 +1,482 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const recentSites = (page: Page) =>
+  page.evaluate(() => JSON.parse(sessionStorage.getItem('lgi.sites.recent') ?? '[]'));
+
+async function openTable(page: Page, path = '/sites') {
+  await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.view', JSON.stringify('table')));
+  await page.goto(path);
+  await expect(page.locator('[data-sites-row="21"]')).toBeVisible();
+}
+
+test('a scanner lookup opens a wave and returns from the guide with the same context', async ({ page }) => {
+  await page.goto('/sites');
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  await expect(search).toBeVisible();
+  await search.evaluate(input => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'KWG-021\tCosmic Anomaly\tCombat Site\tSolar Cell\t100%');
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(search).toHaveValue('Solar Cell');
+  await search.press('Enter');
+  const card = page.locator('[data-site-card="21"]');
+  const summary = card.locator('[data-wave-cues]').first();
+  await expect(summary).toContainText('Emergent Preserver');
+  await summary.click();
+  await expect(summary).toBeHidden();
+  const link = card.getByRole('link', { name: /View guide/ });
+  const documents: string[] = [];
+  page.on('request', request => {
+    if (request.resourceType() === 'document') documents.push(request.url());
+  });
+  await link.click();
+  await expect(page).toHaveURL(/\/sites\/21$/);
+  const guide = page.locator('[data-presentation="standalone"]');
+  await expect(guide.locator('details[open]')).toHaveCount(3);
+  await guide.getByRole('button', { name: /Collapse all/ }).click();
+  await expect(guide.locator('details[open]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(link).toBeFocused();
+  await expect(search).toHaveValue('Solar Cell');
+  await expect(card.locator('[data-npc-name]').first()).toBeVisible();
+  await page.goForward();
+  await page.getByRole('button', { name: /Back to sites/ }).click();
+  await expect(link).toBeFocused();
+  expect(documents).toEqual([]);
+});
+
+test('mobile resource search keeps prices visible while toggling defenders', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/sites');
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  await search.fill('C320');
+  const card = page.locator('[data-site-card="51"]');
+  await card.getByText('Instrumental Core Reservoir').click();
+  const prices = card.getByRole('table', { name: 'Site resources' });
+  await expect(prices).toContainText('Fullerite-C320');
+  const arrival = card.getByText('~20 min after warp-in');
+  await expect(arrival).toBeVisible();
+  await card.getByText('Defenders', { exact: true }).click();
+  await expect(card.locator('[data-npc-name]').first()).toBeVisible();
+  await expect(arrival).toBeVisible();
+  await expect(prices).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('an opened table row joins Recent and gives up its address when a filter hides it', async ({ page }) => {
+  await openTable(page, '/sites?sort=name&dir=asc');
+  const row = page.locator('[data-sites-row="21"]');
+  const summary = row.locator('summary').first();
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  const recent = page.getByRole('button', { name: 'Recent' });
+  await expect(recent).toHaveCount(0);
+  await summary.click();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await expect(recent).toBeVisible();
+  await page.locator('[data-sites-row="51"] > summary').click();
+  await expect.poll(() => recentSites(page)).toEqual([51, 21]);
+
+  // Nested waves and closing a row are not visits.
+  const wave = row.locator('[data-pressure]').first();
+  await wave.click();
+  await expect(row.locator('details[open]')).toHaveCount(2);
+  await wave.click();
+  await expect(row.locator('details[open]')).toHaveCount(3);
+  await summary.click();
+  await expect(wave).toBeHidden();
+  expect(await recentSites(page)).toEqual([51, 21]);
+
+  // Hiding one row leaves another open row's address alone.
+  await summary.click();
+  await page.locator('[data-sites-row="51"] > summary').click();
+  await page.locator('[data-sites-row="51"] > summary').click();
+  await expect(page).toHaveURL('/sites/51?sort=name&dir=asc');
+  await search.fill('C320');
+  await expect(row).toBeHidden();
+  await expect(page).toHaveURL('/sites/51?sort=name&dir=asc');
+  await search.fill('');
+  await summary.click();
+  await expect(page).toHaveURL('/sites/51?sort=name&dir=asc');
+
+  const hide = [
+    () => search.fill('C320'),
+    () => search.fill('no such site'),
+    () => page.getByRole('group', { name: 'Filter by class' }).getByRole('button', { name: 'C6' }).click(),
+    () => page.getByRole('group', { name: 'Filter by site type' }).getByRole('button', { name: /Ore/ }).click(),
+  ];
+  for (const filter of hide) {
+    await summary.click();
+    await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+    await filter();
+    await expect(row).toBeHidden();
+    await expect(page).toHaveURL('/sites?sort=name&dir=asc');
+    await page.getByRole('button', { name: 'Reset', exact: true }).click();
+    await expect(wave).toBeVisible();
+    await summary.click();
+    await expect(wave).toBeHidden();
+  }
+});
+
+test('a table row keeps its open waves through a filter, and Recent and Enter give it the address', async ({ page }) => {
+  await openTable(page, '/sites?sort=name&dir=asc');
+  const solar = page.locator('[data-sites-row="21"]');
+  const reservoir = page.locator('[data-sites-row="51"]');
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  const openWaves = solar.locator('details[open]');
+  await solar.locator('summary').first().click();
+  await expect(openWaves).toHaveCount(3);
+  await solar.locator('[data-pressure]').first().click();
+  await expect(openWaves).toHaveCount(2);
+  for (const text of ['C320', 'no such site']) {
+    await search.fill(text);
+    await expect(solar).toBeHidden();
+    await search.fill('');
+    await expect(solar).toHaveAttribute('open', '');
+    await expect(openWaves).toHaveCount(2);
+  }
+
+  await reservoir.locator('summary').first().click();
+  await expect(page).toHaveURL('/sites/51?sort=name&dir=asc');
+  await page.getByRole('button', { name: 'Recent' }).click();
+  await page.getByRole('menuitem', { name: 'Solar Cell' }).click();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await expect(solar.locator('summary').first()).toBeFocused();
+  expect(await recentSites(page)).toEqual([21, 51]);
+  await reservoir.locator('summary').first().click();
+  await expect(reservoir).not.toHaveAttribute('open');
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+
+  await search.fill('C320');
+  await expect(page).toHaveURL('/sites?sort=name&dir=asc');
+  await search.fill('Solar Cell');
+  await search.press('Enter');
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await expect(openWaves).toHaveCount(2);
+});
+
+for (const place of ['table', 'lightbox'] as const) {
+  test(`a resource search marks its match and puts it first in the ${place}`, async ({ page }) => {
+    if (place === 'table') await openTable(page);
+    else {
+      await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.detailMode', JSON.stringify('lightbox')));
+      await page.goto('/sites');
+    }
+    await page.getByRole('searchbox', { name: 'Search sites' }).fill('C320');
+    const summary = page.locator('[data-sites-row="51"] summary, [data-site-card="51"] summary').first();
+    const scope = place === 'table' ? page.locator('[data-sites-row="51"]') : page.getByRole('dialog');
+    if (place === 'table') await summary.click();
+    // The saved lightbox choice applies once the session has loaded; until then a card opens in place.
+    else await expect(async () => {
+      if (!(await scope.isVisible())) await summary.click();
+      await expect(scope).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+    const names = scope.getByRole('table', { name: 'Site resources' }).getByRole('rowheader');
+    await expect(names.first()).toHaveText('Fullerite-C320');
+    await expect(names.first().locator('.text-isk')).toHaveCount(1);
+    await expect(names.nth(1).locator('.text-isk')).toHaveCount(0);
+  });
+}
+
+// Minor (52) holds C70 and C72; Ordinary (53) shares C72 and adds C84.
+const SELL: Record<number, number> = { 62398: 30_000_000, 62403: 1_000, 62400: 20_000 };
+
+/** Answers price requests from `sell`, each price good for five minutes, and lists the type ids asked for. While `down`, they fail. */
+async function mockPrices(page: Page, beforeReply?: (typeIds: number[]) => Promise<void>) {
+  const market = { requests: [] as number[][], sell: { ...SELL }, down: false };
+  await page.route('**/api/market-prices/refresh', async route => {
+    const { typeIds } = route.request().postDataJSON() as { typeIds: number[] };
+    market.requests.push(typeIds);
+    await beforeReply?.(typeIds);
+    if (market.down) return route.fulfill({ status: 503, json: {} });
+    const now = Date.now();
+    await route.fulfill({ json: { prices: typeIds.map(typeId => ({
+      typeId, bestBuy: 1, bestSell: market.sell[typeId] ?? 1, pct5Buy: null, pct5Sell: null, buyVolume: null, sellVolume: null,
+      buyDepth: null, sellDepth: null, source: 'esi',
+      updatedAt: new Date(now).toISOString(), staleAfter: new Date(now + 300_000).toISOString(),
+    })) } });
+  });
+  // CI has no EVE item data, so nothing in its catalogue is live priced until marked here.
+  await page.route('**/sites', async route => {
+    const response = await route.fetch();
+    const body = await response.text();
+    if (body.includes('\\"liveEligible\\":true')) return route.continue();
+    await route.fulfill({ response, body: body.replaceAll('\\"liveEligible\\":false', '\\"liveEligible\\":true') });
+  });
+  return market;
+}
+
+/** Moves the page past the expiry of every price it holds, however long the test took to get here. */
+async function expirePrices(page: Page) {
+  await page.clock.setSystemTime(await page.evaluate(() => Date.now()) + 301_000);
+}
+
+async function sortByValue(page: Page) {
+  await page.getByRole('combobox', { name: 'Sort sites' }).click();
+  await page.getByRole('option', { name: 'Value' }).click();
+}
+
+const cardOrder = (page: Page) => page.locator('[data-site-card]').evaluateAll(cards =>
+  cards.map(card => Number(card.getAttribute('data-site-card'))));
+
+test('a finished price shows before a slower shared request, and Value sorts by what cards show', async ({ page }) => {
+  const slow = Promise.withResolvers<void>();
+  await mockPrices(page, async typeIds => {
+    if (typeIds.includes(62398)) await slow.promise;
+  });
+  await page.goto('/sites');
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  await search.fill('Perimeter Reservoir');
+  const minor = page.locator('[data-site-card="52"]');
+  const ordinary = page.locator('[data-site-card="53"]');
+  await minor.locator('summary').first().click();
+  await minor.getByRole('table', { name: 'Site resources' }).scrollIntoViewIfNeeded();
+  await ordinary.locator('summary').first().click();
+  const prices = ordinary.getByRole('table', { name: 'Site resources' });
+  await prices.scrollIntoViewIfNeeded();
+  await expect(prices.getByRole('row', { name: /C84/ })).toContainText('120.0M');
+  await expect(prices.getByRole('row', { name: /C72/ })).not.toContainText('12.0M');
+  slow.resolve();
+  await expect(prices.getByRole('row', { name: /C72/ })).toContainText('12.0M');
+  await expect(minor.locator('summary').first()).toContainText('360.0B');
+
+  await sortByValue(page);
+  await expect.poll(async () => (await cardOrder(page)).filter(id => id === 52 || id === 53)).toEqual([52, 53]);
+});
+
+test('a refreshed price survives a filter and a guide until it expires, without asking again', async ({ page }) => {
+  const { requests } = await mockPrices(page);
+  await page.goto('/sites');
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  await search.fill('Perimeter Reservoir');
+  await sortByValue(page);
+  const minor = page.locator('[data-site-card="52"]');
+  const header = minor.locator('summary').first();
+  await expect(header).not.toContainText('360.0B');
+  const stored = await cardOrder(page);
+  expect(stored[0]).not.toBe(52);
+
+  // Pricing the guide of a card that was never opened prices the card too.
+  await minor.getByRole('link', { name: /View guide/ }).click();
+  const guide = page.locator('[data-presentation="standalone"]');
+  await guide.getByRole('table', { name: 'Site resources' }).scrollIntoViewIfNeeded();
+  await expect(guide.locator('header')).toContainText('360.0B');
+  await page.keyboard.press('Escape');
+  await expect(header).toContainText('360.0B');
+  expect((await cardOrder(page))[0]).toBe(52);
+
+  const filterAway = async (meanwhile?: () => Promise<void>) => {
+    await search.fill('Ordinary Perimeter');
+    await expect(minor).toHaveCount(0);
+    await meanwhile?.();
+    await search.fill('Perimeter Reservoir');
+  };
+  await filterAway();
+  await expect(header).toContainText('360.0B');
+  expect((await cardOrder(page))[0]).toBe(52);
+  await header.click();
+  const row = minor.getByRole('row', { name: /C70/ });
+  await expect(row).toContainText('360.0B');
+  expect(requests).toHaveLength(1);
+
+  // Past its expiry a card falls back to its stored price, and asks again only once it is opened.
+  // The price expires while the card is away, since an open card in view may rightly ask for a new one.
+  await filterAway(() => expirePrices(page));
+  await expect(header).not.toContainText('360.0B');
+  // Ordinary (53) never left the list, so it keeps the price it is showing.
+  const others = (ids: number[]) => ids.filter(id => id !== 53);
+  expect(others(await cardOrder(page))).toEqual(others(stored));
+  expect(requests).toHaveLength(1);
+  await header.click();
+  await minor.getByRole('table', { name: 'Site resources' }).scrollIntoViewIfNeeded();
+  await expect.poll(() => requests.length).toBe(2);
+});
+
+test('a card whose refresh fails after its price expired goes back to its stored price', async ({ page }) => {
+  const market = await mockPrices(page);
+  await page.goto('/sites');
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  await search.fill('Perimeter Reservoir');
+  await sortByValue(page);
+  const minor = page.locator('[data-site-card="52"]');
+  const header = minor.locator('summary').first();
+  const figure = async () => /[\d.]+[MB] ISK/.exec(await header.innerText())![0];
+  const stored = { figure: await figure(), order: await cardOrder(page) };
+  await header.click();
+  const row = minor.getByRole('row', { name: /C70/ });
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toContainText('360.0B');
+  await search.fill('Ordinary Perimeter');
+  await expect(minor).toHaveCount(0);
+  await search.fill('Perimeter Reservoir');
+  await expect(header).toContainText('360.0B');
+  expect((await cardOrder(page))[0]).toBe(52);
+
+  await expirePrices(page);
+  market.down = true;
+  await header.click();
+  await row.scrollIntoViewIfNeeded();
+  await expect.poll(() => market.requests.length).toBe(2);
+  await expect(row.locator('[data-price-state]')).toHaveAttribute('data-price-state', 'settled');
+  await expect(row).not.toContainText('360.0B');
+  expect(await figure()).toBe(stored.figure);
+  // Token (55) came back with a price it shares with Minor, so only the rest keep their order.
+  const others = (ids: number[]) => ids.filter(id => id !== 55);
+  expect(others(await cardOrder(page))).toEqual(others(stored.order));
+});
+
+test('a table row that expires while hidden checks its prices again once its resources are in view', async ({ page }) => {
+  const market = await mockPrices(page);
+  await openTable(page);
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  const minor = page.locator('[data-sites-row="52"]');
+  const summary = minor.locator('summary').first();
+  const row = minor.getByRole('row', { name: /C70/ });
+  const expireWhileHidden = async () => {
+    await search.fill('Ordinary Perimeter');
+    await expect(minor).toBeHidden();
+    await expirePrices(page);
+    const asked = market.requests.length;
+    await search.fill('Perimeter Reservoir');
+    await expect(minor).toBeVisible();
+    return asked;
+  };
+  await search.fill('Perimeter Reservoir');
+  await summary.click();
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toContainText('360.0B');
+  await minor.getByText('Defenders', { exact: true }).click();
+  await expect(minor.locator('details[open]')).toHaveCount(0);
+
+  // Back while still fresh: the same price, and nothing asked for.
+  await search.fill('Ordinary Perimeter');
+  await expect(minor).toBeHidden();
+  await search.fill('Perimeter Reservoir');
+  await expect(row).toContainText('360.0B');
+  expect(market.requests).toHaveLength(1);
+
+  market.sell[62398] = 40_000_000;
+  await expireWhileHidden();
+  await expect(row).toContainText('480.0B');
+  expect(market.requests).toHaveLength(2);
+  await expect(minor.locator('details[open]')).toHaveCount(0);
+
+  market.down = true;
+  await expireWhileHidden();
+  await expect.poll(() => market.requests.length).toBe(3);
+  await expect(row.locator('[data-price-state]')).toHaveAttribute('data-price-state', 'settled');
+  await expect(row).not.toContainText(/\dB/);
+
+  // A closed row asks for nothing when a filter clears, only when it is opened again.
+  market.down = false;
+  await summary.click();
+  await expect(row).toBeHidden();
+  const asked = await expireWhileHidden();
+  await page.waitForTimeout(300);
+  expect(market.requests).toHaveLength(asked);
+  await summary.click();
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toContainText('480.0B');
+  expect(market.requests).toHaveLength(asked + 1);
+});
+
+test('an interrupted table row asks again when the page is already scrolled into its resources', async ({ page }) => {
+  let hold = true;
+  const market = await mockPrices(page, () => (hold ? new Promise(() => {}) : Promise.resolve()));
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await openTable(page);
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  const minor = page.locator('[data-sites-row="52"]');
+  const row = minor.getByRole('row', { name: /C70/ });
+  const price = row.locator('[data-price-state]');
+  await search.fill('Perimeter Reservoir');
+  await minor.locator('summary').first().click();
+  await row.scrollIntoViewIfNeeded();
+  await expect.poll(() => market.requests.length).toBe(1);
+  await expect(price).toHaveAttribute('data-price-state', 'pending');
+
+  await search.fill('Ordinary Perimeter');
+  await expect(minor).toBeHidden();
+  hold = false;
+  await search.fill('Perimeter Reservoir');
+  await expect(row).toBeVisible();
+  expect(market.requests).toHaveLength(1);
+  await expect(price).toHaveAttribute('data-price-state', 'settled');
+  // One jump, so the top edge of the resources is never on screen.
+  await minor.locator('.site-resources').evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top + 20));
+  await expect(row).toContainText('360.0B');
+  expect(market.requests).toHaveLength(2);
+});
+
+test('a table row hidden just as its resources come into view still asks once it is back', async ({ page }) => {
+  // The browser reports what is in view a little late, so the report lands while the row is hidden.
+  await page.addInitScript(() => {
+    const Observer = window.IntersectionObserver;
+    window.IntersectionObserver = class extends Observer {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        super((entries, observer) => { setTimeout(() => callback(entries, observer), 300); }, options);
+      }
+    };
+  });
+  await mockPrices(page);
+  await openTable(page);
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  const minor = page.locator('[data-sites-row="52"]');
+  const row = minor.getByRole('row', { name: /C70/ });
+  await search.fill('Perimeter Reservoir');
+  await minor.locator('summary').first().click();
+  await row.scrollIntoViewIfNeeded();
+  await search.fill('Ordinary Perimeter');
+  await expect(minor).toBeHidden();
+  await page.waitForTimeout(500);
+  await search.fill('Perimeter Reservoir');
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toContainText('360.0B');
+});
+
+test('a guide names the tab, and a link back to the list closes it', async ({ page }) => {
+  await page.goto('/sites');
+  const card = page.locator('[data-site-card="21"]');
+  const list = 'Wormhole Sites — Live Jita Loot & Resource Values | LGI.tools';
+  const guide = page.locator('[data-presentation="standalone"]').filter({ visible: true });
+  const sitesLink = page.getByRole('link', { name: 'Wormhole Sites' }).first();
+  await expect(page).toHaveTitle(list);
+  await card.getByRole('link', { name: /View guide/ }).click();
+  await expect(guide).toBeVisible();
+  await expect(page).toHaveTitle('Solar Cell — C3 Combat | LGI.tools');
+  await sitesLink.click();
+  await expect(page).toHaveURL('/sites');
+  await expect(guide).toHaveCount(0);
+  await expect(card).toBeVisible();
+  await expect(page).toHaveTitle(list);
+
+  await card.getByRole('link', { name: /View guide/ }).click();
+  await expect(guide).toBeVisible();
+  await page.getByRole('link', { name: 'Industry Planner' }).first().click();
+  await expect(page).toHaveURL(/\/industry/);
+  await expect(page).not.toHaveTitle(/Solar Cell/);
+  await sitesLink.click();
+  await expect(page).toHaveURL('/sites');
+  await expect(card).toBeVisible();
+  await expect(guide).toHaveCount(0);
+  await expect(page).toHaveTitle(list);
+
+  // Back onto a guide's entry from another page opens it again, though this page heard no popstate.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/industry/);
+  await page.goBack();
+  await expect(page).toHaveURL('/sites/21');
+  await expect(guide).toBeVisible();
+  await page.goBack();
+  await expect(guide).toHaveCount(0);
+  await expect(card.getByRole('link', { name: /View guide/ })).toBeFocused();
+});
+
+test('opening a card at the foot of the screen scrolls its waves into view', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 768 });
+  await page.goto('/sites');
+  const card = page.locator('[data-site-card="21"]');
+  await card.evaluate(element => window.scrollBy(0, element.getBoundingClientRect().bottom - innerHeight + 32));
+  await card.locator('summary').first().click();
+  await expect(card.locator('[data-wave-cues]').last()).toBeInViewport({ ratio: 1 });
+});
