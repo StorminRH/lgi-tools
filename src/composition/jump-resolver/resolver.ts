@@ -219,11 +219,12 @@ async function emitObservation(
   emission: ConnectionEmissionFacts,
   provenance: ConnectionProvenance,
   dependencies: JumpResolverDependencies,
+  geography?: DoorbellGeography,
 ): Promise<boolean> {
   const sides = typedSideFacts(emission);
   if (sides === null) return false;
 
-  const { systems, codex } = await loadObservationAssets(dependencies);
+  const { systems, codex } = geography ?? await loadObservationAssets(dependencies);
   const destination = systemFacts(systems, sides.destinationSystemId);
   if (destination === null) return false;
   const observation = observationFor(
@@ -250,9 +251,10 @@ async function emitAfterCommit(
   emission: ConnectionEmissionFacts,
   provenance: ConnectionProvenance,
   dependencies: JumpResolverDependencies,
+  geography: DoorbellGeography,
 ): Promise<boolean> {
   try {
-    return await emitObservation(database, emission, provenance, dependencies);
+    return await emitObservation(database, emission, provenance, dependencies, geography);
   } catch (cause) {
     dependencies.reportEmissionFailure(cause);
     return false;
@@ -359,6 +361,7 @@ async function settleAuthoredJump(
   userId: string,
   mapId: string,
   resolved: AuthorJumpResult,
+  geography: DoorbellGeography,
   dependencies: JumpResolverDependencies,
 ): Promise<JumpResolverResponse> {
   if (resolved.status === 'stale') {
@@ -372,17 +375,13 @@ async function settleAuthoredJump(
   if (resolved.emission.toSystemId === null) {
     return { status: 'processed', outcome: resolved.status, emitted: false };
   }
-  await eliminateAfterCommit(
-    database,
-    userId,
-    mapId,
-    resolved.emission,
-    dependencies,
-  );
+  if (!resolved.noPendingSignatures) {
+    await eliminateAfterCommit(database, userId, mapId, resolved.emission, dependencies);
+  }
   const tier = resolved.emission.destinationProvenance;
   const emitted = tier === null
     ? false
-    : await emitAfterCommit(database, resolved.emission, tier, dependencies);
+    : await emitAfterCommit(database, resolved.emission, tier, dependencies, geography);
   return { status: 'processed', outcome: resolved.status, emitted };
 }
 
@@ -441,7 +440,7 @@ async function resolveDoorbell(
   } catch {
     return retry('convex-resolve');
   }
-  return settleAuthoredJump(database, userId, request.mapId, resolved, dependencies);
+  return settleAuthoredJump(database, userId, request.mapId, resolved, geography, dependencies);
 }
 
 async function resolveConfirmation(

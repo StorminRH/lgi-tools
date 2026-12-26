@@ -30,19 +30,50 @@ function freshPrices(typeIds: readonly number[], now: number): Map<number, Refre
   return fresh;
 }
 
-/**
- * One request's refreshed prices: null when the server didn't answer, 'aborted'
- * once the read is cancelled. Windows that mount together ask for the same
- * prices, so they share the request.
- */
-const readBatch = shareCancellable(async (key, signal): Promise<RefreshedPrice[] | 'aborted' | null> => {
-  const result = await apiFetch(refreshPricesEndpoint, { body: { typeIds: parseIdsKey(key) }, cache: 'no-store', signal });
-  if (!result.ok) return result.kind === 'network' && result.aborted ? 'aborted' : null;
-  return result.data.prices.map((p) => ({
-    typeId: p.typeId,
-    ...toClientPrice(p, Date.parse(p.staleAfter)),
-  }));
+// Each type belongs to just one active batch. A late response from a cancelled
+// batch must never remove its replacement, even if both have the same key.
+const pendingByType = new Map<number, { key: string }>();
+
+const readBatch = shareCancellable(async (key, signal) => {
+  const typeIds = parseIdsKey(key);
+  const batch = { key };
+  for (const id of typeIds) pendingByType.set(id, batch);
+  const release = () => {
+    for (const id of typeIds) {
+      if (pendingByType.get(id) === batch) pendingByType.delete(id);
+    }
+  };
+  signal.addEventListener('abort', release, { once: true });
+  try {
+    const result = await apiFetch(refreshPricesEndpoint, { body: { typeIds }, cache: 'no-store', signal });
+    if (!result.ok) return null;
+    return result.data.prices.map((p) => ({
+      typeId: p.typeId,
+      ...toClientPrice(p, Date.parse(p.staleAfter)),
+    }));
+  } finally {
+    signal.removeEventListener('abort', release);
+    release();
+  }
 });
+
+// Join overlapping requests and start one additional request for uncovered IDs.
+// Publish each part as it arrives so a slow shared batch cannot delay new prices.
+function readPrices(ids: number[], signal: AbortSignal, publish: (prices: RefreshedPrice[]) => void) {
+  const keys = new Set<string>();
+  const missing: number[] = [];
+  for (const id of ids) {
+    const batch = pendingByType.get(id);
+    if (batch) keys.add(batch.key);
+    else missing.push(id);
+  }
+  if (missing.length) keys.add(idsKey(missing));
+  const wanted = new Set(ids);
+  return Promise.all([...keys].map(async (key) => {
+    const prices = await readBatch(key, signal);
+    if (prices && !signal.aborted) publish(prices.filter((price) => wanted.has(price.typeId)));
+  }));
+}
 
 export function useRefreshOnView(
   typeIds: number[],
@@ -72,8 +103,7 @@ export function useRefreshOnView(
     const toRefresh = wanted.filter((typeId) => !map.has(typeId));
 
     const controller = new AbortController();
-    // Every due id goes in one request; the server fans out per type. Only a
-    // page past the contract's safety ceiling splits, so no request is refused.
+    // Bound even a page with no in-flight requests by the endpoint's ceiling.
     const batches = chunk(toRefresh, ON_DEMAND_REFRESH_MAX_TYPE_IDS);
     const publish = () => {
       const snapshot = new Map(map);
@@ -100,14 +130,14 @@ export function useRefreshOnView(
       try {
         for (const batch of batches) {
           try {
-            const prices = await readBatch(idsKey(batch), controller.signal);
-            if (prices === 'aborted') break;
-            for (const price of prices ?? []) {
-              map.set(price.typeId, price);
-              refreshed.set(price.typeId, price);
-            }
+            await readPrices(batch, controller.signal, (prices) => {
+              for (const price of prices) {
+                map.set(price.typeId, price);
+                refreshed.set(price.typeId, price);
+              }
+              publish();
+            });
             if (controller.signal.aborted) break;
-            if (prices !== null) publish();
           } finally {
             if (!controller.signal.aborted) clearBatch(batch);
           }

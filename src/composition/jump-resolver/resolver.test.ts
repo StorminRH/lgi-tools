@@ -265,6 +265,17 @@ describe('jump resolver composition', () => {
     );
   });
 
+  it('skips both elimination reads on an empty pair and emits from the original geography', async () => {
+    h.authorJump.mockResolvedValueOnce({ status: 'authored', emission, noPendingSignatures: true });
+    await expect(resolveJumpRequest(
+      database, USER, { kind: 'doorbell', mapId: MAP, characterId: CHARACTER }, dependencies,
+    )).resolves.toEqual({ status: 'processed', outcome: 'authored', emitted: true });
+    expect(h.resolveSignatureElimination).not.toHaveBeenCalled();
+    expect(h.insertWhObservation).toHaveBeenCalledOnce();
+    expect(h.getSystemDirectory).toHaveBeenCalledOnce();
+    expect(h.getWormholeCodex).toHaveBeenCalledOnce();
+  });
+
   it('emits a lone typed survivor as jump-verified and an inferred match as assumed', async () => {
     h.readTransitionEvidence.mockResolvedValueOnce(
       transitionEvidence({

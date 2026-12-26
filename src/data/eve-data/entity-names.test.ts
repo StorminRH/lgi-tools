@@ -210,3 +210,17 @@ test('strict resolution throws for a malformed body, an empty answer, any unname
   await expect(resolveEntityNamesStrict([7])).rejects.toThrow('EVE entity name request failed (503)');
   await expect(resolveEntityNamesStrict([7])).resolves.toEqual({ '7': 'Recovered Pilot' });
 });
+
+test('an abandoned strict lookup cancels the names POST and skips further splits', async () => {
+  fresh();
+  const controller = new AbortController();
+  h.esiFetch.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+    expect(init.signal).toBe(controller.signal);
+    controller.abort();
+    return new Response(null, { status: 404 });
+  });
+  await expect(resolveEntityNamesStrict([1, 2], { interactive: true }, controller.signal))
+    .rejects.toMatchObject({ name: 'AbortError' });
+  expect(h.esiFetch).toHaveBeenCalledOnce();
+  expect(h.store).not.toHaveBeenCalled();
+});

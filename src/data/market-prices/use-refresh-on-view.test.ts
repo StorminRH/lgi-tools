@@ -32,6 +32,21 @@ beforeEach(() => {
   h.stateSetters.length = 0;
 });
 
+const price = (typeId: number, staleAfter: string) => ({
+  typeId,
+  bestBuy: 10,
+  bestSell: 12,
+  pct5Buy: null,
+  pct5Sell: null,
+  buyVolume: null,
+  sellVolume: null,
+  buyDepth: null,
+  sellDepth: null,
+  regionalDiscount: null,
+  source: 'esi',
+  staleAfter,
+});
+
 describe('useRefreshOnView', () => {
   it('sends every due type id of a page in one request, and splits only past the contract ceiling', async () => {
     h.apiFetch.mockReturnValue(new Promise(() => {}));
@@ -84,20 +99,6 @@ describe('useRefreshOnView', () => {
   });
 
   it('keeps fresh prices for the next mount and refreshes only the stale ones', async () => {
-    const price = (typeId: number, staleAfter: string) => ({
-      typeId,
-      bestBuy: 10,
-      bestSell: 12,
-      pct5Buy: null,
-      pct5Sell: null,
-      buyVolume: null,
-      sellVolume: null,
-      buyDepth: null,
-      sellDepth: null,
-      regionalDiscount: null,
-      source: 'esi',
-      staleAfter,
-    });
     const later = new Date(Date.now() + 5 * 60_000).toISOString();
     const earlier = new Date(Date.now() - 60_000).toISOString();
     h.apiFetch.mockResolvedValueOnce({
@@ -139,6 +140,40 @@ describe('useRefreshOnView', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(closed).not.toHaveBeenCalled();
     expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares overlapping and subset batches, only publishing each reader’s own prices', async () => {
+    const answer = Promise.withResolvers<unknown>();
+    const later = new Date(Date.now() + 300_000).toISOString();
+    const reply = (...ids: number[]) => ({ ok: true, data: { prices: ids.map((id) => price(id, later)) } });
+    h.apiFetch.mockReturnValueOnce(answer.promise).mockResolvedValue(reply(930003));
+    const overlap = vi.fn();
+    const subset = vi.fn();
+    useRefreshOnView([930001, 930002], { enabled: true });
+    useRefreshOnView([930002, 930003], { enabled: true, onBatch: overlap });
+    useRefreshOnView([930001], { enabled: true, onBatch: subset });
+    expect(h.apiFetch.mock.calls.map(([, init]) => init.body.typeIds)).toEqual([[930001, 930002], [930003]]);
+    h.cleanups[0]!();
+    expect(h.apiFetch.mock.calls[0]![1].signal.aborted).toBe(false);
+    answer.resolve(reply(930001, 930002));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect([...overlap.mock.calls.at(-1)![0].keys()].sort()).toEqual([930002, 930003]);
+    expect([...subset.mock.calls.at(-1)![0].keys()]).toEqual([930001]);
+  });
+
+  it('releases cancelled batches even when the old response arrives after a retry', async () => {
+    const old = Promise.withResolvers<unknown>();
+    h.apiFetch.mockReturnValueOnce(old.promise).mockReturnValue(new Promise(() => {}));
+    useRefreshOnView([940001, 940002], { enabled: true });
+    h.cleanups[0]!();
+    useRefreshOnView([940001, 940002], { enabled: true });
+    old.resolve({ ok: false, kind: 'network', aborted: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    useRefreshOnView([940002], { enabled: true });
+    expect(h.apiFetch).toHaveBeenCalledTimes(2);
+    h.cleanups[1]!();
+    h.cleanups[2]!();
+    expect(h.apiFetch.mock.calls[1]![1].signal.aborted).toBe(true);
   });
 
   it('requests a price again on a view at the five-minute expiry', async () => {

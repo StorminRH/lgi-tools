@@ -12,35 +12,68 @@ export interface SearchAnswer<R> {
 const NO_HITS: never[] = [];
 Object.freeze(NO_HITS);
 
+// Only this field's recent exact answers. A capped list cannot answer a narrower query.
+const REUSE_MS = 15_000;
+const MAX_RECENT = 8;
+
+interface RecentAnswer<R> extends SearchAnswer<R> {
+  readonly expires: number;
+  readonly source: (query: string, signal: AbortSignal) => Promise<R>;
+}
+
 /**
  * The latest settled answer for a field as it is typed, tagged with the query
  * it answered, so a caller can tell whether it answers what the field holds
  * now. The search runs once the query has held for `debounceMs`; a newer run
  * aborts the one still in flight, and so does unmounting. A search that
  * rejects, or settles after its run was aborted, leaves the previous answer.
+ * Remote typeaheads opt into immediate cancellation, multi-character inserts
+ * and recent answer reuse by supplying a stable result predicate.
  */
 export function useSearchAnswer<R>(
   query: string,
   search: (query: string, signal: AbortSignal) => Promise<R>,
   debounceMs: number,
+  reusable?: (result: R) => boolean,
 ): SearchAnswer<R> | null {
   const [answer, setAnswer] = useState<SearchAnswer<R> | null>(null);
   const ctrlRef = useRef<AbortController | null>(null);
 
+  const recent = useRef<RecentAnswer<R>[]>([]);
+  const previous = useRef('');
+
   useEffect(() => {
+    const inserted = query.length - previous.current.length;
+    previous.current = query;
+    const hit = reusable && recent.current.find(
+      (entry) => entry.source === search && entry.query === query && entry.expires > Date.now(),
+    );
+    const delay = hit || (reusable && inserted >= 3) ? 0 : debounceMs;
     const timer = setTimeout(() => {
       ctrlRef.current?.abort();
+      if (hit) {
+        setAnswer({ query, result: hit.result });
+        return;
+      }
       const ctrl = new AbortController();
       ctrlRef.current = ctrl;
       void search(query, ctrl.signal).then(
         (result) => {
-          if (!ctrl.signal.aborted) setAnswer({ query, result });
+          if (ctrl.signal.aborted) return;
+          if (reusable?.(result)) {
+            recent.current.unshift({ query, result, source: search, expires: Date.now() + REUSE_MS });
+            recent.current.length = Math.min(recent.current.length, MAX_RECENT);
+          }
+          setAnswer({ query, result });
         },
         () => undefined,
       );
-    }, debounceMs);
-    return () => clearTimeout(timer);
-  }, [query, search, debounceMs]);
+    }, delay);
+    return () => {
+      clearTimeout(timer);
+      if (reusable) ctrlRef.current?.abort();
+    };
+  }, [query, search, debounceMs, reusable]);
 
   useEffect(() => () => ctrlRef.current?.abort(), []);
 

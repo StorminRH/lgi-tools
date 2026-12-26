@@ -77,12 +77,16 @@ async function searchCharacters(
   );
 }
 
+function hasMatches(answer: CharacterSearchState | null): boolean {
+  return answer !== null && !answer.failed && answer.results.length > 0;
+}
+
 function useCharacterSearch(selectedKeys: ReadonlySet<string>) {
   const [query, setQuery] = useState('');
   // The search the popup was last closed on: it stays closed until the search changes or the field asks to open.
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const search = normalizedQuery(query);
-  const answer = useSearchAnswer(search, searchCharacters, SEARCH_DEBOUNCE_MS);
+  const answer = useSearchAnswer(search, searchCharacters, SEARCH_DEBOUNCE_MS, hasMatches);
   const { busy, failed, mode, results } = characterSearchView(search, answer);
 
   const available = results.filter(

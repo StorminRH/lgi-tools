@@ -130,6 +130,32 @@ describe('searchUpwellStructures', () => {
       h.getFreshAccessTokenForCharacter.mockImplementation(async (id: number) => ({ kind: 'ok', accessToken: `tok-${id}` }));
     });
 
+    it('returns a full readable first page without searching the other 29 pilots', async () => {
+      h.listLinkedCharacters.mockResolvedValue(Array.from({ length: 30 }, (_, i) => pilot(i + 1, BOTH_SCOPES)));
+      const ids = [8, 7, 6, 5, 4, 3, 2, 1];
+      esiPerToken({ 'tok-1': [...ids, 9] });
+      const hits = await searchUpwellStructures('user-1', 'any');
+      expect(hits.map((hit) => hit.structureId)).toEqual(ids);
+      expect(h.esiFetch).toHaveBeenCalledTimes(9);
+      expect(h.getFreshAccessTokenForCharacter).toHaveBeenCalledOnce();
+    });
+
+    it('retries only denied first-page hits seen by another pilot, preserving order and the cap', async () => {
+      h.listLinkedCharacters.mockResolvedValue([pilot(1, BOTH_SCOPES), pilot(2, BOTH_SCOPES)]);
+      esiPerToken(
+        { 'tok-1': [1, 2, 2, 3, 4, 5, 6, 7, 8], 'tok-2': [1, 2, 9] },
+        {},
+        ['tok-1:2', 'tok-1:4'],
+      );
+      const hits = await searchUpwellStructures('user-1', 'any');
+      expect(hits.map((hit) => hit.structureId)).toEqual([1, 2, 3, 5, 6, 7, 8]);
+      expect(searchesBy()).toEqual([1, 2]);
+      expect(readsOf(1)).toBe(1);
+      expect(readsOf(2)).toBe(2);
+      expect(readsOf(4)).toBe(1);
+      expect(readsOf(9)).toBe(0);
+    });
+
     it('every scoped character searches, and a structure two of them see is read once', async () => {
       h.listLinkedCharacters.mockResolvedValue([pilot(1, BOTH_SCOPES, 500), pilot(2, BOTH_SCOPES, 500), pilot(3, BOTH_SCOPES, 600)]);
       esiPerToken({ 'tok-1': [10, 30], 'tok-3': [30, 40] });
