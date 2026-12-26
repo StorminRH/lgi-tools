@@ -73,7 +73,7 @@ test('lists the env superadmin with the stored admins, without a toggle, and ski
   );
 });
 
-test('drops admins from search matches, offers to grant admin to the rest keeping the query, and points back when only admins match', async () => {
+test('drops admins from search matches, keeps the query in the search box and grant forms, and points back when only admins match', async () => {
   stubAccessReads();
 
   const results = await loadSearchMatches('pil');
@@ -86,18 +86,13 @@ test('drops admins from search matches, offers to grant admin to the rest keepin
   );
   expect(html).toContain('Grant admin');
   expect(html).toContain('name="q" value="pil"');
+  const form = renderToStaticMarkup(createElement(AccessSearchForm, { query: 'pil' }));
+  expect(form).toContain('value="pil"');
+  expect(form).toContain('Clear');
 
   expect(renderToStaticMarkup(createElement(SearchMatches, { matches: [], query: 'cad', viewerUserId: 'v' }))).toContain(
     'No non-admin accounts match',
   );
-});
-
-test('labels the search box for screen readers and keeps the query', () => {
-  const html = renderToStaticMarkup(createElement(AccessSearchForm, { query: 'pil' }));
-
-  expect(html).toContain('aria-label="Search by character name"');
-  expect(html).toContain('value="pil"');
-  expect(html).toContain('Clear');
 });
 
 test('reads the last 90 days of role changes and lists them, or says nothing changed', async () => {

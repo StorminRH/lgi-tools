@@ -16,7 +16,17 @@ import { startCharacterLink, startEveSignIn } from './link-character';
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test('startEveSignIn asks the auth client for EVE sign-in, returning home by default and on any refusal', () => {
+function watchUnhandledRejections() {
+  const unhandled = vi.fn();
+  process.on('unhandledRejection', unhandled);
+  onTestFinished(() => {
+    process.off('unhandledRejection', unhandled);
+  });
+  return unhandled;
+}
+
+test('startEveSignIn asks for EVE sign-in, returning home by default and on any refusal, and swallows a rejected request', async () => {
+  const unhandled = watchUnhandledRejections();
   client.signInSocial.mockResolvedValue({ data: { url: 'https://login.eveonline.test', redirect: true }, error: null });
 
   startEveSignIn('/industry');
@@ -28,29 +38,16 @@ test('startEveSignIn asks the auth client for EVE sign-in, returning home by def
 
   startEveSignIn();
   expect(client.signInSocial).toHaveBeenLastCalledWith({ provider: 'eve', callbackURL: '/', errorCallbackURL: '/' });
-});
 
-function watchUnhandledRejections() {
-  const unhandled = vi.fn();
-  process.on('unhandledRejection', unhandled);
-  onTestFinished(() => {
-    process.off('unhandledRejection', unhandled);
-  });
-  return unhandled;
-}
-
-test('startEveSignIn swallows a rejected sign-in request', async () => {
-  const unhandled = watchUnhandledRejections();
-  client.signInSocial.mockRejectedValue(new TypeError('Failed to fetch'));
-
+  client.signInSocial.mockReset().mockRejectedValue(new TypeError('Failed to fetch'));
   startEveSignIn('/');
   await settled();
-
-  expect(client.signInSocial).toHaveBeenCalled();
+  expect(client.signInSocial).toHaveBeenCalledOnce();
   expect(unhandled).not.toHaveBeenCalled();
 });
 
-test('startCharacterLink links another EVE character and comes back to the callback either way', () => {
+test('startCharacterLink links another EVE character, comes back to the callback either way, and swallows a rejected request', async () => {
+  const unhandled = watchUnhandledRejections();
   client.link.mockResolvedValue({ data: { url: 'https://login.eveonline.test', redirect: true }, error: null });
 
   startCharacterLink();
@@ -66,15 +63,10 @@ test('startCharacterLink links another EVE character and comes back to the callb
     callbackURL: '/atlas?map=one',
     errorCallbackURL: '/atlas?map=one',
   });
-});
 
-test('startCharacterLink swallows a rejected link request', async () => {
-  const unhandled = watchUnhandledRejections();
-  client.link.mockRejectedValue(new TypeError('Failed to fetch'));
-
+  client.link.mockReset().mockRejectedValue(new TypeError('Failed to fetch'));
   startCharacterLink('/settings/characters');
   await settled();
-
-  expect(client.link).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'eve' }));
+  expect(client.link).toHaveBeenCalledOnce();
   expect(unhandled).not.toHaveBeenCalled();
 });
