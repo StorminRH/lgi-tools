@@ -23,9 +23,12 @@ function eligibleTypeIdsOf(resources: SiteResource[]): number[] {
 
 export function SiteLiveProvider({
   resources,
+  paused = false,
   children,
 }: {
   resources: SiteResource[];
+  /** Hidden while still mounted: asks for nothing, and checks its prices again once shown. */
+  paused?: boolean;
   children?: ReactNode;
 }) {
   const eligibleTypeIds = useMemo(() => eligibleTypeIdsOf(resources), [resources]);
@@ -33,7 +36,7 @@ export function SiteLiveProvider({
   const [enabled, setEnabled] = useState(false);
   const requestEnable = useCallback(() => setEnabled(true), []);
 
-  const lookup = useLivePriceLookup(eligibleTypeIds, { enabled });
+  const lookup = useLivePriceLookup(eligibleTypeIds, { enabled: enabled && !paused });
 
   const value = useMemo<SiteLiveValue>(
     () => ({ ...lookup, requestEnable }),

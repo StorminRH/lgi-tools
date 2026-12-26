@@ -8,7 +8,7 @@ import { OVERVIEW_MOTION, SHEET_MOTION } from '@/components/ui/focus-motion';
 import { idsKey, parseIdsKey } from '@/lib/array';
 import { useHydrating } from '@/lib/use-hydrating';
 import { sitesView } from '@/lib/preferences';
-import { withVisit } from '../recent-sites';
+import { readRecent, writeRecent, withVisit } from '../recent-sites';
 import { filteredRowHref, rowHref } from '../site-guide-url';
 import { scannerSite, siteCandidates, withTotal, type LiveTotals } from '../site-search';
 import { isWaveDrivenSiteType, SITE_TYPE_DISPLAY_ORDER } from '../site-type';
@@ -20,7 +20,6 @@ import { useSiteGuide } from './use-site-guide';
 import { SITE_TYPE_LABEL } from './wormhole-styles';
 
 const INITIAL: Filters = { classes: [], types: [], query: '', sort: 'class' };
-const RECENT_KEY = 'lgi.sites.recent';
 const TableView = createContext<{ ids: Set<number>; query: string; visit: (id: number) => void } | null>(null);
 
 /**
@@ -47,13 +46,6 @@ function useFilteredRowUrl(rows: SiteDetail[], guide: SiteDetail | null) {
   }, [shown, guided]);
 }
 
-function readRecent(): number[] {
-  try {
-    const stored: unknown = JSON.parse(sessionStorage.getItem(RECENT_KEY) ?? '[]');
-    return Array.isArray(stored) ? stored.filter(Number.isInteger).slice(0, 5) : [];
-  } catch { return []; }
-}
-
 function useRecentSites(sites: SiteDetail[]) {
   const hydrating = useHydrating();
   const [ids, setIds] = useState<number[] | null>(null);
@@ -61,7 +53,7 @@ function useRecentSites(sites: SiteDetail[]) {
   function visit(id: number) {
     const next = withVisit(current, id);
     setIds(next);
-    try { sessionStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* Keep in memory. */ }
+    writeRecent(next);
   }
   const recent = current.flatMap(id => sites.filter(s => s.id === id));
   return { recent, visit };

@@ -163,8 +163,14 @@ for (const place of ['table', 'lightbox'] as const) {
       await page.goto('/sites');
     }
     await page.getByRole('searchbox', { name: 'Search sites' }).fill('C320');
-    await page.locator('[data-sites-row="51"] summary, [data-site-card="51"] summary').first().click();
+    const summary = page.locator('[data-sites-row="51"] summary, [data-site-card="51"] summary').first();
     const scope = place === 'table' ? page.locator('[data-sites-row="51"]') : page.getByRole('dialog');
+    if (place === 'table') await summary.click();
+    // The saved lightbox choice applies once the session has loaded; until then a card opens in place.
+    else await expect(async () => {
+      if (!(await scope.isVisible())) await summary.click();
+      await expect(scope).toBeVisible({ timeout: 1_000 });
+    }).toPass();
     const names = scope.getByRole('table', { name: 'Site resources' }).getByRole('rowheader');
     await expect(names.first()).toHaveText('Fullerite-C320');
     await expect(names.first().locator('.text-isk')).toHaveCount(1);
@@ -175,16 +181,17 @@ for (const place of ['table', 'lightbox'] as const) {
 // Minor (52) holds C70 and C72; Ordinary (53) shares C72 and adds C84.
 const SELL: Record<number, number> = { 62398: 30_000_000, 62403: 1_000, 62400: 20_000 };
 
-/** Answers price requests from SELL, each price good for five minutes, and lists the type ids asked for. */
+/** Answers price requests from `sell`, each price good for five minutes, and lists the type ids asked for. */
 async function mockPrices(page: Page, beforeReply?: (typeIds: number[]) => Promise<void>) {
   const requests: number[][] = [];
+  const sell = { ...SELL };
   await page.route('**/api/market-prices/refresh', async route => {
     const { typeIds } = route.request().postDataJSON() as { typeIds: number[] };
     requests.push(typeIds);
     await beforeReply?.(typeIds);
     const now = Date.now();
     await route.fulfill({ json: { prices: typeIds.map(typeId => ({
-      typeId, bestBuy: 1, bestSell: SELL[typeId] ?? 1, pct5Buy: null, pct5Sell: null, buyVolume: null, sellVolume: null,
+      typeId, bestBuy: 1, bestSell: sell[typeId] ?? 1, pct5Buy: null, pct5Sell: null, buyVolume: null, sellVolume: null,
       buyDepth: null, sellDepth: null, source: 'esi',
       updatedAt: new Date(now).toISOString(), staleAfter: new Date(now + 300_000).toISOString(),
     })) } });
@@ -196,7 +203,7 @@ async function mockPrices(page: Page, beforeReply?: (typeIds: number[]) => Promi
     if (body.includes('\\"liveEligible\\":true')) return route.continue();
     await route.fulfill({ response, body: body.replaceAll('\\"liveEligible\\":false', '\\"liveEligible\\":true') });
   });
-  return requests;
+  return { requests, sell };
 }
 
 async function sortByValue(page: Page) {
@@ -233,7 +240,7 @@ test('a finished price shows before a slower shared request, and Value sorts by 
 });
 
 test('a refreshed price survives a filter and a guide until it expires, without asking again', async ({ page }) => {
-  const requests = await mockPrices(page);
+  const { requests } = await mockPrices(page);
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
   await search.fill('Perimeter Reservoir');
@@ -277,6 +284,32 @@ test('a refreshed price survives a filter and a guide until it expires, without 
   await header.click();
   await minor.getByRole('table', { name: 'Site resources' }).scrollIntoViewIfNeeded();
   await expect.poll(() => requests.length).toBe(2);
+});
+
+test('an open table row checks its prices again when it comes back after they expire', async ({ page }) => {
+  const { requests, sell } = await mockPrices(page);
+  await openTable(page);
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  const minor = page.locator('[data-sites-row="52"]');
+  await search.fill('Perimeter Reservoir');
+  await minor.locator('summary').first().click();
+  const row = minor.getByRole('row', { name: /C70/ });
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toContainText('360.0B');
+  await search.fill('Ordinary Perimeter');
+  await expect(minor).toBeHidden();
+  await search.fill('Perimeter Reservoir');
+  await expect(row).toContainText('360.0B');
+  expect(requests).toHaveLength(1);
+
+  await page.clock.setSystemTime(Date.now() + 301_000);
+  sell[62398] = 40_000_000;
+  await search.fill('Ordinary Perimeter');
+  await expect(minor).toBeHidden();
+  expect(requests).toHaveLength(1);
+  await search.fill('Perimeter Reservoir');
+  await expect(row).toContainText('480.0B');
+  expect(requests).toHaveLength(2);
 });
 
 test('a guide names the tab, and a link back to the list closes it', async ({ page }) => {

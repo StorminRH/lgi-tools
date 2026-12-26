@@ -126,7 +126,7 @@ export function SitesTable({
               >
                 {cells}
               </summary>
-              <SiteLiveProvider resources={displayableResources(row.resources)}>
+              <SiteLiveProvider resources={displayableResources(row.resources)} paused={hides(row.id)}>
                 <div className="border-t border-border-soft bg-bg-deep/60">
                   <LazySiteDetails site={row} query={query} table />
                 </div>
