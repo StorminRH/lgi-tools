@@ -55,7 +55,8 @@ function LiveSiteTotal({ resources }: { resources: SiteResource[] }) {
   return <LivePrice value={formatIskShort(isk, { unit: true })} pending={pending} />;
 }
 
-function ViewSentinel() {
+/** Asks for prices once any part of the element is on screen, wherever the page was scrolled to when it appeared. */
+function useAskInView() {
   const { asked, requestEnable } = useSiteLive();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -70,7 +71,7 @@ function ViewSentinel() {
     observer.observe(el);
     return () => observer.disconnect();
   }, [asked, requestEnable]);
-  return <div ref={ref} aria-hidden className="h-0" />;
+  return ref;
 }
 
 export function SiteHeaderTotal({ resources }: { resources: SiteResource[] }) {
@@ -91,10 +92,10 @@ export function SiteResourcesLive({
   query?: string;
 }) {
   const live = useSiteLive();
+  const ref = useAskInView();
   return (
     <>
-      <ViewSentinel />
-      <div className="site-resources" data-guide={guide || undefined}>
+      <div ref={ref} className="site-resources" data-guide={guide || undefined}>
         <StaticTable
           ariaLabel="Site resources"
           columns={resourceColumns(siteType, guide)}

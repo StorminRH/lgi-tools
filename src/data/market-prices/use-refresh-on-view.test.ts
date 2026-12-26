@@ -211,6 +211,17 @@ describe('useRefreshOnView', () => {
     expect(h.apiFetch.mock.calls.map(([, options]) => options.body.typeIds)).toEqual([[980070, 980072], [980084]]);
   });
 
+  it('leaves nothing pending when a run is stopped before its answer', async () => {
+    h.apiFetch.mockReturnValue(new Promise(() => {}));
+    useRefreshOnView([990001], { enabled: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const [, setPending, setRefreshing] = h.stateSetters.slice(-3);
+    expect(replay(setPending!, new Set())).toEqual(new Set([990001]));
+    h.cleanups[0]!();
+    expect(replay(setPending!, new Set())).toEqual(new Set());
+    expect(setRefreshing).toHaveBeenLastCalledWith(false);
+  });
+
   it('releases cancelled batches even when the old response arrives after a retry', async () => {
     const old = Promise.withResolvers<unknown>();
     h.apiFetch.mockReturnValueOnce(old.promise).mockReturnValue(new Promise(() => {}));

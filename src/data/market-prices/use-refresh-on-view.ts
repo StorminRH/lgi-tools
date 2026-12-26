@@ -177,7 +177,12 @@ export function useRefreshOnView(
       }
     })();
 
-    return () => controller.abort();
+    // The run that ends here answers for nothing more, so nothing may keep waiting on it.
+    return () => {
+      controller.abort();
+      setPending(new Set());
+      setRefreshing(false);
+    };
   }, [enabled, refreshKey]);
 
   const isPending = useCallback((typeId: number) => pending.has(typeId), [pending]);

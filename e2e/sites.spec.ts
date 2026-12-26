@@ -206,6 +206,11 @@ async function mockPrices(page: Page, beforeReply?: (typeIds: number[]) => Promi
   return market;
 }
 
+/** Moves the page past the expiry of every price it holds, however long the test took to get here. */
+async function expirePrices(page: Page) {
+  await page.clock.setSystemTime(await page.evaluate(() => Date.now()) + 301_000);
+}
+
 async function sortByValue(page: Page) {
   await page.getByRole('combobox', { name: 'Sort sites' }).click();
   await page.getByRole('option', { name: 'Value' }).click();
@@ -274,7 +279,7 @@ test('a refreshed price survives a filter and a guide until it expires, without 
   expect(requests).toHaveLength(1);
 
   // Past its expiry a card falls back to its stored price, and asks again only once it is opened.
-  await page.clock.setSystemTime(Date.now() + 301_000);
+  await expirePrices(page);
   await filterAway();
   await expect(header).not.toContainText('360.0B');
   // Ordinary (53) never left the list, so it keeps the price it is showing.
@@ -285,8 +290,6 @@ test('a refreshed price survives a filter and a guide until it expires, without 
   await minor.getByRole('table', { name: 'Site resources' }).scrollIntoViewIfNeeded();
   await expect.poll(() => requests.length).toBe(2);
 });
-
-const EXPIRE_MS = 301_000;
 
 test('a card whose refresh fails after its price expired goes back to its stored price', async ({ page }) => {
   const market = await mockPrices(page);
@@ -308,7 +311,7 @@ test('a card whose refresh fails after its price expired goes back to its stored
   await expect(header).toContainText('360.0B');
   expect((await cardOrder(page))[0]).toBe(52);
 
-  await page.clock.setSystemTime(Date.now() + EXPIRE_MS);
+  await expirePrices(page);
   market.down = true;
   await header.click();
   await row.scrollIntoViewIfNeeded();
@@ -328,11 +331,10 @@ test('a table row that expires while hidden checks its prices again once its res
   const minor = page.locator('[data-sites-row="52"]');
   const summary = minor.locator('summary').first();
   const row = minor.getByRole('row', { name: /C70/ });
-  let clock = Date.now();
   const expireWhileHidden = async () => {
     await search.fill('Ordinary Perimeter');
     await expect(minor).toBeHidden();
-    await page.clock.setSystemTime(clock += EXPIRE_MS);
+    await expirePrices(page);
     const asked = market.requests.length;
     await search.fill('Perimeter Reservoir');
     await expect(minor).toBeVisible();
@@ -375,6 +377,34 @@ test('a table row that expires while hidden checks its prices again once its res
   await row.scrollIntoViewIfNeeded();
   await expect(row).toContainText('480.0B');
   expect(market.requests).toHaveLength(asked + 1);
+});
+
+test('an interrupted table row asks again when the page is already scrolled into its resources', async ({ page }) => {
+  let hold = true;
+  const market = await mockPrices(page, () => (hold ? new Promise(() => {}) : Promise.resolve()));
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await openTable(page);
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  const minor = page.locator('[data-sites-row="52"]');
+  const row = minor.getByRole('row', { name: /C70/ });
+  const price = row.locator('[data-price-state]');
+  await search.fill('Perimeter Reservoir');
+  await minor.locator('summary').first().click();
+  await row.scrollIntoViewIfNeeded();
+  await expect.poll(() => market.requests.length).toBe(1);
+  await expect(price).toHaveAttribute('data-price-state', 'pending');
+
+  await search.fill('Ordinary Perimeter');
+  await expect(minor).toBeHidden();
+  hold = false;
+  await search.fill('Perimeter Reservoir');
+  await expect(row).toBeVisible();
+  expect(market.requests).toHaveLength(1);
+  await expect(price).toHaveAttribute('data-price-state', 'settled');
+  // One jump, so the top edge of the resources is never on screen.
+  await minor.locator('.site-resources').evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top + 20));
+  await expect(row).toContainText('360.0B');
+  expect(market.requests).toHaveLength(2);
 });
 
 test('a guide names the tab, and a link back to the list closes it', async ({ page }) => {
