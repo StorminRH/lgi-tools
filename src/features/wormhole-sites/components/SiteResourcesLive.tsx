@@ -62,11 +62,9 @@ function useAskInView() {
   useEffect(() => {
     const el = ref.current;
     if (!el || asked) return;
+    // Watches until the ask is taken: one that lands as the row is being hidden is dropped, and must not be the last.
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        requestEnable();
-        observer.disconnect();
-      }
+      if (entries.some((e) => e.isIntersecting)) requestEnable();
     });
     observer.observe(el);
     return () => observer.disconnect();

@@ -265,9 +265,10 @@ test('a refreshed price survives a filter and a guide until it expires, without 
   await expect(header).toContainText('360.0B');
   expect((await cardOrder(page))[0]).toBe(52);
 
-  const filterAway = async () => {
+  const filterAway = async (meanwhile?: () => Promise<void>) => {
     await search.fill('Ordinary Perimeter');
     await expect(minor).toHaveCount(0);
+    await meanwhile?.();
     await search.fill('Perimeter Reservoir');
   };
   await filterAway();
@@ -279,8 +280,8 @@ test('a refreshed price survives a filter and a guide until it expires, without 
   expect(requests).toHaveLength(1);
 
   // Past its expiry a card falls back to its stored price, and asks again only once it is opened.
-  await expirePrices(page);
-  await filterAway();
+  // The price expires while the card is away, since an open card in view may rightly ask for a new one.
+  await filterAway(() => expirePrices(page));
   await expect(header).not.toContainText('360.0B');
   // Ordinary (53) never left the list, so it keeps the price it is showing.
   const others = (ids: number[]) => ids.filter(id => id !== 53);
@@ -405,6 +406,32 @@ test('an interrupted table row asks again when the page is already scrolled into
   await minor.locator('.site-resources').evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top + 20));
   await expect(row).toContainText('360.0B');
   expect(market.requests).toHaveLength(2);
+});
+
+test('a table row hidden just as its resources come into view still asks once it is back', async ({ page }) => {
+  // The browser reports what is in view a little late, so the report lands while the row is hidden.
+  await page.addInitScript(() => {
+    const Observer = window.IntersectionObserver;
+    window.IntersectionObserver = class extends Observer {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        super((entries, observer) => { setTimeout(() => callback(entries, observer), 300); }, options);
+      }
+    };
+  });
+  await mockPrices(page);
+  await openTable(page);
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  const minor = page.locator('[data-sites-row="52"]');
+  const row = minor.getByRole('row', { name: /C70/ });
+  await search.fill('Perimeter Reservoir');
+  await minor.locator('summary').first().click();
+  await row.scrollIntoViewIfNeeded();
+  await search.fill('Ordinary Perimeter');
+  await expect(minor).toBeHidden();
+  await page.waitForTimeout(500);
+  await search.fill('Perimeter Reservoir');
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toContainText('360.0B');
 });
 
 test('a guide names the tab, and a link back to the list closes it', async ({ page }) => {
