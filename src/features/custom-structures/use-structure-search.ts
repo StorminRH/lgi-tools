@@ -12,9 +12,9 @@ async function search(query: string, signal: AbortSignal): Promise<StructureSear
 
 const hasMatches = (hits: StructureSearchResult[]) => hits.length > 0;
 
-/** Only show dockable structures returned for the current field value. */
-export function useStructureSearch(query: string): StructureSearchResult[] {
+/** Only show dockable structures returned for the current field value. A pasted one is searched at once. */
+export function useStructureSearch(query: string, pasted = false): StructureSearchResult[] {
   const input = query.trim();
-  const answer = useSearchAnswer(input, search, SEARCH_DEBOUNCE_MS, hasMatches);
+  const answer = useSearchAnswer(input, search, SEARCH_DEBOUNCE_MS, hasMatches, pasted);
   return answer?.query === input ? answer.result : [];
 }

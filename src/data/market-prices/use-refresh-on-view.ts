@@ -58,11 +58,14 @@ const readBatch = shareCancellable(async (key, signal) => {
   signal.addEventListener('abort', release, { once: true });
   try {
     const result = await apiFetch(refreshPricesEndpoint, { body: { typeIds }, cache: 'no-store', signal });
-    if (!result.ok) return null;
-    return result.data.prices.map((p) => ({
+    if (!result.ok || signal.aborted) return null;
+    const prices = result.data.prices.map((p) => ({
       typeId: p.typeId,
       ...toClientPrice(p, Date.parse(p.staleAfter)),
     }));
+    // Kept here, whole, since a reader that left may have asked for ids the others did not.
+    for (const price of prices) refreshed.set(price.typeId, price);
+    return prices;
   } finally {
     signal.removeEventListener('abort', release);
     release();
@@ -116,11 +119,12 @@ export function useRefreshOnView(
   const readIds = useEffectEvent(() => dedupe(typeIds));
   const emitBatch = useEffectEvent((snapshot: Map<number, RefreshedPrice>) => onBatch?.(snapshot));
 
-  // A reader that has not asked for prices still shows the fresh ones this
-  // document holds, set before paint so a card that mounts again or returns
-  // from a hidden page never flashes its stored price.
+  // Every start shows just the fresh prices this document holds, asked for or
+  // not. It runs before paint, so a card that mounts again or returns from a
+  // hidden page never flashes its stored price, and it drops an expired price
+  // first, so a refresh that fails cannot leave one on screen.
   useLayoutEffect(() => {
-    if (!enabled) showHeld(readIds(), Date.now(), setPrices);
+    showHeld(readIds(), Date.now(), setPrices);
   }, [enabled, refreshKey]);
 
   useEffect(() => {
@@ -160,10 +164,7 @@ export function useRefreshOnView(
           await readPrices(batch, controller.signal, (settled, prices) => {
             clearPending(settled);
             if (!prices) return;
-            for (const price of prices) {
-              map.set(price.typeId, price);
-              refreshed.set(price.typeId, price);
-            }
+            for (const price of prices) map.set(price.typeId, price);
             publish();
           });
           if (controller.signal.aborted) break;

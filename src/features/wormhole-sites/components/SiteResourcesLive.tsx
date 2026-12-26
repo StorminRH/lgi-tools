@@ -27,20 +27,24 @@ export function SiteLiveProvider({
   children,
 }: {
   resources: SiteResource[];
-  /** Hidden while still mounted: asks for nothing, and checks its prices again once shown. */
+  /** Hidden while still mounted. It asks for nothing, and asks again only once its resources are back in view. */
   paused?: boolean;
   children?: ReactNode;
 }) {
   const eligibleTypeIds = useMemo(() => eligibleTypeIdsOf(resources), [resources]);
 
-  const [enabled, setEnabled] = useState(false);
-  const requestEnable = useCallback(() => setEnabled(true), []);
+  const [asked, setAsked] = useState(false);
+  if (paused && asked) setAsked(false);
+  const requestEnable = useCallback(() => setAsked(true), []);
 
-  const lookup = useLivePriceLookup(eligibleTypeIds, { enabled: enabled && !paused });
+  const lookup = useLivePriceLookup(eligibleTypeIds, {
+    enabled: asked,
+    refreshKey: paused ? 'hidden' : 'shown',
+  });
 
   const value = useMemo<SiteLiveValue>(
-    () => ({ ...lookup, requestEnable }),
-    [lookup, requestEnable],
+    () => ({ ...lookup, asked, requestEnable }),
+    [lookup, asked, requestEnable],
   );
 
   return <SiteLiveContext.Provider value={value}>{children}</SiteLiveContext.Provider>;
@@ -52,11 +56,11 @@ function LiveSiteTotal({ resources }: { resources: SiteResource[] }) {
 }
 
 function ViewSentinel() {
-  const { requestEnable } = useSiteLive();
+  const { asked, requestEnable } = useSiteLive();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || asked) return;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) {
         requestEnable();
@@ -65,7 +69,7 @@ function ViewSentinel() {
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [requestEnable]);
+  }, [asked, requestEnable]);
   return <div ref={ref} aria-hidden className="h-0" />;
 }
 

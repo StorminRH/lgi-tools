@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ChipToggleGroup, ToggleRow } from '@/components/ui/chip-toggle';
 import { ChevronDownIcon, RetryIcon } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
+import { Kbd } from '@/components/ui/kbd';
 import { Menu, MenuItem, menuRow } from '@/components/ui/menu';
 import { isPopupOpen } from '@/components/ui/popup-open';
 import { Select } from '@/components/ui/select';
@@ -77,7 +78,7 @@ function SiteSearch({ filters, change, paste, results, reveal }: FinderProps) {
   return (
     <Input prompt ref={ref} type="search" aria-label="Search sites" className="min-w-0 flex-1 sm:max-w-[22rem]"
       placeholder="Site, resource or paste…" value={filters.query}
-      trailing={<kbd className="hidden text-small text-muted sm:block">/</kbd>}
+      trailing={<Kbd className="hidden sm:inline-flex">/</Kbd>}
       onChange={event => change({ query: event.target.value })}
       onPaste={event => { if (paste(event.clipboardData.getData('text/plain'))) event.preventDefault(); }}
       onKeyDown={event => {

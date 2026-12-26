@@ -143,8 +143,8 @@ function NameField({
   onName: (name: string) => void;
   onPick: (hit: StructureSearchResult) => void;
 }) {
-  const [typed, setTyped] = useState('');
-  const hits = useStructureSearch(typed);
+  const [typed, setTyped] = useState({ text: '', pasted: false });
+  const hits = useStructureSearch(typed.text, typed.pasted);
   const options: PickOption<StructureSearchResult>[] = hits.map((hit) => ({
     key: String(hit.structureId),
     label: hit.name,
@@ -155,13 +155,13 @@ function NameField({
     <Field label="Structure" labelStyle="eyebrow">
       <PickField
         value={draft.name}
-        onValueChange={(name) => {
+        onValueChange={(name, pasted) => {
           onName(name);
-          setTyped(name);
+          setTyped({ text: name, pasted });
         }}
         options={options}
         onPick={(hit) => {
-          setTyped('');
+          setTyped({ text: '', pasted: false });
           onPick(hit);
         }}
       />

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 /** A search's settled result, tagged with the query it answered. */
 export interface SearchAnswer<R> {
@@ -21,44 +21,34 @@ interface RecentAnswer<R> extends SearchAnswer<R> {
   readonly source: (query: string, signal: AbortSignal) => Promise<R>;
 }
 
-/** How many characters an edit put in. A paste over a selection counts in full, whatever it replaced. */
-function insertedLength(before: string, after: string): number {
-  const shared = Math.min(before.length, after.length);
-  let start = 0;
-  while (start < shared && before[start] === after[start]) start++;
-  let end = 0;
-  while (end < shared - start && before.at(-1 - end) === after.at(-1 - end)) end++;
-  return after.length - start - end;
-}
-
 /**
  * The latest settled answer for a field as it is typed, tagged with the query
  * it answered, so a caller can tell whether it answers what the field holds
  * now. The search runs once the query has held for `debounceMs`; a newer run
  * aborts the one still in flight, and so does unmounting. A search that
  * rejects, or settles after its run was aborted, leaves the previous answer.
- * Remote typeaheads opt into immediate cancellation, multi-character inserts
- * and recent answer reuse by supplying a stable result predicate.
+ * Remote typeaheads opt into immediate cancellation and recent answer reuse by
+ * supplying a stable result predicate. `pasted` says the query arrived whole
+ * instead of a keystroke at a time, so its search does not wait.
  */
 export function useSearchAnswer<R>(
   query: string,
   search: (query: string, signal: AbortSignal) => Promise<R>,
   debounceMs: number,
   reusable?: (result: R) => boolean,
+  pasted = false,
 ): SearchAnswer<R> | null {
   const [answer, setAnswer] = useState<SearchAnswer<R> | null>(null);
   const ctrlRef = useRef<AbortController | null>(null);
 
   const recent = useRef<RecentAnswer<R>[]>([]);
-  const previous = useRef('');
+  // Read as the query changes. The next keystroke clears it, which must not restart this search.
+  const typingDelay = useEffectEvent(() => (pasted ? 0 : debounceMs));
 
   useEffect(() => {
-    const inserted = insertedLength(previous.current, query);
-    previous.current = query;
     const hit = reusable && recent.current.find(
       (entry) => entry.source === search && entry.query === query && entry.expires > Date.now(),
     );
-    const delay = hit || (reusable && inserted >= 3) ? 0 : debounceMs;
     const timer = setTimeout(() => {
       ctrlRef.current?.abort();
       if (hit) {
@@ -78,7 +68,7 @@ export function useSearchAnswer<R>(
         },
         () => undefined,
       );
-    }, delay);
+    }, hit ? 0 : typingDelay());
     return () => {
       clearTimeout(timer);
       if (reusable) ctrlRef.current?.abort();

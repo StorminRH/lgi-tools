@@ -17,6 +17,7 @@ const rt = vi.hoisted(() => {
         return [states[index], (next: unknown) => void (states[index] = next)];
       },
       useRef: (initial: unknown) => (at.slots.refs[at.ref++] ??= { current: initial }),
+      useEffectEvent: (callback: unknown) => callback,
       useEffect(effect: () => void | (() => void), deps: readonly unknown[]) {
         const index = at.effect++;
         const held = at.slots.effects[index];
@@ -118,20 +119,32 @@ test('field hits are one shared frozen empty list before the first answer, then 
   vi.useRealTimers();
 });
 
-test('a paste over a selection searches at once, whatever length it replaced', async () => {
+test('a paste searches at once however little it changes, and an edit after it still waits', async () => {
   vi.useFakeTimers();
   rt.unmount();
-  const { search } = heldSearch();
-  const type = async (query: string) => {
-    rt.render(useSearchAnswer<string[]>, query, search, 100, Boolean);
-    await vi.advanceTimersByTimeAsync(0);
+  const { search, runs } = heldSearch();
+  const enter = async (query: string, pasted: boolean, wait = 0) => {
+    rt.render(useSearchAnswer<string[]>, query, search, 100, Boolean, pasted);
+    await vi.advanceTimersByTimeAsync(wait);
   };
-  await type('pilot one');
-  await type('pilot two');
-  expect(search.mock.calls.map(([query]) => query)).toEqual(['pilot one', 'pilot two']);
-  // A keystroke, a deletion and a repeated letter still wait.
-  for (const query of ['pilot twos', 'pilot two', 'pilot twoo']) await type(query);
+  const searched = () => search.mock.calls.map(([query]) => query);
+  await enter('Pilot 01', true);
+  await enter('Pilot 02', true);
+  expect(searched()).toEqual(['Pilot 01', 'Pilot 02']);
+  expect(runs[0]!.signal.aborted).toBe(true);
+
+  // An edit that leaves the query as it was, such as a trailing space, keeps the pasted search running.
+  await enter('Pilot 02', false, 100);
+  expect(runs[1]!.signal.aborted).toBe(false);
   expect(search).toHaveBeenCalledTimes(2);
+
+  // Typed text waits, however much of it arrives at once, and the paste before it does not carry over.
+  await enter('Pilot 021', false, 99);
+  await enter('Pilot 0215 Alt', false, 99);
+  expect(search).toHaveBeenCalledTimes(2);
+  expect(runs[1]!.signal.aborted).toBe(true);
+  await enter('Pilot 0215 Alt', false, 1);
+  expect(searched().at(-1)).toBe('Pilot 0215 Alt');
   rt.unmount();
   vi.useRealTimers();
 });
@@ -143,7 +156,7 @@ test('remote searches cancel on edit and only reuse fresh matches from the same 
   const hasHits = (hits: string[]) => hits.length > 0;
   const answer = (query: string, source = search) => rt.render(useSearchAnswer<string[]>, query, source, 100, hasHits);
   answer('abc');
-  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(100);
   answer('abcd');
   expect(runs[0]!.signal.aborted).toBe(true);
   runs[0]!.settle.resolve(['stale']);

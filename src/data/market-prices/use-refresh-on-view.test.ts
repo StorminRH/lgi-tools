@@ -192,6 +192,25 @@ describe('useRefreshOnView', () => {
     expect(replay(setRefreshing!, true)).toBe(false);
   });
 
+  it('keeps every price of a shared refresh, including those only a departed reader asked for', async () => {
+    let answer!: (value: unknown) => void;
+    h.apiFetch.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    h.apiFetch.mockReturnValue(new Promise(() => {}));
+    useRefreshOnView([980070, 980072], { enabled: true });
+    const onBatch = vi.fn();
+    useRefreshOnView([980072, 980084], { enabled: true, onBatch });
+    h.cleanups[0]!();
+    const later = new Date(Date.now() + 300_000).toISOString();
+    answer({ ok: true, data: { prices: [price(980070, later), price(980072, later)] } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect([...onBatch.mock.lastCall![0].keys()]).toEqual([980072]);
+
+    // The first reader comes back to both of its prices without asking again.
+    useRefreshOnView([980070, 980072], { enabled: true });
+    expect([...h.stateSetters.at(-3)!.mock.lastCall![0].keys()]).toEqual([980070, 980072]);
+    expect(h.apiFetch.mock.calls.map(([, options]) => options.body.typeIds)).toEqual([[980070, 980072], [980084]]);
+  });
+
   it('releases cancelled batches even when the old response arrives after a retry', async () => {
     const old = Promise.withResolvers<unknown>();
     h.apiFetch.mockReturnValueOnce(old.promise).mockReturnValue(new Promise(() => {}));
@@ -233,6 +252,40 @@ describe('useRefreshOnView', () => {
     }
     expect(onBatch).not.toHaveBeenCalled();
     expect(h.apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops an expired price before asking again, so a refresh that fails cannot leave it on screen', async () => {
+    const now = Date.now();
+    h.apiFetch.mockResolvedValueOnce({ ok: true, data: { prices: [
+      price(970001, new Date(now + 60_000).toISOString()),
+      price(970002, new Date(now + 300_000).toISOString()),
+    ] } });
+    useRefreshOnView([970001, 970002], { enabled: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const shown = replay(h.stateSetters.at(-3)!, new Map());
+    expect([...shown.keys()]).toEqual([970001, 970002]);
+
+    h.apiFetch.mockResolvedValue({ ok: false, kind: 'http', status: 503 });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 60_000);
+    try {
+      const onBatch = vi.fn();
+      useRefreshOnView([970001, 970002], { enabled: true, onBatch });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(h.apiFetch.mock.calls.at(-1)![1].body).toEqual({ typeIds: [970001] });
+      const [setPrices, setPending] = h.stateSetters.slice(-3);
+      expect([...replay(setPrices!, shown).keys()]).toEqual([970002]);
+      expect(replay(setPending!, new Set([970001]))).toEqual(new Set());
+      expect(onBatch).toHaveBeenCalledOnce();
+
+      // With nothing fresh to show, a reader that listens for batches hears nothing.
+      const silent = vi.fn();
+      useRefreshOnView([970001], { enabled: true, onBatch: silent });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(replay(h.stateSetters.at(-3)!, shown)).toEqual(new Map());
+      expect(silent).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('requests a price again on a view at the five-minute expiry', async () => {

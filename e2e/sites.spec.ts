@@ -181,17 +181,17 @@ for (const place of ['table', 'lightbox'] as const) {
 // Minor (52) holds C70 and C72; Ordinary (53) shares C72 and adds C84.
 const SELL: Record<number, number> = { 62398: 30_000_000, 62403: 1_000, 62400: 20_000 };
 
-/** Answers price requests from `sell`, each price good for five minutes, and lists the type ids asked for. */
+/** Answers price requests from `sell`, each price good for five minutes, and lists the type ids asked for. While `down`, they fail. */
 async function mockPrices(page: Page, beforeReply?: (typeIds: number[]) => Promise<void>) {
-  const requests: number[][] = [];
-  const sell = { ...SELL };
+  const market = { requests: [] as number[][], sell: { ...SELL }, down: false };
   await page.route('**/api/market-prices/refresh', async route => {
     const { typeIds } = route.request().postDataJSON() as { typeIds: number[] };
-    requests.push(typeIds);
+    market.requests.push(typeIds);
     await beforeReply?.(typeIds);
+    if (market.down) return route.fulfill({ status: 503, json: {} });
     const now = Date.now();
     await route.fulfill({ json: { prices: typeIds.map(typeId => ({
-      typeId, bestBuy: 1, bestSell: sell[typeId] ?? 1, pct5Buy: null, pct5Sell: null, buyVolume: null, sellVolume: null,
+      typeId, bestBuy: 1, bestSell: market.sell[typeId] ?? 1, pct5Buy: null, pct5Sell: null, buyVolume: null, sellVolume: null,
       buyDepth: null, sellDepth: null, source: 'esi',
       updatedAt: new Date(now).toISOString(), staleAfter: new Date(now + 300_000).toISOString(),
     })) } });
@@ -203,7 +203,7 @@ async function mockPrices(page: Page, beforeReply?: (typeIds: number[]) => Promi
     if (body.includes('\\"liveEligible\\":true')) return route.continue();
     await route.fulfill({ response, body: body.replaceAll('\\"liveEligible\\":false', '\\"liveEligible\\":true') });
   });
-  return { requests, sell };
+  return market;
 }
 
 async function sortByValue(page: Page) {
@@ -286,30 +286,95 @@ test('a refreshed price survives a filter and a guide until it expires, without 
   await expect.poll(() => requests.length).toBe(2);
 });
 
-test('an open table row checks its prices again when it comes back after they expire', async ({ page }) => {
-  const { requests, sell } = await mockPrices(page);
-  await openTable(page);
+const EXPIRE_MS = 301_000;
+
+test('a card whose refresh fails after its price expired goes back to its stored price', async ({ page }) => {
+  const market = await mockPrices(page);
+  await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
-  const minor = page.locator('[data-sites-row="52"]');
   await search.fill('Perimeter Reservoir');
-  await minor.locator('summary').first().click();
+  await sortByValue(page);
+  const minor = page.locator('[data-site-card="52"]');
+  const header = minor.locator('summary').first();
+  const figure = async () => /[\d.]+[MB] ISK/.exec(await header.innerText())![0];
+  const stored = { figure: await figure(), order: await cardOrder(page) };
+  await header.click();
   const row = minor.getByRole('row', { name: /C70/ });
   await row.scrollIntoViewIfNeeded();
   await expect(row).toContainText('360.0B');
   await search.fill('Ordinary Perimeter');
+  await expect(minor).toHaveCount(0);
+  await search.fill('Perimeter Reservoir');
+  await expect(header).toContainText('360.0B');
+  expect((await cardOrder(page))[0]).toBe(52);
+
+  await page.clock.setSystemTime(Date.now() + EXPIRE_MS);
+  market.down = true;
+  await header.click();
+  await row.scrollIntoViewIfNeeded();
+  await expect.poll(() => market.requests.length).toBe(2);
+  await expect(row.locator('[data-price-state]')).toHaveAttribute('data-price-state', 'settled');
+  await expect(row).not.toContainText('360.0B');
+  expect(await figure()).toBe(stored.figure);
+  // Token (55) came back with a price it shares with Minor, so only the rest keep their order.
+  const others = (ids: number[]) => ids.filter(id => id !== 55);
+  expect(others(await cardOrder(page))).toEqual(others(stored.order));
+});
+
+test('a table row that expires while hidden checks its prices again once its resources are in view', async ({ page }) => {
+  const market = await mockPrices(page);
+  await openTable(page);
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  const minor = page.locator('[data-sites-row="52"]');
+  const summary = minor.locator('summary').first();
+  const row = minor.getByRole('row', { name: /C70/ });
+  let clock = Date.now();
+  const expireWhileHidden = async () => {
+    await search.fill('Ordinary Perimeter');
+    await expect(minor).toBeHidden();
+    await page.clock.setSystemTime(clock += EXPIRE_MS);
+    const asked = market.requests.length;
+    await search.fill('Perimeter Reservoir');
+    await expect(minor).toBeVisible();
+    return asked;
+  };
+  await search.fill('Perimeter Reservoir');
+  await summary.click();
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toContainText('360.0B');
+  await minor.getByText('Defenders', { exact: true }).click();
+  await expect(minor.locator('details[open]')).toHaveCount(0);
+
+  // Back while still fresh: the same price, and nothing asked for.
+  await search.fill('Ordinary Perimeter');
   await expect(minor).toBeHidden();
   await search.fill('Perimeter Reservoir');
   await expect(row).toContainText('360.0B');
-  expect(requests).toHaveLength(1);
+  expect(market.requests).toHaveLength(1);
 
-  await page.clock.setSystemTime(Date.now() + 301_000);
-  sell[62398] = 40_000_000;
-  await search.fill('Ordinary Perimeter');
-  await expect(minor).toBeHidden();
-  expect(requests).toHaveLength(1);
-  await search.fill('Perimeter Reservoir');
+  market.sell[62398] = 40_000_000;
+  await expireWhileHidden();
   await expect(row).toContainText('480.0B');
-  expect(requests).toHaveLength(2);
+  expect(market.requests).toHaveLength(2);
+  await expect(minor.locator('details[open]')).toHaveCount(0);
+
+  market.down = true;
+  await expireWhileHidden();
+  await expect.poll(() => market.requests.length).toBe(3);
+  await expect(row.locator('[data-price-state]')).toHaveAttribute('data-price-state', 'settled');
+  await expect(row).not.toContainText(/\dB/);
+
+  // A closed row asks for nothing when a filter clears, only when it is opened again.
+  market.down = false;
+  await summary.click();
+  await expect(row).toBeHidden();
+  const asked = await expireWhileHidden();
+  await page.waitForTimeout(300);
+  expect(market.requests).toHaveLength(asked);
+  await summary.click();
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toContainText('480.0B');
+  expect(market.requests).toHaveLength(asked + 1);
 });
 
 test('a guide names the tab, and a link back to the list closes it', async ({ page }) => {
