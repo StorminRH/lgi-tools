@@ -51,13 +51,15 @@ describe('SiteCard', () => {
       blueLootIsk: 12_800_000,
     });
     const catalogue = renderToStaticMarkup(
-      createElement(SiteCard, { site, contentAlign: 'center' }),
+      createElement(SiteCard, { site }),
     );
     expect(catalogue).toContain('data-presentation="catalogue"');
     expect(catalogue).toContain('data-collapsible');
     expect(catalogue).toContain('<details');
     expect(catalogue).toContain('<summary');
-    expect(catalogue).toContain('View full page');
+    expect(catalogue).toContain('View guide');
+    expect(catalogue).toContain('href="/sites/1"');
+    expect(catalogue).toContain('Waves &amp; triggers (0)');
     expect(catalogue).toContain('data-site-card-lightbox');
     expect(catalogue).toContain('data-lazy-site-details');
     expect(catalogue).not.toContain('data-site-details-body');
@@ -66,7 +68,6 @@ describe('SiteCard', () => {
       createElement(SiteCard, {
         site,
         presentation: 'standalone',
-        contentAlign: 'center',
       }),
     );
     expect(standalone).toContain('data-presentation="standalone"');
@@ -75,7 +76,7 @@ describe('SiteCard', () => {
     expect(standalone).not.toContain('data-collapsible');
     expect(standalone).not.toContain('<details');
     expect(standalone).not.toContain('<summary');
-    expect(standalone).not.toContain('View full page');
+    expect(standalone).not.toContain('View guide');
     expect(standalone).not.toContain('data-site-card-lightbox');
     expect(standalone).not.toContain('data-lazy-site-details');
   });

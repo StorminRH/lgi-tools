@@ -27,7 +27,7 @@ export function ActiveSiteViewer({
       <SiteCardWidget
         key={siteId}
         siteId={siteId}
-        className="min-h-0 w-max max-w-full flex-1"
+        className="min-h-0 w-full flex-1"
       />
     </ScannerAnchoredPanel>
   );

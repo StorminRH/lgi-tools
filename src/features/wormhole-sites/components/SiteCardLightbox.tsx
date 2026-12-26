@@ -17,7 +17,7 @@ function findCardDisclosure(
   return details && summary ? { details, summary } : null;
 }
 
-export function SiteCardLightbox({ site }: { site: SiteDetail }) {
+export function SiteCardLightbox({ site, onVisit }: { site: SiteDetail; onVisit?: (id: number) => void }) {
   const [mode] = usePreference(sitesDetailMode);
   const nameId = useId();
   const anchorRef = useRef<HTMLSpanElement>(null);
@@ -25,7 +25,7 @@ export function SiteCardLightbox({ site }: { site: SiteDetail }) {
   return (
     <span ref={anchorRef} className="contents">
       {mode === 'lightbox' && (
-        <LightboxDialog site={site} nameId={nameId} anchorRef={anchorRef} />
+        <LightboxDialog site={site} nameId={nameId} anchorRef={anchorRef} onVisit={onVisit} />
       )}
     </span>
   );
@@ -35,7 +35,9 @@ function LightboxDialog({
   site,
   nameId,
   anchorRef,
+  onVisit,
 }: {
+  onVisit?: (id: number) => void;
   site: SiteDetail;
   nameId: string;
   anchorRef: RefObject<HTMLSpanElement | null>;
@@ -53,11 +55,12 @@ function LightboxDialog({
     const onClick = (e: Event) => {
       e.preventDefault();
       setOpen(true);
+      onVisit?.(site.id);
       recordSiteExpanded(details);
     };
     summary.addEventListener('click', onClick);
     return () => summary.removeEventListener('click', onClick);
-  }, [anchorRef]);
+  }, [anchorRef, onVisit, site.id]);
 
   return (
     <Dialog
@@ -75,7 +78,7 @@ function LightboxDialog({
           <div className="flex flex-col gap-2 px-[17px] pb-[13px] pt-[15px]">
             <SiteCardHeader site={site} nameId={nameId} />
           </div>
-          <SiteDetailsBody site={site} />
+          <SiteDetailsBody site={site} expanded />
         </div>
       </div>
     </Dialog>

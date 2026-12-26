@@ -36,7 +36,7 @@ const MAP_SCANNER_EDITOR_CLASS =
   `${MAP_SCANNER_ANCHORED_GEOMETRY} lg:w-72`;
 
 const MAP_SCANNER_SITE_VIEWER_CLASS =
-  `${MAP_SCANNER_ANCHORED_GEOMETRY} lg:w-max`;
+  `${MAP_SCANNER_ANCHORED_GEOMETRY} lg:w-[34.75rem]`;
 
 interface MapWindowProps {
   readonly windowId: string;
@@ -177,6 +177,7 @@ function windowBodyClass(
   overlay: boolean,
 ): string {
   const scannerDock = placement.kind === 'docked-bottom-left';
+  const site = placement.kind === 'scanner-anchored' && placement.measure === 'site';
   return cn(
     'min-h-0 overscroll-contain',
     scannerDock
@@ -184,7 +185,7 @@ function windowBodyClass(
       : cn(scrollArea, 'flex-1 overflow-y-auto'),
     overlay
       ? 'pointer-events-auto px-2.5 pb-2 pt-0.5 text-left'
-      : scannerDock
+      : scannerDock || site
         ? null
         : 'py-2 pl-[22px] pr-3',
   );

@@ -4,12 +4,13 @@ import { db } from '@/db';
 import { npcs, siteResources, sites, waves } from './schema';
 import { SDE_CACHE_TAG } from '@/data/eve-data/constants';
 import { MARKET_PRICES_TAG } from '@/data/market-prices/keys';
-import { getCombatStatsBatch } from '@/data/npc-stats/queries';
+import { getEncounterStatsBatch } from '@/data/npc-stats/queries';
 import { summariseWave } from '@/data/npc-stats/math';
-import type { CombatStats } from '@/data/npc-stats/types';
+import type { EncounterStats } from '@/data/npc-stats/types';
 import { dedupe, groupBy } from '@/lib/array';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import { waveEwar } from './ewar';
+import { withGroupDps } from './wave-damage';
 import { overlayLivePrices } from './live-prices';
 import { liveRecipesForSearch } from './live-recipes-for-search';
 import { siteClassSet } from './site-filter';
@@ -77,7 +78,7 @@ type WaveRow = {
   waveLabel: string;
 };
 
-function mergeNpc(base: NpcRow, stats: CombatStats | undefined): Npc {
+function mergeNpc(base: NpcRow, stats: EncounterStats | undefined): Npc {
   const { waveId: _waveId, typeId: _typeId, ...rest } = base;
   if (!stats) {
     return { ...rest, scram: null, web: null, neut: null, rrep: null,
@@ -86,6 +87,7 @@ function mergeNpc(base: NpcRow, stats: CombatStats | undefined): Npc {
   }
   return {
     ...rest,
+    neutGjPerSecond: stats.neutGjPerSecond,
     scram: stats.ewar.scram,
     web: stats.ewar.web !== 0 ? 1 : 0,
     neut: -stats.ewar.neutCount,
@@ -95,6 +97,7 @@ function mergeNpc(base: NpcRow, stats: CombatStats | undefined): Npc {
     distance: stats.movement.orbitDistance,
     velocity: stats.movement.orbitVelocity,
     dps: Math.round(stats.total.dps),
+    groupDps: stats.total.dps * base.quantity,
     alpha: Math.round(stats.total.alpha),
     ehp: Math.round(stats.hp.ehp),
   };
@@ -103,13 +106,13 @@ function mergeNpc(base: NpcRow, stats: CombatStats | undefined): Npc {
 function aggregateWave(
   row: WaveRow,
   npcRows: NpcRow[],
-  statsByType: Map<number, CombatStats>,
+  statsByType: Map<number, EncounterStats>,
 ): Wave {
   const enriched: Npc[] = npcRows.map((n) => mergeNpc(n, statsByType.get(n.typeId)));
 
   const contributing = npcRows
     .map((n) => ({ stats: statsByType.get(n.typeId), quantity: n.quantity }))
-    .filter((x): x is { stats: CombatStats; quantity: number } => x.stats !== undefined);
+    .filter((x): x is { stats: EncounterStats; quantity: number } => x.stats !== undefined);
   const totals = summariseWave(contributing);
 
   return {
@@ -120,7 +123,7 @@ function aggregateWave(
     dpsTotal: totals.dpsTotal,
     alphaTotal: totals.alphaTotal,
     ehpTotal: totals.ehpTotal,
-    npcs: enriched,
+    npcs: withGroupDps(enriched, totals.dpsTotal),
   };
 }
 
@@ -159,7 +162,7 @@ async function assembleSiteDetails(siteRows: SiteListItem[]): Promise<SiteDetail
       .orderBy(npcs.orderInWave),
   ]);
 
-  const statsByType = await getCombatStatsBatch(dedupe(npcRows.map((n) => n.typeId)));
+  const statsByType = await getEncounterStatsBatch(dedupe(npcRows.map((n) => n.typeId)));
   const npcsByWaveId = groupBy(npcRows, (n) => n.waveId);
 
   const wavesBySiteId = groupBy(

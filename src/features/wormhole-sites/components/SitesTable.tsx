@@ -11,6 +11,7 @@ import { displayableResources } from '../resource-display';
 import { siteClassSet } from '../site-filter';
 import { primarySiteIsk } from '../site-type';
 import type { SiteDetail } from '../types';
+import { useVisibleSites } from './SitesFilterLayout';
 import { LazySiteDetails } from './LazySiteDetails';
 import { SiteLiveProvider } from './SiteResourcesLive';
 import { SITE_TYPE_LABEL, SITE_TYPE_TONE, siteClassPill } from './wormhole-styles';
@@ -83,7 +84,7 @@ export function SitesTable({
   sortDir: SortDir;
   currentParams: Record<string, string | undefined>;
 }) {
-  const sorted = sortSitesForTable(sites, sortKey, sortDir);
+  const sorted = sortSitesForTable(useVisibleSites(sites), sortKey, sortDir);
 
   return (
     <Card className="overflow-hidden">
@@ -106,7 +107,7 @@ export function SitesTable({
             className={cn(floatingRow, 'overflow-hidden')}
           >
             <details
-              data-sites-row
+              data-sites-row={row.id}
               className="[&[open]>summary]:bg-row-sites-on [&>summary>*]:min-w-0"
               data-site-type={row.siteType}
               data-site-cls={siteClassSet(row).join(',')}
@@ -120,8 +121,8 @@ export function SitesTable({
                 {cells}
               </summary>
               <SiteLiveProvider resources={displayableResources(row.resources)}>
-                <div className="sites-table-expanded">
-                  <LazySiteDetails site={row} />
+                <div className="border-t border-border-soft bg-bg-deep/60">
+                  <LazySiteDetails site={row} table />
                 </div>
               </SiteLiveProvider>
             </details>

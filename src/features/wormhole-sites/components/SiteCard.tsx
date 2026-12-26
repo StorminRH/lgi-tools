@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
+import { useId, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { cn } from '@/components/ui/cn';
 import { Collapsible } from '@/components/ui/collapsible';
-import { eyebrow } from '@/components/ui/type-roles';
+import { ChevronDownIcon } from '@/components/ui/icons';
 import { displayableResources } from '../resource-display';
+import { isWaveDrivenSiteType } from '../site-type';
 import type { SiteDetail } from '../types';
 import { LazySiteDetails } from './LazySiteDetails';
 import { SiteCardHeader } from './SiteCardHeader';
@@ -13,65 +15,86 @@ import { SiteCardLightbox } from './SiteCardLightbox';
 import { SiteDetailsBody } from './SiteDetailsBody';
 import { SiteLiveProvider } from './SiteResourcesLive';
 
-function CatalogueCardExtras({ site }: { site: SiteDetail }) {
+function actionLabel(site: SiteDetail) {
+  if (isWaveDrivenSiteType(site.siteType)) return `Waves & triggers (${site.waves.length})`;
+  const units = displayableResources(site.resources).length;
+  const count = site.waves.flatMap(w => w.npcs).reduce((n, npc) => n + npc.quantity, 0);
+  return `${units} ${site.siteType === 'gas' ? 'clouds' : 'materials'} · ${count} defender${count === 1 ? '' : 's'}`;
+}
+
+function scrollIfCutOff(card: HTMLElement | null) {
+  if (card && card.getBoundingClientRect().bottom > window.innerHeight - 30) {
+    card.parentElement?.scrollIntoView({ block: 'start' });
+  }
+}
+
+export type CardActions = {
+  site: SiteDetail;
+  query?: string;
+  onVisit?: (id: number) => void;
+  onGuide?: (site: SiteDetail) => void;
+};
+
+function CatalogueCard({ site, query, onVisit, onGuide }: CardActions) {
+  const root = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const id = useId();
   return (
-    <>
-      <div className="border-t border-border-idle px-3 py-2 text-right">
-        <Link
-          href={`/sites/${site.id}`}
-          className={eyebrow({ font: 'inherit', weight: 'inherit', className: 'hover:text-name' })}
-        >
-          View full page →
+    <div ref={root}>
+      <Collapsible className="border-b-0" headerClassName="flex-col items-stretch gap-2 px-4 pt-3 pb-2.5"
+        open={open} onOpenChange={next => {
+          setOpen(next);
+          if (next) {
+            onVisit?.(site.id);
+            scrollIfCutOff(root.current);
+          }
+        }} header={<SiteCardHeader site={site} compact query={query} />}>
+        <div id={id}><LazySiteDetails site={site} query={query} /></div>
+      </Collapsible>
+      <div className="flex items-center justify-between gap-2 border-t border-border-soft px-4 text-small font-semibold">
+        <Button variant="bare" className="gap-1.5 py-3 text-text hover:text-isk" aria-expanded={open}
+          aria-controls={id} onClick={() => root.current?.querySelector('summary')?.click()}>
+          <ChevronDownIcon className={open ? 'rotate-180 text-isk' : 'text-isk'} />
+          {open ? 'Collapse' : actionLabel(site)}
+        </Button>
+        <Link href={`/sites/${site.id}`} prefetch={false} data-guide-link={site.id}
+          aria-label={`View guide for ${site.name}`} className="shrink-0 py-3 text-isk hover:underline"
+          onNavigate={event => {
+            if (!onGuide) return;
+            event.preventDefault();
+            onGuide(site);
+          }}>
+          View guide →
         </Link>
       </div>
-      <SiteCardLightbox site={site} />
-    </>
+      <SiteCardLightbox site={site} onVisit={onVisit} />
+    </div>
   );
 }
 
-export function SiteCard({
-  site,
-  className,
-  contentAlign = 'start',
-  presentation = 'catalogue',
-}: {
-  site: SiteDetail;
+export function SiteCard({ className, presentation = 'catalogue', ...props }: CardActions & {
   className?: string;
-  contentAlign?: 'start' | 'center';
-  presentation?: 'catalogue' | 'standalone';
+  presentation?: 'catalogue' | 'standalone' | 'widget';
 }) {
-  const liveResources = displayableResources(site.resources);
-  const centered = contentAlign === 'center';
-  const standalone = presentation === 'standalone';
-  const header = <SiteCardHeader site={site} align={contentAlign} />;
-  const headerLayoutClassName = centered
-    ? 'flex-col items-center gap-2 px-3 pb-3 pt-3 text-center'
-    : 'flex-col items-stretch gap-2 px-[17px] pb-[13px] pt-[15px]';
-
+  const { site } = props;
+  const resources = displayableResources(site.resources);
+  if (presentation === 'standalone') {
+    return (
+      <article data-site-card data-presentation={presentation} className="mx-auto w-full max-w-[56rem]">
+        <SiteLiveProvider resources={resources}>
+          <header className="mb-5 flex flex-col gap-3"><SiteCardHeader site={site} guide /></header>
+          <SiteDetailsBody site={site} guide query={props.query} />
+        </SiteLiveProvider>
+      </article>
+    );
+  }
   return (
-    <Card
-      font="ui"
-      hover={!standalone}
-      data-site-card
-      data-presentation={presentation}
-      className={className}
-    >
-      <SiteLiveProvider resources={liveResources}>
-        {standalone ? (
+    <Card data-site-card={site.id} data-presentation={presentation} className={className}>
+      <SiteLiveProvider resources={resources}>
+        {presentation === 'catalogue' ? <CatalogueCard {...props} /> : (
           <>
-            <div className={cn('flex', headerLayoutClassName)}>{header}</div>
-            <SiteDetailsBody site={site} />
-          </>
-        ) : (
-          <>
-            <Collapsible
-              className="border-b-0"
-              headerClassName={headerLayoutClassName}
-              header={header}
-            >
-              <LazySiteDetails site={site} zoom />
-            </Collapsible>
-            <CatalogueCardExtras site={site} />
+            <div className="flex flex-col gap-2 px-4 py-3"><SiteCardHeader site={site} /></div>
+            <SiteDetailsBody site={site} expanded />
           </>
         )}
       </SiteLiveProvider>

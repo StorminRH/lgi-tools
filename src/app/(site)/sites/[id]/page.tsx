@@ -55,7 +55,7 @@ function DeepLinkMetaView({
           href={backHref}
           className={eyebrow({ font: 'inherit', weight: 'inherit' })}
         >
-          ← Return to full list
+          ← Back to sites
         </Link>
       </div>
       <div className="w-full mb-4">
@@ -93,8 +93,8 @@ function SiteDetailFallback() {
   return (
     <SkeletonGroup label="Loading site" className="flex w-full flex-col items-center gap-4 pb-20">
       <Skeleton className="h-4 w-40 self-start" />
-      <Skeleton className="h-10 w-full max-w-[32rem]" />
-      <Skeleton className="h-64 w-full max-w-[32rem] rounded-card" />
+      <Skeleton className="h-10 w-full max-w-[56rem]" />
+      <Skeleton className="h-64 w-full max-w-[56rem] rounded-card" />
     </SkeletonGroup>
   );
 }
@@ -132,7 +132,7 @@ export async function SiteDetailContent({
         <SiteDeepLinkMeta source={site.sourceTab} searchParams={searchParams} />
       </Suspense>
       <div className="w-full">
-        <div className="mx-auto w-full max-w-[32rem]">
+        <div className="mx-auto w-full max-w-[56rem]">
           <SiteCard site={site} presentation="standalone" />
         </div>
         <RelatedSites sites={relatedSites} />
@@ -150,7 +150,7 @@ export default function SiteDetailPage({
 }) {
   return (
     <PageShell mode="detail">
-      <div className="flex flex-col items-center pb-20 gap-0">
+      <div className="mx-auto flex max-w-[56rem] flex-col items-center pb-20">
         <Suspense fallback={<SiteDetailFallback />}>
           <SiteDetailContent params={params} searchParams={searchParams} />
         </Suspense>

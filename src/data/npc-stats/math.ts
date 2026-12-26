@@ -25,7 +25,8 @@ const ATTR = {
   webSpeedFactor: 20,
   warpScramCount: 105,
   neutAmount: 97,
-  neutDuration: 98,
+  neutRange: 98,
+  neutCycleMs: 942,
   rrepAmount: 1455,
   rrepDuration: 1454,
   maxVelocity: 37,
@@ -166,6 +167,11 @@ function computeHp(attrs: AttrMap): CombatStats['hp'] {
   };
 }
 
+export function neutralizationRate(attrs: AttrMap): number | null {
+  const cycle = val(attrs, ATTR.neutCycleMs);
+  return cycle > 0 ? val(attrs, ATTR.neutAmount) * 1000 / cycle : null;
+}
+
 function computeEwar(attrs: AttrMap): CombatStats['ewar'] {
   const neutAmount = val(attrs, ATTR.neutAmount);
   const rrepAmount = val(attrs, ATTR.rrepAmount);
@@ -173,7 +179,9 @@ function computeEwar(attrs: AttrMap): CombatStats['ewar'] {
     scram: val(attrs, ATTR.warpScramCount),
     web: val(attrs, ATTR.webSpeedFactor),
     neutAmount,
-    neutDuration: val(attrs, ATTR.neutDuration),
+    // The pre-migration CombatStats contract named the range "neutDuration".
+    // Keep its historical output intact. Sites calculate rates from the cycle.
+    neutDuration: val(attrs, ATTR.neutRange),
     neutCount: Math.floor(neutAmount / NEUT_RREP_COUNT_DIVISOR),
     rrepAmount,
     rrepDuration: val(attrs, ATTR.rrepDuration),
