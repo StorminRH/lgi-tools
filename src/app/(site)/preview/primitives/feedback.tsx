@@ -13,6 +13,7 @@ import { LoadingLabel } from '@/components/ui/loading-label';
 import { useLoadingToast } from '@/components/ui/loading-toast';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
+import { StatusAnnouncement } from '@/components/ui/status-announcement';
 import { toast } from '@/components/ui/toast';
 import { ReferenceGroup, Specimen, Variant } from './specimen';
 
@@ -56,6 +57,18 @@ function SyncToastTrigger() {
     <Button variant="secondary" size="sm" onClick={() => setSyncing((current) => !current)}>
       {syncing ? 'Finish sync' : 'Start sync'}
     </Button>
+  );
+}
+
+function StatusAnnouncementSample() {
+  const [results, setResults] = useState(2);
+  return (
+    <>
+      <Button variant="secondary" size="sm" onClick={() => setResults((current) => current + 1)}>
+        Add a result
+      </Button>
+      <StatusAnnouncement>{`${results} results`}</StatusAnnouncement>
+    </>
   );
 }
 
@@ -153,6 +166,14 @@ export function FeedbackGroup() {
             <LoadingLabel />
           </div>
         </div>
+      </Specimen>
+
+      <Specimen
+        name="StatusAnnouncement"
+        source="status-announcement"
+        note="Text only a screen reader hears, read out each time it changes. Keep it mounted and change its text."
+      >
+        <StatusAnnouncementSample />
       </Specimen>
 
       <Specimen

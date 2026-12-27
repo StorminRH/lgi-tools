@@ -13,7 +13,7 @@ describe('resource row view', () => {
       effectiveIsk: 839_760_000,
     });
     const view = withHostNumberLocale('de-DE', () =>
-      deriveResourceRowView(resource, NO_LIVE_PRICES, 'c320'),
+      deriveResourceRowView(resource, NO_LIVE_PRICES, name => name === 'Fullerite-C320'),
     );
     expect(view).toMatchObject({
       matched: true,
@@ -25,7 +25,7 @@ describe('resource row view', () => {
   });
 
   it('leaves unknown units, volume, rate and value unpriced without highlighting an empty search', () => {
-    expect(deriveResourceRowView(siteResource(), NO_LIVE_PRICES, '  ')).toMatchObject({
+    expect(deriveResourceRowView(siteResource(), NO_LIVE_PRICES)).toMatchObject({
       matched: false,
       units: '—',
       volume: '—',
@@ -49,7 +49,7 @@ describe('resource row view', () => {
   it('does not divide by zero or treat a missing price as free', () => {
     const empty = siteResource({ volumeM3: 0, effectiveIsk: 100 });
     const unpriced = siteResource({ volumeM3: 100 });
-    expect(deriveResourceRowView(empty, NO_LIVE_PRICES, '').rate).toBe('—');
-    expect(deriveResourceRowView(unpriced, NO_LIVE_PRICES, '').rate).toBe('—');
+    expect(deriveResourceRowView(empty, NO_LIVE_PRICES).rate).toBe('—');
+    expect(deriveResourceRowView(unpriced, NO_LIVE_PRICES).rate).toBe('—');
   });
 });

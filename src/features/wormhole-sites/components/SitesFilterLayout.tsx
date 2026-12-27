@@ -1,6 +1,6 @@
 'use client';
 
-import { Activity, createContext, useCallback, useContext, useEffect, useRef, useState, ViewTransition, type ReactNode } from 'react';
+import { Activity, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, ViewTransition, type ReactNode } from 'react';
 import { usePreference } from '@/components/PreferencesProvider';
 import { backAction, Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -10,27 +10,28 @@ import { useHydrating } from '@/lib/use-hydrating';
 import { sitesView } from '@/lib/preferences';
 import { readRecent, writeRecent, withVisit } from '../recent-sites';
 import { filteredRowHref, rowHref } from '../site-guide-url';
-import { scannerSite, siteCandidates, withTotal, type LiveTotals } from '../site-search';
+import { scannerSite, siteCandidates, siteTextMatch, withTotal, type LiveTotals, type TextMatch } from '../site-search';
 import { isWaveDrivenSiteType, SITE_TYPE_DISPLAY_ORDER } from '../site-type';
 import type { SiteDetail } from '../types';
 import { IconKey } from './EwarRow';
 import { SiteCard } from './SiteCard';
 import { SiteFinder, type Filters } from './SiteFinder';
+import { stackCards } from './stack-cards';
 import { useSiteGuide } from './use-site-guide';
 import { SITE_TYPE_LABEL } from './wormhole-styles';
 
 const INITIAL: Filters = { classes: [], types: [], query: '', sort: 'class' };
-const TableView = createContext<{ ids: Set<number>; query: string; visit: (id: number) => void } | null>(null);
+const TableView = createContext<{ ids: Set<number>; matches?: TextMatch; visit: (id: number) => void } | null>(null);
 
 /**
- * Which rows the current filters hide, the search they match, and how a row
+ * Which rows the current filters hide, what the search found, and how a row
  * reports being opened. A hidden row stays mounted to keep its open waves.
  */
 export function useTableView() {
   const view = useContext(TableView);
   return {
     hides: (id: number) => view !== null && !view.ids.has(id),
-    query: view?.query,
+    matches: view?.matches,
     visit: (id: number) => view?.visit(id),
   };
 }
@@ -59,9 +60,16 @@ function useRecentSites(sites: SiteDetail[]) {
   return { recent, visit };
 }
 
-function CardGroups({ results, query, visit, open, onTotal }: {
+function CardGrid({ ids, children }: { ids: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Before paint, and again whenever the list changes, so a new card never shows unsized.
+  useLayoutEffect(() => (ref.current ? stackCards(ref.current) : undefined), [ids]);
+  return <div ref={ref} data-card-grid>{children}</div>;
+}
+
+function CardGroups({ results, matches, visit, open, onTotal }: {
   results: SiteDetail[];
-  query: string;
+  matches?: TextMatch;
   visit: (id: number) => void;
   open: (site: SiteDetail) => void;
   onTotal: (site: SiteDetail, total: number) => void;
@@ -78,11 +86,11 @@ function CardGroups({ results, query, visit, open, onTotal }: {
           <span className="h-px flex-1 bg-border" />
           <span className="text-small text-muted">{isWaveDrivenSiteType(type) ? 'Blue loot · ISK' : 'Resource value · ISK'}</span>
         </div>
-        <div data-card-grid>
+        <CardGrid ids={idsKey(group.map(site => site.id))}>
           {group.map(site => (
-            <SiteCard key={site.id} site={site} query={query} onVisit={visit} onGuide={open} onTotal={onTotal} />
+            <SiteCard key={site.id} site={site} matches={matches} onVisit={visit} onGuide={open} onTotal={onTotal} />
           ))}
-        </div>
+        </CardGrid>
       </section>
     );
   });
@@ -112,7 +120,8 @@ function useCandidates(sites: SiteDetail[], filters: Filters) {
   const [totals, setTotals] = useState<LiveTotals>(() => new Map());
   const reportTotal = useCallback((site: SiteDetail, total: number) =>
     setTotals(current => withTotal(current, site, total)), []);
-  return { candidates: siteCandidates(sites, filters.classes, filters.query, filters.sort, totals), reportTotal };
+  const matches = useMemo(() => siteTextMatch(sites, filters.query), [sites, filters.query]);
+  return { candidates: siteCandidates(sites, filters.classes, matches, filters.sort, totals), matches, reportTotal };
 }
 
 function NoMatches({ filters, reset }: { filters: Filters; reset: () => void }) {
@@ -130,7 +139,7 @@ export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table
   const { recent, visit } = useRecentSites(sites);
   const { guide, open, close, back } = useSiteGuide(sites);
   const focusSite = useRevealSite();
-  const { candidates, reportTotal } = useCandidates(sites, filters);
+  const { candidates, matches, reportTotal } = useCandidates(sites, filters);
   const results = candidates.filter(s => !filters.types.length || filters.types.includes(s.siteType));
   const root = useRef<HTMLDivElement>(null);
   useFilteredRowUrl(view === 'table' ? results : [], guide);
@@ -164,11 +173,11 @@ export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table
               table={view === 'table'} reset={() => change(INITIAL)} recent={recent} reveal={reveal} paste={paste} />
             {!results.length && <NoMatches filters={filters} reset={() => change(INITIAL)} />}
             {view === 'table' ? (
-              <TableView.Provider value={{ ids: new Set(results.map(s => s.id)), query: filters.query, visit }}>
+              <TableView.Provider value={{ ids: new Set(results.map(s => s.id)), matches, visit }}>
                 <div hidden={!results.length}>{table}</div>
               </TableView.Provider>
             ) : (
-              <CardGroups results={results} query={filters.query} visit={visit} open={showGuide} onTotal={reportTotal} />
+              <CardGroups results={results} matches={matches} visit={visit} open={showGuide} onTotal={reportTotal} />
             )}
           </div>
         </ViewTransition>
@@ -181,7 +190,7 @@ export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table
               <IconKey />
             </div>
             <h1 className="sr-only">{guide.name}</h1>
-            <SiteCard site={guide} presentation="standalone" query={filters.query} />
+            <SiteCard site={guide} presentation="standalone" matches={matches} />
           </div>
         </ViewTransition>
       )}

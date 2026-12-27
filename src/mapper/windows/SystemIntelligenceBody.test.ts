@@ -86,7 +86,7 @@ function titleAccessoryMarkup(): string {
 }
 
 describe('SystemIntelligenceBody', () => {
-  it('shows combat blue-loot totals for every priced site and withholds a partial total', () => {
+  it('totals combat blue loot over the priced sites and shows a dash only when none has a value', () => {
     signatures.rows = [siteRow('A', combatSite.name), siteRow('B', combatSite.name)];
     const priced = bodyMarkup([combatSite]);
     expect(priced).toContain('data-intel-category="combat"');
@@ -95,9 +95,12 @@ describe('SystemIntelligenceBody', () => {
     expect(refresh).not.toHaveBeenCalled();
 
     signatures.rows = [siteRow('A', combatSite.name), siteRow('B', null)];
-    const withheld = bodyMarkup([combatSite]);
-    expect(withheld).toContain('>—<');
-    expect(withheld).not.toContain('>8.6M<');
+    const partial = bodyMarkup([combatSite]);
+    expect(partial).toContain('>8.6M<');
+    expect(partial).not.toContain('>—<');
+
+    signatures.rows = [siteRow('B', null)];
+    expect(bodyMarkup([combatSite])).toContain('>—<');
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -107,7 +110,11 @@ describe('SystemIntelligenceBody', () => {
       blueLootIsk: null, resourceValueIsk: 28_100_000,
       liveRecipes: [{ typeId: 30370, units: 1_000, seedIsk: 28_100_000 }],
     };
-    signatures.rows = [siteRow('A', combatSite.name), siteRow('B', gas.name, 'Gas Site')];
+    signatures.rows = [
+      siteRow('A', combatSite.name),
+      siteRow('B', gas.name, 'Gas Site'),
+      siteRow('C', null, 'Gas Site'),
+    ];
     const body = bodyMarkup([combatSite, gas]);
     expect(body).toContain('>8.6M<');
     expect(body).toContain('>30.0M<');

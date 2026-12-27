@@ -2,18 +2,21 @@
 
 import { flushSync } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
+import type { TextMatch } from '../site-search';
 import type { SiteDetail } from '../types';
 import { recordSiteExpanded } from './site-expanded';
 import { SiteDetailsBody } from './SiteDetailsBody';
 
 export function LazySiteDetails({
   site,
-  query,
+  matches,
   table = false,
+  expanded = table,
 }: {
   site: SiteDetail;
-  query?: string;
+  matches?: TextMatch;
   table?: boolean;
+  expanded?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -39,7 +42,7 @@ export function LazySiteDetails({
 
   return (
     <div ref={ref} data-lazy-details className="contents">
-      {open ? <SiteDetailsBody site={site} query={query} table={table} expanded={table} /> : null}
+      {open ? <SiteDetailsBody site={site} matches={matches} table={table} expanded={expanded} /> : null}
     </div>
   );
 }

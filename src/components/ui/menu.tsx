@@ -14,6 +14,7 @@ import {
   menuPanelSurface,
 } from './dropdown-panel';
 import { useOverlayPortalContainer } from './overlay-portal-container';
+import { announceMenuOpen } from './popup-open';
 
 const popup = cva('flex flex-col outline-none', {
   variants: {
@@ -124,7 +125,12 @@ export function Menu({
   className?: string;
 }) {
   return (
-    <Base.Root modal={modal}>
+    <Base.Root
+      modal={modal}
+      onOpenChange={(open, { trigger: opener }) => {
+        if (open) announceMenuOpen(opener);
+      }}
+    >
       <Base.Trigger {...triggerProps} type="button" aria-label={label} className={triggerClassName}>
         {trigger}
       </Base.Trigger>

@@ -167,27 +167,26 @@ function windowChromeClass(
         ? cn('pointer-events-auto rounded-none', mapOverlaySurface)
         : cn('pointer-events-auto', mapFrostedSurface),
     placementClassName(placement, overlay),
-    (placement.kind === 'scanner-anchored' || placement.kind === 'node-anchored')
-      && 'map-card-enter',
+    surfaceKindOf(placement) === 'card' && 'map-reveal',
   );
 }
 
+// The scanner dock and a site card scroll their own content. A site card runs
+// edge to edge, so a bar here would take width and push it off center.
 function windowBodyClass(
   placement: WindowPlacement,
   overlay: boolean,
 ): string {
-  const scannerDock = placement.kind === 'docked-bottom-left';
-  const site = placement.kind === 'scanner-anchored' && placement.measure === 'site';
+  const scrollsItself =
+    placement.kind === 'docked-bottom-left'
+    || (placement.kind === 'scanner-anchored' && placement.measure === 'site');
+  if (scrollsItself) return 'flex min-h-0 flex-auto flex-col overflow-hidden';
   return cn(
-    'min-h-0 overscroll-contain',
-    scannerDock
-      ? 'flex flex-auto flex-col overflow-hidden p-0'
-      : cn(scrollArea, 'flex-1 overflow-y-auto'),
+    scrollArea,
+    'min-h-0 flex-1 overflow-y-auto overscroll-contain',
     overlay
       ? 'pointer-events-auto px-2.5 pb-2 pt-0.5 text-left'
-      : scannerDock || site
-        ? null
-        : 'py-2 pl-[22px] pr-3',
+      : 'py-2 pl-[22px] pr-3',
   );
 }
 
@@ -248,6 +247,7 @@ export const MapWindow = forwardRef<HTMLDivElement, MapWindowProps>(
         data-map-window-placement={placement.kind}
         data-map-window-appearance={appearance}
         data-closing={closing ? '' : undefined}
+        inert={closing}
         className={cn(windowChromeClass(placement, overlay), closing && 'pointer-events-none')}
         {...windowInputHandlers(overlay, placement, onClose, onActivate)}
       >

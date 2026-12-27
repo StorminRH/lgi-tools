@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
-import { Collapsible, CollapsibleChevron } from './collapsible';
+import { Collapsible, CollapsibleChevron, CollapsibleFold } from './collapsible';
 
 function render(chevron?: boolean): string {
   return renderToStaticMarkup(
@@ -42,4 +42,13 @@ test('reports only its own toggle, not one from a disclosure inside it', () => {
   expect(onOpenChange).not.toHaveBeenCalled();
   onToggle({ target: details, currentTarget: details });
   expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(true);
+});
+
+test('slides only when asked, and a folding header part keeps its spacing inside the span that shrinks', () => {
+  expect(render()).not.toContain('data-slide');
+  expect(renderToStaticMarkup(Collapsible({ header: 'Site', slide: true, children: null }))).toContain('data-slide="true"');
+  const part = CollapsibleFold({ className: 'text-muted', children: createElement('b', { className: 'pt-1.5' }, 'Final wave') });
+  expect(renderToStaticMarkup(part)).toBe(
+    '<span data-fold="true" class="text-muted"><span><b class="pt-1.5">Final wave</b></span></span>',
+  );
 });

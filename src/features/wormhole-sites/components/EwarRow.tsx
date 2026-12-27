@@ -5,7 +5,6 @@ import { Popover } from '@/components/ui/popover';
 import { drainLabel, effectSources, EWAR_ORDER, type EwarKey } from '../ewar';
 import { SLEEPER_CLASS_CODES, SLEEPER_CLASS_LABEL } from '../sleeper-classes';
 import type { Npc, Wave } from '../types';
-import { optionalNpc } from '../wave-damage';
 import { ShipClassIcon } from './ShipClassIcon';
 import { EWAR_LABEL, EWAR_TONE } from './wormhole-styles';
 
@@ -16,9 +15,8 @@ const EFFECT_NAMES: Record<EwarKey, string> = {
   rr: 'Remote repair',
 };
 
-function EffectBadge({ effect, extra, rate }: {
+function EffectBadge({ effect, rate }: {
   effect: EwarKey;
-  extra?: boolean;
   rate?: string | null;
 }) {
   return (
@@ -30,7 +28,7 @@ function EffectBadge({ effect, extra, rate }: {
         width={22}
         height={22}
       />
-      {EWAR_LABEL[effect]}{extra && '*'}
+      {EWAR_LABEL[effect]}
       {rate && <span className="font-medium">{rate}</span>}
     </Pill>
   );
@@ -50,7 +48,6 @@ export function EwarRow({ npcs, peakWaves, individual = false }: {
         <EffectBadge
           key={key}
           effect={key}
-          extra={!individual && sources.every(optionalNpc)}
           rate={key === 'neut' ? drainLabel(sources, individual, peakWaves) : null}
         />
       ))}
@@ -83,10 +80,6 @@ export function IconKey() {
           </span>
         ))}
       </div>
-      <p className="text-small">
-        * Only optional ships apply this effect. Ranges include optional groups.
-        Neut shows potential capacitor drain in range. Peak is the highest drain in one wave.
-      </p>
     </Popover>
   );
 }

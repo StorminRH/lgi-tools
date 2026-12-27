@@ -7,6 +7,7 @@ import { StaticTable } from '@/components/ui/static-table';
 import { dedupe } from '@/lib/array';
 import { formatIskShort } from '@/lib/format/isk';
 import { isLivePricedResource } from '../live-isk';
+import type { TextMatch } from '../site-search';
 import type { SiteResource, SiteType } from '../types';
 import { useLivePriceLookup } from './live-price-lookup';
 import { resourceColumns } from './ResourceRow';
@@ -81,13 +82,13 @@ export function SiteResourcesLive({
   siteType,
   footerLabel,
   guide = false,
-  query = '',
+  matches,
 }: {
   resources: SiteResource[];
   siteType: SiteType;
   footerLabel?: string;
   guide?: boolean;
-  query?: string;
+  matches?: TextMatch;
 }) {
   const live = useSiteLive();
   const ref = useAskInView();
@@ -97,7 +98,7 @@ export function SiteResourcesLive({
         <StaticTable
           ariaLabel="Site resources"
           columns={resourceColumns(siteType, guide)}
-          rows={resources.map((resource) => deriveResourceRowView(resource, live, query))}
+          rows={resources.map((resource) => deriveResourceRowView(resource, live, matches))}
           getRowKey={(row) => row.id}
         />
       </div>

@@ -21,6 +21,7 @@ export interface SignatureEditorProps {
   readonly onDelete: () => void;
   readonly onRestore: () => void;
   readonly onClose: () => void;
+  readonly closing?: boolean;
 }
 
 export function SignatureEditor({
@@ -34,6 +35,7 @@ export function SignatureEditor({
   onDelete,
   onRestore,
   onClose,
+  closing,
 }: SignatureEditorProps) {
   const { codes, preferredCodes, entry } = useWormholeEditorData(
     connection.fromSystemId,
@@ -43,9 +45,11 @@ export function SignatureEditor({
   return (
     <ScannerAnchoredPanel
       signatureId={anchorSignatureId ?? connection.from.signatureId}
+      openerSignatureId={anchorSignatureId}
       windowId="signature-editor"
       title="Wormhole"
       onClose={onClose}
+      closing={closing}
       layerProps={{ 'data-map-connection-mode': mode }}
     >
       <ConnectionFields

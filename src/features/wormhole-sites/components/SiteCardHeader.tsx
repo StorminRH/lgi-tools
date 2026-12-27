@@ -1,28 +1,29 @@
 import { ViewTransition } from 'react';
+import { CollapsibleFold } from '@/components/ui/collapsible';
 import { useStyleProperty } from '@/components/ui/use-style-ref';
 import { Pill } from '@/components/ui/pill';
 import { pageTitle } from '@/components/ui/type-roles';
 import { formatQuantity } from '@/lib/format/number';
-import { matchesSiteText, orderedResources } from '../site-search';
+import { orderedResources, type TextMatch } from '../site-search';
 import type { SiteDetail, SiteResource } from '../types';
 import { EwarRow } from './EwarRow';
 import { SiteHeaderTotal } from './SiteResourcesLive';
 import { SiteShipClasses } from './SiteShipClasses';
 import { deriveSiteCardHeaderView } from './site-card-header-view';
 
-function Materials({ resources, query }: { resources: SiteResource[]; query: string }) {
+function Materials({ resources, matches }: { resources: SiteResource[]; matches?: TextMatch }) {
   return (
-    <span className="text-small text-muted" data-summary-only>
+    <CollapsibleFold className="text-small text-muted [--fold-gap:0.5rem]">
       {resources.slice(0, 2).map((r, index) => (
         <span key={r.id}>
           {index > 0 && ' · '}
-          <span className={query && matchesSiteText(r.resourceName, query) ? 'text-isk' : undefined}>
+          <span className={matches?.(r.resourceName) ? 'text-isk' : undefined}>
             {r.resourceName}
           </span>
         </span>
       ))}
       {resources.length > 2 && <span className="ml-2 text-faint">+{resources.length - 2} more</span>}
-    </span>
+    </CollapsibleFold>
   );
 }
 
@@ -45,11 +46,10 @@ function CombatStats({ site, peak, ehp }: { site: SiteDetail; peak: number; ehp:
   );
 }
 
-function SiteIdentity({ site, resources, view, nameId, guide, compact }: {
+function SiteIdentity({ site, resources, view, guide, compact }: {
   site: SiteDetail;
   resources: SiteResource[];
   view: ReturnType<typeof deriveSiteCardHeaderView>;
-  nameId?: string;
   guide: boolean;
   compact: boolean;
 }) {
@@ -62,7 +62,7 @@ function SiteIdentity({ site, resources, view, nameId, guide, compact }: {
       <span className={guide ? 'min-w-0' : 'flex min-w-0 items-start gap-2'}>
         {guide ? <span className="mb-2 flex items-center gap-2 text-small text-muted">{pill}{signature}</span> : pill}
         <ViewTransition name={compact || guide ? 'wh-site-' + site.id : undefined} share="morph" default="none">
-          <span id={nameId} className={guide ? pageTitle({ size: 'hero', className: 'block w-fit' }) : 'block text-lead leading-tight font-semibold text-name'}>
+          <span className={guide ? pageTitle({ size: 'hero', className: 'block w-fit' }) : 'block text-lead leading-tight font-semibold text-name'}>
             {site.name}
           </span>
         </ViewTransition>
@@ -75,18 +75,17 @@ function SiteIdentity({ site, resources, view, nameId, guide, compact }: {
   );
 }
 
-export function SiteCardHeader({ site, nameId, guide = false, compact = false, query = '' }: {
+export function SiteCardHeader({ site, guide = false, compact = false, matches }: {
   site: SiteDetail;
-  nameId?: string;
   guide?: boolean;
   compact?: boolean;
-  query?: string;
+  matches?: TextMatch;
 }) {
-  const resources = orderedResources(site, query);
+  const resources = orderedResources(site, matches);
   const view = deriveSiteCardHeaderView(site, resources);
   return (
     <>
-      <SiteIdentity site={site} resources={resources} view={view} nameId={nameId} guide={guide} compact={compact} />
+      <SiteIdentity site={site} resources={resources} view={view} guide={guide} compact={compact} />
       <span className="flex w-full flex-wrap items-center gap-2 text-small text-muted">
         {view.isWaveDriven ? <CombatStats site={site} peak={view.peak} ehp={view.ehp} /> : (
           <>
@@ -97,11 +96,14 @@ export function SiteCardHeader({ site, nameId, guide = false, compact = false, q
         )}
         <SiteShipClasses site={site} />
       </span>
-      {compact && !view.isWaveDriven && <Materials resources={resources} query={query} />}
+      {compact && !view.isWaveDriven && <Materials resources={resources} matches={matches} />}
       {compact && (
-        <span data-summary-only className="flex w-full flex-wrap items-center gap-2">
-          <EwarRow npcs={site.waves.flatMap(w => w.npcs)} peakWaves={view.isWaveDriven ? site.waves : undefined} />
-        </span>
+        <CollapsibleFold className="w-full [--fold-gap:0.5rem]">
+          {/* As tall without a pill as with one, so the cards of a row line up. */}
+          <span className="flex min-h-6 items-center">
+            <EwarRow npcs={site.waves.flatMap(w => w.npcs)} peakWaves={view.isWaveDriven ? site.waves : undefined} />
+          </span>
+        </CollapsibleFold>
       )}
     </>
   );

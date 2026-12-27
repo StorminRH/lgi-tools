@@ -35,4 +35,12 @@ Wormhole Sites uses NPC brackets from the EVE client, tinted with CSS masks. The
 | `ewar-neut.png` | [Small Energy Neutralizer I](https://esi.evetech.net/latest/universe/types/533/) | [533](https://images.evetech.net/types/533/icon?size=64) |
 | `ewar-rr.png` | [Small Remote Armor Repairer I](https://esi.evetech.net/latest/universe/types/11355/) | [11355](https://images.evetech.net/types/11355/icon?size=64) |
 
+Atlas marks combat, hacking, and harvestable signatures with the brackets the EVE client draws on sites in space, from client build **3857798**. Each file's MD5 matches the client's resource index. The relic bracket stands for data and relic sites, and the ore bracket for ore and gas sites. Atlas tints them through a CSS mask.
+
+| Local file | Original client path | Source |
+| --- | --- | --- |
+| `site-combat.png` | `res:/ui/texture/shared/brackets/combatsite_16.png` | [EVE CDN](https://resources.eveonline.com/d8/d852abf8cb5f245d_7982c0424eb798bee374830a69aba25b) |
+| `site-ore.png` | `res:/ui/texture/shared/brackets/ore_site_16.png` | [EVE CDN](https://resources.eveonline.com/57/5797b3dd930976a4_4cb5ba73189bbbfd1299c3d8e70cf5db) |
+| `site-relic.png` | `res:/ui/texture/shared/brackets/relic_site_16.png` | [EVE CDN](https://resources.eveonline.com/fe/fe522f3117fcaf9d_857e4cd58d60e970de52d4a20cb5df5d) |
+
 EVE Online and this artwork belong to Fenris Creations. The artwork follows the project's EVE developer-license precedent and is not covered by the repository's MIT license.

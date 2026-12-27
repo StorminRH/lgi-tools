@@ -18,12 +18,24 @@
   align-items: start;
   gap: .875rem;
 }
+/* Each column stacks its own cards, so opening one moves only the cards below it. */
+@media (width >= 52rem) {
+  [data-card-grid][data-stacked] {
+    grid-auto-flow: row dense;
+    grid-auto-rows: 2px;
+    row-gap: 0;
+  }
+  [data-stacked] > :nth-child(odd) { grid-column: 1; }
+  [data-stacked] > :nth-child(even) { grid-column: 2; }
+  [data-stacked] > * { grid-row-end: span var(--card-rows); }
+}
 [data-card-grid] [data-site-card] {
   overflow: hidden;
   scroll-margin-top: 13rem;
   transition: border-color 160ms ease;
 }
-[data-card-grid] [data-site-card]:is(:hover, :has(details[open])) {
+/* Its own disclosure only: the waves inside stay open while the card is closed. */
+[data-card-grid] [data-site-card]:is(:hover, :has(> * > details[open])) {
   border-color: var(--color-isk-sub);
 }
 [data-card-grid] details[open] [data-summary-only] {

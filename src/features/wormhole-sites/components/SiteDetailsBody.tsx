@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { formatIskShort } from '@/lib/format/isk';
-import { orderedResources, peakDps } from '../site-search';
+import { orderedResources, peakDps, type TextMatch } from '../site-search';
 import type { SiteDetail } from '../types';
 import { NpcNameColScope } from './NpcNameColScope';
 import { SiteResourcesLive } from './SiteResourcesLive';
@@ -54,24 +54,25 @@ function WaveList({ site, defenders, guide, expanded }: {
   );
 }
 
-export function SiteDetailsBody({ site, guide = false, expanded = false, query = '', table = false }: {
+export function SiteDetailsBody({ site, guide = false, expanded = false, matches, table = false }: {
   site: SiteDetail;
   guide?: boolean;
   expanded?: boolean;
-  query?: string;
+  matches?: TextMatch;
   table?: boolean;
 }) {
   const view = deriveSiteDetailsView(site);
-  const resources = orderedResources(site, query);
+  const resources = orderedResources(site, matches);
   // The header already totals gas and ore; for the other types it shows blue loot.
   const materials = (
-    <SiteResourcesLive resources={resources} siteType={site.siteType} query={query}
+    <SiteResourcesLive resources={resources} siteType={site.siteType} matches={matches}
       guide={guide} footerLabel={table || view.isWaveDriven ? view.footerLabel : undefined} />
   );
   return (
     <>
       {view.hasWaves ? (
-        <WaveList site={site} defenders={!view.isWaveDriven} guide={guide} expanded={guide || expanded} />
+        // The key applies a changed Detail mode to a card that is already open.
+        <WaveList key={String(expanded)} site={site} defenders={!view.isWaveDriven} guide={guide} expanded={guide || expanded} />
       ) : <p className="p-4 text-ui text-muted">No waves recorded</p>}
       {resources.length > 0 && (guide ? (
         <section className="mt-5">
@@ -85,7 +86,6 @@ export function SiteDetailsBody({ site, guide = false, expanded = false, query =
           </Card>
         </section>
       ) : materials)}
-      {guide && <p className="mt-3 text-small text-muted">Distances show orbit range. DPS and capacitor drain are totals for each ship group. Peak DPS includes optional ships.</p>}
     </>
   );
 }

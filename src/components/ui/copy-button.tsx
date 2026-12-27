@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { cn } from './cn';
 import { CheckIcon, CopyIcon } from './icons';
+import { StatusAnnouncement } from './status-announcement';
 import { useCopyFeedback } from './use-copy-feedback';
 
 type CopyState = ReturnType<typeof useCopyFeedback>['state'];
@@ -61,9 +62,7 @@ export function CopyButton({
           </span>
         ) : null}
       </button>
-      <span className="sr-only" role="status" aria-live="polite">
-        {announcements[state]}
-      </span>
+      <StatusAnnouncement>{announcements[state]}</StatusAnnouncement>
     </span>
   );
 }

@@ -102,7 +102,7 @@ test('a fee that counts an unpriced input as nothing turns the fee mark amber; t
 
 test('a net margin waiting on new fees is marked as updating', () => {
   h.pricing = priced([]);
-  const figure = () => /<span[^>]*>\+300\.00<\/span>/.exec(render())?.[0] ?? '';
+  const figure = () => /<span data-price-state[^>]*>(?:<span[^>]*>)?\+300\.00<\/span>/.exec(render())?.[0] ?? '';
   expect(figure()).toContain('price-live');
   expect(figure()).not.toContain('price-pending');
   h.feesPending = true;

@@ -1,7 +1,7 @@
 import { formatIskShort } from '@/lib/format/isk';
 import { formatQuantity } from '@/lib/format/number';
 import { isLivePricedResource } from '../live-isk';
-import { matchesSiteText } from '../site-search';
+import type { TextMatch } from '../site-search';
 import type { SiteResource } from '../types';
 import type { LivePriceLookup } from './live-price-lookup';
 import { resourceLiveIsk } from './site-live-context';
@@ -22,13 +22,13 @@ export function resourceTotal(resources: SiteResource[], live: LivePriceLookup) 
   };
 }
 
-export function deriveResourceRowView(resource: SiteResource, live: LivePriceLookup, query: string) {
+export function deriveResourceRowView(resource: SiteResource, live: LivePriceLookup, matches?: TextMatch) {
   const { eligible, pending, isk } = resourceQuote(resource, live);
   const volume = resource.volumeM3;
   return {
     id: resource.id,
     name: resource.resourceName,
-    matched: !!query.trim() && matchesSiteText(resource.resourceName, query),
+    matched: matches?.(resource.resourceName) ?? false,
     units: formatQuantity(resource.units),
     volume: formatQuantity(volume),
     rate: formatQuantity(isk != null && volume != null && volume > 0 ? isk / volume : null),

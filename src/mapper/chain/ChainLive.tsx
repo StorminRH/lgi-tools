@@ -63,7 +63,6 @@ export function ChainLive({ mapId }: { readonly mapId: string }) {
     neighboursOf,
   } = useMapChain(mapId, config, haloLimits);
   const authoring = useChainAuthoringMutations();
-  const menus = useAuthoringMenus(canEdit);
   const {
     deselectNodes,
     drawnSystemIds,
@@ -79,6 +78,7 @@ export function ChainLive({ mapId }: { readonly mapId: string }) {
     treeParents,
     connectionPresentationNow,
   );
+  const menus = useAuthoringMenus(canEdit, deselectNodes);
   const {
     edgeActions,
     onEdgeContextMenu,
@@ -164,6 +164,7 @@ export function ChainLive({ mapId }: { readonly mapId: string }) {
             dockSystemId={windowSystemId}
             dockTitleLead={<DockCharacterPicker selection={tracked.dock} />}
             onDeselect={deselectNodes}
+            onPreviewOpen={menus.closePanel}
           />
           <RightsTransitionToast canEdit={canEdit} />
           {canEdit === true ? <JumpDoorbellObserver mapId={mapId} /> : null}

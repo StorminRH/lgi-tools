@@ -16,7 +16,7 @@ const LOOPING_CLASSES = [
   'home-orbit',
   'hero-bracket',
   'status-led',
-  'price-pending',
+  'price-wave',
   'price-flash',
   'map-signature-updated',
 ] as const;

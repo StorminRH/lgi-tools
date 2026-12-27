@@ -22,6 +22,7 @@ vi.mock('./use-system-label', () => ({
 }));
 
 import { MapWindowLayer } from './MapWindowLayer';
+import { CARD_EXIT_MS } from './use-lingering';
 
 interface SummaryProps {
   readonly summaryId: number | null;
@@ -30,6 +31,7 @@ interface SummaryProps {
 }
 
 const onDeselect = vi.fn();
+const onPreviewOpen = vi.fn();
 
 function select(...ids: number[]) {
   h.flow.nodes = ids.map((id) => ({ id: String(id), selected: true }));
@@ -37,7 +39,7 @@ function select(...ids: number[]) {
 
 function card(): SummaryProps {
   const layer = rt.render(() => {
-    const outer = MapWindowLayer({ dockSystemId: null, onDeselect }) as ReactElement<object, (props: object) => ReactElement<{ children: ReactNode[] }>>;
+    const outer = MapWindowLayer({ dockSystemId: null, onDeselect, onPreviewOpen }) as ReactElement<object, (props: object) => ReactElement<{ children: ReactNode[] }>>;
     return outer.type(outer.props);
   });
   const summary = layer.props.children.find((child) => {
@@ -62,7 +64,7 @@ test('a deselected card lingers for its exit animation, and a new selection repl
     // Deselecting keeps the card up, marked closing, until the exit timing ends.
     select();
     expect(card()).toEqual({ summaryId: 5, closing: true, title: 'J5' });
-    vi.advanceTimersByTime(179);
+    vi.advanceTimersByTime(CARD_EXIT_MS - 1);
     expect(card()).toEqual({ summaryId: 5, closing: true, title: 'J5' });
     vi.advanceTimersByTime(1);
     expect(card()).toEqual({ summaryId: null, closing: false, title: undefined });
@@ -82,6 +84,44 @@ test('a deselected card lingers for its exit animation, and a new selection repl
     expect(card()).toEqual({ summaryId: 8, closing: false, title: 'J8' });
   } finally {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+test('only a preview that opens closes the other open card, not a box around several systems', () => {
+  vi.stubGlobal('document', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  try {
+    select();
+    card();
+    onPreviewOpen.mockClear();
+
+    h.flow.userSelectionActive = true;
+    select(5);
+    card();
+    select(5, 6);
+    card();
+    h.flow.userSelectionActive = false;
+    card();
+    h.flow.userSelectionActive = true;
+    select();
+    card();
+    h.flow.userSelectionActive = false;
+    card();
+    expect(onPreviewOpen).not.toHaveBeenCalled();
+
+    // A box that ends around one system opens its preview.
+    h.flow.userSelectionActive = true;
+    select(5);
+    card();
+    h.flow.userSelectionActive = false;
+    card();
+    expect(onPreviewOpen).toHaveBeenCalledTimes(1);
+
+    select(8);
+    card();
+    expect(onPreviewOpen).toHaveBeenCalledTimes(2);
+  } finally {
+    h.flow.userSelectionActive = false;
     vi.unstubAllGlobals();
   }
 });

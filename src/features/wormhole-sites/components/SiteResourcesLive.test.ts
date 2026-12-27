@@ -89,7 +89,7 @@ test('cards highlight a matching resource and omit the guide columns and duplica
   const html = resourceTable({
     resources: [siteResource({ resourceName: 'Bistot', volumeM3: 4_000, totalIsk: 10_000_000 })],
     siteType: 'ore',
-    query: 'bistot',
+    matches: name => name === 'Bistot',
   });
   expect(html).toContain('class="text-isk">Bistot');
   expect(html).toContain('4,000');

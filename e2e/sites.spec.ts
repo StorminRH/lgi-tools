@@ -1,7 +1,12 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expectTransition, recordTransitions } from './view-transitions';
 
 const recentSites = (page: Page) =>
   page.evaluate(() => JSON.parse(sessionStorage.getItem('lgi.sites.recent') ?? '[]'));
+
+/** Opening a card opens its waves too unless the reader picks condensed. */
+const keepWavesClosed = (page: Page) =>
+  page.addInitScript(() => localStorage.setItem('lgi:pref:sites.detailMode', JSON.stringify('condensed')));
 
 async function openTable(page: Page, path = '/sites') {
   await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.view', JSON.stringify('table')));
@@ -10,6 +15,7 @@ async function openTable(page: Page, path = '/sites') {
 }
 
 test('a scanner lookup opens a wave and returns from the guide with the same context', async ({ page }) => {
+  await keepWavesClosed(page);
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
   await expect(search).toBeVisible();
@@ -47,6 +53,7 @@ test('a scanner lookup opens a wave and returns from the guide with the same con
 });
 
 test('mobile resource search keeps prices visible while toggling defenders', async ({ page }) => {
+  await keepWavesClosed(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
@@ -155,28 +162,88 @@ test('a table row keeps its open waves through a filter, and Recent and Enter gi
   await expect(openWaves).toHaveCount(2);
 });
 
-for (const place of ['table', 'lightbox'] as const) {
+for (const place of ['table', 'card'] as const) {
   test(`a resource search marks its match and puts it first in the ${place}`, async ({ page }) => {
     if (place === 'table') await openTable(page);
-    else {
-      await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.detailMode', JSON.stringify('lightbox')));
-      await page.goto('/sites');
-    }
+    else await page.goto('/sites');
     await page.getByRole('searchbox', { name: 'Search sites' }).fill('C320');
-    const summary = page.locator('[data-sites-row="51"] summary, [data-site-card="51"] summary').first();
-    const scope = place === 'table' ? page.locator('[data-sites-row="51"]') : page.getByRole('dialog');
-    if (place === 'table') await summary.click();
-    // The saved lightbox choice applies once the session has loaded; until then a card opens in place.
-    else await expect(async () => {
-      if (!(await scope.isVisible())) await summary.click();
-      await expect(scope).toBeVisible({ timeout: 1_000 });
-    }).toPass();
+    const scope = page.locator('[data-sites-row="51"], [data-site-card="51"]');
+    await scope.locator('summary').first().click();
     const names = scope.getByRole('table', { name: 'Site resources' }).getByRole('rowheader');
     await expect(names.first()).toHaveText('Fullerite-C320');
     await expect(names.first().locator('.text-isk')).toHaveCount(1);
     await expect(names.nth(1).locator('.text-isk')).toHaveCount(0);
   });
 }
+
+test('a card opens every wave with it by default, and the condensed detail mode leaves them closed', async ({ page }) => {
+  await page.goto('/sites');
+  const card = page.locator('[data-site-card="21"]');
+  const openWaves = card.locator('.encounter-wave[open]');
+  await card.locator('summary').first().click();
+  await expect(openWaves).toHaveCount(3);
+  await openWaves.first().locator('summary').click();
+  await expect(openWaves).toHaveCount(2);
+
+  await keepWavesClosed(page);
+  await page.reload();
+  await card.locator('summary').first().click();
+  await expect(card.locator('.encounter-wave')).toHaveCount(3);
+  await expect(openWaves).toHaveCount(0);
+});
+
+test('a card slides open and moves only the cards in its own column', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/sites');
+  const cards = page.locator('[data-card-grid]').first().locator('> *');
+  await expect(page.locator('[data-stacked]').first()).toBeVisible();
+  const tops = () => cards.evaluateAll(all => all.slice(0, 6).map(card => Math.round(card.getBoundingClientRect().top)));
+  const height = () => cards.nth(1).evaluate(card => card.getBoundingClientRect().height);
+  const [before, closed] = [await tops(), await height()];
+  expect(before[2]).toBe(before[3]);
+
+  const heights = await cards.nth(1).evaluate(async card => {
+    const seen: number[] = [];
+    card.querySelector('summary')!.click();
+    for (const start = performance.now(); performance.now() - start < 600;) {
+      await new Promise(requestAnimationFrame);
+      seen.push(card.getBoundingClientRect().height);
+    }
+    return seen;
+  });
+  const open = heights.at(-1)!;
+  expect(open).toBeGreaterThan(closed + 100);
+  expect(heights.some(seen => seen > closed + 10 && seen < open - 10)).toBe(true);
+
+  const after = await tops();
+  expect([after[0], after[2], after[4]]).toEqual([before[0], before[2], before[4]]);
+  expect(Math.abs(after[3]! - before[3]! - (open - closed))).toBeLessThanOrEqual(2);
+  await cards.nth(1).locator('summary').first().click();
+  await expect.poll(tops).toEqual(before);
+});
+
+test('an open wave folds its trigger line away without leaving space for it', async ({ page }) => {
+  await page.goto('/sites/21');
+  const header = page.locator('[data-presentation="standalone"] .encounter-wave > summary').first();
+  const cues = header.locator('[data-wave-cues]');
+  await expect(cues).toBeHidden();
+  expect(await cues.evaluate(line => line.getBoundingClientRect().height)).toBe(0);
+  await header.click();
+  await expect(cues).toBeVisible();
+  await expect(cues).toContainText('Emergent Preserver');
+});
+
+test('search forgives a typo and leaves loose matches out', async ({ page }) => {
+  await page.goto('/sites');
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  const cards = page.locator('[data-site-card]');
+  await search.fill('solr cel');
+  await expect(page.locator('[data-site-card="21"]')).toBeVisible();
+  await search.fill('Solar Cell');
+  await expect(cards).toHaveCount(1);
+  await search.fill('no such site');
+  await expect(page.getByText('No matching sites.')).toBeVisible();
+});
 
 // Minor (52) holds C70 and C72; Ordinary (53) shares C72 and adds C84.
 const SELL: Record<number, number> = { 62398: 30_000_000, 62403: 1_000, 62400: 20_000 };
@@ -244,6 +311,63 @@ test('a finished price shows before a slower shared request, and Value sorts by 
   await expect.poll(async () => (await cardOrder(page)).filter(id => id === 52 || id === 53)).toEqual([52, 53]);
 });
 
+test('a refresh that finishes at once still waves its prices, with the new price showing', async ({ page }) => {
+  await mockPrices(page);
+  await page.goto('/sites');
+  await page.getByRole('searchbox', { name: 'Search sites' }).fill('Minor Perimeter Reservoir');
+  const minor = page.locator('[data-site-card="52"]');
+  await minor.locator('summary').first().click();
+  const price = minor.getByRole('row', { name: /C70/ }).locator('[data-price-state]');
+  await price.scrollIntoViewIfNeeded();
+  await expect(price.locator('.price-wave')).toHaveText('360.0B');
+  await expect(price).toHaveAttribute('data-price-state', 'settled');
+  await expect(price.locator('.price-wave')).toHaveCount(0);
+  await expect(price).toHaveText('360.0B');
+});
+
+test('a price can be selected and copied while it waves and once it settles', async ({ page }) => {
+  await mockPrices(page);
+  await page.goto('/sites');
+  await page.getByRole('searchbox', { name: 'Search sites' }).fill('Minor Perimeter Reservoir');
+  const minor = page.locator('[data-site-card="52"]');
+  await minor.locator('summary').first().click();
+  const price = minor.getByRole('row', { name: /C70/ }).locator('[data-price-state]');
+  await price.scrollIntoViewIfNeeded();
+  await expect(price.locator('.price-wave')).toHaveText('360.0B');
+  const dragAcross = async () => {
+    // Pressing on text that is already selected would drag it instead.
+    await page.evaluate(() => getSelection()!.removeAllRanges());
+    const box = (await price.boundingBox())!;
+    await page.mouse.move(box.x + 1, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
+    return page.evaluate(() => getSelection()!.toString().trim());
+  };
+  expect(await dragAcross()).toBe('360.0B');
+  await expect(price.locator('.price-wave')).toHaveCount(0);
+  // The wave ending leaves the selection alone, and the settled price selects the same way.
+  expect(await page.evaluate(() => getSelection()!.toString().trim())).toBe('360.0B');
+  // Without its flash, which starts larger than the price and would shrink away from the pointer.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await dragAcross()).toBe('360.0B');
+});
+
+test('a site widget too tall for its frame has a bar to drag, and takes no width for it', async ({ page }) => {
+  await page.goto('/preview/widgets');
+  const scroller = page.locator('[data-overlay-scroll]').last();
+  const root = scroller.locator('..');
+  const thumb = root.locator('[data-orientation="vertical"] > *');
+  await expect(thumb).toBeVisible();
+  expect(await scroller.evaluate(element => element.clientWidth === element.parentElement!.clientWidth)).toBe(true);
+  const box = (await thumb.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + 60, { steps: 4 });
+  await page.mouse.up();
+  expect(await scroller.evaluate(element => element.scrollTop)).toBeGreaterThan(20);
+});
+
 test('a refreshed price survives a filter and a guide until it expires, without asking again', async ({ page }) => {
   const { requests } = await mockPrices(page);
   await page.goto('/sites');
@@ -254,7 +378,6 @@ test('a refreshed price survives a filter and a guide until it expires, without 
   const header = minor.locator('summary').first();
   await expect(header).not.toContainText('360.0B');
   const stored = await cardOrder(page);
-  expect(stored[0]).not.toBe(52);
 
   // Pricing the guide of a card that was never opened prices the card too.
   await minor.getByRole('link', { name: /View guide/ }).click();
@@ -472,11 +595,161 @@ test('a guide names the tab, and a link back to the list closes it', async ({ pa
   await expect(card.getByRole('link', { name: /View guide/ })).toBeFocused();
 });
 
-test('opening a card at the foot of the screen scrolls its waves into view', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 768 });
+/** Moves the page so a closed card's foot is just inside the window, and reports where that left it. */
+const footIntoView = (card: Locator) => card.evaluate(element => {
+  window.scrollBy(0, element.getBoundingClientRect().bottom - innerHeight + 32);
+  return window.scrollY;
+});
+
+/** Opens the list in a short window, with `site`'s card still closed. */
+async function shortList(page: Page, site: number) {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.goto('/sites');
+  // Stacked cards are ones React has taken over, so a press is heard and nothing moves under it.
+  await page.locator('[data-stacked]').first().waitFor();
+  return page.locator(`[data-site-card="${site}"]`);
+}
+
+/** Site 21's card, still closed, with its foot just inside a short window, and where that left the page. */
+async function cardAtFoot(page: Page) {
+  const card = await shortList(page, 21);
+  return { card, from: await footIntoView(card) };
+}
+
+for (const [motion, reducedMotion, css] of [
+  ['its slide', 'no-preference', null],
+  ['its slide but no fade', 'no-preference', '[data-slide] > :not(summary) { transition: none !important; }'],
+  ['reduced motion', 'reduce', null],
+] as const) {
+  test(`opening a card at the foot of the screen scrolls its waves into view, with ${motion}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    const { card, from } = await cardAtFoot(page);
+    if (css) await page.addStyleTag({ content: css });
+    await card.locator('summary').first().click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(from + 50);
+    await expect(card.locator('[data-npc-name]').first()).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test('a card reopened while its prices flash scrolls into view without waiting for the flash', async ({ page }) => {
+  const reply = Promise.withResolvers<void>();
+  await mockPrices(page, () => reply.promise);
+  const card = await shortList(page, 52);
+  // A flash that outlasts the test and spills well past the card, whatever the fonts here.
+  await page.addStyleTag({ content: `
+    .price-flash { animation-duration: 60s; }
+    .price-flash::before { animation: none; inset: -40px -18px; }
+  ` });
+  const summary = card.locator('summary').first();
+  await summary.click();
+  // Not by role, which would lose it while the card is closed.
+  const price = card.locator('tr', { hasText: 'C70' }).locator('.price-live');
+  await price.scrollIntoViewIfNeeded();
+  await expect(price).toHaveAttribute('data-price-state', 'pending');
+  await summary.click();
+  reply.resolve();
+  await expect(price).toHaveClass(/price-flash/);
+  const content = card.locator('details > div').first();
+  await expect.poll(() => content.evaluate(element => element.clientHeight)).toBe(0);
+
+  const from = await footIntoView(card);
+  await summary.click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(from + 50);
+  await expect(price).toHaveClass(/price-flash/);
+  expect(await content.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(1);
+});
+
+test('a card that opens under a reader who is scrolling leaves the page where they put it', async ({ page }) => {
+  const { card, from } = await cardAtFoot(page);
+  await card.locator('summary').first().evaluate((summary: HTMLElement) => {
+    summary.click();
+    summary.closest('details')!.addEventListener('toggle', () => setTimeout(() => window.scrollBy(0, 430), 100));
+  });
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(from + 200);
+  await page.waitForTimeout(700);
+  // The browser may nudge the page a little to hold the text still as the card settles.
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(from + 380);
+});
+
+test('a guide animates closed from its link, Escape and Back, and the list keeps its place', async ({ page }) => {
+  await recordTransitions(page);
+  await page.goto('/sites');
+  const link = page.locator('[data-site-card="22"]').getByRole('link', { name: /View guide/ });
+  await link.scrollIntoViewIfNeeded();
+  const listTop = await page.evaluate(() => window.scrollY);
+  expect(listTop).toBeGreaterThan(0);
+
+  const closings = [
+    () => page.getByRole('button', { name: /Back to sites/ }).click(),
+    () => page.keyboard.press('Escape'),
+    () => page.goBack(),
+  ];
+  for (const close of closings) {
+    await link.click();
+    await expectTransition(page, 'board-open');
+    await close();
+    // The closing guide must not jump to the list's scroll as it fades.
+    await expectTransition(page, 'board-close', 0);
+    await expect(link).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(listTop);
+  }
+
+  await page.goForward();
+  await expectTransition(page, 'board-open', listTop);
+  await page.goBack();
+  await expectTransition(page, 'board-close', 0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(listTop);
+});
+
+test('a guide opened by its address animates back to the list', async ({ page }) => {
+  await recordTransitions(page);
+  await page.goto('/sites/22');
+  await page.getByRole('link', { name: /Back to sites/ }).click();
+  await expectTransition(page, 'board-close');
+  await expect(page.getByRole('searchbox', { name: 'Search sites' })).toBeVisible();
+});
+
+test('Back from another page keeps the list where the browser restored it', async ({ page }) => {
+  await page.goto('/sites');
+  await expect(page.locator('[data-stacked]').first()).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 2_200, behavior: 'instant' }));
+  await page.getByRole('banner').getByRole('link', { name: 'Industry Planner' }).click();
+  await expect(page).toHaveURL(/\/industry/);
+  await expect(page.locator('[data-site-finder]')).toBeHidden();
+  await page.goBack();
+  await expect(page.locator('[data-site-finder]')).toBeVisible();
+  // Longer than the wait that used to move it, so a late jump shows too.
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.scrollY)).toBe(2_200);
+});
+
+for (const view of ['cards', 'table'] as const) {
+  test(`the ${view} view announces how many sites a search finds`, async ({ page }) => {
+    if (view === 'table') await openTable(page);
+    else await page.goto('/sites');
+    const search = page.getByRole('searchbox', { name: 'Search sites' });
+    const status = page.locator('[data-site-finder] [role="status"]');
+    await expect(status).toHaveText(/^\d+ sites$/);
+    await search.fill('Solar Cell');
+    await expect(status).toHaveText('1 site');
+    await search.fill('no such site');
+    await expect(status).toHaveText('No matching sites');
+  });
+}
+
+test('a closed card drops its active border and keeps its waves as they were', async ({ page }) => {
   await page.goto('/sites');
   const card = page.locator('[data-site-card="21"]');
-  await card.evaluate(element => window.scrollBy(0, element.getBoundingClientRect().bottom - innerHeight + 32));
-  await card.locator('summary').first().click();
-  await expect(card.locator('[data-wave-cues]').last()).toBeInViewport({ ratio: 1 });
+  const border = () => card.evaluate((element) => getComputedStyle(element).borderTopColor);
+  const resting = await border();
+  const summary = card.locator('summary').first();
+  await summary.click();
+  await card.locator('.encounter-wave[open] summary').first().click();
+  await expect(card.locator('.encounter-wave[open]')).toHaveCount(2);
+  await page.mouse.move(0, 0);
+  await expect.poll(border).not.toBe(resting);
+  await summary.click();
+  await page.mouse.move(0, 0);
+  await expect(card.locator('.encounter-wave[open]')).toHaveCount(2);
+  await expect.poll(border).toBe(resting);
 });
