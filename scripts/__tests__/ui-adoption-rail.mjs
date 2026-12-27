@@ -9,10 +9,11 @@ const exemptionHomes = [
   ['src/components/ui/banner.tsx', '<button type="button">Dismiss</button>', 'No raw <button>'],
   ['src/components/ui/button.tsx', '<button type="button">Go</button>', 'No raw <button>'],
   ['src/components/ui/pagination.tsx', '<button type="button">2</button>', 'No raw <button>'],
+  ['src/components/ui/copy-button.tsx', '<button type="button">Copy</button>', 'No raw <button>'],
   [
-    'src/components/ui/copy-button.tsx',
-    '<><button type="button">Copy</button><span role="status" /></>',
-    ['No raw <button>', 'No hand-built alert/status region'],
+    'src/components/ui/status-announcement.tsx',
+    '<span role="status" />',
+    'No hand-built alert/status region',
   ],
   ['src/components/ui/collapsible.tsx', '<details><summary>Open</summary></details>', 'No raw <details>'],
   [

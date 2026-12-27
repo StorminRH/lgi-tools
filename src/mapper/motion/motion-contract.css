@@ -381,9 +381,11 @@
 }
 
 /* A site card has no height worth opening to until its site has loaded, so
- * the row's bracket pulses and the rest of the sequence waits. Only the widget
- * itself counts: a price refresh inside the open card is busy too. */
-.map-reveal:has(> * > [aria-busy='true']) {
+ * the row's bracket pulses and the rest of the sequence waits. Where no leader
+ * is drawn, as below lg, nothing would pulse, so the card opens on its own
+ * loading placeholder instead. Only the widget itself counts: a price refresh
+ * inside the open card is busy too. */
+[data-signature-editor-leader] ~ .map-reveal:has(> * > [aria-busy='true']) {
   clip-path: inset(50%);
   animation: none;
 }

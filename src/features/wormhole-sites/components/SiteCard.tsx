@@ -16,6 +16,7 @@ import { LazySiteDetails } from './LazySiteDetails';
 import { SiteCardHeader } from './SiteCardHeader';
 import { SiteDetailsBody } from './SiteDetailsBody';
 import { SiteLiveProvider } from './SiteResourcesLive';
+import { finishedOpening } from './finished-opening';
 import { resourceTotal } from './resource-row-view';
 import { useSiteLive } from './site-live-context';
 
@@ -53,10 +54,7 @@ function CatalogueCard({ site, matches, onVisit, onGuide, onTotal }: CardActions
   return (
     <div ref={root} onTransitionEnd={event => {
       // The card has its full height only once its own content has slid open.
-      const details = root.current?.querySelector('details');
-      if (details?.open && event.propertyName === 'opacity' && event.target === details.lastElementChild) {
-        scrollIfCutOff(root.current);
-      }
+      if (finishedOpening(root.current?.querySelector('details'), event)) scrollIfCutOff(root.current);
     }}>
       <Collapsible slide className="border-b-0" headerClassName="flex-col items-stretch gap-2 px-4 pt-3 pb-2.5"
         open={open} onOpenChange={next => {

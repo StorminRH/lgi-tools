@@ -11,6 +11,7 @@ import { useEscapeDismiss } from '@/components/ui/popup-open';
 import { clamp } from '@/lib/math';
 import { createFrameCoalescer, observeSize } from '../lib/frame-coalescer';
 import { MapWindow } from '../windows/MapWindow';
+import { useClosingFocus } from '../windows/use-closing-focus';
 import { useOutsideDismiss } from '../windows/use-outside-dismiss';
 import type { ScannerAnchoredMeasure } from '../windows/window-model';
 import { editorLeader, type EditorLeader } from './editor-leader';
@@ -228,6 +229,7 @@ export function ScannerAnchoredPanel({
   const layerRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const leader = useEditorLeader(signatureId, layerRef, panelRef);
+  useClosingFocus(panelRef, closing, () => rowElement(signatureId)?.querySelector('button') ?? null);
   useOutsideDismiss(panelRef, onClose, { enabled: !closing });
   useEscapeDismiss(onClose, { enabled: !closing });
 

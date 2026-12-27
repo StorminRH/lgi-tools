@@ -34,7 +34,8 @@
   scroll-margin-top: 13rem;
   transition: border-color 160ms ease;
 }
-[data-card-grid] [data-site-card]:is(:hover, :has(details[open])) {
+/* Its own disclosure only: the waves inside stay open while the card is closed. */
+[data-card-grid] [data-site-card]:is(:hover, :has(> * > details[open])) {
   border-color: var(--color-isk-sub);
 }
 [data-card-grid] details[open] [data-summary-only] {

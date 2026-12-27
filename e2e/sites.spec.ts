@@ -598,3 +598,48 @@ test('a guide opened by its address animates back to the list', async ({ page })
   await expectTransition(page, 'board-close');
   await expect(page.getByRole('searchbox', { name: 'Search sites' })).toBeVisible();
 });
+
+test('Back from another page keeps the list where the browser restored it', async ({ page }) => {
+  await page.goto('/sites');
+  await expect(page.locator('[data-stacked]').first()).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 2_200, behavior: 'instant' }));
+  await page.getByRole('banner').getByRole('link', { name: 'Industry Planner' }).click();
+  await expect(page).toHaveURL(/\/industry/);
+  await expect(page.locator('[data-site-finder]')).toBeHidden();
+  await page.goBack();
+  await expect(page.locator('[data-site-finder]')).toBeVisible();
+  // Longer than the wait that used to move it, so a late jump shows too.
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.scrollY)).toBe(2_200);
+});
+
+for (const view of ['cards', 'table'] as const) {
+  test(`the ${view} view announces how many sites a search finds`, async ({ page }) => {
+    if (view === 'table') await openTable(page);
+    else await page.goto('/sites');
+    const search = page.getByRole('searchbox', { name: 'Search sites' });
+    const status = page.locator('[data-site-finder] [role="status"]');
+    await expect(status).toHaveText(/^\d+ sites$/);
+    await search.fill('Solar Cell');
+    await expect(status).toHaveText('1 site');
+    await search.fill('no such site');
+    await expect(status).toHaveText('No matching sites');
+  });
+}
+
+test('a closed card drops its active border and keeps its waves as they were', async ({ page }) => {
+  await page.goto('/sites');
+  const card = page.locator('[data-site-card="21"]');
+  const border = () => card.evaluate((element) => getComputedStyle(element).borderTopColor);
+  const resting = await border();
+  const summary = card.locator('summary').first();
+  await summary.click();
+  await card.locator('.encounter-wave[open] summary').first().click();
+  await expect(card.locator('.encounter-wave[open]')).toHaveCount(2);
+  await page.mouse.move(0, 0);
+  await expect.poll(border).not.toBe(resting);
+  await summary.click();
+  await page.mouse.move(0, 0);
+  await expect(card.locator('.encounter-wave[open]')).toHaveCount(2);
+  await expect.poll(border).toBe(resting);
+});

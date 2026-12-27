@@ -178,6 +178,7 @@ describe('mapper source contract', () => {
       'windows/follower-model.ts',
       'windows/intel-model.ts',
       'windows/leader-path.ts',
+      'windows/use-closing-focus.ts',
       'windows/use-lingering.ts',
       'windows/use-outside-dismiss.ts',
       'windows/use-system-label.ts',

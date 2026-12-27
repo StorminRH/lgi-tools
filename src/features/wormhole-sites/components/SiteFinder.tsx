@@ -9,6 +9,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { Menu, MenuItem, menuRow } from '@/components/ui/menu';
 import { isPopupOpen } from '@/components/ui/popup-open';
 import { Select } from '@/components/ui/select';
+import { StatusAnnouncement } from '@/components/ui/status-announcement';
 import { pageTitle } from '@/components/ui/type-roles';
 import { isSearchShortcut } from '../site-search';
 import { WORMHOLE_CLASSES } from '../site-taxonomy';
@@ -94,10 +95,16 @@ const SORTS = [
   { value: 'value', label: 'Value' },
 ];
 
+function resultsStatus(count: number): string {
+  if (count === 0) return 'No matching sites';
+  return count === 1 ? '1 site' : `${count} sites`;
+}
+
 export function SiteFinder(props: FinderProps) {
-  const { filters, candidates, change, recent, reset, reveal, table } = props;
+  const { filters, candidates, results, change, recent, reset, reveal, table } = props;
   return (
     <div data-site-finder className="mb-4 rounded-card py-3">
+      <StatusAnnouncement>{resultsStatus(results.length)}</StatusAnnouncement>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className={pageTitle({ className: 'mr-auto' })}>Wormhole Sites</h1>
         <Button variant="bare" className="gap-2 text-ui text-muted hover:text-isk md:order-last" onClick={reset}>

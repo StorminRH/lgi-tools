@@ -39,4 +39,7 @@ test('catalogue labels its search, class and type groups and sort and respects t
   expect(table).toContain('data-sites-table="true"');
   expect(table).not.toContain('data-site-card=');
   expect(table).not.toContain('aria-label="Sort sites"');
+  for (const view of [html, table]) {
+    expect(view).toContain('<span role="status" aria-live="polite" aria-atomic="true" class="sr-only">1 site</span>');
+  }
 });

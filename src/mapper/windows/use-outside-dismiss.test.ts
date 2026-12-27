@@ -59,10 +59,17 @@ test('a click outside the card dismisses it; a drag, a popup, and an ignored ele
     press(outside);
     expect(onDismiss).toHaveBeenCalledTimes(1);
 
+    // Pressing a menu's button opens the menu before the release, and still closes the card.
+    page.dispatchEvent(pointer('pointerdown', outside));
+    page.querySelector.mockReturnValue({});
+    page.dispatchEvent(pointer('pointerup', outside));
+    expect(onDismiss).toHaveBeenCalledTimes(2);
+    page.querySelector.mockReturnValue(null);
+
     // A card that is already closing stops listening.
     mount({ enabled: false });
     press(outside);
-    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledTimes(2);
   } finally {
     rt.unmount();
     vi.unstubAllGlobals();

@@ -1,8 +1,11 @@
 import { useEffectEvent, useLayoutEffect } from 'react';
 
 /**
- * Runs `follow` when `address` changes, for a view kept in state that the
- * address also names, so that Back and Forward animate as a click does.
+ * Asks `follow` what to do when `address` changes, for a view kept in state
+ * that the address also names, so that Back and Forward animate as a click
+ * does. `follow` hands back the change to make, or null when the view already
+ * fits, as when Back returns from another page. Then the browser's own scroll
+ * stands.
  *
  * React never animates a change made while the browser is still handling Back
  * or Forward, so that change waits until it is done. The browser restores the
@@ -11,19 +14,21 @@ import { useEffectEvent, useLayoutEffect } from 'react';
  * a swipe the browser has already animated the change, so nothing waits.
  * `follow` learns whether Back or Forward made the change.
  */
-export function useFollowAddress(address: string | null, follow: (fromHistory: boolean) => void): void {
-  const run = useEffectEvent(follow);
+export function useFollowAddress(address: string | null, follow: (fromHistory: boolean) => (() => void) | null): void {
+  const changeFor = useEffectEvent(follow);
   useLayoutEffect(() => {
     const event = window.event;
     const fromHistory = event?.type === 'popstate';
+    const change = changeFor(fromHistory);
+    if (change === null) return;
     if (!fromHistory || (event as PopStateEvent).hasUAVisualTransition) {
-      run(fromHistory);
+      change();
       return;
     }
     const top = window.scrollY;
     const timer = setTimeout(() => {
       window.scrollTo({ top, behavior: 'instant' });
-      run(true);
+      change();
     });
     return () => clearTimeout(timer);
   }, [address]);

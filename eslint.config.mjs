@@ -156,7 +156,7 @@ const liveRegionSelector = {
   selector:
     "JSXOpeningElement[name.name=/^[a-z]/] > JSXAttribute[name.name='role'][value.value=/^(alert|status)$/]",
   message:
-    "No hand-built alert/status region — use Banner, Callout, EmptyState, LoadingLabel, or Skeleton.",
+    "No hand-built alert/status region — use Banner, Callout, EmptyState, LoadingLabel, Skeleton, or StatusAnnouncement.",
 };
 const actionClassSelector = {
   selector:
@@ -1305,6 +1305,7 @@ const eslintConfig = defineConfig([
     files: [
       "src/components/ui/banner.tsx",
       "src/components/ui/button.tsx",
+      "src/components/ui/copy-button.tsx",
       "src/components/ui/pagination.tsx",
     ],
     rules: {
@@ -1315,16 +1316,11 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    files: ["src/components/ui/copy-button.tsx"],
+    files: ["src/components/ui/status-announcement.tsx"],
     rules: {
       "no-restricted-syntax": [
         "error",
-        ...except(
-          productionSyntaxSelectors,
-          rawButtonSelector,
-          liveRegionSelector,
-          ...toneTokenSelectors,
-        ),
+        ...except(productionSyntaxSelectors, liveRegionSelector),
       ],
     },
   },

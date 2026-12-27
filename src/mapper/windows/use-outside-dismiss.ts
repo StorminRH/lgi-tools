@@ -29,19 +29,19 @@ export function useOutsideDismiss(
       down = null;
     };
 
-    const dismisses = (target: EventTarget | null, isClick: boolean) => {
+    const dismisses = (target: EventTarget | null, isClick: boolean, popupOpen: boolean) => {
       const element = target instanceof Element ? target : null;
       if (ignore !== null && element?.closest(ignore)) return false;
       return outsideDismissAction({
         insideCard: element !== null && cardRef.current?.contains(element) === true,
         insideOpenPopup: element !== null && element.closest('[data-open]') !== null,
-        popupOpen: isPopupOpen(),
+        popupOpen,
         isClick,
       }) === 'dismiss-card';
     };
 
     const handlePointerDown = (event: PointerEvent) => {
-      down = dismisses(event.target, true)
+      down = dismisses(event.target, true, isPopupOpen())
         ? { x: event.clientX, y: event.clientY, pointerId: event.pointerId }
         : null;
     };
@@ -51,7 +51,8 @@ export function useOutsideDismiss(
       const start = down;
       clearDown();
       const isClick = isOutsideClickGesture(start, { x: event.clientX, y: event.clientY });
-      if (dismisses(event.target, isClick)) onDismiss();
+      // Only a popup open before the press owns the click: a menu's own button opens it mid-press.
+      if (dismisses(event.target, isClick, false)) onDismiss();
     };
 
     document.addEventListener('pointerdown', handlePointerDown);

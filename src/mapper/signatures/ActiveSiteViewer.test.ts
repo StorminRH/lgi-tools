@@ -39,7 +39,7 @@ describe('ActiveSiteViewer', () => {
     const markup = renderToStaticMarkup(
       createElement(ActiveSiteViewer, { siteId: 49, signatureId: 'GAS-001', onClose: vi.fn(), closing: true }),
     );
-    expect(markup).toMatch(/<section[^>]* data-closing=""/);
+    expect(markup).toMatch(/<section[^>]* data-closing=""[^>]* inert=""/);
     expect(markup).toContain('pointer-events-none');
   });
 });

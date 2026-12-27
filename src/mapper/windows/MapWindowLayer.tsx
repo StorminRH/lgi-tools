@@ -28,6 +28,7 @@ import {
   SystemIntelligenceBody,
   SystemTitleAccessory,
 } from './SystemIntelligenceBody';
+import { useClosingFocus } from './use-closing-focus';
 import { useLingering } from './use-lingering';
 import { useOutsideDismiss } from './use-outside-dismiss';
 import { useSystemLabel } from './use-system-label';
@@ -209,6 +210,7 @@ function MountedMapWindowLayer({
     [store],
   );
   useNodeFollower(followerStore, card.shown, cardRef, leaderRef);
+  useClosingFocus(cardRef, card.closing);
   useEscapeDismiss(onDeselect, { enabled: summarySystemId !== null });
   useOutsideDismiss(cardRef, onDeselect, {
     enabled: summarySystemId !== null,

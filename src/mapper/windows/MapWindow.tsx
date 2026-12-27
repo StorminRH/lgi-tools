@@ -249,6 +249,7 @@ export const MapWindow = forwardRef<HTMLDivElement, MapWindowProps>(
         data-map-window-placement={placement.kind}
         data-map-window-appearance={appearance}
         data-closing={closing ? '' : undefined}
+        inert={closing}
         className={cn(windowChromeClass(placement, overlay), closing && 'pointer-events-none')}
         {...windowInputHandlers(overlay, placement, onClose, onActivate)}
       >

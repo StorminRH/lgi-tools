@@ -57,24 +57,27 @@ export function useFocusView(resolve: (param: string | null) => BoardView, tileA
   const backRef = useRef<HTMLButtonElement>(null);
   const lastOpened = useRef<number | null>(view.view === 'character' ? view.characterId : null);
 
+  // Where the overview was scrolled when a character opened over it.
   const overviewTop = useRef<number | null>(null);
+  const onOverview = view.view === 'overview';
 
   const show = useCallback(
     (next: string | null) => {
-      if (next !== null) overviewTop.current = window.scrollY;
+      if (next !== null && onOverview) overviewTop.current = window.scrollY;
       startTransition(() => {
         addTransitionType(boardTransitionType(resolve(next)));
         setParam(next);
       });
     },
-    [resolve],
+    [resolve, onOverview],
   );
 
   const searchParam = characterParam(params);
   useFollowAddress(searchParam, (fromHistory) => {
-    // A link to the overview starts it at the top.
-    if (!fromHistory) overviewTop.current = null;
-    if (searchParam !== param) show(searchParam);
+    // A link to the overview starts it at the top. Opening a character changes
+    // the address too, and that has to keep the place just saved.
+    if (!fromHistory && searchParam === null) overviewTop.current = null;
+    return searchParam === param ? null : () => show(searchParam);
   });
 
   const toOverview = useCallback(() => {

@@ -54,7 +54,7 @@ export function useSiteGuide(sites: SiteDetail[]) {
   // changed it, and again when this page returns after another one was showing.
   useFollowAddress(pathname, () => {
     const next = guideAt(window.location.pathname, window.history.state, guide, sites);
-    if (next !== guide) show(next);
+    return next === guide ? null : () => show(next);
   });
 
   const close = useCallback(() => {

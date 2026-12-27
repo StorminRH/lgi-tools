@@ -319,4 +319,32 @@ describe('node follower store lifecycle', () => {
     expect(write).toHaveBeenCalledTimes(2);
     expect(listeners.size).toBe(0);
   });
+
+  it('re-centers a card that grows while it opens, but not once its opening animation has finished', () => {
+    const attachAfterGrowth = (playState: AnimationPlayState) => {
+      const size = { width: 288, height: 200 };
+      const card = Object.defineProperties(
+        { ...cardElement(), getAnimations: () => [{ playState }] },
+        { offsetWidth: { get: () => size.width }, offsetHeight: { get: () => size.height } },
+      ) as unknown as HTMLElement;
+      const write = vi.fn<(payload: FollowerWrite) => void>();
+      const { frames, scheduler } = testScheduler();
+      let resize = () => {};
+      createNodeFollower(
+        { getState: () => state(), subscribe: () => () => undefined },
+        '2',
+        card,
+        write,
+        scheduler,
+        (_element, run) => { resize = run; return () => undefined; },
+      );
+      size.height = 320;
+      resize();
+      for (const callback of [...frames.values()]) callback();
+      return write.mock.lastCall?.[0].attachY;
+    };
+    expect(attachAfterGrowth('running')).toBe(160);
+    // The reduced-motion fade holds its last frame, so it stays listed as finished.
+    expect(attachAfterGrowth('finished')).toBe(100);
+  });
 });
