@@ -4,8 +4,6 @@
   z-index: var(--z-index-sticky);
   padding-inline: .75rem;
   margin-inline: -.75rem;
-  background: color-mix(in oklab, var(--color-bg-deep) 84%, transparent);
-  backdrop-filter: blur(22px);
 }
 [data-site-finder] [aria-pressed="true"] {
   color: var(--color-isk);
