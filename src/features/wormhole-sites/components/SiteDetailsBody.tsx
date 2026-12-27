@@ -86,7 +86,6 @@ export function SiteDetailsBody({ site, guide = false, expanded = false, matches
           </Card>
         </section>
       ) : materials)}
-      {guide && <p className="mt-3 text-small text-muted">Distances show orbit range. DPS and capacitor drain are totals for each ship group. Peak DPS includes optional ships.</p>}
     </>
   );
 }
