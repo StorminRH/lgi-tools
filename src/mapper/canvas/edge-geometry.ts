@@ -9,7 +9,8 @@ import {
   type NodeCaptionData,
 } from './disc-chrome';
 
-const HUB_ROW_PX = 14;
+// The market icon sets the height of the trade hub row in KnownSpaceCaption.
+const HUB_ROW_PX = 16;
 const CAPTION_NAME_PX = 14;
 const CAPTION_REGION_PX = 10;
 const KSPACE_CAPTION_BLOCK_PX = HUB_ROW_PX + CAPTION_NAME_PX + CAPTION_REGION_PX;
