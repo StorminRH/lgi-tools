@@ -93,21 +93,19 @@ function useWaving(pending: boolean): boolean {
   return waving;
 }
 
-/** The price as one text for screen readers and copying, and as separate characters for live-price.css to move. */
-function WavingPrice({ value }: { value: string }) {
+/** The price again as separate characters, drawn over the real one for live-price.css to move. */
+function PriceWave({ value }: { value: string }) {
   return (
-    <>
-      <span className="sr-only">{value}</span>
-      <span aria-hidden="true" className="price-wave">
-        {[...value].map((character, index) => <span key={index}>{character}</span>)}
-      </span>
-    </>
+    <span aria-hidden="true" className="price-wave">
+      {[...value].map((character, index) => <span key={index}>{character}</span>)}
+    </span>
   );
 }
 
 /**
  * A price that waves while it refreshes and flashes once the refresh is done.
  * The new value shows as soon as it arrives, even if the wave is still finishing.
+ * The price itself stays one text throughout, so it can be selected and copied.
  */
 export function LivePrice({
   value,
@@ -151,7 +149,8 @@ export function LivePrice({
       aria-busy={pending || undefined}
       className={cn('price-live font-ui tabular-nums', waving && 'price-pending', className)}
     >
-      {waving ? <WavingPrice value={value} /> : value}
+      <span className="price-text">{value}</span>
+      {waving ? <PriceWave value={value} /> : null}
     </span>
   );
 }

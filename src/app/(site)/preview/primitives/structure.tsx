@@ -6,6 +6,7 @@ import { cn } from '@/components/ui/cn';
 import { Collapsible, CollapsibleChevron, CollapsibleFold } from '@/components/ui/collapsible';
 import { Measured } from '@/components/ui/measured';
 import { MultiplesCell, MultiplesGrid } from '@/components/ui/multiples-grid';
+import { OverlayScroll } from '@/components/ui/overlay-scroll';
 import { PageFooter } from '@/components/ui/page-footer';
 import { Pill } from '@/components/ui/pill';
 import { ReadoutLine, ReadoutList, ReadoutRow, type ReadoutLineProps } from '@/components/ui/readout';
@@ -151,6 +152,20 @@ export function StructureGroup() {
           <EntityRow leading="02" name="Gila" chips={<Pill tone="orange">+3%</Pill>} inlineChips trailing={<Stat>1 run</Stat>} />
           <ResourceRow name="Tritanium" meta="124,000 units" value="0.9M" colsClass={RESOURCE_COLS} />
           <ResourceRow name="Mexallon" meta="8,400 units" value="0.6M" colsClass={RESOURCE_COLS} />
+        </Card>
+      </Specimen>
+
+      <Specimen
+        name="OverlayScroll"
+        source="overlay-scroll"
+        note="A scroller whose bar floats over rows that run edge to edge, so they stay centered. The bar shows only when something overflows."
+      >
+        <Card className="overflow-hidden">
+          <OverlayScroll className="max-h-32">
+            {MULTIPLES.concat(MULTIPLES).map(({ title, value }, index) => (
+              <EntityRow key={index} leading={`0${index + 1}`} name={title} trailing={<Stat>{value}</Stat>} />
+            ))}
+          </OverlayScroll>
         </Card>
       </Specimen>
 

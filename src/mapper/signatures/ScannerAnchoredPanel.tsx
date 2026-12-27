@@ -23,6 +23,11 @@ function rowElement(signatureId: string | null): Element | null {
   );
 }
 
+/** The scanner row's own open button, if pressing that row is what opened the panel. */
+function openerButton(signatureId: string | null): HTMLElement | null {
+  return rowElement(signatureId)?.querySelector<HTMLElement>(':scope[data-signature-row-open] > button') ?? null;
+}
+
 export type MeasuredBox = {
   getBoundingClientRect(): DOMRect;
 };
@@ -203,7 +208,10 @@ function EditorLeaderLine({ leader, closing }: {
 }
 
 export interface ScannerAnchoredPanelProps {
+  /** The scanner row the card sits beside and its leader points to. */
   readonly signatureId: string | null;
+  /** The scanner row that opened the card, which gets focus back; null when something else did. */
+  readonly openerSignatureId: string | null;
   readonly windowId: string;
   readonly title: string;
   readonly onClose: () => void;
@@ -217,6 +225,7 @@ export interface ScannerAnchoredPanelProps {
 
 export function ScannerAnchoredPanel({
   signatureId,
+  openerSignatureId,
   windowId,
   title,
   onClose,
@@ -229,7 +238,7 @@ export function ScannerAnchoredPanel({
   const layerRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const leader = useEditorLeader(signatureId, layerRef, panelRef);
-  useClosingFocus(panelRef, closing, () => rowElement(signatureId)?.querySelector('button') ?? null);
+  useClosingFocus(panelRef, closing, () => openerButton(openerSignatureId));
   useOutsideDismiss(panelRef, onClose, { enabled: !closing });
   useEscapeDismiss(onClose, { enabled: !closing });
 

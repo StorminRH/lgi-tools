@@ -20,6 +20,22 @@ export function isPopupOpen(): boolean {
   return typeof document !== 'undefined' && document.querySelector(OPEN_POPUP_SELECTOR) !== null;
 }
 
+export type MenuOpenListener = (trigger: Element | undefined) => void;
+const menuOpenListeners = new Set<MenuOpenListener>();
+
+/** Menu calls this each time it opens, by pointer or keyboard. */
+export function announceMenuOpen(trigger: Element | undefined): void {
+  for (const listener of [...menuOpenListeners]) listener(trigger);
+}
+
+/** Hears every Menu that opens, with the button that opened it. Returns the unsubscribe. */
+export function onMenuOpen(listener: MenuOpenListener): () => void {
+  menuOpenListeners.add(listener);
+  return () => {
+    menuOpenListeners.delete(listener);
+  };
+}
+
 /**
  * Escape dismisses a surface unless something else owns the key: a handler
  * that already took it (Base UI calls preventDefault on the Escape that closes

@@ -1,10 +1,6 @@
 'use client';
 
-import {
-  type EdgeMouseHandler,
-  type NodeMouseHandler,
-  type OnNodesChange,
-} from '@xyflow/react';
+import type { EdgeMouseHandler, NodeMouseHandler } from '@xyflow/react';
 import { useCallback, useMemo, type RefObject } from 'react';
 import type { ChainNode } from '../canvas/SystemNode';
 import type { CameraFocusRequest } from '../canvas/use-camera-follow';
@@ -20,28 +16,17 @@ export function useChainFocusMenus(
   canEdit: boolean | undefined,
   menus: Pick<
     AuthoringMenus,
-    'openNodeMenu' | 'openEdgeMenu' | 'setEditingConnectionId' | 'closeEdgeMenu' | 'closePanel'
+    'openNodeMenu' | 'openEdgeMenu' | 'setEditingConnectionId' | 'closeEdgeMenu'
   >,
   mapId: string,
   authoring: ChainAuthoringMutations,
   focusTokenRef: RefObject<number>,
   setFocusRequest: (request: CameraFocusRequest | null) => void,
-  applyNodesChange: OnNodesChange<ChainNode>,
 ) {
   // Depend on the stable callbacks, not the menus object: useAuthoringMenus
   // returns a fresh object every render, and a new handler identity
   // re-renders every memoised React Flow node and edge wrapper.
-  const { openNodeMenu, openEdgeMenu, setEditingConnectionId, closeEdgeMenu, closePanel } =
-    menus;
-
-  // Selecting a system opens its preview, so it closes any open panel.
-  const onNodesChange = useCallback<OnNodesChange<ChainNode>>(
-    (changes) => {
-      applyNodesChange(changes);
-      if (changes.some((change) => change.type === 'select' && change.selected)) closePanel();
-    },
-    [applyNodesChange, closePanel],
-  );
+  const { openNodeMenu, openEdgeMenu, setEditingConnectionId, closeEdgeMenu } = menus;
 
   const onNodeClick = useCallback<NodeMouseHandler<ChainNode>>(
     (_event, clicked) => {
@@ -101,6 +86,5 @@ export function useChainFocusMenus(
     onEdgeContextMenu,
     onNodeClick,
     onNodeContextMenu,
-    onNodesChange,
   };
 }

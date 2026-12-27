@@ -16,7 +16,7 @@ import { LazySiteDetails } from './LazySiteDetails';
 import { SiteCardHeader } from './SiteCardHeader';
 import { SiteDetailsBody } from './SiteDetailsBody';
 import { SiteLiveProvider } from './SiteResourcesLive';
-import { finishedOpening } from './finished-opening';
+import { openedInPlace } from './opened-in-place';
 import { resourceTotal } from './resource-row-view';
 import { useSiteLive } from './site-live-context';
 
@@ -27,8 +27,11 @@ function actionLabel(site: SiteDetail) {
   return `${units} ${site.siteType === 'gas' ? 'clouds' : 'materials'} · ${count} defender${count === 1 ? '' : 's'}`;
 }
 
-function scrollIfCutOff(card: HTMLElement | null) {
-  if (card && card.getBoundingClientRect().bottom > window.innerHeight - 30) {
+/** Waits for the slide, because the card has its full height only once its content is open. */
+async function scrollOnceOpen(details: HTMLDetailsElement) {
+  if (!await openedInPlace(details, () => window.scrollY)) return;
+  const card = details.parentElement!;
+  if (card.getBoundingClientRect().bottom > window.innerHeight - 30) {
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     card.parentElement?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
   }
@@ -52,14 +55,13 @@ function CatalogueCard({ site, matches, onVisit, onGuide, onTotal }: CardActions
   // Before paint, so the Value order never lags the header.
   useLayoutEffect(() => onTotal?.(site, total), [onTotal, site, total]);
   return (
-    <div ref={root} onTransitionEnd={event => {
-      // The card has its full height only once its own content has slid open.
-      if (finishedOpening(root.current?.querySelector('details'), event)) scrollIfCutOff(root.current);
-    }}>
+    <div ref={root}>
       <Collapsible slide className="border-b-0" headerClassName="flex-col items-stretch gap-2 px-4 pt-3 pb-2.5"
         open={open} onOpenChange={next => {
           setOpen(next);
-          if (next) onVisit?.(site.id);
+          if (!next) return;
+          onVisit?.(site.id);
+          void scrollOnceOpen(root.current!.querySelector('details')!);
         }} header={<SiteCardHeader site={site} compact matches={matches} />}>
         <div id={id}><LazySiteDetails site={site} matches={matches} expanded={detailMode === 'expanded'} /></div>
       </Collapsible>

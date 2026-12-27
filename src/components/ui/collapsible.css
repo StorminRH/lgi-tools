@@ -44,8 +44,7 @@ details[data-collapsible][open] > summary [data-chevron] {
   visibility: hidden;
 }
 @media (prefers-reduced-motion: reduce) {
-  /* Not zero: a card waits for the end of its slide to scroll into view. */
   [data-slide] {
-    --slide: 1ms linear;
+    --slide: 0s;
   }
 }

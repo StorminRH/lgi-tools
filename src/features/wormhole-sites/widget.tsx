@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Banner } from '@/components/ui/banner';
 import { cn } from '@/components/ui/cn';
+import { OverlayScroll } from '@/components/ui/overlay-scroll';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiFetch } from '@/transport/api-client';
 import { siteDetailEndpoint, type SiteDetail } from './api-contract';
@@ -56,13 +57,13 @@ function WidgetContent({ state }: { state: WidgetState }) {
     );
   }
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]">
+    <OverlayScroll className="flex-1">
       <SiteCard
         site={state.site}
         presentation="widget"
         className="border-0 bg-transparent shadow-none"
       />
-    </div>
+    </OverlayScroll>
   );
 }
 

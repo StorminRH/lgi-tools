@@ -1,0 +1,62 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+
+/** Atlas itself needs an admin and a live map, so its stylesheet runs here on a bare card and leader. */
+async function mountCard(page: Page, busy: boolean) {
+  await page.goto('about:blank');
+  await page.setContent(`
+    <style>:root { --ease-out-expo: ease-out; }</style>
+    <style>${readFileSync('src/mapper/motion/motion-contract.css', 'utf8')}</style>
+    <div data-signature-editor-layer></div>
+    <template>
+      <svg data-signature-editor-leader>
+        <path class="map-leader-bracket" d="M 0 0 V 10" />
+        <path class="map-leader-path" pathLength="1" d="M 0 5 H 50" />
+      </svg>
+      <section class="map-reveal"><div><section aria-busy="${busy}">Site</section></div></section>
+    </template>`);
+  // Added once the page is up, as Atlas adds a card, so it plays its opening.
+  await page.evaluate(() => {
+    const card = document.querySelector('template')!.content.cloneNode(true);
+    document.querySelector('[data-signature-editor-layer]')!.append(card);
+  });
+}
+
+const shut = (page: Page) => page.locator('.map-reveal').evaluate(
+  card => Number(getComputedStyle(card).getPropertyValue('--map-reveal-side')));
+
+/** Dismisses the card, letting its site settle a frame later, and reports whether any of it ever showed. */
+const showedWhileClosing = (page: Page) => page.evaluate(async () => {
+  const card = document.querySelector('.map-reveal')!;
+  const line = document.querySelector('.map-leader-path')!;
+  const frame = () => new Promise(requestAnimationFrame);
+  await frame();
+  await frame();
+  card.setAttribute('data-closing', '');
+  line.parentElement!.setAttribute('data-closing', '');
+  await frame();
+  card.querySelector('[aria-busy]')!.setAttribute('aria-busy', 'false');
+  let showed = false;
+  for (const end = performance.now() + 260; performance.now() < end; await frame()) {
+    if (Number(getComputedStyle(card).getPropertyValue('--map-reveal-side')) < 1) showed = true;
+  }
+  return showed;
+});
+
+test('an Atlas card opens, and shuts again when it is dismissed', async ({ page }) => {
+  await mountCard(page, false);
+  await expect.poll(() => shut(page)).toBeLessThan(0);
+  await page.locator('.map-reveal').evaluate(card => card.setAttribute('data-closing', ''));
+  await expect.poll(() => shut(page)).toBe(1);
+});
+
+test('an Atlas card dismissed before it opens never shows', async ({ page }) => {
+  await mountCard(page, false);
+  expect(await showedWhileClosing(page)).toBe(false);
+});
+
+test('an Atlas card dismissed while its site loads stays hidden when the request settles', async ({ page }) => {
+  await mountCard(page, true);
+  expect(await shut(page)).toBe(1);
+  expect(await showedWhileClosing(page)).toBe(false);
+});

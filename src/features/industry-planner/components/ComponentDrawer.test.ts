@@ -159,14 +159,14 @@ test('the install fee walks no profile, charged, an unpriced input, an unplaced 
   });
   h.net = job(30004759, 930, []);
   const charged = render([10]);
-  expect(charged).toMatch(/Install fee<\/span><span[^>]*>930.00</);
+  expect(charged).toMatch(/Install fee<\/span><span[^>]*><span class="price-text">930.00</);
   // (4,070 + 930) / 4 = 1,250 built still beats 9,000 bought.
-  expect(charged).toMatch(/Build · per unit<\/dt><dd[^>]*text-isk[^>]*><span[^>]*>1.3K</);
+  expect(charged).toMatch(/Build · per unit<\/dt><dd[^>]*text-isk[^>]*><span[^>]*><span class="price-text">1.3K</);
 
   // A fee that counts an unpriced input as nothing shows amber and names it.
   h.net = job(30004759, 600, [40]);
   const unpriced = render([10]);
-  expect(unpriced).toMatch(/Install fee<\/span><span[^>]*text-dps-mid[^>]*>600.00</);
+  expect(unpriced).toMatch(/Install fee<\/span><span[^>]*text-dps-mid[^>]*><span class="price-text">600.00</);
   expect(unpriced).toContain('Price Unavailable · Tritanium');
 
   // An unplaced job asks for a system instead of claiming prices are absent.
@@ -174,7 +174,7 @@ test('the install fee walks no profile, charged, an unpriced input, an unplaced 
   const unplaced = render([10]);
   expect(unplaced).toContain('Choose an installation system to calculate fees.');
   expect(unplaced).not.toContain('Price Unavailable');
-  expect(unplaced).toMatch(/Build · per unit<\/dt><dd[^>]*><span[^>]*>—</);
+  expect(unplaced).toMatch(/Build · per unit<\/dt><dd[^>]*><span[^>]*><span class="price-text">—</);
   expect(unplaced).toContain('9.0K');
 
   // A pending or failed adjusted-price read does not claim inputs have no price.

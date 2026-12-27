@@ -171,24 +171,22 @@ function windowChromeClass(
   );
 }
 
-// A site card runs edge to edge, so its scroll bar is hidden: a visible one
-// would take width from the card's right side and push it off center.
+// The scanner dock and a site card scroll their own content. A site card runs
+// edge to edge, so a bar here would take width and push it off center.
 function windowBodyClass(
   placement: WindowPlacement,
   overlay: boolean,
 ): string {
-  const scannerDock = placement.kind === 'docked-bottom-left';
-  const site = placement.kind === 'scanner-anchored' && placement.measure === 'site';
+  const scrollsItself =
+    placement.kind === 'docked-bottom-left'
+    || (placement.kind === 'scanner-anchored' && placement.measure === 'site');
+  if (scrollsItself) return 'flex min-h-0 flex-auto flex-col overflow-hidden';
   return cn(
-    'min-h-0 overscroll-contain',
-    scannerDock
-      ? 'flex flex-auto flex-col overflow-hidden p-0'
-      : cn(site ? '[scrollbar-width:none]' : scrollArea, 'flex-1 overflow-y-auto'),
+    scrollArea,
+    'min-h-0 flex-1 overflow-y-auto overscroll-contain',
     overlay
       ? 'pointer-events-auto px-2.5 pb-2 pt-0.5 text-left'
-      : scannerDock || site
-        ? null
-        : 'py-2 pl-[22px] pr-3',
+      : 'py-2 pl-[22px] pr-3',
   );
 }
 

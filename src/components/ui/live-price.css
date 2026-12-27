@@ -14,8 +14,16 @@
   scale: 0.6;
   pointer-events: none;
 }
-.price-wave {
+/* The wave is drawn over the price, whose own text goes clear but stays selectable. */
+.price-pending > .price-text {
+  color: transparent;
   white-space: nowrap;
+}
+.price-wave {
+  position: absolute;
+  inset: 0 auto auto 0;
+  white-space: nowrap;
+  pointer-events: none;
   user-select: none;
 }
 .price-wave > span {

@@ -19,6 +19,7 @@ export function ActiveSiteViewer({
   return (
     <ScannerAnchoredPanel
       signatureId={signatureId}
+      openerSignatureId={signatureId}
       windowId="site-viewer"
       title="Site"
       measure="site"

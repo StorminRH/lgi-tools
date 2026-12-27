@@ -68,7 +68,7 @@ export function ChainLive({ mapId }: { readonly mapId: string }) {
     drawnSystemIds,
     edges,
     nodeIds,
-    onNodesChange: applyNodesChange,
+    onNodesChange,
     truth,
   } = useChainNodeSync(
     state,
@@ -84,7 +84,6 @@ export function ChainLive({ mapId }: { readonly mapId: string }) {
     onEdgeContextMenu,
     onNodeClick,
     onNodeContextMenu,
-    onNodesChange,
   } = useChainFocusMenus(
     canEdit,
     menus,
@@ -92,7 +91,6 @@ export function ChainLive({ mapId }: { readonly mapId: string }) {
     authoring,
     focusTokenRef,
     setFocusRequest,
-    applyNodesChange,
   );
 
   const showHomePrompt =
@@ -166,6 +164,7 @@ export function ChainLive({ mapId }: { readonly mapId: string }) {
             dockSystemId={windowSystemId}
             dockTitleLead={<DockCharacterPicker selection={tracked.dock} />}
             onDeselect={deselectNodes}
+            onPreviewOpen={menus.closePanel}
           />
           <RightsTransitionToast canEdit={canEdit} />
           {canEdit === true ? <JumpDoorbellObserver mapId={mapId} /> : null}

@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, type RefObject } from 'react';
-import { isPopupOpen } from '@/components/ui/popup-open';
+import { isPopupOpen, onMenuOpen } from '@/components/ui/popup-open';
 import { isOutsideClickGesture, outsideDismissAction } from './window-model';
 
 /**
- * Closes a card when the pointer clicks anywhere else. A drag leaves it open,
- * so the map can be panned under it, and so does a click inside an open popup.
+ * Closes a card when the pointer clicks anywhere else, or a menu opens outside
+ * it by any means. A drag leaves it open, even one that ends where it began, so
+ * the map can be panned under it, and so does a click inside an open popup.
  * `ignore` is a selector for elements that handle the click themselves.
  */
 export function useOutsideDismiss(
@@ -46,6 +47,11 @@ export function useOutsideDismiss(
         : null;
     };
 
+    const handlePointerMove = (event: PointerEvent) => {
+      if (down === null || event.pointerId !== down.pointerId) return;
+      if (!isOutsideClickGesture(down, { x: event.clientX, y: event.clientY })) clearDown();
+    };
+
     const handlePointerUp = (event: PointerEvent) => {
       if (down === null || event.pointerId !== down.pointerId) return;
       const start = down;
@@ -55,11 +61,17 @@ export function useOutsideDismiss(
       if (dismisses(event.target, isClick, false)) onDismiss();
     };
 
+    const stopHearingMenus = onMenuOpen((trigger) => {
+      if (trigger === undefined || !cardRef.current?.contains(trigger)) onDismiss();
+    });
     document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('pointermove', handlePointerMove);
     document.addEventListener('pointerup', handlePointerUp);
     document.addEventListener('pointercancel', clearDown);
     return () => {
+      stopHearingMenus();
       document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('pointermove', handlePointerMove);
       document.removeEventListener('pointerup', handlePointerUp);
       document.removeEventListener('pointercancel', clearDown);
     };

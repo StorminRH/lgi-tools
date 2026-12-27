@@ -325,6 +325,47 @@ test('a refresh that finishes at once still waves its prices, with the new price
   await expect(price).toHaveText('360.0B');
 });
 
+test('a price can be selected and copied while it waves and once it settles', async ({ page }) => {
+  await mockPrices(page);
+  await page.goto('/sites');
+  await page.getByRole('searchbox', { name: 'Search sites' }).fill('Minor Perimeter Reservoir');
+  const minor = page.locator('[data-site-card="52"]');
+  await minor.locator('summary').first().click();
+  const price = minor.getByRole('row', { name: /C70/ }).locator('[data-price-state]');
+  await price.scrollIntoViewIfNeeded();
+  await expect(price.locator('.price-wave')).toHaveText('360.0B');
+  const dragAcross = async () => {
+    // Pressing on text that is already selected would drag it instead.
+    await page.evaluate(() => getSelection()!.removeAllRanges());
+    const box = (await price.boundingBox())!;
+    await page.mouse.move(box.x + 1, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
+    return page.evaluate(() => getSelection()!.toString().trim());
+  };
+  expect(await dragAcross()).toBe('360.0B');
+  await expect(price.locator('.price-wave')).toHaveCount(0);
+  // The wave ending leaves the selection alone, and the settled price selects the same way.
+  expect(await page.evaluate(() => getSelection()!.toString().trim())).toBe('360.0B');
+  expect(await dragAcross()).toBe('360.0B');
+});
+
+test('a site widget too tall for its frame has a bar to drag, and takes no width for it', async ({ page }) => {
+  await page.goto('/preview/widgets');
+  const scroller = page.locator('[data-overlay-scroll]').last();
+  const root = scroller.locator('..');
+  const thumb = root.locator('[data-orientation="vertical"] > *');
+  await expect(thumb).toBeVisible();
+  expect(await scroller.evaluate(element => element.clientWidth === element.parentElement!.clientWidth)).toBe(true);
+  const box = (await thumb.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + 60, { steps: 4 });
+  await page.mouse.up();
+  expect(await scroller.evaluate(element => element.scrollTop)).toBeGreaterThan(20);
+});
+
 test('a refreshed price survives a filter and a guide until it expires, without asking again', async ({ page }) => {
   const { requests } = await mockPrices(page);
   await page.goto('/sites');
@@ -552,13 +593,35 @@ test('a guide names the tab, and a link back to the list closes it', async ({ pa
   await expect(card.getByRole('link', { name: /View guide/ })).toBeFocused();
 });
 
-test('opening a card at the foot of the screen scrolls its waves into view', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 768 });
+/** Site 21's card, still closed, with its foot just inside a short window. */
+async function cardAtFoot(page: Page) {
+  await page.setViewportSize({ width: 1280, height: 500 });
   await page.goto('/sites');
   const card = page.locator('[data-site-card="21"]');
   await card.evaluate(element => window.scrollBy(0, element.getBoundingClientRect().bottom - innerHeight + 32));
-  await card.locator('summary').first().click();
-  await expect(card.locator('[data-wave-cues]').last()).toBeInViewport({ ratio: 1 });
+  return card;
+}
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`opening a card at the foot of the screen scrolls its waves into view (${reducedMotion})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    const card = await cardAtFoot(page);
+    await card.locator('summary').first().click();
+    await expect(card.locator('[data-npc-name]').first()).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test('a card that opens under a reader who is scrolling leaves the page where they put it', async ({ page }) => {
+  const card = await cardAtFoot(page);
+  const from = await page.evaluate(() => window.scrollY);
+  await card.locator('summary').first().evaluate((summary: HTMLElement) => {
+    summary.click();
+    summary.closest('details')!.addEventListener('toggle', () => setTimeout(() => window.scrollBy(0, 430), 100));
+  });
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(from + 200);
+  const reader = await page.evaluate(() => window.scrollY);
+  await page.waitForTimeout(700);
+  expect(await page.evaluate(() => window.scrollY)).toBe(reader);
 });
 
 test('a guide animates closed from its link, Escape and Back, and the list keeps its place', async ({ page }) => {

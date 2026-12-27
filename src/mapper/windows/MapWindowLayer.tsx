@@ -168,6 +168,8 @@ export interface MapWindowLayerProps {
   /** Rendered before the dock title (the dock character picker). */
   readonly dockTitleLead?: ReactNode;
   readonly onDeselect: () => void;
+  /** Closes whatever card is open when a system's preview takes its place. */
+  readonly onPreviewOpen: () => void;
 }
 
 export function MapWindowLayer(props: MapWindowLayerProps) {
@@ -187,6 +189,7 @@ function MountedMapWindowLayer({
   dockSystemId,
   dockTitleLead,
   onDeselect,
+  onPreviewOpen,
 }: MapWindowLayerProps) {
   const store = useStoreApi<ChainNode>();
   const boxSelectActive = useStore((state) => state.userSelectionActive);
@@ -211,6 +214,10 @@ function MountedMapWindowLayer({
   );
   useNodeFollower(followerStore, card.shown, cardRef, leaderRef);
   useClosingFocus(cardRef, card.closing);
+  // Follows the preview, not the selection: a box around several systems opens none.
+  useLayoutEffect(() => {
+    if (summarySystemId !== null) onPreviewOpen();
+  }, [summarySystemId, onPreviewOpen]);
   useEscapeDismiss(onDeselect, { enabled: summarySystemId !== null });
   useOutsideDismiss(cardRef, onDeselect, {
     enabled: summarySystemId !== null,

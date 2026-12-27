@@ -45,6 +45,7 @@ export function SignatureEditor({
   return (
     <ScannerAnchoredPanel
       signatureId={anchorSignatureId ?? connection.from.signatureId}
+      openerSignatureId={anchorSignatureId}
       windowId="signature-editor"
       title="Wormhole"
       onClose={onClose}

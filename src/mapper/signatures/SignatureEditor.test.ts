@@ -18,6 +18,13 @@ vi.mock('../authoring/use-wormhole-editor-data', () => ({
   }),
 }));
 
+const focus = vi.hoisted(() => ({ returnTo: (): HTMLElement | null => null }));
+vi.mock('../windows/use-closing-focus', () => ({
+  useClosingFocus: (_card: unknown, _closing: boolean, returnTo: () => HTMLElement | null) => {
+    focus.returnTo = returnTo;
+  },
+}));
+
 vi.mock('@/components/ui/select', () => ({
   Select: (props: { ariaLabel: string }) =>
     createElement('div', { 'data-select': props.ariaLabel }),
@@ -195,4 +202,26 @@ it('editorLeader brackets, clamps, clips, and measureEditorLeader delegates when
     bottom: 120,
   });
   expect(selectors).toEqual(['[data-scanner-scroll]']);
+});
+
+it('gives focus back to the scanner row that opened it, and to no row when a menu did', () => {
+  const button = {};
+  const row = { querySelector: vi.fn(() => button) };
+  const page = { querySelector: vi.fn(() => row) };
+  try {
+    // From the canvas menu the card still sits beside the hole's row, but that row did not open it.
+    render();
+    vi.stubGlobal('document', page);
+    vi.stubGlobal('CSS', { escape: (value: string) => value });
+    expect(focus.returnTo()).toBeNull();
+    vi.unstubAllGlobals();
+
+    render({ anchorSignatureId: 'ABC-123' });
+    vi.stubGlobal('document', page);
+    vi.stubGlobal('CSS', { escape: (value: string) => value });
+    expect(focus.returnTo()).toBe(button);
+    expect(row.querySelector).toHaveBeenCalledWith(':scope[data-signature-row-open] > button');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

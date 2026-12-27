@@ -441,7 +441,7 @@ function createDecidedFollower<Baseline>(
   );
 }
 
-/** Whether the card is still playing its opening animation. A finished fade that holds its last frame is still listed. */
+/** Whether the card is still opening. */
 function isOpening(card: HTMLElement): boolean {
   return card.dataset.closing === undefined
     && card.getAnimations().some((animation) => animation.playState === 'running');

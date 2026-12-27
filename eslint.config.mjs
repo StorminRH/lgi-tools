@@ -347,6 +347,7 @@ const baseUiWrapperFiles = [
   "src/components/ui/field.tsx",
   "src/components/ui/menu.tsx",
   "src/components/ui/navigation-menu.tsx",
+  "src/components/ui/overlay-scroll.tsx",
   "src/components/ui/pointer-menu.tsx",
   "src/components/ui/popover.tsx",
   "src/components/ui/portrait-toggle.tsx",
