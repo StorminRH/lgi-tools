@@ -29,9 +29,11 @@
   [data-stacked] > :nth-child(even) { grid-column: 2; }
   [data-stacked] > * { grid-row-end: span var(--card-rows); }
 }
+[data-card-grid] [data-site-card], [data-sites-row] {
+  scroll-margin-top: 13rem;
+}
 [data-card-grid] [data-site-card] {
   overflow: hidden;
-  scroll-margin-top: 13rem;
   transition: border-color 160ms ease;
 }
 /* Its own disclosure only: the waves inside stay open while the card is closed. */
@@ -49,7 +51,7 @@
 }
 @media (width < 52rem) {
   [data-card-grid] { grid-template-columns: minmax(0, 1fr); }
-  [data-card-grid] [data-site-card] { scroll-margin-top: 8rem; }
+  [data-card-grid] [data-site-card], [data-sites-row] { scroll-margin-top: 8rem; }
   [data-site-finder] { position: static; }
   [data-site-finder] [aria-pressed] { padding-inline: .32rem; }
   [data-site-finder] [role="group"] { gap: 0; }

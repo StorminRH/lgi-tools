@@ -6,9 +6,8 @@ import { backAction, Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { OVERVIEW_MOTION, SHEET_MOTION } from '@/components/ui/focus-motion';
 import { idsKey, parseIdsKey } from '@/lib/array';
-import { useHydrating } from '@/lib/use-hydrating';
 import { sitesView } from '@/lib/preferences';
-import { readRecent, writeRecent, withVisit } from '../recent-sites';
+import { useRecentSiteIds, visitSite } from '../recent-sites';
 import { filteredRowHref, rowHref } from '../site-guide-url';
 import { scannerSite, siteCandidates, siteTextMatch, withTotal, type LiveTotals, type TextMatch } from '../site-search';
 import { isWaveDrivenSiteType, SITE_TYPE_DISPLAY_ORDER } from '../site-type';
@@ -45,19 +44,6 @@ function useFilteredRowUrl(rows: SiteDetail[], guide: SiteDetail | null) {
     const href = filteredRowHref(window.location, window.history.state, parseIdsKey(shown));
     if (href) window.history.replaceState(null, '', href);
   }, [shown, guided]);
-}
-
-function useRecentSites(sites: SiteDetail[]) {
-  const hydrating = useHydrating();
-  const [ids, setIds] = useState<number[] | null>(null);
-  const current = ids ?? (hydrating ? [] : readRecent());
-  function visit(id: number) {
-    const next = withVisit(current, id);
-    setIds(next);
-    writeRecent(next);
-  }
-  const recent = current.flatMap(id => sites.filter(s => s.id === id));
-  return { recent, visit };
 }
 
 function CardGrid({ ids, children }: { ids: string; children: ReactNode }) {
@@ -107,7 +93,7 @@ function useRevealSite() {
       // Opening a row sends its address to the bar; one that is already open has to be sent here.
       else if (item?.dataset.sitesRow) window.history.replaceState(null, '', rowHref(pending, window.location.search));
       summary?.focus({ preventScroll: true });
-      item?.scrollIntoView({ block: 'center' });
+      item?.scrollIntoView({ block: 'start' });
       setPending(null);
     });
     return () => cancelAnimationFrame(frame);
@@ -136,7 +122,7 @@ function NoMatches({ filters, reset }: { filters: Filters; reset: () => void }) 
 export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table: ReactNode }) {
   const [view] = usePreference(sitesView);
   const [filters, setFilters] = useState(INITIAL);
-  const { recent, visit } = useRecentSites(sites);
+  const recent = useRecentSiteIds().flatMap(id => sites.filter(s => s.id === id));
   const { guide, open, close, back } = useSiteGuide(sites);
   const focusSite = useRevealSite();
   const { candidates, matches, reportTotal } = useCandidates(sites, filters);
@@ -151,17 +137,13 @@ export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table
   function reveal(id: number) {
     if (!results.some(s => s.id === id)) change(INITIAL);
     focusSite(id);
-    visit(id);
+    visitSite(id);
   }
   function paste(text: string) {
     const match = scannerSite(sites, text);
     if (!match) return false;
     change({ query: match.name, types: [], classes: [] });
     return true;
-  }
-  function showGuide(site: SiteDetail) {
-    visit(site.id);
-    open(site);
   }
 
   return (
@@ -173,11 +155,11 @@ export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table
               table={view === 'table'} reset={() => change(INITIAL)} recent={recent} reveal={reveal} paste={paste} />
             {!results.length && <NoMatches filters={filters} reset={() => change(INITIAL)} />}
             {view === 'table' ? (
-              <TableView.Provider value={{ ids: new Set(results.map(s => s.id)), matches, visit }}>
+              <TableView.Provider value={{ ids: new Set(results.map(s => s.id)), matches, visit: visitSite }}>
                 <div hidden={!results.length}>{table}</div>
               </TableView.Provider>
             ) : (
-              <CardGroups results={results} matches={matches} visit={visit} open={showGuide} onTotal={reportTotal} />
+              <CardGroups results={results} matches={matches} visit={visitSite} open={open} onTotal={reportTotal} />
             )}
           </div>
         </ViewTransition>
