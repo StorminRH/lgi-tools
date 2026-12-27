@@ -148,6 +148,32 @@ async function mapState(t: Chain) {
   }));
 }
 
+test.each([
+  ['stable', OBSERVED_AT - 1, 0, 890_000_000],
+  ['stable', OBSERVED_AT + 1, 10_000_000, 900_000_000],
+  [null, undefined, 0, 0],
+] as const)('starts real travel from zero with an orphaned %s anchor at %s', async (massState, massObservedAt, anchor, minKg) => {
+  const t = convexTest(schema, modules);
+  await grantMapAccess(t, MAP, EDITOR, ['editor']);
+  await seedTrackedTransition(t);
+  const id = await seedCandidate(t, 'AAA-001');
+  await t.run((ctx) => ctx.db.patch(id, {
+    massState, massObservedAt, observedMassAtStateKg: 1_000_000_000,
+    priorMassReports: [{ state: 'stable', atKg: 500_000_000 }],
+  }));
+  await t.mutation(jump.resolveJumpAuthoring, authorArgs({
+    decision: { kind: 'resolve', candidateId: id, provenance: 'jump-verified', candidateIds: [id], survivors: [id] },
+  }));
+  const row = requiredRow(await t.run((ctx) => ctx.db.get(id)));
+  expect(row.observedMassKg).toBe(10_000_000);
+  expect(row.observedMassAtStateKg ?? 0).toBe(anchor);
+  expect(row.priorMassReports).toBeUndefined();
+  expect(remainingMassAfterTravel(
+    { totalMass: 2_000_000_000, massRegen: 0 }, row.massState,
+    row.observedMassKg, row.observedMassAtStateKg, row.priorMassReports,
+  )).toEqual({ minKg, maxKg: 2_190_000_000 });
+});
+
 test('returns one access-safe evidence packet and resolves a repeated doorbell exactly once', async () => {
   const t = convexTest(schema, modules);
   await grantMapAccess(t, MAP, EDITOR, ['editor']);

@@ -142,7 +142,9 @@ export function copyMassObservation(source: MassObservation): MassObservation | 
 // the same band. Only the reader knows the type and can detect that reset.
 function earlierReports(previous: MassObservation, state: ConnectionMassState | null, repeated: boolean) {
   const last = previous.massState;
-  if (state === null || last === null) return undefined;
+  // A missing anchor is an observation with unknown timing. Display it
+  // conservatively, but never promote it to a lasting zero-counter ceiling.
+  if (state === null || last === null || previous.observedMassAtStateKg === undefined) return undefined;
   // A correction to a healthier state starts a new series.
   if (CONNECTION_MASS_STATES.indexOf(state) < CONNECTION_MASS_STATES.indexOf(last)) {
     return undefined;
@@ -155,7 +157,7 @@ function earlierReports(previous: MassObservation, state: ConnectionMassState | 
   }
   const report = {
     state: last,
-    atKg: previous.observedMassAtStateKg ?? 0,
+    atKg: previous.observedMassAtStateKg,
     observedAt: previous.massObservedAt,
   };
   return [...(previous.priorMassReports ?? []), report];

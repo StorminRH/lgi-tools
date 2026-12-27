@@ -4,6 +4,7 @@ import type { SystemInfoLookup } from '@/data/eve-data/universe-assets-client';
 import {
   isConnectionRemoved,
   hasAnswerablePrompt,
+  matchesSignatureChoice,
 } from '@/data/maps/connection-hallway';
 import type {
   AwaitingJumpSummary,
@@ -46,10 +47,8 @@ export function jumpResolutionCandidates(
   if (connection.resolution.kind === 'awaiting-signature') {
     for (const candidate of connection.resolution.candidates) {
       const hole = unresolvedHoles.find((row) =>
-        row.fromSystemId === connection.fromSystemId && (
-          row.connectionId === candidate.connectionId
-          || (candidate.signatureId !== null && row.from.signatureId === candidate.signatureId)
-        ),
+        row.fromSystemId === connection.fromSystemId
+        && matchesSignatureChoice(candidate, row.connectionId, row.from.signatureId),
       );
       if (hole === undefined) continue;
       candidates.push({

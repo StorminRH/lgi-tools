@@ -75,6 +75,10 @@ describe('jump resolution', () => {
       connectionId: 'claimed-static' as Id<'mapConnections'>,
     };
     const first: UnresolvedHoleSummary = { ...pending(), toSystemId: null, resolution: { kind: 'open' } };
+    const swapped = { ...HOLES[0], connectionId: C1 };
+    const recreated = { ...first, connectionId: 'new' as Id<'mapConnections'> };
+    expect(jumpResolutionCandidates(awaiting, [swapped, recreated])?.map(jumpAnswerTarget))
+      .toEqual([recreated.connectionId, swapped.connectionId]);
     const systemInfo = (id: number) => ({ id, name: 'J123456', regionName: 'Test Region', security: -1, whClassId: 4, effect: null });
     const model = pendingJumpResolution(
       new Map(), [first, claimed], new Set(), systemInfo, OWN, [awaiting],

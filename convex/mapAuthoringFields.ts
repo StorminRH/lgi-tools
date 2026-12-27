@@ -33,9 +33,8 @@ import {
 import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type MutationCtx } from './_generated/server';
 import { requireMapAccess } from './lib/mapAccess';
-import { takeIndexedOrThrow } from './lib/indexedQuery';
 import {
-  MAP_CONNECTION_SIGNATURE_SCAN_LIMIT,
+  readPendingJumps,
   matchesJumpCandidate,
   requireLiveConnectionOnMap,
 } from './lib/mapConnectionLookup';
@@ -265,14 +264,7 @@ async function observePendingTravel(
   value: ConnectionMassState | null,
   observedAt: number,
 ): Promise<boolean> {
-  const rows = await takeIndexedOrThrow(
-    ctx.db.query('mapConnections').withIndex('by_origin_resolution_live', (q) =>
-      q.eq('mapId', target.mapId).eq('fromSystemId', target.fromSystemId)
-        .eq('resolution.kind', 'awaiting-signature').eq('tombstone.kind', 'live'),
-    ),
-    MAP_CONNECTION_SIGNATURE_SCAN_LIMIT,
-    { code: 'MAP_CONNECTION_SCAN_LIMIT', detail: 'Too many pending jumps at this origin.' },
-  );
+  const rows = await readPendingJumps(ctx, target.mapId, target.fromSystemId);
   let changed = false;
   for (const row of rows) {
     if (row.resolution.kind !== 'awaiting-signature') continue;

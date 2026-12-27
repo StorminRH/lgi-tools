@@ -14,6 +14,17 @@ export type ConnectionDoorSide = (typeof CONNECTION_DOOR_SIDES)[number];
 
 export type ConnectionRowId = string & { __tableName: 'mapConnections' };
 
+// Linking a different signature can reuse the original connection row.
+export function matchesSignatureChoice(
+  candidate: { connectionId: ConnectionRowId; signatureId: string | null },
+  connectionId: ConnectionRowId,
+  signatureId: string | null,
+): boolean {
+  return candidate.signatureId !== null && signatureId !== null
+    ? candidate.signatureId === signatureId
+    : candidate.connectionId === connectionId;
+}
+
 export type DoorLeadsTo =
   | { kind: 'unset' }
   | { kind: 'hint'; hint: WormholeDestinationHint }
@@ -48,7 +59,7 @@ export type ConnectionLifetime =
 export type ConnectionResolution =
   | {
       kind: 'open';
-      previousAssignment?: { destinationSystemId: number; report: MassObservation };
+      previousAssignment?: { destinationSystemId: number; connectionId?: ConnectionRowId; report: MassObservation };
     }
   | {
       kind: 'awaiting-signature';
@@ -89,6 +100,8 @@ export interface ConnectionHallway extends MassObservation {
   tombstone: ConnectionTombstone;
   firstSeenAt?: number;
   observedMassKg?: number;
+  firstCrossingAt?: number;
+  lastCrossingAt?: number;
   observationKey?: string;
   staticCode?: string;
   seatOrderAt?: number;

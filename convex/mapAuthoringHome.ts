@@ -1,5 +1,6 @@
 import { ConvexError, v } from 'convex/values';
 import { isTombstoned } from '@/data/maps/chain-contract';
+import { connectionTravel, readPendingJumps } from './lib/mapConnectionLookup';
 import { blankHallway } from '@/data/maps/connection-hallway';
 import type { Id } from './_generated/dataModel';
 import { mutation, type MutationCtx } from './_generated/server';
@@ -108,9 +109,20 @@ async function addFromNode(
     detail: `Origin system ${fromSystemId} is not a live system on map ${mapId}.`,
   });
   const systemId = await upsertLiveDestination(ctx, mapId, toSystemId);
+  // A manual edge resolves the pair without choosing a scanned signature.
+  const [forward, reverse] = await Promise.all([
+    readPendingJumps(ctx, mapId, fromSystemId),
+    readPendingJumps(ctx, mapId, toSystemId),
+  ]);
+  const pending = [...forward, ...reverse].find((row) =>
+    row.toSystemId === null && row.resolution.kind === 'awaiting-signature'
+    && row.resolution.destinationSystemId === (row.fromSystemId === fromSystemId ? toSystemId : fromSystemId),
+  );
   const connectionId = await ctx.db.insert('mapConnections', {
     ...blankHallway({ mapId, fromSystemId, toSystemId }),
+    ...(pending && { ...connectionTravel(pending), observationKey: pending.observationKey }),
   });
+  if (pending) await ctx.db.delete(pending._id);
   return { systemId, connectionId };
 }
 

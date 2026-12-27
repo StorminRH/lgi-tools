@@ -1,5 +1,6 @@
 import {
   copyMassObservation,
+  massObservationPatch,
   type MassObservation,
   type ConnectionProvenance,
   type WormholeSizeClass,
@@ -65,6 +66,9 @@ export function absorbDoorLeadsNote(
 }
 
 export interface DoorKnowledgeHallway extends MassObservation {
+  readonly observedMassKg?: number;
+  readonly firstCrossingAt?: number;
+  readonly lastCrossingAt?: number;
   readonly from: ConnectionDoorValue;
   readonly to: ConnectionDoorValue;
   readonly identity: ConnectionIdentity;
@@ -117,6 +121,29 @@ export function uniqueCounterpartStub<
   return stubs.length === 1 ? stubs[0]! : null;
 }
 
+function absorbedMass(surviving: DoorKnowledgeHallway, stub: MassObservation) {
+  const { massState, massObservedAt } = stub;
+  if (massState === null) return;
+  if (surviving.massState !== null && (
+    massObservedAt === undefined || surviving.massObservedAt === undefined
+    || massObservedAt <= surviving.massObservedAt
+  )) return;
+
+  const { observedMassKg, firstCrossingAt, lastCrossingAt } = surviving;
+  if (observedMassKg === undefined) return copyMassObservation(stub);
+  // Only the surviving connection's counter is meaningful after linking.
+  if (massObservedAt !== undefined) {
+    if (lastCrossingAt !== undefined && massObservedAt >= lastCrossingAt) {
+      return massObservationPatch(surviving, massState, observedMassKg, massObservedAt);
+    }
+    if (firstCrossingAt !== undefined && massObservedAt < firstCrossingAt) {
+      return massObservationPatch(surviving, massState, 0, massObservedAt);
+    }
+  }
+  // The counter at an intermediate or undated sighting cannot be recovered.
+  return { massState, massObservedAt, observedMassAtStateKg: undefined, priorMassReports: undefined };
+}
+
 export function absorbDoorKnowledge(
   surviving: DoorKnowledgeHallway,
   stub: DoorKnowledgeHallway,
@@ -139,7 +166,7 @@ export function absorbDoorKnowledge(
     from: typePatch.from,
     to: typePatch.to,
     identity: typePatch.identity,
-    ...(surviving.massState === null ? copyMassObservation(stub) : {}),
+    ...absorbedMass(surviving, stub),
   };
   if (surviving.shipSize === null && stub.shipSize !== null) {
     patch.shipSize = stub.shipSize;

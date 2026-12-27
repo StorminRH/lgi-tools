@@ -167,6 +167,8 @@ it.each([0, 1, 2])('commits only the chosen candidate %i and preserves scanned i
   expect(emission).toMatchObject({ connectionId: targetId, toSystemId: TO, observationKey: original?.observationKey, destinationProvenance: 'human' });
   expect(after.connections.find((row) => row._id === targetId)).toEqual({
     ...original,
+    firstCrossingAt: AT,
+    lastCrossingAt: AT,
     toSystemId: TO,
     resolution: { kind: 'destination', provenance: 'human' },
     observedMassKg: MASS,
@@ -230,6 +232,143 @@ async function estimate(t: Chain, connectionId: Id<'mapConnections'>) {
     row.observedMassKg, row.observedMassAtStateKg, row.priorMassReports,
   );
 }
+
+const SHIP = 300_000_000;
+
+async function linkedJump(t: Chain, args: Awaited<ReturnType<typeof setup>>['args'], target: Id<'mapConnections'>) {
+  const prompt = await pending(t, { ...args, observedShipMassKg: SHIP });
+  await t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, answer(prompt, target));
+}
+
+it.each([
+  ['before', AT - 1, 0, 800_000_000],
+  ['after', AT + 1, 180_000_000, 1_100_000_000],
+  ['at', AT, 180_000_000, 1_100_000_000],
+] as const)('aligns a return signature reported %s the tracked crossing', async (_, when, minKg, maxKg) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT });
+  const { t, args, candidates } = await setup();
+  const target = candidates[0]!;
+  await linkedJump(t, args, target);
+  const stub = await t.run((ctx) => {
+    const base = blankHallway({ mapId: MAP, fromSystemId: TO, toSystemId: null });
+    return ctx.db.insert('mapConnections', { ...base, from: { ...base.from, signatureId: 'RET-111' } });
+  });
+  await reportReduced(t, stub, when);
+  await t.withIdentity({ subject: USER }).mutation(api.mapScan.linkStubToResolvedConnection, {
+    mapId: MAP, stubConnectionId: stub, resolvedConnectionId: target,
+  });
+  expect(await estimate(t, target)).toEqual({ minKg, maxKg });
+  await reportReduced(t, target, AT + 2);
+  expect(await estimate(t, target)).toEqual({ minKg: 180_000_000, maxKg });
+});
+
+it('uses the newer critical report from the opposite end', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT - 1 });
+  const { t, args, candidates } = await setup();
+  const target = candidates[0]!;
+  await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionMassState, {
+    mapId: MAP, connectionId: target, value: 'stable',
+  });
+  await linkedJump(t, args, target);
+  const stub = await t.run((ctx) => {
+    const base = blankHallway({ mapId: MAP, fromSystemId: TO, toSystemId: null });
+    return ctx.db.insert('mapConnections', {
+      ...base, from: { ...base.from, signatureId: 'RET-111' },
+      massState: 'critical', massObservedAt: AT + 1, observedMassAtStateKg: 0,
+    });
+  });
+  await t.withIdentity({ subject: USER }).mutation(api.mapScan.linkStubToResolvedConnection, {
+    mapId: MAP, stubConnectionId: stub, resolvedConnectionId: target,
+  });
+  expect(await estimate(t, target)).toEqual({ minKg: 0, maxKg: 220_000_000 });
+});
+
+it('keeps pending reports with the signature when Leads to reuses its row', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT });
+  const { t, args, candidates } = await setup();
+  const first = await pending(t, args);
+  await track(t, 2, TO + 1, AT + 1);
+  const other = { ...args, characterId: 2, toSolarSystemId: TO + 1, transitionObservedAt: AT + 1 };
+  const second = await pending(t, other);
+  const target = candidates[0]!;
+  const move = internal.mapJumpIdentity.reassociateJumpDestination;
+  await t.mutation(move, answer(first, target));
+  await t.withIdentity({ subject: USER }).mutation(api.mapScan.linkStubToResolvedConnection, {
+    mapId: MAP, stubConnectionId: candidates[1]!, resolvedConnectionId: target,
+  });
+  const recreated = (await state(t)).connections.find((row) => row.from.signatureId === 'AAA-001')!;
+  expect(recreated._id).not.toBe(target);
+  await reportReduced(t, target, AT + 2);
+  await track(t, 3, TO + 1, AT + 3);
+  await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, {
+    ...other, characterId: 3, transitionObservedAt: AT + 3, observedShipMassKg: SHIP,
+  });
+  await reportReduced(t, recreated._id, AT + 4);
+  await t.mutation(move, answer(second, recreated._id));
+  expect(await estimate(t, recreated._id)).toEqual({ minKg: 180_000_000, maxKg: 1_100_000_000 });
+});
+
+it.each([MASS, SHIP * 2, undefined])('does not restore a different jump to the same system (%s kg)', async (kg) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT });
+  const { t, args, candidates } = await setup();
+  const original = candidates[0]!;
+  const moved = candidates[1]!;
+  const fresh = candidates[2]!;
+  const move = internal.mapJumpIdentity.reassociateJumpDestination;
+  await linkedJump(t, args, original);
+  await reportReduced(t, original, AT + 1);
+  await t.mutation(move, answer(original, moved));
+  await t.run(async (ctx) => {
+    await ctx.db.delete(moved);
+    await ctx.db.patch(fresh, { toSystemId: TO, observedMassKg: kg });
+  });
+  await t.mutation(move, answer(fresh, original));
+  const row = await t.run((ctx) => ctx.db.get(original));
+  expect(row?.observedMassAtStateKg ?? 0).toBe(0);
+  expect(row?.priorMassReports).toBeUndefined();
+  expect(await estimate(t, original)).not.toBeNull();
+});
+
+it('rejects a saved baseline beyond the returning counter and transfers the crossing times', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT });
+  const { t, args, candidates } = await setup();
+  const original = candidates[0]!;
+  const moved = candidates[1]!;
+  const move = internal.mapJumpIdentity.reassociateJumpDestination;
+  await linkedJump(t, args, original);
+  await reportReduced(t, original, AT + 1);
+  await t.mutation(move, answer(original, moved));
+  const cleared = await t.run((ctx) => ctx.db.get(original));
+  expect(cleared?.firstCrossingAt).toBeUndefined();
+  expect(cleared?.lastCrossingAt).toBeUndefined();
+  await t.run((ctx) => ctx.db.patch(moved, { observedMassKg: MASS }));
+  await track(t, 2, TO, AT + 2);
+  await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, {
+    ...args, characterId: 2, transitionObservedAt: AT + 2, observedShipMassKg: null,
+  });
+  await t.mutation(move, answer(moved, original));
+  expect(await t.run((ctx) => ctx.db.get(original))).toMatchObject({
+    firstCrossingAt: AT, lastCrossingAt: AT + 2, observedMassKg: MASS,
+  });
+  expect(await estimate(t, original)).toEqual({ minKg: 180_000_000 - MASS, maxKg: 1_100_000_000 - MASS });
+});
+
+it.each([false, true])('manual placement consumes the pending jump (reverse %s)', async (reverse) => {
+  const { t, args } = await setup();
+  const prompt = await pending(t, args);
+  if (reverse) await t.run((ctx) => ctx.db.insert('mapSystems', { mapId: MAP, systemId: TO }));
+  const { connectionId } = await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringHome.addSystemFromNode, {
+    mapId: MAP, fromSystemId: reverse ? TO : FROM, toSystemId: reverse ? FROM : TO,
+  });
+  expect(await t.run((ctx) => ctx.db.get(prompt))).toBeNull();
+  await track(t, 2, TO, AT + 1);
+  await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, {
+    ...args, characterId: 2, transitionObservedAt: AT + 1, observationKey: 'later',
+  });
+  expect(await t.run((ctx) => ctx.db.get(connectionId))).toMatchObject({
+    observationKey: args.observationKey, observedMassKg: MASS * 2,
+  });
+});
 
 it('keeps the pre-crossing ceiling when reduced is repeated before travel is authored', async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: AT - 1 });

@@ -117,30 +117,13 @@ function sameIds(
   return rightSet.size === right.length && left.every((id) => rightSet.has(id));
 }
 
-function validObservedMass(value: number | null): number | null {
-  if (value === null) return null;
-  if (!Number.isFinite(value) || value <= 0) {
-    throw new ConvexError({ code: 'INVALID_OBSERVED_MASS' });
-  }
-  return value;
-}
-
-function connectionBase(
-  mapId: string,
-  fromSystemId: number,
-  toSystemId: number,
-  observedMassKg: number | null,
-  observationKey: string,
-): Omit<Doc<'mapConnections'>, '_id' | '_creationTime'> {
+function initialTravel(args: ResolveJumpInput) {
   return {
-    ...blankHallway({ mapId, fromSystemId, toSystemId }),
-    observationKey,
-    ...(observedMassKg === null ? {} : { observedMassKg }),
+    observationKey: args.observationKey,
+    firstCrossingAt: args.transitionObservedAt,
+    lastCrossingAt: args.transitionObservedAt,
+    observedMassKg: args.observedShipMassKg ?? undefined,
   };
-}
-
-interface ValidJumpInput {
-  readonly observedShipMassKg: number | null;
 }
 
 type CandidateSelection =
@@ -152,7 +135,7 @@ type CandidateSelection =
     }
   | { readonly kind: 'insert' };
 
-function validateJumpInput(args: ResolveJumpInput): ValidJumpInput | StaleResult {
+function validateJumpInput(args: ResolveJumpInput): StaleResult | null {
   requireSystemId(args.fromSolarSystemId);
   requireSystemId(args.toSolarSystemId);
   if (args.fromSolarSystemId === args.toSolarSystemId) return stale('same-system');
@@ -162,7 +145,11 @@ function validateJumpInput(args: ResolveJumpInput): ValidJumpInput | StaleResult
   ) {
     throw new ConvexError({ code: 'INVALID_JUMP_INPUT' });
   }
-  return { observedShipMassKg: validObservedMass(args.observedShipMassKg) };
+  const mass = args.observedShipMassKg;
+  if (mass !== null && (!Number.isFinite(mass) || mass <= 0)) {
+    throw new ConvexError({ code: 'INVALID_OBSERVED_MASS' });
+  }
+  return null;
 }
 
 function transitionMatches(
@@ -203,7 +190,7 @@ function reportAfterCrossing(
   report: MassObservation | undefined,
   { transitionObservedAt, observedShipMassKg }: ResolveJumpInput,
 ): MassObservation | undefined {
-  if (observedShipMassKg === null || report?.massObservedAt === undefined
+  if (observedShipMassKg === null || report?.massState === null || report?.massObservedAt === undefined
     || report.massObservedAt < transitionObservedAt) return undefined;
   return {
     massState: report.massState,
@@ -217,18 +204,32 @@ function reportAfterCrossing(
   };
 }
 
+function crossingTimes(connection: Doc<'mapConnections'>, at: number) {
+  // An older connection with travel but no clock has an unknown start.
+  const first = connection.firstCrossingAt ?? (connection.observedMassKg === undefined ? at : undefined);
+  return {
+    firstCrossingAt: first === undefined ? undefined : Math.min(first, at),
+    lastCrossingAt: Math.max(connection.lastCrossingAt ?? at, at),
+  };
+}
+
 function crossingMassPatch(connection: Doc<'mapConnections'>, args: ResolveJumpInput) {
   const { resolution, observedMassKg } = connection;
-  if (args.observedShipMassKg === null) return { observedMassKg };
-  const total = (observedMassKg ?? connection.observedMassAtStateKg ?? 0) + args.observedShipMassKg;
+  const times = crossingTimes(connection, args.transitionObservedAt);
+  if (args.observedShipMassKg === null) return times;
+  const total = (observedMassKg ?? 0) + args.observedShipMassKg;
   if (resolution.kind !== 'awaiting-signature') {
-    return { observedMassKg: total, ...reportAfterCrossing(connection, args) };
+    const orphaned = observedMassKg === undefined && (connection.observedMassAtStateKg ?? 0) > 0;
+    // An imported report can carry a counter from a different connection.
+    const reset = orphaned ? { observedMassAtStateKg: 0, priorMassReports: undefined } : {};
+    const adjusted = reportAfterCrossing({ ...connection, ...reset }, args);
+    return { ...times, observedMassKg: total, ...reset, ...adjusted };
   }
   const candidates = resolution.candidates.map((candidate) => {
     const massObservation = reportAfterCrossing(candidate.massObservation, args);
     return massObservation ? { ...candidate, massObservation } : candidate;
   });
-  return { observedMassKg: total, resolution: { ...resolution, candidates } };
+  return { ...times, observedMassKg: total, resolution: { ...resolution, candidates } };
 }
 
 async function convergeExistingPair(
@@ -240,12 +241,6 @@ async function convergeExistingPair(
     ...crossingMassPatch(connection, args),
     observationKey: connection.observationKey ?? args.observationKey,
   };
-  if (
-    patch.observedMassKg === connection.observedMassKg
-    && patch.observationKey === connection.observationKey
-  ) {
-    return { outcome: 'converged', connection };
-  }
   await ctx.db.patch(connection._id, patch);
   return { outcome: 'converged', connection: { ...connection, ...patch } };
 }
@@ -301,7 +296,6 @@ async function awaitSignatureTopology(
   args: ResolveJumpInput,
   selection: Extract<CandidateSelection, { kind: 'resolve' }>,
   candidates: readonly Doc<'mapConnections'>[],
-  observedShipMassKg: number | null,
 ): Promise<TopologyResult> {
   const connectionId = await ctx.db.insert('mapConnections', {
     ...blankHallway({
@@ -322,8 +316,7 @@ async function awaitSignatureTopology(
         })),
       characterId: args.characterId,
     },
-    observationKey: args.observationKey,
-    ...(observedShipMassKg === null ? {} : { observedMassKg: observedShipMassKg }),
+    ...initialTravel(args),
   });
   const connection = await ctx.db.get(connectionId);
   if (connection === null) {
@@ -335,18 +328,15 @@ async function awaitSignatureTopology(
 async function insertJumpTopology(
   ctx: MutationCtx,
   args: ResolveJumpInput,
-  observedShipMassKg: number | null,
 ): Promise<TopologyResult> {
-  const connectionId = await ctx.db.insert(
-    'mapConnections',
-    connectionBase(
-      args.mapId,
-      args.fromSolarSystemId,
-      args.toSolarSystemId,
-      observedShipMassKg,
-      args.observationKey,
-    ),
-  );
+  const connectionId = await ctx.db.insert('mapConnections', {
+    ...blankHallway({
+      mapId: args.mapId,
+      fromSystemId: args.fromSolarSystemId,
+      toSystemId: args.toSolarSystemId,
+    }),
+    ...initialTravel(args),
+  });
   const connection = await ctx.db.get(connectionId);
   if (connection === null) {
     throw new ConvexError({ code: 'INSERTED_CONNECTION_MISSING' });
@@ -382,7 +372,6 @@ export async function supersedeDyingPairsForEndpoints(
 async function authorNewTopology(
   ctx: MutationCtx,
   args: ResolveJumpInput,
-  observedShipMassKg: number | null,
   pairRows: readonly Doc<'mapConnections'>[],
   forward: readonly Doc<'mapConnections'>[],
   now: number,
@@ -397,7 +386,6 @@ async function authorNewTopology(
       args,
       selection,
       candidates,
-      observedShipMassKg,
     );
     await supersedeDyingPairConnections(ctx, pairRows, authored.connection._id, now);
     return authored;
@@ -406,7 +394,7 @@ async function authorNewTopology(
   await upsertLiveDestination(ctx, args.mapId, args.toSolarSystemId);
   const authored = selection.kind === 'resolve'
     ? await resolveCandidateTopology(ctx, args, selection)
-    : await insertJumpTopology(ctx, args, observedShipMassKg);
+    : await insertJumpTopology(ctx, args);
   await supersedeDyingPairConnections(ctx, pairRows, authored.connection._id, now);
   return authored;
 }
@@ -440,7 +428,7 @@ export const resolveJumpAuthoring = internalMutation({
   handler: async (ctx, args) => {
     await requireMapAccessForUser(ctx, args.mapId, args.userId, 'edit');
     const validated = validateJumpInput(args);
-    if ('status' in validated) return validated;
+    if (validated !== null) return validated;
     const stamp = await findJumpStamp(ctx, args.mapId, args.characterId);
     if (
       stamp !== null
@@ -466,7 +454,6 @@ export const resolveJumpAuthoring = internalMutation({
       ? await authorNewTopology(
           ctx,
           args,
-          validated.observedShipMassKg,
           pairRows,
           forward,
           now,

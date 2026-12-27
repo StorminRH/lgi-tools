@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { massObservationPatch, remainingMassAfterTravel } from '@/data/eve-data/wormhole-contract';
 import { blankDoor, blankHallway, leadsToFromHint, leadsToFromSystem } from './connection-hallway';
 import {
   absorbDoorKnowledge,
@@ -90,6 +91,48 @@ describe('connection door destinations', () => {
       massState: 'stable',
       shipSize: 'M',
     });
+  });
+
+  it.each([{}, { firstCrossingAt: 10, lastCrossingAt: 30 }])(
+    'does not turn an unknown crossing order into a permanent ceiling (%o)', (times) => {
+      const known = { ...empty, ...times, observedMassKg: 300 };
+      const linked = {
+        ...known,
+        ...absorbDoorKnowledge(known, {
+          ...empty, massState: 'reduced', observedMassAtStateKg: 0, massObservedAt: 20,
+          priorMassReports: [{ state: 'reduced', atKg: 0 }],
+        }, 'to'),
+      };
+      const entry = { totalMass: 2_000, massRegen: 0 };
+      expect(linked.observedMassAtStateKg).toBeUndefined();
+      expect(linked.priorMassReports).toBeUndefined();
+      expect(remainingMassAfterTravel(entry, linked.massState, 300, linked.observedMassAtStateKg))
+        .toEqual({ minKg: 0, maxKg: 800 });
+      const report = massObservationPatch(linked, 'reduced', 300, 40)!;
+      expect(remainingMassAfterTravel(entry, report.massState, 300, report.observedMassAtStateKg, report.priorMassReports))
+        .toEqual({ minKg: 180, maxKg: 1_100 });
+    },
+  );
+
+  it.each([[20, 10], [10, 10], [undefined, 20], [10, undefined]])(
+    'keeps the current report unless the incoming one is newer (%s, %s)', (current, incoming) => {
+      const patch = absorbDoorKnowledge(
+        { ...empty, massState: 'critical', massObservedAt: current },
+        { ...empty, massState: 'stable', massObservedAt: incoming },
+        'to',
+      );
+      expect(patch).not.toHaveProperty('massState');
+    },
+  );
+
+  it('starts a fresh series for a healthier return report', () => {
+    const patch = absorbDoorKnowledge(
+      { ...empty, massState: 'critical', massObservedAt: 5, observedMassAtStateKg: 0, observedMassKg: 300, lastCrossingAt: 10 },
+      { ...empty, massState: 'stable', massObservedAt: 11, observedMassAtStateKg: 0 },
+      'to',
+    );
+    expect(patch).toMatchObject({ massState: 'stable', observedMassAtStateKg: 300 });
+    expect(patch.priorMassReports).toBeUndefined();
   });
 
   it('copies a stronger stub type provenance and never downgrades the survivor', () => {

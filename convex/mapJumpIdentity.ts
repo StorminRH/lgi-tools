@@ -9,7 +9,7 @@ import { isTombstoned } from '@/data/maps/chain-contract';
 import type { Doc } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import { requireMapAccessForUser } from './lib/mapAccess';
-import { matchesJumpCandidate, requireLiveConnectionOnMap } from './lib/mapConnectionLookup';
+import { connectionTravel, matchesJumpCandidate, requireLiveConnectionOnMap } from './lib/mapConnectionLookup';
 import { emissionFacts, readConnectionsFrom, type EmissionFacts } from './mapJumpReads';
 import { upsertLiveDestination } from './mapAuthoringHome';
 import { supersedeDyingPairsForEndpoints } from './mapJumpAuthoring';
@@ -46,7 +46,8 @@ export const confirmJumpIdentity = internalMutation({
   },
 });
 
-function currentReport(target: MassObservation, report?: MassObservation) {
+function currentReport(target: MassObservation, total: number | undefined, report?: MassObservation) {
+  if ((report?.observedMassAtStateKg ?? 0) > (total ?? 0)) return {};
   if (!report || report.massState !== target.massState || report.massObservedAt !== target.massObservedAt) {
     return {};
   }
@@ -54,6 +55,13 @@ function currentReport(target: MassObservation, report?: MassObservation) {
     observedMassAtStateKg: report.observedMassAtStateKg,
     priorMassReports: report.priorMassReports,
   };
+}
+
+function restoredReport(source: Doc<'mapConnections'>, target: Doc<'mapConnections'>) {
+  // The previous counter only applies if we undo the same assignment.
+  const previous = target.resolution.kind === 'open' ? target.resolution.previousAssignment : undefined;
+  if (previous?.connectionId !== source._id || previous.destinationSystemId !== source.toSystemId) return {};
+  return currentReport(target, source.observedMassKg, previous.report);
 }
 
 async function answerAwaitingSignature(
@@ -81,10 +89,10 @@ async function answerAwaitingSignature(
   }
   await upsertLiveDestination(ctx, source.mapId, destinationSystemId);
   const moved = {
-    ...currentReport(target, offered.massObservation),
+    ...currentReport(target, source.observedMassKg, offered.massObservation),
     toSystemId: destinationSystemId,
     resolution: destinationResolution('human'),
-    observedMassKg: source.observedMassKg,
+    ...connectionTravel(source),
     observationKey: target.observationKey ?? source.observationKey,
   };
   await ctx.db.patch(target._id, moved);
@@ -148,14 +156,12 @@ export const reassociateJumpDestination = internalMutation({
       ...blankDoor(),
       typeCode: source.to.typeCode,
     };
-    // The previous odometer only applies if we undo the same assignment.
-    const previous = target.resolution.kind === 'open' ? target.resolution.previousAssignment : undefined;
     const moved = {
-      ...currentReport(target, previous?.destinationSystemId === source.toSystemId ? previous.report : undefined),
+      ...restoredReport(source, target),
       toSystemId: source.toSystemId,
       to: movedTo,
       resolution: destinationResolution('human'),
-      observedMassKg: source.observedMassKg,
+      ...connectionTravel(source),
       observationKey: target.observationKey ?? source.observationKey,
     };
     await ctx.db.patch(target._id, moved);
@@ -166,10 +172,12 @@ export const reassociateJumpDestination = internalMutation({
       resolution: {
         kind: 'open',
         previousAssignment: report && source.toSystemId !== null
-          ? { destinationSystemId: source.toSystemId, report }
+          ? { destinationSystemId: source.toSystemId, connectionId: target._id, report }
           : undefined,
       },
       observedMassKg: undefined,
+      firstCrossingAt: undefined,
+      lastCrossingAt: undefined,
       observedMassAtStateKg: undefined,
       priorMassReports: undefined,
       observationKey: target.observationKey === undefined ? undefined : source.observationKey,
