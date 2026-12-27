@@ -73,5 +73,5 @@ export function useSignatureJumpFlow(
     },
     [dismissResolution, jumpResolution, mapId],
   );
-  return { jumpResolution, pickJumpCandidate };
+  return { jumpResolution, pickJumpCandidate, dismissResolution };
 }

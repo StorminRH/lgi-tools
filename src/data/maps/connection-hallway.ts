@@ -1,5 +1,5 @@
 import type {
-  ConnectionMassState,
+  MassObservation,
   ConnectionProvenance,
   WormholeDestinationHint,
   WormholeLifeStage,
@@ -49,7 +49,11 @@ export type ConnectionResolution =
   | {
       kind: 'awaiting-signature';
       destinationSystemId: number;
-      candidates: { connectionId: ConnectionRowId; signatureId: string | null }[];
+      candidates: {
+        connectionId: ConnectionRowId;
+        signatureId: string | null;
+        massObservation?: MassObservation;
+      }[];
       characterId: number;
     }
   | { kind: 'destination'; provenance: ConnectionProvenance }
@@ -68,13 +72,12 @@ export type ConnectionTombstone =
       purgeAfter: number | null;
     };
 
-export interface ConnectionHallway {
+export interface ConnectionHallway extends MassObservation {
   mapId: string;
   fromSystemId: number;
   toSystemId: number | null;
   from: ConnectionDoorValue;
   to: ConnectionDoorValue;
-  massState: ConnectionMassState | null;
   shipSize: WormholeSizeClass | null;
   identity: ConnectionIdentity;
   lifetime: ConnectionLifetime;
@@ -82,7 +85,6 @@ export interface ConnectionHallway {
   tombstone: ConnectionTombstone;
   firstSeenAt?: number;
   observedMassKg?: number;
-  observedMassAtStateKg?: number;
   observationKey?: string;
   staticCode?: string;
   seatOrderAt?: number;

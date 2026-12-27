@@ -115,6 +115,55 @@ export const CONNECTION_MASS_STATES = ['stable', 'reduced', 'critical'] as const
 
 export type ConnectionMassState = (typeof CONNECTION_MASS_STATES)[number];
 
+export interface MassReport {
+  state: ConnectionMassState;
+  atKg: number;
+}
+
+export interface MassObservation {
+  massState: ConnectionMassState | null;
+  observedMassAtStateKg?: number;
+  priorMassReports?: MassReport[];
+}
+
+export function copyMassObservation(source: MassObservation): Partial<MassObservation> {
+  if (source.massState === null) return {};
+  return {
+    massState: source.massState,
+    observedMassAtStateKg: source.observedMassAtStateKg,
+    priorMassReports: source.priorMassReports,
+  };
+}
+
+// Within each band the first report gives the tightest upper bound and
+// the last gives the tightest lower bound. Keep at most two per band.
+function earlierReports(previous: MassObservation, state: ConnectionMassState | null) {
+  const last = previous.massState;
+  if (state === null || last === null) return undefined;
+  // A correction to a healthier state starts a new series.
+  if (CONNECTION_MASS_STATES.indexOf(state) < CONNECTION_MASS_STATES.indexOf(last)) {
+    return undefined;
+  }
+  const earlier = previous.priorMassReports ?? [];
+  if (state === last && earlier.at(-1)?.state === last) return earlier;
+  return [...earlier, { state: last, atKg: previous.observedMassAtStateKg ?? 0 }];
+}
+
+export function massObservationPatch(
+  previous: MassObservation,
+  state: ConnectionMassState | null,
+  trackedKg = 0,
+): MassObservation | null {
+  if (previous.massState === state && previous.observedMassAtStateKg === trackedKg) {
+    return null;
+  }
+  return {
+    massState: state,
+    observedMassAtStateKg: trackedKg,
+    priorMassReports: earlierReports(previous, state),
+  };
+}
+
 const WORMHOLE_MASS_VARIANCE = 0.1;
 
 const WORMHOLE_MASS_STATE_THRESHOLDS = {
@@ -167,42 +216,43 @@ export function remainingMassBounds(
   };
 }
 
+// Compare reports at the same point in travel by adding back the tracked
+// mass at each sighting. An incompatible report supersedes the old estimate
+// (e.g. other pilots crossed without being tracked).
+function refineMass(previous: RemainingMassBounds, band: RemainingMassBounds, atKg: number) {
+  const reported = { minKg: band.minKg + atKg, maxKg: band.maxKg + atKg };
+  const minKg = Math.max(previous.minKg, reported.minKg);
+  const maxKg = Math.min(previous.maxKg, reported.maxKg);
+  return minKg <= maxKg ? { minKg, maxKg } : reported;
+}
+
 export function remainingMassAfterTravel(
   entry: WormholeMassFacts | null | undefined,
   massState: ConnectionMassState | null,
   observedMassKg: number | null | undefined,
   observedMassAtStateKg: number | null | undefined,
+  priorMassReports: readonly MassReport[] = [],
 ): RemainingMassBounds | null {
-  const bounds = remainingMassBounds(entry, massState);
+  const tracked = observedMassKg ?? 0;
+  const anchor = observedMassAtStateKg ?? 0;
+  if (!Number.isFinite(tracked) || !Number.isFinite(anchor) || anchor < 0 || tracked < anchor) {
+    return null;
+  }
+  let bounds = remainingMassBounds(entry, null);
   if (bounds === null) return null;
-  if (
-    (observedMassKg !== null &&
-      observedMassKg !== undefined &&
-      (!Number.isFinite(observedMassKg) || observedMassKg < 0)) ||
-    (observedMassAtStateKg !== null &&
-      observedMassAtStateKg !== undefined &&
-      (!Number.isFinite(observedMassAtStateKg) || observedMassAtStateKg < 0))
-  ) {
-    return null;
+  if (massState !== null) {
+    let last = 0;
+    for (const { state, atKg } of [...priorMassReports, { state: massState, atKg: anchor }]) {
+      if (!Number.isFinite(atKg) || atKg < last || atKg > anchor) return null;
+      const band = remainingMassBounds(entry, state);
+      if (band === null) return null;
+      bounds = refineMass(bounds, band, atKg);
+      last = atKg;
+    }
   }
-
-  if (
-    observedMassKg !== null &&
-    observedMassKg !== undefined &&
-    observedMassAtStateKg !== null &&
-    observedMassAtStateKg !== undefined &&
-    observedMassKg < observedMassAtStateKg
-  ) {
-    return null;
-  }
-
-  const travelledKg = Math.max(
-    0,
-    (observedMassKg ?? 0) - (observedMassAtStateKg ?? 0),
-  );
   return {
-    minKg: Math.max(0, Math.round(bounds.minKg - travelledKg)),
-    maxKg: Math.max(0, Math.round(bounds.maxKg - travelledKg)),
+    minKg: Math.max(0, Math.round(bounds.minKg - tracked)),
+    maxKg: Math.max(0, Math.round(bounds.maxKg - tracked)),
   };
 }
 

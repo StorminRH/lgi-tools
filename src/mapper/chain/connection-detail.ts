@@ -42,6 +42,7 @@ function connectionEditorDetail(
     firstSeenAt: optionalOrNull(row.firstSeenAt),
     observedMassKg: optionalOrNull(row.observedMassKg),
     observedMassAtStateKg: optionalOrNull(row.observedMassAtStateKg),
+    priorMassReports: row.priorMassReports,
     ...(row.staticCode === undefined ? {} : { staticCode: row.staticCode }),
     ...(row.seatOrderAt === undefined ? {} : { seatOrderAt: row.seatOrderAt }),
   };

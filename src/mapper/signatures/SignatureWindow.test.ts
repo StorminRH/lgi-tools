@@ -175,6 +175,7 @@ function render(
       onRemoveMissing: vi.fn(async () => undefined),
       jumpResolution,
       onPickJumpCandidate: vi.fn(),
+      onDismissJump: vi.fn(),
       pendingPaste: null,
       onChooseScanner: vi.fn(),
       onCancelPendingPaste: vi.fn(),
@@ -213,6 +214,7 @@ function renderViewer(onOpenTarget = vi.fn()): string {
         onRemoveMissing: vi.fn(async () => undefined),
         jumpResolution: null,
         onPickJumpCandidate: vi.fn(),
+        onDismissJump: vi.fn(),
         pendingPaste: null,
         onChooseScanner: vi.fn(),
         onCancelPendingPaste: vi.fn(),
@@ -377,6 +379,7 @@ describe('SignatureWindow component prompt and filter states', () => {
     expect(html).toContain('data-scanner-prompt-rail');
     expect(html).toContain('data-signature-missing-prompt');
     expect(html).toContain('data-signature-jump-prompt');
+    expect(html).toContain('aria-label="Close wormhole prompt"');
     expect(html).toContain('. Which wormhole did you take?');
   });
 
@@ -455,6 +458,7 @@ describe('SignatureWindow component prompt and filter states', () => {
       onRemoveMissing: vi.fn(async () => undefined),
       jumpResolution: null,
       onPickJumpCandidate: vi.fn(),
+      onDismissJump: vi.fn(),
       pendingPaste: null,
       onChooseScanner: vi.fn(),
       onCancelPendingPaste: vi.fn(),

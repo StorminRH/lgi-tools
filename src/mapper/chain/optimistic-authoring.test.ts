@@ -17,6 +17,7 @@ import {
   optimisticRestoreSeveredBranch,
   optimisticSetConnectionDestination,
   optimisticSetConnectionLifeStage,
+  optimisticSetConnectionMassState,
   optimisticSetHomeSystem,
   optimisticSetConnectionWormholeType,
   optimisticSeverConnection,
@@ -252,6 +253,19 @@ describe('optimisticAddSystemFromNode', () => {
 });
 
 describe('optimisticPatchConnection', () => {
+  it('refines the existing mass observation at the current travel total', () => {
+    const store = mockStore({
+      connections: [connectionRow('c1', JITA, AMARR, {
+        massState: 'stable', observedMassAtStateKg: 0, observedMassKg: 300,
+      })],
+    });
+    optimisticSetConnectionMassState(store, { mapId: MAP, connectionId: 'c1', value: 'reduced' });
+    expect(store.connections[0]).toMatchObject({
+      massState: 'reduced', observedMassAtStateKg: 300,
+      priorMassReports: [{ state: 'stable', atKg: 0 }],
+    });
+  });
+
   it('patches one field on the matching connection id', () => {
     const store = mockStore({
       connections: [connectionRow('c1', JITA, AMARR)],

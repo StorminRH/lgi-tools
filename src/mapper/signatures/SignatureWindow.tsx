@@ -38,6 +38,7 @@ export interface SignatureWindowProps {
   readonly onRemoveMissing: () => Promise<void>;
   readonly jumpResolution: JumpResolutionModel | null;
   readonly onPickJumpCandidate: (candidate: JumpResolutionCandidate) => void;
+  readonly onDismissJump: (connectionId: string) => void;
   readonly pendingPaste: PendingScannerPaste | null;
   readonly onChooseScanner: (characterId: number) => void;
   readonly onCancelPendingPaste: () => void;
@@ -107,6 +108,7 @@ export function SignatureWindow(props: SignatureWindowProps) {
             onRemoveMissing={removeMissing}
             jumpResolution={props.jumpResolution}
             onPickJumpCandidate={props.onPickJumpCandidate}
+            onDismissJump={props.onDismissJump}
             pendingPaste={props.pendingPaste}
             onChooseScanner={props.onChooseScanner}
             onCancelPendingPaste={props.onCancelPendingPaste}

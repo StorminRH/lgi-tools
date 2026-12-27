@@ -1,7 +1,8 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
 import { describe, expect, it } from 'vitest';
-import { internal } from './_generated/api';
+import { api, internal } from './_generated/api';
+import { remainingMassAfterTravel } from '@/data/eve-data/wormhole-contract';
 import schema from './schema';
 import { grantMapAccess, type Chain } from './__tests__/convexTest.setup';
 import { modules } from './__tests__/modules.setup';
@@ -72,6 +73,24 @@ async function snapshot(t: Chain) {
 }
 
 describe('return traversal before signature selection', () => {
+  it('deducts only the return from a reduced report made between pending crossings', async () => {
+    const { t, args, firstId, awaitingId } = await prepareReturn();
+    await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionMassState, {
+      mapId: MAP, connectionId: firstId, value: 'reduced',
+    });
+    await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, args);
+    await t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, {
+      mapId: MAP, userId: USER, connectionId: awaitingId, targetConnectionId: firstId,
+    });
+    const row = await t.run((ctx) => ctx.db.get(firstId));
+    if (row === null) throw new Error('missing chosen hole');
+    expect(row).toMatchObject({ observedMassKg: MASS * 2, observedMassAtStateKg: MASS });
+    expect(remainingMassAfterTravel(
+      { totalMass: 2_000_000_000, massRegen: 0 }, row.massState,
+      row.observedMassKg, row.observedMassAtStateKg, row.priorMassReports,
+    )).toEqual({ minKg: 170_000_000, maxKg: 1_090_000_000 });
+  });
+
   it('counts the return once without placing its missing origin, then transfers both jumps on selection', async () => {
     const { t, args, firstId, awaitingId } = await prepareReturn();
     const before = await snapshot(t);

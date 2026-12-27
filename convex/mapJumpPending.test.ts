@@ -176,6 +176,27 @@ it.each([0, 1, 2])('commits only the chosen candidate %i and preserves scanned i
   expect(await state(t)).toEqual(after);
 });
 
+it('counts the jump when the chosen signature was marked stable before any travel', async () => {
+  const { t, candidates, args } = await setup();
+  const targetId = candidates[1];
+  if (targetId === undefined) throw new Error('missing candidate');
+  await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionMassState, {
+    mapId: MAP,
+    connectionId: targetId,
+    value: 'stable',
+  });
+  const sourceId = await pending(t, args);
+  await t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, answer(sourceId, targetId));
+  const after = await state(t);
+  expect(after.connections.find((row) => row._id === targetId)).toMatchObject({
+    toSystemId: TO,
+    massState: 'stable',
+    observedMassAtStateKg: 0,
+    observedMassKg: MASS,
+  });
+  expect(after.connections.some((row) => row._id === sourceId)).toBe(false);
+});
+
 it('retains a selectable signature when claiming a static replaces its row id', async () => {
   const { t, candidates, args } = await setup();
   const sourceId = await pending(t, args);
@@ -225,6 +246,9 @@ it('rebinds an unscanned candidate when typing it claims a static placeholder', 
     });
   });
   const sourceId = await pending(t, args);
+  await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionMassState, {
+    mapId: MAP, connectionId: targetId, value: 'reduced',
+  });
   await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionWormholeType, {
     mapId: MAP,
     connectionId: targetId,
@@ -233,6 +257,9 @@ it('rebinds an unscanned candidate when typing it claims a static placeholder', 
   });
   const afterClaim = await state(t);
   expect(afterClaim.connections.some((row) => row._id === targetId)).toBe(false);
+  expect(afterClaim.connections.find((row) => row._id === placeholderId)).toMatchObject({
+    massState: 'reduced', observedMassAtStateKg: 0,
+  });
   expect(afterClaim.connections.find((row) => row._id === sourceId)?.resolution).toMatchObject({
     kind: 'awaiting-signature',
     candidates: [
@@ -243,6 +270,9 @@ it('rebinds an unscanned candidate when typing it claims a static placeholder', 
   });
   expect(await t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, answer(sourceId, placeholderId)))
     .toMatchObject({ connectionId: placeholderId, toSystemId: TO });
+  expect(await t.run((ctx) => ctx.db.get(placeholderId))).toMatchObject({
+    massState: 'reduced', observedMassKg: MASS, observedMassAtStateKg: MASS,
+  });
 });
 
 it('skeletons a dying pair to the same destination when deferring and when answering the jump', async () => {
@@ -312,6 +342,7 @@ it('repairs legacy pending jumps onto identified signatures while retaining both
   const sourceId = candidates[0];
   const targetId = candidates[1];
   if (sourceId === undefined || targetId === undefined) throw new Error('missing candidate');
+  await t.run((ctx) => ctx.db.patch(targetId, { massState: 'stable', observedMassAtStateKg: 0 }));
   await t.run((ctx) => ctx.db.patch(sourceId, {
     toSystemId: TO,
     observedMassKg: MASS,
@@ -322,7 +353,13 @@ it('repairs legacy pending jumps onto identified signatures while retaining both
   const after = await state(t);
   expect(after.connections.find((row) => row._id === sourceId)).toMatchObject({ toSystemId: null, observationKey: 'scan-AAA-001' });
   expect(after.connections.find((row) => row._id === sourceId)?.observedMassKg).toBeUndefined();
-  expect(after.connections.find((row) => row._id === targetId)).toMatchObject({ toSystemId: TO, observationKey: 'scan-BBB-002', observedMassKg: MASS });
+  expect(after.connections.find((row) => row._id === targetId)).toMatchObject({
+    toSystemId: TO,
+    observationKey: 'scan-BBB-002',
+    observedMassKg: MASS,
+    massState: 'stable',
+    observedMassAtStateKg: 0,
+  });
 });
 
 it('rejects unauthorized, non-offered and unusable answers without publishing a destination', async () => {
@@ -343,6 +380,7 @@ it('rejects unauthorized, non-offered and unusable answers without publishing a 
     [0, 'resolved', 'INVALID_REASSOCIATION'],
     [1, 'deleted', 'CONNECTION_TOMBSTONED'],
     [2, 'mass', 'TARGET_HAS_JUMP_FACTS'],
+    [2, 'baseline', 'TARGET_HAS_JUMP_FACTS'],
   ] as const) {
     const targetId = candidates[index];
     if (targetId === undefined) throw new Error('missing candidate');
@@ -350,6 +388,7 @@ it('rejects unauthorized, non-offered and unusable answers without publishing a 
       if (change === 'resolved') await ctx.db.patch(targetId, { toSystemId: TO + 1 });
       if (change === 'deleted') await ctx.db.patch(targetId, { tombstone: { kind: 'removed', deletedAt: AT, purgeAfter: null } });
       if (change === 'mass') await ctx.db.patch(targetId, { observedMassKg: 1 });
+      if (change === 'baseline') await ctx.db.patch(targetId, { observedMassKg: undefined, observedMassAtStateKg: 1 });
     });
     const unchanged = await state(t);
     await expectConvexErrorCode(t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, answer(sourceId, targetId)), code);
