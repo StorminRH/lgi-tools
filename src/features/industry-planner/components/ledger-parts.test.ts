@@ -24,7 +24,7 @@ test('a column head shows its label, count and ISK total, and collapses only whe
   expect(tier).toContain(`<div class="${HEAD} @max-[14rem]:flex-col @max-[14rem]:items-start">`);
   expect(tier).toContain(`<span class="${LEADER} @max-[14rem]:hidden"></span>`);
   expect(tier).toContain('Tier 2<span class="text-faint">· 3</span>');
-  expect(tier).toMatch(/<span data-price-state="pending" aria-busy="true" class="[^"]*price-pending[^"]*">1\.5K<\/span>/);
+  expect(tier).toMatch(/<span data-price-state="pending" aria-busy="true" class="[^"]*price-pending[^"]*"><span class="sr-only">1\.5K<\/span>/);
 });
 
 test('an item name stack clamps the name over a truncated label and merges the caller layout', () => {

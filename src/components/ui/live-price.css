@@ -14,32 +14,54 @@
   scale: 0.6;
   pointer-events: none;
 }
-.price-pending {
-  animation: price-pending 1.3s ease-in-out infinite;
+.price-wave {
+  white-space: nowrap;
+  user-select: none;
 }
+.price-wave > span {
+  display: inline-block;
+  white-space: pre;
+  animation: price-wave 0.9s ease-in-out infinite;
+}
+/* Twelve steps of 75ms fill one 0.9s wave, so a longer price carries on into the next wave without a break. */
+.price-wave > :nth-child(12n + 2) { animation-delay: 75ms; }
+.price-wave > :nth-child(12n + 3) { animation-delay: 150ms; }
+.price-wave > :nth-child(12n + 4) { animation-delay: 225ms; }
+.price-wave > :nth-child(12n + 5) { animation-delay: 300ms; }
+.price-wave > :nth-child(12n + 6) { animation-delay: 375ms; }
+.price-wave > :nth-child(12n + 7) { animation-delay: 450ms; }
+.price-wave > :nth-child(12n + 8) { animation-delay: 525ms; }
+.price-wave > :nth-child(12n + 9) { animation-delay: 600ms; }
+.price-wave > :nth-child(12n + 10) { animation-delay: 675ms; }
+.price-wave > :nth-child(12n + 11) { animation-delay: 750ms; }
+.price-wave > :nth-child(12n) { animation-delay: 825ms; }
 .price-flash {
   animation: price-flash 1.4s var(--ease-out-expo);
 }
 .price-flash::before {
   animation: price-halo 1.4s var(--ease-out-expo);
 }
-@keyframes price-pending {
+@keyframes price-wave {
   0%,
+  60%,
   100% {
-    opacity: 0.45;
+    translate: 0 0;
   }
-  50% {
-    opacity: 1;
+  25% {
+    translate: 0 -0.42em;
+    color: color-mix(in oklab, currentColor 45%, var(--color-name));
   }
 }
 @keyframes price-flash {
   0% {
     text-shadow: 0 0 16px color-mix(in oklab, var(--color-isk) 90%, transparent);
     filter: brightness(1.35);
+    scale: 1.14;
   }
   100% {
     text-shadow: 0 0 0 transparent;
     filter: brightness(1);
+    scale: 1;
   }
 }
 @keyframes price-halo {
@@ -57,8 +79,10 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .price-pending {
+  .price-wave > span {
     animation: none;
+  }
+  .price-pending {
     opacity: 0.72;
     text-decoration: underline;
     text-decoration-color: var(--color-isk);

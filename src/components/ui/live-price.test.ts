@@ -75,8 +75,16 @@ describe('LivePrice', () => {
     expect(html).toContain('aria-busy="true"');
     expect(html).toContain('price-live');
     expect(html).toContain('price-pending');
+    expect(html).toContain('<span class="sr-only">12.4M ISK</span>');
+    expect(html).toContain('<span>M</span><span> </span><span>I</span>');
     expect(html).not.toContain('price-flash');
     expect(livePriceTransition(null, { value: '12.4M ISK', pending: true })).toBe('none');
+  });
+
+  it('keeps a settled price as plain text', () => {
+    const html = renderToStaticMarkup(createElement(LivePrice, { value: '12.4M ISK' }));
+    expect(html).toContain('>12.4M ISK</span>');
+    expect(html).not.toContain('price-wave');
   });
 
   it('replays confirmation when pending settles even if the value is unchanged', () => {

@@ -1,18 +1,39 @@
+import { fuzzyMatch } from '@/platform/search/match';
 import { displayableResources } from './resource-display';
 import { matchesClassFilter, siteClassSet } from './site-filter';
 import { primarySiteIsk } from './site-type';
 import type { SiteDetail, WormholeClass } from './types';
 
-const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** Whether a site or resource name is one the current search found. */
+export type TextMatch = (text: string) => boolean;
 
-export function matchesSiteText(text: string, query: string): boolean {
-  const wanted = normalize(query);
-  // A query of symbols alone finds nothing; only a blank one matches everything.
-  return wanted ? normalize(text).includes(wanted) : !query.trim();
+/** A name scoring under this share of the best one only shares scattered letters with the search. */
+const LOOSE_MATCH_SHARE = 0.5;
+
+/**
+ * The names a search finds, or undefined for a blank one. Loose matches show
+ * only while nothing fits clearly better, so a typo still finds its site and
+ * "C50" leaves C540 out. Scoring covers every site whatever the class filter,
+ * so filtering the best match away never lets a loose one in.
+ */
+export function siteTextMatch(sites: SiteDetail[], query: string): TextMatch | undefined {
+  if (!query.trim()) return undefined;
+  // "c-320" has to find Fullerite-C320, and a query of symbols alone finds nothing.
+  const wanted = query.replace(/[^a-z0-9\s]/gi, '').trim();
+  if (!wanted) return () => false;
+  const names = new Set(sites.flatMap(site =>
+    [site.name, ...displayableResources(site.resources).map(r => r.resourceName)]));
+  const scored = [...names].flatMap(name => {
+    const match = fuzzyMatch(wanted, name);
+    return match ? [{ name, score: match.score }] : [];
+  });
+  const cutoff = LOOSE_MATCH_SHARE * Math.max(...scored.map(({ score }) => score));
+  const found = new Set(scored.filter(({ score }) => score >= cutoff).map(({ name }) => name));
+  return text => found.has(text);
 }
 
-export function orderedResources(site: SiteDetail, query = '') {
-  const weight = (name: string) => Number(matchesSiteText(name, query));
+export function orderedResources(site: SiteDetail, matches?: TextMatch) {
+  const weight = (name: string) => Number(matches?.(name) ?? false);
   return displayableResources(site.resources).sort((a, b) =>
     weight(b.resourceName) - weight(a.resourceName) ||
     (b.effectiveIsk ?? 0) - (a.effectiveIsk ?? 0));
@@ -49,11 +70,10 @@ function sortValue(site: SiteDetail, sort: string, totals: LiveTotals) {
 }
 
 export function siteCandidates(
-  sites: SiteDetail[], classes: WormholeClass[], query: string, sort: string, totals: LiveTotals = new Map(),
+  sites: SiteDetail[], classes: WormholeClass[], matches: TextMatch | undefined, sort: string, totals: LiveTotals = new Map(),
 ) {
   return sites.filter(site => matchesClassFilter(siteClassSet(site), classes)
-    && (matchesSiteText(site.name, query)
-      || displayableResources(site.resources).some(r => matchesSiteText(r.resourceName, query))))
+    && (!matches || matches(site.name) || displayableResources(site.resources).some(r => matches(r.resourceName))))
     .sort((a, b) => sortValue(a, sort, totals) - sortValue(b, sort, totals) || a.name.localeCompare(b.name, 'en'));
 }
 

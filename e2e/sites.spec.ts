@@ -155,28 +155,48 @@ test('a table row keeps its open waves through a filter, and Recent and Enter gi
   await expect(openWaves).toHaveCount(2);
 });
 
-for (const place of ['table', 'lightbox'] as const) {
+for (const place of ['table', 'card'] as const) {
   test(`a resource search marks its match and puts it first in the ${place}`, async ({ page }) => {
     if (place === 'table') await openTable(page);
-    else {
-      await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.detailMode', JSON.stringify('lightbox')));
-      await page.goto('/sites');
-    }
+    else await page.goto('/sites');
     await page.getByRole('searchbox', { name: 'Search sites' }).fill('C320');
-    const summary = page.locator('[data-sites-row="51"] summary, [data-site-card="51"] summary').first();
-    const scope = place === 'table' ? page.locator('[data-sites-row="51"]') : page.getByRole('dialog');
-    if (place === 'table') await summary.click();
-    // The saved lightbox choice applies once the session has loaded; until then a card opens in place.
-    else await expect(async () => {
-      if (!(await scope.isVisible())) await summary.click();
-      await expect(scope).toBeVisible({ timeout: 1_000 });
-    }).toPass();
+    const scope = page.locator('[data-sites-row="51"], [data-site-card="51"]');
+    await scope.locator('summary').first().click();
     const names = scope.getByRole('table', { name: 'Site resources' }).getByRole('rowheader');
     await expect(names.first()).toHaveText('Fullerite-C320');
     await expect(names.first().locator('.text-isk')).toHaveCount(1);
     await expect(names.nth(1).locator('.text-isk')).toHaveCount(0);
   });
 }
+
+test('the expanded detail mode opens every wave with the card, and condensed leaves them closed', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.detailMode', JSON.stringify('expanded')));
+  await page.goto('/sites');
+  const card = page.locator('[data-site-card="21"]');
+  const openWaves = card.locator('.encounter-wave[open]');
+  await card.locator('summary').first().click();
+  await expect(openWaves).toHaveCount(3);
+  await openWaves.first().locator('summary').click();
+  await expect(openWaves).toHaveCount(2);
+
+  await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.detailMode', JSON.stringify('condensed')));
+  await page.reload();
+  await card.locator('summary').first().click();
+  await expect(card.locator('.encounter-wave')).toHaveCount(3);
+  await expect(openWaves).toHaveCount(0);
+});
+
+test('search forgives a typo and leaves loose matches out', async ({ page }) => {
+  await page.goto('/sites');
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  const cards = page.locator('[data-site-card]');
+  await search.fill('solr cel');
+  await expect(page.locator('[data-site-card="21"]')).toBeVisible();
+  await search.fill('Solar Cell');
+  await expect(cards).toHaveCount(1);
+  await search.fill('no such site');
+  await expect(page.getByText('No matching sites.')).toBeVisible();
+});
 
 // Minor (52) holds C70 and C72; Ordinary (53) shares C72 and adds C84.
 const SELL: Record<number, number> = { 62398: 30_000_000, 62403: 1_000, 62400: 20_000 };
@@ -242,6 +262,20 @@ test('a finished price shows before a slower shared request, and Value sorts by 
 
   await sortByValue(page);
   await expect.poll(async () => (await cardOrder(page)).filter(id => id === 52 || id === 53)).toEqual([52, 53]);
+});
+
+test('a refresh that finishes at once still waves its prices, with the new price showing', async ({ page }) => {
+  await mockPrices(page);
+  await page.goto('/sites');
+  await page.getByRole('searchbox', { name: 'Search sites' }).fill('Minor Perimeter Reservoir');
+  const minor = page.locator('[data-site-card="52"]');
+  await minor.locator('summary').first().click();
+  const price = minor.getByRole('row', { name: /C70/ }).locator('[data-price-state]');
+  await price.scrollIntoViewIfNeeded();
+  await expect(price.locator('.price-wave')).toHaveText('360.0B');
+  await expect(price).toHaveAttribute('data-price-state', 'settled');
+  await expect(price.locator('.price-wave')).toHaveCount(0);
+  await expect(price).toHaveText('360.0B');
 });
 
 test('a refreshed price survives a filter and a guide until it expires, without asking again', async ({ page }) => {

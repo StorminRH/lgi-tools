@@ -84,7 +84,7 @@ export function SitesTable({
   sortDir: SortDir;
   currentParams: Record<string, string | undefined>;
 }) {
-  const { hides, query, visit } = useTableView();
+  const { hides, matches, visit } = useTableView();
   const sorted = sortSitesForTable(sites, sortKey, sortDir);
 
   return (
@@ -128,7 +128,7 @@ export function SitesTable({
               </summary>
               <SiteLiveProvider resources={displayableResources(row.resources)} paused={hides(row.id)}>
                 <div className="border-t border-border-soft bg-bg-deep/60">
-                  <LazySiteDetails site={row} query={query} table />
+                  <LazySiteDetails site={row} matches={matches} table />
                 </div>
               </SiteLiveProvider>
             </details>

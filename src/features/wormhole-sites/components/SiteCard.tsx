@@ -2,16 +2,18 @@
 
 import Link from 'next/link';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { usePreference } from '@/components/PreferencesProvider';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Collapsible } from '@/components/ui/collapsible';
 import { ChevronDownIcon } from '@/components/ui/icons';
+import { sitesDetailMode } from '@/lib/preferences';
 import { displayableResources } from '../resource-display';
+import type { TextMatch } from '../site-search';
 import { isWaveDrivenSiteType } from '../site-type';
 import type { SiteDetail } from '../types';
 import { LazySiteDetails } from './LazySiteDetails';
 import { SiteCardHeader } from './SiteCardHeader';
-import { SiteCardLightbox } from './SiteCardLightbox';
 import { SiteDetailsBody } from './SiteDetailsBody';
 import { SiteLiveProvider } from './SiteResourcesLive';
 import { resourceTotal } from './resource-row-view';
@@ -32,14 +34,15 @@ function scrollIfCutOff(card: HTMLElement | null) {
 
 export type CardActions = {
   site: SiteDetail;
-  query?: string;
+  matches?: TextMatch;
   onVisit?: (id: number) => void;
   onGuide?: (site: SiteDetail) => void;
   /** Hears the resource total the card shows, on mount and whenever a refresh changes it. */
   onTotal?: (site: SiteDetail, total: number) => void;
 };
 
-function CatalogueCard({ site, query, onVisit, onGuide, onTotal }: CardActions) {
+function CatalogueCard({ site, matches, onVisit, onGuide, onTotal }: CardActions) {
+  const [detailMode] = usePreference(sitesDetailMode);
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -56,8 +59,8 @@ function CatalogueCard({ site, query, onVisit, onGuide, onTotal }: CardActions) 
             // The first opening mounts the body later in this same toggle event.
             requestAnimationFrame(() => scrollIfCutOff(root.current));
           }
-        }} header={<SiteCardHeader site={site} compact query={query} />}>
-        <div id={id}><LazySiteDetails site={site} query={query} /></div>
+        }} header={<SiteCardHeader site={site} compact matches={matches} />}>
+        <div id={id}><LazySiteDetails site={site} matches={matches} expanded={detailMode === 'expanded'} /></div>
       </Collapsible>
       <div className="flex items-center justify-between gap-2 border-t border-border-soft px-4 text-small font-semibold">
         <Button variant="bare" className="gap-1.5 py-3 text-text hover:text-isk" aria-expanded={open}
@@ -75,7 +78,6 @@ function CatalogueCard({ site, query, onVisit, onGuide, onTotal }: CardActions) 
           View guide →
         </Link>
       </div>
-      <SiteCardLightbox site={site} query={query} onVisit={onVisit} />
     </div>
   );
 }
@@ -91,7 +93,7 @@ export function SiteCard({ className, presentation = 'catalogue', ...props }: Ca
       <article data-site-card data-presentation={presentation} className="mx-auto w-full max-w-[56rem]">
         <SiteLiveProvider resources={resources}>
           <header className="mb-5 flex flex-col gap-3"><SiteCardHeader site={site} guide /></header>
-          <SiteDetailsBody site={site} guide query={props.query} />
+          <SiteDetailsBody site={site} guide matches={props.matches} />
         </SiteLiveProvider>
       </article>
     );

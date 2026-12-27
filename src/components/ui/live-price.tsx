@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cn } from './cn';
 
 export type LivePriceSnapshot = { value: string; pending: boolean };
@@ -68,6 +68,47 @@ export function scheduleConfirmFlash(
   };
 }
 
+/** Long enough for the wave to cross a typical price once. */
+const FULL_WAVE_MS = 1_000;
+
+/**
+ * Whether the price should be waving. A refresh that finishes sooner than one
+ * full wave keeps waving until that wave is done, so a quick one still shows.
+ */
+function useWaving(pending: boolean): boolean {
+  const [waving, setWaving] = useState(pending);
+  const endsAt = useRef<number | null>(null);
+  if (pending && !waving) setWaving(true);
+
+  useEffect(() => {
+    if (pending) {
+      endsAt.current = performance.now() + FULL_WAVE_MS;
+      return;
+    }
+    if (endsAt.current === null) return;
+    const timer = setTimeout(() => setWaving(false), Math.max(0, endsAt.current - performance.now()));
+    return () => clearTimeout(timer);
+  }, [pending]);
+
+  return waving;
+}
+
+/** The price as one text for screen readers and copying, and as separate characters for live-price.css to move. */
+function WavingPrice({ value }: { value: string }) {
+  return (
+    <>
+      <span className="sr-only">{value}</span>
+      <span aria-hidden="true" className="price-wave">
+        {[...value].map((character, index) => <span key={index}>{character}</span>)}
+      </span>
+    </>
+  );
+}
+
+/**
+ * A price that waves while it refreshes and flashes once the refresh is done.
+ * The new value shows as soon as it arrives, even if the wave is still finishing.
+ */
 export function LivePrice({
   value,
   pending = false,
@@ -77,6 +118,7 @@ export function LivePrice({
   pending?: boolean;
   className?: string;
 }) {
+  const waving = useWaving(pending);
   const ref = useRef<HTMLSpanElement>(null);
   const previous = useRef<LivePriceSnapshot | null>(null);
 
@@ -84,11 +126,11 @@ export function LivePrice({
     const el = ref.current;
     if (!el) return;
 
-    const next = { value, pending };
+    const next = { value, pending: waving };
     const prior = previous.current;
     const transition = livePriceTransition(prior, next);
 
-    if (pending || transition !== 'confirm') {
+    if (waving || transition !== 'confirm') {
       previous.current = next;
       el.classList.remove('price-flash');
       return;
@@ -100,16 +142,16 @@ export function LivePrice({
       flash.cleanup();
       if (!flash.isArmed()) previous.current = prior;
     };
-  }, [pending, value]);
+  }, [waving, value]);
 
   return (
     <span
       ref={ref}
       data-price-state={pending ? 'pending' : 'settled'}
       aria-busy={pending || undefined}
-      className={cn('price-live font-ui tabular-nums', pending && 'price-pending', className)}
+      className={cn('price-live font-ui tabular-nums', waving && 'price-pending', className)}
     >
-      {value}
+      {waving ? <WavingPrice value={value} /> : value}
     </span>
   );
 }

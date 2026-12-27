@@ -38,10 +38,6 @@ vi.mock('./LazySiteDetails', () => ({
   LazySiteDetails: () => createElement('div', { 'data-lazy-site-details': '' }),
 }));
 
-vi.mock('./SiteCardLightbox', () => ({
-  SiteCardLightbox: () => createElement('div', { 'data-site-card-lightbox': '' }),
-}));
-
 describe('SiteCard', () => {
   it('keeps catalogue collapse and extras; standalone is always expanded', () => {
     const site = siteDetail({
@@ -60,7 +56,6 @@ describe('SiteCard', () => {
     expect(catalogue).toContain('View guide');
     expect(catalogue).toContain('href="/sites/1"');
     expect(catalogue).toContain('Waves &amp; triggers (0)');
-    expect(catalogue).toContain('data-site-card-lightbox');
     expect(catalogue).toContain('data-lazy-site-details');
     expect(catalogue).not.toContain('data-site-details-body');
 
@@ -77,7 +72,6 @@ describe('SiteCard', () => {
     expect(standalone).not.toContain('<details');
     expect(standalone).not.toContain('<summary');
     expect(standalone).not.toContain('View guide');
-    expect(standalone).not.toContain('data-site-card-lightbox');
     expect(standalone).not.toContain('data-lazy-site-details');
   });
 });
