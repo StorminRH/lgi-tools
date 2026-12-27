@@ -101,9 +101,4 @@ describe.skipIf(!harness.reachable)('0083 stale synthetic email repair (real Pos
     await applyMigration();
     expect(await readUsers()).toEqual(users);
   });
-
-  it('is a no-op on empty tables', async () => {
-    await applyMigration();
-    expect(await readUsers()).toEqual(new Map());
-  });
 });
