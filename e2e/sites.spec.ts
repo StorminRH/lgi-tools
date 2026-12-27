@@ -125,7 +125,18 @@ test('an opened table row joins Recent and gives up its address when a filter hi
   }
 });
 
+async function expectRevealed(item: Locator) {
+  const summary = item.locator('summary').first();
+  await expect(summary).toBeFocused();
+  await expect.poll(() => summary.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    const finder = document.querySelector('[data-site-finder]')!.getBoundingClientRect();
+    return bounds.top >= finder.bottom - 1 && bounds.bottom <= innerHeight + 1;
+  })).toBe(true);
+}
+
 test('a table row keeps its open waves through a filter, and Recent and Enter give it the address', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
   await openTable(page, '/sites?sort=name&dir=asc');
   const solar = page.locator('[data-sites-row="21"]');
   const reservoir = page.locator('[data-sites-row="51"]');
@@ -148,7 +159,7 @@ test('a table row keeps its open waves through a filter, and Recent and Enter gi
   await page.getByRole('button', { name: 'Recent' }).click();
   await page.getByRole('menuitem', { name: 'Solar Cell' }).click();
   await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
-  await expect(solar.locator('summary').first()).toBeFocused();
+  await expectRevealed(solar);
   expect(await recentSites(page)).toEqual([21, 51]);
   await reservoir.locator('summary').first().click();
   await expect(reservoir).not.toHaveAttribute('open');
@@ -160,6 +171,7 @@ test('a table row keeps its open waves through a filter, and Recent and Enter gi
   await search.press('Enter');
   await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
   await expect(openWaves).toHaveCount(2);
+  await expectRevealed(solar);
 });
 
 for (const place of ['table', 'card'] as const) {
@@ -701,12 +713,25 @@ test('a guide animates closed from its link, Escape and Back, and the list keeps
   expect(await page.evaluate(() => window.scrollY)).toBe(listTop);
 });
 
-test('a guide opened by its address animates back to the list', async ({ page }) => {
+test('a guide opened by its address animates back to the list and appears in Recent', async ({ page }) => {
   await recordTransitions(page);
-  await page.goto('/sites/22');
+  await page.goto('/sites/21');
   await page.getByRole('link', { name: /Back to sites/ }).click();
   await expectTransition(page, 'board-close');
   await expect(page.getByRole('searchbox', { name: 'Search sites' })).toBeVisible();
+  await page.getByRole('button', { name: 'Recent' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Solar Cell' })).toBeVisible();
+});
+
+test('Recent reveals the heading of a tall card with its waves already open', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const card = await shortList(page, 44);
+  await card.locator('summary').first().click();
+  await expect(card.locator('[data-npc-group]').first()).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByRole('button', { name: 'Recent' }).click();
+  await page.getByRole('menuitem', { name: 'Forgotten Core Circuitry Disassembler' }).click();
+  await expectRevealed(card);
 });
 
 test('Back from another page keeps the list where the browser restored it', async ({ page }) => {

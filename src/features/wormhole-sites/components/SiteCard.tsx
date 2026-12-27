@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { usePreference } from '@/components/PreferencesProvider';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Collapsible } from '@/components/ui/collapsible';
 import { ChevronDownIcon } from '@/components/ui/icons';
 import { sitesDetailMode } from '@/lib/preferences';
+import { visitSite } from '../recent-sites';
 import { displayableResources } from '../resource-display';
 import type { TextMatch } from '../site-search';
 import { isWaveDrivenSiteType } from '../site-type';
@@ -90,6 +91,9 @@ export function SiteCard({ className, presentation = 'catalogue', ...props }: Ca
   presentation?: 'catalogue' | 'standalone' | 'widget';
 }) {
   const { site } = props;
+  useEffect(() => {
+    if (presentation === 'standalone') visitSite(site.id);
+  }, [presentation, site.id]);
   const resources = displayableResources(site.resources);
   if (presentation === 'standalone') {
     return (

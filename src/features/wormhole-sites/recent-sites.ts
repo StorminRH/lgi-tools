@@ -1,9 +1,27 @@
 import { z } from 'zod';
+import { createClientStore, useClientStore } from '@/lib/client-store';
+import { useHydrating } from '@/lib/use-hydrating';
 import { readStoredJson, writeStoredJson } from '@/lib/web-storage';
 
 const RECENT_KEY = 'lgi.sites.recent';
 const RECENT_IDS = z.array(z.number().int());
 const RECENT_LIMIT = 5;
+
+// A guide reached directly can update a catalogue that Next has kept mounted.
+const visits = createClientStore<number[] | null>(null);
+
+export function useRecentSiteIds(): number[] {
+  const hydrating = useHydrating();
+  return useClientStore(visits) ?? (hydrating ? [] : readRecent());
+}
+
+export function visitSite(id: number): void {
+  const current = visits.get() ?? readRecent();
+  if (current[0] === id) return;
+  const next = withVisit(current, id);
+  visits.set(next);
+  writeRecent(next);
+}
 
 /** The recent site ids after a visit: newest first, each once, five at most. */
 export function withVisit(recent: readonly number[], id: number): number[] {
