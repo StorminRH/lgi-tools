@@ -39,30 +39,34 @@ export function scannerLiveTypeIdsForNames(
   return [...ids];
 }
 
-export function scannerEstIskSum(
-  names: readonly (string | null)[],
-  catalogue: {
-    readonly estIskForName: (name: string) => number | null;
-    readonly liveRecipesForName: (name: string) => readonly SiteLiveRecipe[];
-  },
+type SiteValueCatalogue = {
+  readonly estIskForName: (name: string) => number | null;
+  readonly liveRecipesForName: (name: string) => readonly SiteLiveRecipe[];
+};
+
+function siteEstIsk(
+  name: string,
+  catalogue: SiteValueCatalogue,
   priceOf: (typeId: number) => { bestSell: number | null } | undefined,
 ): number | null {
-  if (names.length === 0) return null;
-  let total = 0;
-  for (const name of names) {
-    if (name === null) return null;
-    const recipes = catalogue.liveRecipesForName(name);
-    if (recipes.length === 0) {
-      const seed = catalogue.estIskForName(name);
-      if (seed === null) return null;
-      total += seed;
-      continue;
-    }
-    for (const recipe of recipes) {
-      const value = recipeLiveIsk(recipe, priceOf(recipe.typeId)?.bestSell);
-      if (value === null) return null;
-      total += value;
-    }
-  }
-  return total;
+  const recipes = catalogue.liveRecipesForName(name);
+  return recipes.length === 0
+    ? catalogue.estIskForName(name)
+    : scannerLiveEstIsk(recipes, priceOf, () => false).total;
+}
+
+/**
+ * Adds up every site whose value is known. A site with no name yet or no
+ * value adds nothing; the total is null only when no site has a value.
+ */
+export function scannerEstIskSum(
+  names: readonly (string | null)[],
+  catalogue: SiteValueCatalogue,
+  priceOf: (typeId: number) => { bestSell: number | null } | undefined,
+): number | null {
+  const values = names
+    .filter((name) => name !== null)
+    .map((name) => siteEstIsk(name, catalogue, priceOf))
+    .filter((value) => value !== null);
+  return values.length === 0 ? null : values.reduce((total, value) => total + value, 0);
 }
