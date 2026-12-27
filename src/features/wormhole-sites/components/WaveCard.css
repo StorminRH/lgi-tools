@@ -11,10 +11,6 @@
 .encounter-wave [data-wave-cues] {
   grid-column: 2 / -1;
 }
-.encounter-wave[open] > summary [data-wave-cues]:not(:has([data-wave-timer])),
-.encounter-wave[open] > summary [data-wave-cues] > :not([data-wave-timer]) {
-  display: none;
-}
 .encounter-wave[open] > summary {
   background-color: var(--color-row-sites-on);
 }
@@ -71,6 +67,7 @@
   .encounter-wave [data-defenders] + [data-effects] {
     grid-column: 1 / -1;
     grid-row: 2;
+    margin-top: 6px;
   }
   .encounter-wave :has(> [data-defenders]) > [data-wave-cues] {
     grid-column: 1 / -1;
@@ -105,6 +102,7 @@
   .encounter-wave [data-wave-number] + [data-effects]:has(> :nth-child(4)) {
     grid-column: 1 / -1;
     grid-row: 2;
+    margin-top: 6px;
   }
   .encounter-wave [data-effects]:has(> :nth-child(4)) ~ [data-wave-cues] {
     grid-column: 1 / -1;

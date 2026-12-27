@@ -1,4 +1,4 @@
-import { Collapsible, CollapsibleChevron } from '@/components/ui/collapsible';
+import { Collapsible, CollapsibleChevron, CollapsibleFold } from '@/components/ui/collapsible';
 import { ChevronDownIcon } from '@/components/ui/icons';
 import { formatQuantity } from '@/lib/format/number';
 import type { Npc, Wave } from '../types';
@@ -28,19 +28,30 @@ function Cue({ label, tone, children, timer }: {
   );
 }
 
+const CUES = 'text-bar font-medium text-name';
+
 function waveCues(npcs: Npc[], final: boolean, defenders: boolean, timer?: string) {
   const triggers = npcs.filter((npc) => npc.triggerLabel?.includes('Trigger'));
   const scrams = npcs.filter((npc) => npc.scram);
   const names = (ships: Npc[]) => [...new Set(ships.map(cueName))].join(', ');
   if (!timer && !triggers.length && !scrams.length && defenders) return null;
-  return (
-    <span data-wave-cues className="grid gap-0.5 text-bar font-medium text-name">
-      {timer && <Cue timer label="Trigger:" tone="text-tone-orange">{timer}</Cue>}
+  const kills = (
+    <>
       {!triggers.length && final && !defenders && <span className="text-muted">Final wave</span>}
       {(triggers.length > 0 || (!final && !defenders)) && (
         <Cue label="Trigger:" tone="text-tone-orange">{names(triggers) || 'Unconfirmed'}</Cue>
       )}
       {scrams.length > 0 && <Cue label="Scram:" tone="text-tone-red-soft">{names(scrams)}</Cue>}
+    </>
+  );
+  // An open wave lists its ships, so only the timer, which no ship row shows, stays in the header.
+  if (!timer) {
+    return <CollapsibleFold data-wave-cues className={CUES}><span className="grid gap-0.5 pt-1.5">{kills}</span></CollapsibleFold>;
+  }
+  return (
+    <span data-wave-cues className={CUES}>
+      <span className="block pt-1.5"><Cue timer label="Trigger:" tone="text-tone-orange">{timer}</Cue></span>
+      <CollapsibleFold><span className="grid gap-0.5 pt-0.5">{kills}</span></CollapsibleFold>
     </span>
   );
 }
@@ -69,8 +80,9 @@ export function WaveCard({
     <Collapsible
       open={open}
       onOpenChange={onOpenChange}
+      slide
       className="encounter-wave border-t border-b-0 border-border"
-      headerClassName="grid gap-x-2.5 gap-y-1.5 px-4 py-2.5 text-left"
+      headerClassName="grid gap-x-2.5 gap-y-0 px-4 py-2.5 text-left"
       header={
         <>
           {defenders ? (

@@ -1,4 +1,5 @@
 import { ViewTransition } from 'react';
+import { CollapsibleFold } from '@/components/ui/collapsible';
 import { useStyleProperty } from '@/components/ui/use-style-ref';
 import { Pill } from '@/components/ui/pill';
 import { pageTitle } from '@/components/ui/type-roles';
@@ -12,7 +13,7 @@ import { deriveSiteCardHeaderView } from './site-card-header-view';
 
 function Materials({ resources, matches }: { resources: SiteResource[]; matches?: TextMatch }) {
   return (
-    <span className="text-small text-muted" data-summary-only>
+    <CollapsibleFold className="text-small text-muted [--fold-gap:0.5rem]">
       {resources.slice(0, 2).map((r, index) => (
         <span key={r.id}>
           {index > 0 && ' · '}
@@ -22,7 +23,7 @@ function Materials({ resources, matches }: { resources: SiteResource[]; matches?
         </span>
       ))}
       {resources.length > 2 && <span className="ml-2 text-faint">+{resources.length - 2} more</span>}
-    </span>
+    </CollapsibleFold>
   );
 }
 
@@ -97,9 +98,12 @@ export function SiteCardHeader({ site, guide = false, compact = false, matches }
       </span>
       {compact && !view.isWaveDriven && <Materials resources={resources} matches={matches} />}
       {compact && (
-        <span data-summary-only className="flex w-full flex-wrap items-center gap-2">
-          <EwarRow npcs={site.waves.flatMap(w => w.npcs)} peakWaves={view.isWaveDriven ? site.waves : undefined} />
-        </span>
+        <CollapsibleFold className="w-full [--fold-gap:0.5rem]">
+          {/* As tall without a pill as with one, so the cards of a row line up. */}
+          <span className="flex min-h-6 items-center">
+            <EwarRow npcs={site.waves.flatMap(w => w.npcs)} peakWaves={view.isWaveDriven ? site.waves : undefined} />
+          </span>
+        </CollapsibleFold>
       )}
     </>
   );

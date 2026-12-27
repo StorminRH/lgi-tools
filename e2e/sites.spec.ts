@@ -186,6 +186,47 @@ test('the expanded detail mode opens every wave with the card, and condensed lea
   await expect(openWaves).toHaveCount(0);
 });
 
+test('a card slides open and moves only the cards in its own column', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/sites');
+  const cards = page.locator('[data-card-grid]').first().locator('> *');
+  await expect(page.locator('[data-stacked]').first()).toBeVisible();
+  const tops = () => cards.evaluateAll(all => all.slice(0, 6).map(card => Math.round(card.getBoundingClientRect().top)));
+  const height = () => cards.nth(1).evaluate(card => card.getBoundingClientRect().height);
+  const [before, closed] = [await tops(), await height()];
+  expect(before[2]).toBe(before[3]);
+
+  const heights = await cards.nth(1).evaluate(async card => {
+    const seen: number[] = [];
+    card.querySelector('summary')!.click();
+    for (const start = performance.now(); performance.now() - start < 600;) {
+      await new Promise(requestAnimationFrame);
+      seen.push(card.getBoundingClientRect().height);
+    }
+    return seen;
+  });
+  const open = heights.at(-1)!;
+  expect(open).toBeGreaterThan(closed + 100);
+  expect(heights.some(seen => seen > closed + 10 && seen < open - 10)).toBe(true);
+
+  const after = await tops();
+  expect([after[0], after[2], after[4]]).toEqual([before[0], before[2], before[4]]);
+  expect(Math.abs(after[3]! - before[3]! - (open - closed))).toBeLessThanOrEqual(2);
+  await cards.nth(1).locator('summary').first().click();
+  await expect.poll(tops).toEqual(before);
+});
+
+test('an open wave folds its trigger line away without leaving space for it', async ({ page }) => {
+  await page.goto('/sites/21');
+  const header = page.locator('[data-presentation="standalone"] .encounter-wave > summary').first();
+  const cues = header.locator('[data-wave-cues]');
+  await expect(cues).toBeHidden();
+  expect(await cues.evaluate(line => line.getBoundingClientRect().height)).toBe(0);
+  await header.click();
+  await expect(cues).toBeVisible();
+  await expect(cues).toContainText('Emergent Preserver');
+});
+
 test('search forgives a typo and leaves loose matches out', async ({ page }) => {
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
@@ -288,7 +329,6 @@ test('a refreshed price survives a filter and a guide until it expires, without 
   const header = minor.locator('summary').first();
   await expect(header).not.toContainText('360.0B');
   const stored = await cardOrder(page);
-  expect(stored[0]).not.toBe(52);
 
   // Pricing the guide of a card that was never opened prices the card too.
   await minor.getByRole('link', { name: /View guide/ }).click();

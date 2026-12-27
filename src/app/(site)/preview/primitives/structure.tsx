@@ -3,7 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { Card, cardSurface } from '@/components/ui/card';
 import { cn } from '@/components/ui/cn';
-import { Collapsible, CollapsibleChevron } from '@/components/ui/collapsible';
+import { Collapsible, CollapsibleChevron, CollapsibleFold } from '@/components/ui/collapsible';
 import { Measured } from '@/components/ui/measured';
 import { MultiplesCell, MultiplesGrid } from '@/components/ui/multiples-grid';
 import { PageFooter } from '@/components/ui/page-footer';
@@ -157,7 +157,7 @@ export function StructureGroup() {
       <Specimen
         name="Collapsible + UrlSync"
         source="collapsible · url-sync · readout"
-        note="Native disclosure rows. chevron adds the turning ▾, hidden from screen readers; CollapsibleChevron places one inside a custom header. A ReadoutLine makes a status row the summary. UrlSync mirrors the open state into the address bar, here as a #fragment so a reload stays on this page."
+        note="Native disclosure rows. chevron adds the turning ▾, hidden from screen readers; CollapsibleChevron places one inside a custom header. slide eases a row open and closed, and CollapsibleFold is a header part that folds away while it is open. A ReadoutLine makes a status row the summary. UrlSync mirrors the open state into the address bar, here as a #fragment so a reload stays on this page."
       >
         <Card className="overflow-hidden">
           <Collapsible
@@ -186,6 +186,18 @@ export function StructureGroup() {
             }
           >
             <p className="px-3.5 pb-3 font-ui text-ui text-muted">Opens by default; CollapsibleChevron leads this custom header.</p>
+          </Collapsible>
+          <Collapsible
+            slide
+            headerClassName="flex-col items-stretch gap-0"
+            header={
+              <>
+                <span className="text-name">Sliding row</span>
+                <CollapsibleFold className="text-small text-muted">Shown only while the row is closed.</CollapsibleFold>
+              </>
+            }
+          >
+            <p className="px-3.5 pb-3 font-ui text-ui text-muted">Slides open while the summary line folds away.</p>
           </Collapsible>
           <UrlSync basePath="/preview/primitives#" entityId="collapsible-sample">
             <Collapsible header={<span className="text-name">Synced to the URL</span>}>

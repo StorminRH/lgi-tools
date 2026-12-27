@@ -28,7 +28,8 @@ function actionLabel(site: SiteDetail) {
 
 function scrollIfCutOff(card: HTMLElement | null) {
   if (card && card.getBoundingClientRect().bottom > window.innerHeight - 30) {
-    card.parentElement?.scrollIntoView({ block: 'start' });
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    card.parentElement?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
   }
 }
 
@@ -50,15 +51,17 @@ function CatalogueCard({ site, matches, onVisit, onGuide, onTotal }: CardActions
   // Before paint, so the Value order never lags the header.
   useLayoutEffect(() => onTotal?.(site, total), [onTotal, site, total]);
   return (
-    <div ref={root}>
-      <Collapsible className="border-b-0" headerClassName="flex-col items-stretch gap-2 px-4 pt-3 pb-2.5"
+    <div ref={root} onTransitionEnd={event => {
+      // The card has its full height only once its own content has slid open.
+      const details = root.current?.querySelector('details');
+      if (details?.open && event.propertyName === 'opacity' && event.target === details.lastElementChild) {
+        scrollIfCutOff(root.current);
+      }
+    }}>
+      <Collapsible slide className="border-b-0" headerClassName="flex-col items-stretch gap-2 px-4 pt-3 pb-2.5"
         open={open} onOpenChange={next => {
           setOpen(next);
-          if (next) {
-            onVisit?.(site.id);
-            // The first opening mounts the body later in this same toggle event.
-            requestAnimationFrame(() => scrollIfCutOff(root.current));
-          }
+          if (next) onVisit?.(site.id);
         }} header={<SiteCardHeader site={site} compact matches={matches} />}>
         <div id={id}><LazySiteDetails site={site} matches={matches} expanded={detailMode === 'expanded'} /></div>
       </Collapsible>

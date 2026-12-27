@@ -1,6 +1,6 @@
 'use client';
 
-import { Activity, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, ViewTransition, type ReactNode } from 'react';
+import { Activity, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, ViewTransition, type ReactNode } from 'react';
 import { usePreference } from '@/components/PreferencesProvider';
 import { backAction, Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -16,6 +16,7 @@ import type { SiteDetail } from '../types';
 import { IconKey } from './EwarRow';
 import { SiteCard } from './SiteCard';
 import { SiteFinder, type Filters } from './SiteFinder';
+import { stackCards } from './stack-cards';
 import { useSiteGuide } from './use-site-guide';
 import { SITE_TYPE_LABEL } from './wormhole-styles';
 
@@ -59,6 +60,13 @@ function useRecentSites(sites: SiteDetail[]) {
   return { recent, visit };
 }
 
+function CardGrid({ ids, children }: { ids: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Before paint, and again whenever the list changes, so a new card never shows unsized.
+  useLayoutEffect(() => (ref.current ? stackCards(ref.current) : undefined), [ids]);
+  return <div ref={ref} data-card-grid>{children}</div>;
+}
+
 function CardGroups({ results, matches, visit, open, onTotal }: {
   results: SiteDetail[];
   matches?: TextMatch;
@@ -78,11 +86,11 @@ function CardGroups({ results, matches, visit, open, onTotal }: {
           <span className="h-px flex-1 bg-border" />
           <span className="text-small text-muted">{isWaveDrivenSiteType(type) ? 'Blue loot · ISK' : 'Resource value · ISK'}</span>
         </div>
-        <div data-card-grid>
+        <CardGrid ids={idsKey(group.map(site => site.id))}>
           {group.map(site => (
             <SiteCard key={site.id} site={site} matches={matches} onVisit={visit} onGuide={open} onTotal={onTotal} />
           ))}
-        </div>
+        </CardGrid>
       </section>
     );
   });
