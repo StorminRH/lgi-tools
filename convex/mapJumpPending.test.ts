@@ -167,6 +167,7 @@ it.each([0, 1, 2])('commits only the chosen candidate %i and preserves scanned i
   expect(emission).toMatchObject({ connectionId: targetId, toSystemId: TO, observationKey: original?.observationKey, destinationProvenance: 'human' });
   expect(after.connections.find((row) => row._id === targetId)).toEqual({
     ...original,
+    massCheckpoints: [{ at: AT, totalKg: MASS }],
     firstCrossingAt: AT,
     lastCrossingAt: AT,
     toSystemId: TO,
@@ -260,6 +261,68 @@ it.each([
   expect(await estimate(t, target)).toEqual({ minKg, maxKg });
   await reportReduced(t, target, AT + 2);
   expect(await estimate(t, target)).toEqual({ minKg: 180_000_000, maxKg });
+});
+
+it.each([true, false])('aligns the return history with tracked crossings (repeated %s)', async (repeated) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT });
+  const { t, args, candidates } = await setup();
+  const target = candidates[0]!;
+  const stub = await t.run((ctx) => {
+    const base = blankHallway({ mapId: MAP, fromSystemId: TO, toSystemId: null });
+    return ctx.db.insert('mapConnections', { ...base, from: { ...base.from, signatureId: 'RET-111' } });
+  });
+  if (repeated) await reportReduced(t, stub, AT - 1);
+  await linkedJump(t, args, target);
+  vi.setSystemTime(AT + 1);
+  const editor = t.withIdentity({ subject: USER });
+  await editor.mutation(api.mapAuthoringFields.setConnectionMassState, {
+    mapId: MAP, connectionId: stub, value: repeated ? 'reduced' : 'critical',
+  });
+  if (!repeated) {
+    await track(t, 2, TO, AT + 2);
+    await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, {
+      ...args, characterId: 2, transitionObservedAt: AT + 2,
+    });
+  }
+  await editor.mutation(api.mapScan.linkStubToResolvedConnection, {
+    mapId: MAP, stubConnectionId: stub, resolvedConnectionId: target,
+  });
+  expect(await estimate(t, target)).toEqual(repeated
+    ? { minKg: 180_000_000, maxKg: 800_000_000 }
+    : { minKg: 0, maxKg: 210_000_000 });
+});
+
+it('keeps the middle report when two crossings arrive after three reduced saves', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT });
+  const { t, args, candidates } = await setup();
+  const target = candidates[0]!;
+  for (const at of [AT - 1, AT + 1, AT + 3]) await reportReduced(t, target, at);
+  const source = await pending(t, { ...args, observedShipMassKg: 1_000_000_000 });
+  await track(t, 2, TO, AT + 2);
+  await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, {
+    ...args, characterId: 2, transitionObservedAt: AT + 2, observedShipMassKg: 50_000_000,
+  });
+  await t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, answer(source, target));
+  expect(await estimate(t, target)).toEqual({ minKg: 180_000_000, maxKg: 1_050_000_000 });
+});
+
+it('restores the original report after moving travel through two other signatures', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT });
+  const { t, args, candidates } = await setup();
+  const a = candidates[0]!;
+  const b = candidates[1]!;
+  const c = candidates[2]!;
+  await linkedJump(t, args, a);
+  await reportReduced(t, a, AT + 1);
+  const move = internal.mapJumpIdentity.reassociateJumpDestination;
+  await t.mutation(move, answer(a, b));
+  await t.mutation(move, answer(b, c));
+  await track(t, 2, TO, AT + 2);
+  await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, {
+    ...args, characterId: 2, transitionObservedAt: AT + 2,
+  });
+  await t.mutation(move, answer(c, a));
+  expect(await estimate(t, a)).toEqual({ minKg: 170_000_000, maxKg: 1_090_000_000 });
 });
 
 it('uses the newer critical report from the opposite end', async () => {
@@ -383,7 +446,10 @@ it('keeps the pre-crossing ceiling when reduced is repeated before travel is aut
   expect(prompt.resolution.candidates[0]?.massObservation).toMatchObject({
     observedMassAtStateKg: 300_000_000,
     massObservedAt: AT + 2,
-    priorMassReports: [{ state: 'reduced', atKg: 0, observedAt: AT - 1 }],
+    priorMassReports: [
+      { state: 'reduced', atKg: 0, observedAt: AT - 1 },
+      { state: 'reduced', atKg: 300_000_000, observedAt: AT + 1 },
+    ],
   });
   await t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, answer(source, target));
   expect(await estimate(t, target)).toEqual({ minKg: 180_000_000, maxKg: 800_000_000 });
@@ -457,16 +523,16 @@ it('retains a selectable signature when claiming a static replaces its row id', 
   expect((await state(t)).connections.find((row) => row._id === claimedId)).toMatchObject({ staticCode: 'C247', seatOrderAt: AT - 200 });
 });
 
-it('counts a delayed pilot without reopening an older outbound prompt', async () => {
+it.each([AT - 1, AT + 1])('counts another pilot at %s without reopening the owner’s prompt', async (when) => {
   const { t, args } = await setup();
   const sourceId = await pending(t, args);
-  await track(t, 2, TO, AT - 1);
+  await track(t, 2, TO, when);
   await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, {
-    ...args, characterId: 2, transitionObservedAt: AT - 1,
+    ...args, characterId: 2, transitionObservedAt: when,
   });
   expect(await t.run((ctx) => ctx.db.get(sourceId))).toMatchObject({
     resolution: { lastOutboundAt: AT, characterId: 1 },
-    firstCrossingAt: AT - 1, lastCrossingAt: AT, observedMassKg: MASS * 2,
+    firstCrossingAt: Math.min(when, AT), lastCrossingAt: Math.max(when, AT), observedMassKg: MASS * 2,
   });
 });
 

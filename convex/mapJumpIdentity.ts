@@ -60,7 +60,7 @@ function currentReport(target: MassObservation, total: number | undefined, repor
 function restoredReport(source: Doc<'mapConnections'>, target: Doc<'mapConnections'>) {
   // The previous counter only applies if we undo the same assignment.
   const previous = target.resolution.kind === 'open' ? target.resolution.previousAssignment : undefined;
-  if (previous?.connectionId !== source._id || previous.destinationSystemId !== source.toSystemId) return {};
+  if (!source.travelId || previous?.travelId !== source.travelId || previous.destinationSystemId !== source.toSystemId) return {};
   return currentReport(target, source.observedMassKg, previous.report);
 }
 
@@ -147,6 +147,8 @@ export const reassociateJumpDestination = internalMutation({
       return await answerAwaitingSignature(ctx, source, target);
     }
 
+    // The same travel can move through several signatures before an undo.
+    const travelId = source.travelId ?? crypto.randomUUID();
     const movedTo = {
       ...target.to,
       signatureId: source.to.signatureId,
@@ -162,6 +164,7 @@ export const reassociateJumpDestination = internalMutation({
       to: movedTo,
       resolution: destinationResolution('human'),
       ...connectionTravel(source),
+      travelId,
       observationKey: target.observationKey ?? source.observationKey,
     };
     await ctx.db.patch(target._id, moved);
@@ -172,10 +175,12 @@ export const reassociateJumpDestination = internalMutation({
       resolution: {
         kind: 'open',
         previousAssignment: report && source.toSystemId !== null
-          ? { destinationSystemId: source.toSystemId, connectionId: target._id, report }
+          ? { destinationSystemId: source.toSystemId, travelId, report }
           : undefined,
       },
       observedMassKg: undefined,
+      travelId: undefined,
+      massCheckpoints: undefined,
       firstCrossingAt: undefined,
       lastCrossingAt: undefined,
       observedMassAtStateKg: undefined,

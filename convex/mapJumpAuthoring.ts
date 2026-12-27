@@ -11,6 +11,7 @@ import { setRemovedPurgeAfter } from './lib/mapConnectionTombstone';
 import { findSystem, requireSystemId } from './lib/mapSystemLookup';
 import { upsertLiveDestination } from './mapAuthoringHome';
 import { advanceJumpStamp, findJumpStamp } from './mapJumpBookkeeping';
+import { massCheckpointsAfterCrossing } from '@/data/maps/connection-mass';
 import { chainTombstoneState, isTombstoned } from '@/data/maps/chain-contract';
 import { copyMassObservation, type MassObservation } from '@/data/eve-data/wormhole-contract';
 import {
@@ -120,6 +121,7 @@ function sameIds(
 function initialTravel(args: ResolveJumpInput) {
   return {
     observationKey: args.observationKey,
+    massCheckpoints: massCheckpointsAfterCrossing({}, args.transitionObservedAt, args.observedShipMassKg),
     firstCrossingAt: args.transitionObservedAt,
     lastCrossingAt: args.transitionObservedAt,
     observedMassKg: args.observedShipMassKg ?? undefined,
@@ -215,12 +217,12 @@ function crossingTimes(connection: Doc<'mapConnections'>, at: number) {
 
 function pendingCrossing(
   resolution: Extract<Doc<'mapConnections'>['resolution'], { kind: 'awaiting-signature' }>,
-  lastCrossingAt: number | undefined,
   args: ResolveJumpInput,
 ) {
-  // Returns and delayed events still count toward travel without reopening the prompt.
-  const outbound = args.toSolarSystemId === resolution.destinationSystemId
-    && args.transitionObservedAt > (lastCrossingAt ?? resolution.lastOutboundAt ?? -Infinity);
+  // Travel is shared, but only the owner's outbound trips refresh their prompt.
+  const outbound = args.characterId === resolution.characterId
+    && args.toSolarSystemId === resolution.destinationSystemId
+    && args.transitionObservedAt > (resolution.lastOutboundAt ?? -Infinity);
   const candidates = args.observedShipMassKg === null ? resolution.candidates : resolution.candidates.map((candidate) => {
     const massObservation = reportAfterCrossing(candidate.massObservation, args);
     return massObservation ? { ...candidate, massObservation } : candidate;
@@ -236,10 +238,11 @@ function crossingMassPatch(connection: Doc<'mapConnections'>, args: ResolveJumpI
   const { resolution, observedMassKg } = connection;
   const travel = {
     ...crossingTimes(connection, args.transitionObservedAt),
+    massCheckpoints: massCheckpointsAfterCrossing(connection, args.transitionObservedAt, args.observedShipMassKg),
     observedMassKg: args.observedShipMassKg === null ? observedMassKg : (observedMassKg ?? 0) + args.observedShipMassKg,
   };
   if (resolution.kind === 'awaiting-signature') {
-    return { ...travel, resolution: pendingCrossing(resolution, connection.lastCrossingAt, args) };
+    return { ...travel, resolution: pendingCrossing(resolution, args) };
   }
   if (args.observedShipMassKg === null) return travel;
   const orphaned = observedMassKg === undefined && (connection.observedMassAtStateKg ?? 0) > 0;

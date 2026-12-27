@@ -86,19 +86,21 @@ describe('wormhole-contract mass and destination math', () => {
     expect(estimate(900)).toEqual({ minKg: 0, maxKg: 70 });
   });
 
-  it('keeps just the first and latest times for repeated saves without travel', () => {
+  it('bounds repeated saves while retaining the first and recent observation times', () => {
     let observation: MassObservation = { massState: null };
     for (let at = 1; at <= 10_000; at++) {
       observation = massObservationPatch(observation, 'reduced', 0, at)!;
     }
-    expect(observation.priorMassReports).toEqual([{ state: 'reduced', atKg: 0, observedAt: 1 }]);
+    expect(observation.priorMassReports).toHaveLength(33);
+    expect(observation.priorMassReports?.[0]).toEqual({ state: 'reduced', atKg: 0, observedAt: 1 });
+    expect(observation.priorMassReports?.at(-1)?.observedAt).toBe(9_999);
     expect(observation.massObservedAt).toBe(10_000);
     expect(massObservationPatch(observation, 'reduced', 0, 10_000)).toBeNull();
 
     const later = massObservationPatch(observation, 'reduced', 300, 10_001)!;
     const repeated = massObservationPatch(later, 'reduced', 300, 10_002)!;
-    expect(repeated.priorMassReports).toEqual([
-      { state: 'reduced', atKg: 0, observedAt: 1 },
+    expect(repeated.priorMassReports?.[0]?.observedAt).toBe(1);
+    expect(repeated.priorMassReports?.slice(-2)).toEqual([
       { state: 'reduced', atKg: 0, observedAt: 10_000 },
       { state: 'reduced', atKg: 300, observedAt: 10_001 },
     ]);

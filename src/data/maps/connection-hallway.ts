@@ -59,7 +59,12 @@ export type ConnectionLifetime =
 export type ConnectionResolution =
   | {
       kind: 'open';
-      previousAssignment?: { destinationSystemId: number; connectionId?: ConnectionRowId; report: MassObservation };
+      previousAssignment?: {
+        destinationSystemId: number;
+        connectionId?: ConnectionRowId;
+        travelId?: string;
+        report: MassObservation;
+      };
     }
   | {
       kind: 'awaiting-signature';
@@ -101,6 +106,8 @@ export interface ConnectionHallway extends MassObservation {
   tombstone: ConnectionTombstone;
   firstSeenAt?: number;
   observedMassKg?: number;
+  travelId?: string;
+  massCheckpoints?: { at: number; totalKg: number }[];
   firstCrossingAt?: number;
   lastCrossingAt?: number;
   observationKey?: string;

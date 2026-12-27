@@ -131,6 +131,8 @@ export default defineSchema({
     resolution: connectionResolutionValidator,
     tombstone: connectionTombstoneValidator,
     observedMassKg: v.optional(v.number()),
+    travelId: v.optional(v.string()),
+    massCheckpoints: v.optional(v.array(v.object({ at: v.number(), totalKg: v.number() }))),
     firstCrossingAt: v.optional(v.number()),
     lastCrossingAt: v.optional(v.number()),
     observationKey: v.optional(v.string()),

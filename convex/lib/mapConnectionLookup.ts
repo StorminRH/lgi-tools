@@ -17,6 +17,8 @@ export function matchesJumpCandidate(
 export function connectionTravel(row: Doc<'mapConnections'>) {
   return {
     observedMassKg: row.observedMassKg,
+    travelId: row.travelId,
+    massCheckpoints: row.massCheckpoints,
     firstCrossingAt: row.firstCrossingAt,
     lastCrossingAt: row.lastCrossingAt,
   };

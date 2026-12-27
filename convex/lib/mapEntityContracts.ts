@@ -126,6 +126,7 @@ export const connectionResolutionValidator = v.union(
     previousAssignment: v.optional(v.object({
       destinationSystemId: v.number(),
       connectionId: v.optional(v.id('mapConnections')),
+      travelId: v.optional(v.string()),
       report: v.object(massObservationFields),
     })),
   }),

@@ -138,6 +138,8 @@ export function copyMassObservation(source: MassObservation): MassObservation | 
   };
 }
 
+const RECENT_MASS_REPORTS = 32;
+
 // A report at a new odometer reading can reset an earlier ceiling even in
 // the same band. Only the reader knows the type and can detect that reset.
 function earlierReports(previous: MassObservation, state: ConnectionMassState | null, repeated: boolean) {
@@ -149,18 +151,19 @@ function earlierReports(previous: MassObservation, state: ConnectionMassState | 
   if (CONNECTION_MASS_STATES.indexOf(state) < CONNECTION_MASS_STATES.indexOf(last)) {
     return undefined;
   }
-  // At an unchanged counter, the first and latest sightings can straddle a
-  // delayed crossing. Keep the first here and the latest on the observation.
-  const prior = previous.priorMassReports?.at(-1);
-  if (repeated && prior?.state === last && prior.atKg === previous.observedMassAtStateKg) {
-    return previous.priorMassReports;
-  }
+  // Several delayed crossings can split reports recorded at one reading.
+  // Retain recent times plus the first observation at each distinct reading.
+  const history = previous.priorMassReports ?? [];
+  const recent = history.length + 1 - RECENT_MASS_REPORTS;
+  const retained = repeated && recent > 0
+    ? history.filter((item, i) => i >= recent || item.state !== history[i - 1]?.state || item.atKg !== history[i - 1]?.atKg)
+    : history;
   const report = {
     state: last,
     atKg: previous.observedMassAtStateKg,
     observedAt: previous.massObservedAt,
   };
-  return [...(previous.priorMassReports ?? []), report];
+  return [...retained, report];
 }
 
 export function massObservationPatch(
