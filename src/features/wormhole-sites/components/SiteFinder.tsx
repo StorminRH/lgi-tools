@@ -2,7 +2,9 @@
 
 import { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
+import { floatSurface } from '@/components/ui/card';
 import { ChipToggleGroup, ToggleRow } from '@/components/ui/chip-toggle';
+import { cn } from '@/components/ui/cn';
 import { ChevronDownIcon, RetryIcon } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Kbd } from '@/components/ui/kbd';
@@ -103,7 +105,7 @@ function resultsStatus(count: number): string {
 export function SiteFinder(props: FinderProps) {
   const { filters, candidates, results, change, recent, reset, reveal, table } = props;
   return (
-    <div data-site-finder className="mb-4 rounded-card py-3">
+    <div data-site-finder className={cn(floatSurface, 'mb-4 rounded-panel py-3')}>
       <StatusAnnouncement>{resultsStatus(results.length)}</StatusAnnouncement>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className={pageTitle({ className: 'mr-auto' })}>Wormhole Sites</h1>

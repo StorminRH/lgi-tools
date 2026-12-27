@@ -257,7 +257,7 @@ function KnownSpaceCaption({
     >
       {hub?.jumps != null ? (
         <span data-chain-node-hub className="flex items-center justify-center gap-1 font-data text-micro text-intel-market">
-          <IntelIcon kind="market" />{hub.name} {hub.jumps}
+          <IntelIcon kind="market" className="size-icon-sm" />{hub.name} {hub.jumps}
         </span>
       ) : null}
       <span

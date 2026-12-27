@@ -168,10 +168,12 @@ function ChainLinkEdgeComponent({
   if (segment === null) return null;
 
   const visibleSegment = visibleChainLinkSegment(segment, data?.fogSide, FOG_EDGE_CUT_FRACTION);
+  const { startX, startY, endX, endY } = visibleSegment;
+  const short = Math.hypot(endX - startX, endY - startY) < CHAIN_EDGE_INTERACTION_WIDTH;
 
   const presentation = edgePresentation(data);
   return (
-    <g ref={hostRef}>
+    <g ref={hostRef} data-short-edge={short || undefined}>
       <defs>
         <EdgeTaper gradientId={gradientId} segment={visibleSegment} taper={edgeTaperFraction(visibleSegment)} />
       </defs>

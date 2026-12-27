@@ -9,6 +9,7 @@ import {
   type NodeCaptionData,
 } from './disc-chrome';
 
+// Match size-icon-sm in KnownSpaceCaption. Taller rows can hide short loop links.
 const HUB_ROW_PX = 14;
 const CAPTION_NAME_PX = 14;
 const CAPTION_REGION_PX = 10;

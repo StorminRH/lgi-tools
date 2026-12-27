@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { compassKernel } from '../layout/compass';
 import { ICON_TRACK_CLEARANCE_PX } from './disc-chrome';
 import { SYSTEM_DISC_SIZE, SYSTEM_FRAME_HEIGHT, SYSTEM_FRAME_WIDTH } from './disc-chrome';
 import {
@@ -154,6 +155,21 @@ test('asymmetric captions remain attached to their endpoint for paths and revers
   expect(path('source')).toBe('M 75,162.75 L 75,183.5');
   expect(pointAlongSegment(segment, 0.25, true)).toEqual({ x: 75, y: 121.25, angle: 90 });
   expect(pointAlongSegment(segment, 0.25, false)).toEqual({ x: 75, y: 162.75, angle: -90 });
+});
+
+test('a loop to a known-space neighbor on the second ring keeps its interaction path', async () => {
+  // Four children of the east branch put 7 and 5 in adjacent slots 2 and 3.
+  const links = [[1, 2], [1, 3], [3, 4], [3, 5], [3, 6], [3, 7], [7, 5]] as const;
+  const positions = await compassKernel({
+    systems: [1, 2, 3, 4, 5, 6, 7].map(systemId => ({ systemId })),
+    connections: links.map(([fromSystemId, toSystemId]) => ({ fromSystemId, toSystemId })),
+  });
+  const upper = positions.get(7)!;
+  const lower = positions.get(5)!;
+  const wormhole = { ...node(upper.x, upper.y, MEASURED), data: { whClassId: 4 } };
+  const knownSpace = { ...node(lower.x, lower.y, MEASURED), data: { security: 1 } };
+  expect(chainLinkSegment(wormhole, knownSpace)).not.toBeNull();
+  expect(chainLinkSegment(knownSpace, wormhole)).not.toBeNull();
 });
 
 test('k-space captions push an arriving line out past the text', () => {

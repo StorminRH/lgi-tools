@@ -23,6 +23,13 @@ const { internalNodes } = vi.hoisted(() => ({
   internalNodes: new Map<string, unknown>(),
 }));
 
+vi.mock('@/data/eve-data/use-universe-assets', () => ({
+  useUniverseAssets: () => ({
+    systemInfo: () => null,
+    hubJumps: (id: number) => id === 30000142 ? [{ name: 'Jita', jumps: 0 }] : [],
+  }),
+}));
+
 vi.mock('@xyflow/react', async () => {
   const { createElement: element, Fragment } = await import('react');
   return {
@@ -151,9 +158,10 @@ test('widget frame carries header, disc, slots, and pointer-inert chrome rules',
 });
 
 test('the header keeps the plain name while the disc owns the colored classification', () => {
-  const nodeMarkup = (data: Record<string, unknown>) =>
+  const nodeMarkup = (data: Record<string, unknown>, id?: string) =>
     renderToStaticMarkup(
       createElement(SystemNode, {
+        id,
         data,
         dragging: false,
       } as unknown as NodeProps<ChainNode>),
@@ -180,11 +188,12 @@ test('the header keeps the plain name while the disc owns the colored classifica
     className: null,
     security: 0.946,
     whClassId: null,
-  });
+  }, '30000142');
   expect(kspaceNode).toContain('>Jita<');
   expect(kspaceNode).toContain('>0.9<');
   expect(kspaceNode).toContain('text-sec-09');
   expect(nameClasses(kspaceNode, 'Jita')).toContain('text-name');
+  expect(kspaceNode).toMatch(/data-chain-node-hub[^>]*><svg[^>]*size-icon-sm/);
 
   const halo = nodeMarkup({
     name: 'Perimeter',
@@ -359,9 +368,9 @@ test('outbound arrow mounts by assignment, tones by liveness, and stays inside f
     data: { loop: false },
   } as unknown as EdgeProps<Edge<ChainEdgeData, 'chainLink'>>;
 
-  const renderEdge = (arrows: ReadonlyMap<string, OutboundArrow> | null) => {
+  const renderEdge = (arrows: ReadonlyMap<string, OutboundArrow> | null, distance = 400) => {
     internalNodes.set('1', frameNode(0, 0));
-    internalNodes.set('2', frameNode(400, 0));
+    internalNodes.set('2', frameNode(distance, 0));
     const edge = createElement(ChainLinkEdge, edgeProps);
     const rendered = renderToStaticMarkup(
       arrows === null
@@ -373,6 +382,8 @@ test('outbound arrow mounts by assignment, tones by liveness, and stays inside f
   };
 
   const liveArrow = renderEdge(new Map([['e1', { towardSystemId: 2, live: true }]]));
+  expect(liveArrow).not.toContain('data-short-edge');
+  expect(renderEdge(null, 100)).toContain('data-short-edge');
   expect(liveArrow).toContain('data-pilot-arrow');
   expect(liveArrow).toContain('map-pilot-arrow');
   expect(liveArrow).toContain('text-isk');
