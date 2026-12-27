@@ -25,6 +25,9 @@ describe('ActiveSiteViewer', () => {
     expect(markup).toContain('data-site-viewer="true"');
     expect(markup).toContain('map-site-enter');
     expect(markup).not.toContain('map-card-enter');
+    // A visible scroll bar would push the edge-to-edge card off center.
+    expect(markup).toContain('[scrollbar-width:none]');
+    expect(markup).not.toContain('scroll-area');
     expect(markup).toContain('data-signature-editor-layer');
     expect(markup).toContain('aria-label="Wormhole site card widget"');
     expect(markup).toContain('data-site-id="49"');

@@ -56,7 +56,7 @@ function WidgetContent({ state }: { state: WidgetState }) {
     );
   }
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:auto]">
+    <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]">
       <SiteCard
         site={state.site}
         presentation="widget"

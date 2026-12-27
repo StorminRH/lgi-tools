@@ -177,6 +177,8 @@ function windowChromeClass(
   );
 }
 
+// A site card runs edge to edge, so its scroll bar is hidden: a visible one
+// would take width from the card's right side and push it off center.
 function windowBodyClass(
   placement: WindowPlacement,
   overlay: boolean,
@@ -187,7 +189,7 @@ function windowBodyClass(
     'min-h-0 overscroll-contain',
     scannerDock
       ? 'flex flex-auto flex-col overflow-hidden p-0'
-      : cn(scrollArea, 'flex-1 overflow-y-auto'),
+      : cn(site ? '[scrollbar-width:none]' : scrollArea, 'flex-1 overflow-y-auto'),
     overlay
       ? 'pointer-events-auto px-2.5 pb-2 pt-0.5 text-left'
       : scannerDock || site
