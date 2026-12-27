@@ -58,6 +58,7 @@ export function measureEditorLeader(
   layer: MeasuredBox | null,
   panel: MeasuredBox | null,
   row: MeasuredRow | null,
+  attach?: 'header' | 'middle',
 ): EditorLeader | null {
   if (layer === null || panel === null || row === null) return null;
   const origin = layer.getBoundingClientRect();
@@ -76,6 +77,7 @@ export function measureEditorLeader(
             top: clipRect.top,
             bottom: clipRect.bottom,
           },
+    attach,
   });
 }
 
@@ -135,6 +137,7 @@ function useEditorLeader(
   signatureId: string | null,
   layerRef: React.RefObject<HTMLDivElement | null>,
   panelRef: React.RefObject<HTMLDivElement | null>,
+  attach: 'header' | 'middle',
 ): EditorLeader | null {
   const [leader, setLeader] = useState<EditorLeader | null>(null);
 
@@ -144,8 +147,8 @@ function useEditorLeader(
     const row = rowElement(signatureId);
     const measuredRow = row as MeasuredRow | null;
     if (layer !== null && panel !== null) alignCardToRow(layer, panel, measuredRow);
-    setLeader(measureEditorLeader(layer, panel, measuredRow));
-  }, [layerRef, panelRef, signatureId]);
+    setLeader(measureEditorLeader(layer, panel, measuredRow, attach));
+  }, [layerRef, panelRef, signatureId, attach]);
 
   useLayoutEffect(() => {
     measure();
@@ -285,7 +288,7 @@ export function ScannerAnchoredPanel({
 }: ScannerAnchoredPanelProps) {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const leader = useEditorLeader(signatureId, layerRef, panelRef);
+  const leader = useEditorLeader(signatureId, layerRef, panelRef, measure === 'site' ? 'middle' : 'header');
   useOutsideDismiss(panelRef, onClose);
   useEscapeDismiss(onClose);
 

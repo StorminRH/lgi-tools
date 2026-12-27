@@ -109,6 +109,15 @@ it('editorLeader brackets, clamps, clips, and measureEditorLeader delegates when
   expect(callout.path.startsWith('M 183 114 L ')).toBe(true);
   expect(callout.path).toContain(' Q ');
 
+  // A site card opens from its middle, so the callout lands there.
+  const middle = drawnLeader({
+    row: { left: 10, right: 180, top: 100, bottom: 128 },
+    panel: wide,
+    origin,
+    attach: 'middle',
+  });
+  expect(middle.end).toEqual({ x: 280, y: 220 });
+
   const high = drawnLeader({
     row: { left: 10, right: 180, top: 0, bottom: 8 },
     panel: wide,

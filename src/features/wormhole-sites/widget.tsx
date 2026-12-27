@@ -95,6 +95,7 @@ export function SiteCardWidget({
   return (
     <section
       aria-label="Wormhole site card widget"
+      aria-busy={visibleState.status === 'loading'}
       className={cn(
         'flex h-full min-h-0 w-full flex-col overflow-hidden',
         className,

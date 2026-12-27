@@ -23,6 +23,8 @@ describe('ActiveSiteViewer', () => {
     expect(markup).toContain('data-map-window="site-viewer"');
     expect(markup).toContain('data-map-window-placement="scanner-anchored"');
     expect(markup).toContain('data-site-viewer="true"');
+    expect(markup).toContain('map-site-enter');
+    expect(markup).not.toContain('map-card-enter');
     expect(markup).toContain('data-signature-editor-layer');
     expect(markup).toContain('aria-label="Wormhole site card widget"');
     expect(markup).toContain('data-site-id="49"');

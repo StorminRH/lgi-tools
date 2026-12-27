@@ -337,3 +337,81 @@
     animation: map-fade-in 160ms linear both;
   }
 }
+
+/* ── Site cards ───────────────────────────────────────────────────────────
+ * A site card opens like an old TV. The leader reaches the middle of its near
+ * edge, runs on across it as a bright line, and that line parts up and down.
+ * One pair of registered properties drives the clip and the two bright edges,
+ * so they cannot drift apart. Past 0% they sit clear of the card's shadow. */
+@property --map-site-edge {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: -10%;
+}
+@property --map-site-side {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: -10%;
+}
+@keyframes map-site-open {
+  from {
+    --map-site-edge: 50%;
+    --map-site-side: 100%;
+    animation-timing-function: ease-out;
+  }
+  30% {
+    --map-site-edge: 50%;
+    --map-site-side: 0%;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+}
+@keyframes map-site-beam {
+  from, 30% { background-color: var(--color-isk); }
+  40% { background-color: color-mix(in oklab, var(--color-isk) 16%, transparent); }
+}
+.map-site-enter {
+  clip-path: inset(calc(var(--map-site-edge) - 1px) var(--map-site-side) calc(var(--map-site-edge) - 1px) -10%);
+  animation: map-site-open 400ms 140ms both;
+}
+.map-site-enter::after {
+  content: '';
+  position: absolute;
+  inset: calc(var(--map-site-edge) - 1px) 0;
+  border-block: 1px solid var(--color-isk);
+  pointer-events: none;
+  animation: map-site-beam 400ms 140ms both;
+}
+
+/* The card has no height worth opening to until its site has loaded, so the
+ * row's bracket pulses and the rest of the sequence waits. Only the widget
+ * itself counts: a price refresh inside the open card is busy too. */
+.map-site-enter:has(> * > [aria-busy='true']) {
+  clip-path: inset(50%);
+  animation: none;
+}
+@keyframes map-leader-bracket-wait {
+  50% { opacity: 0.35; }
+}
+[data-signature-editor-layer]:has(.map-site-enter > * > [aria-busy='true']) {
+  & .map-leader-path {
+    visibility: hidden;
+    animation: none;
+  }
+  & .map-leader-bracket {
+    animation:
+      map-leader-bracket-in 180ms var(--ease-out-expo) both,
+      map-leader-bracket-wait 1s ease-in-out 300ms infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-site-enter {
+    clip-path: none;
+    animation: map-fade-in 160ms linear both;
+  }
+  .map-site-enter::after {
+    content: none;
+  }
+  [data-signature-editor-layer]:has(.map-site-enter > * > [aria-busy='true']) .map-leader-bracket {
+    animation: map-fade-in 160ms linear both;
+  }
+}

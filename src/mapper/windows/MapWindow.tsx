@@ -154,6 +154,12 @@ function WindowHeader({
   );
 }
 
+/** A site card opens like an old TV; every other anchored card settles in from its leader. */
+function placementMotionClass(placement: WindowPlacement): string | false {
+  if (placement.kind === 'scanner-anchored' && placement.measure === 'site') return 'map-site-enter';
+  return (placement.kind === 'scanner-anchored' || placement.kind === 'node-anchored') && 'map-card-enter';
+}
+
 function windowChromeClass(
   placement: WindowPlacement,
   overlay: boolean,
@@ -167,8 +173,7 @@ function windowChromeClass(
         ? cn('pointer-events-auto rounded-none', mapOverlaySurface)
         : cn('pointer-events-auto', mapFrostedSurface),
     placementClassName(placement, overlay),
-    (placement.kind === 'scanner-anchored' || placement.kind === 'node-anchored')
-      && 'map-card-enter',
+    placementMotionClass(placement),
   );
 }
 
