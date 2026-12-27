@@ -1,5 +1,5 @@
 import { liveIskFor } from './live-isk';
-import type { SiteLiveRecipe } from './site-name-lookup';
+import type { SiteCatalogueLookups, SiteLiveRecipe } from './site-name-lookup';
 
 export function recipeLiveIsk(
   recipe: SiteLiveRecipe,
@@ -39,14 +39,9 @@ export function scannerLiveTypeIdsForNames(
   return [...ids];
 }
 
-type SiteValueCatalogue = {
-  readonly estIskForName: (name: string) => number | null;
-  readonly liveRecipesForName: (name: string) => readonly SiteLiveRecipe[];
-};
-
 function siteEstIsk(
   name: string,
-  catalogue: SiteValueCatalogue,
+  catalogue: Pick<SiteCatalogueLookups, 'estIskForName' | 'liveRecipesForName'>,
   priceOf: (typeId: number) => { bestSell: number | null } | undefined,
 ): number | null {
   const recipes = catalogue.liveRecipesForName(name);
@@ -61,7 +56,7 @@ function siteEstIsk(
  */
 export function scannerEstIskSum(
   names: readonly (string | null)[],
-  catalogue: SiteValueCatalogue,
+  catalogue: Pick<SiteCatalogueLookups, 'estIskForName' | 'liveRecipesForName'>,
   priceOf: (typeId: number) => { bestSell: number | null } | undefined,
 ): number | null {
   const values = names
