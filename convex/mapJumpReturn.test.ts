@@ -1,6 +1,6 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import { remainingMassAfterTravel } from '@/data/eve-data/wormhole-contract';
 import schema from './schema';
@@ -15,7 +15,7 @@ const CHARACTER = 90_000_001;
 const AT = 1_800_000_000_000;
 const MASS = 10_000_000;
 
-async function prepareReturn() {
+async function prepareReturn(reportBeforeReturn = false) {
   const t = convexTest(schema, modules);
   await grantMapAccess(t, MAP, USER, ['editor']);
   await t.mutation(internal.mapFixtureTracking.seedTrackedLocationFixture, {
@@ -45,6 +45,11 @@ async function prepareReturn() {
     },
   });
   if (outbound.status !== 'authored') throw new Error('expected awaiting outbound jump');
+  if (reportBeforeReturn) {
+    await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionMassState, {
+      mapId: MAP, connectionId: first.connectionId, value: 'reduced',
+    });
+  }
   await t.mutation(internal.mapFixtureTracking.advanceTrackedLocationFixture, {
     mapId: MAP, userId: USER, characterId: CHARACTER,
     fromSolarSystemId: B, toSolarSystemId: A, prevFresh: true, transitionObservedAt: AT + 1,
@@ -73,11 +78,12 @@ async function snapshot(t: Chain) {
 }
 
 describe('return traversal before signature selection', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
   it('deducts only the return from a reduced report made between pending crossings', async () => {
-    const { t, args, firstId, awaitingId } = await prepareReturn();
-    await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionMassState, {
-      mapId: MAP, connectionId: firstId, value: 'reduced',
-    });
+    vi.useFakeTimers({ toFake: ['Date'], now: AT });
+    const { t, args, firstId, awaitingId } = await prepareReturn(true);
+    vi.setSystemTime(AT + 2);
     await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, args);
     await t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, {
       mapId: MAP, userId: USER, connectionId: awaitingId, targetConnectionId: firstId,
@@ -89,6 +95,34 @@ describe('return traversal before signature selection', () => {
       { totalMass: 2_000_000_000, massRegen: 0 }, row.massState,
       row.observedMassKg, row.observedMassAtStateKg, row.priorMassReports,
     )).toEqual({ minKg: 170_000_000, maxKg: 1_090_000_000 });
+  });
+
+  it.each([true, false])('counts a delayed return before a post-landing report (selected first %s)', async (selectedFirst) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: AT + 2 });
+    const { t, args, firstId, awaitingId } = await prepareReturn();
+    for (const value of ['stable', 'reduced'] as const) {
+      await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionMassState, {
+        mapId: MAP, connectionId: firstId, value,
+      });
+    }
+    const select = () => t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, {
+      mapId: MAP, userId: USER, connectionId: awaitingId, targetConnectionId: firstId,
+    });
+    if (selectedFirst) await select();
+    await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, args);
+    if (!selectedFirst) await select();
+    expect(await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, args))
+      .toEqual({ status: 'converged', reason: 'processed' });
+    const row = await t.run((ctx) => ctx.db.get(firstId));
+    if (row === null) throw new Error('missing chosen hole');
+    expect(row).toMatchObject({
+      observedMassKg: MASS * 2, observedMassAtStateKg: MASS * 2,
+      priorMassReports: [{ state: 'stable', atKg: MASS * 2 }],
+    });
+    expect(remainingMassAfterTravel(
+      { totalMass: 2_000_000_000, massRegen: 0 }, row.massState,
+      row.observedMassKg, row.observedMassAtStateKg, row.priorMassReports,
+    )).toEqual({ minKg: 180_000_000, maxKg: 1_100_000_000 });
   });
 
   it('counts the return once without placing its missing origin, then transfers both jumps on selection', async () => {

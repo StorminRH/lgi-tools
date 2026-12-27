@@ -2,6 +2,7 @@
 import { convexTest } from 'convex-test';
 import { expect, test } from 'vitest';
 import { tombstoneDeletedAt } from '@/data/maps/chain-contract';
+import { remainingMassAfterTravel } from '@/data/eve-data/wormhole-contract';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
@@ -353,8 +354,9 @@ test('confirms legacy pending survivors and re-associates the destination round 
     await ctx.db.patch(firstId, {
       toSystemId: DESTINATION,
       resolution: { kind: 'pending', provenance: 'assumed', candidateIds: [firstId, secondId], characterId: CHARACTER },
-      massState: 'critical',
-      observedMassAtStateKg: 0,
+      massState: 'reduced',
+      observedMassAtStateKg: 10_000_000,
+      priorMassReports: [{ state: 'stable', atKg: 0 }],
       observedMassKg: 10_000_000,
       observationKey: 'observation-key',
     });
@@ -382,7 +384,7 @@ test('confirms legacy pending survivors and re-associates the destination round 
     first: await ctx.db.get(firstId),
     second: await ctx.db.get(secondId),
   }));
-  expect(moved.first).toMatchObject({ toSystemId: null, massState: 'critical' });
+  expect(moved.first).toMatchObject({ toSystemId: null, massState: 'reduced' });
   expect(moved.first?.observedMassKg).toBeUndefined();
   expect(
     moved.first?.resolution.kind === 'pending'
@@ -411,10 +413,17 @@ test('confirms legacy pending survivors and re-associates the destination round 
   }));
   expect(restored.first).toMatchObject({
     toSystemId: DESTINATION,
-    massState: 'critical',
+    massState: 'reduced',
+    observedMassAtStateKg: 10_000_000,
+    priorMassReports: [{ state: 'stable', atKg: 0 }],
     resolution: { kind: 'destination', provenance: 'human' },
     observedMassKg: 10_000_000,
   });
+  const row = restored.first!;
+  expect(remainingMassAfterTravel(
+    { totalMass: 2_000_000_000, massRegen: 0 }, row.massState,
+    row.observedMassKg, row.observedMassAtStateKg, row.priorMassReports,
+  )).toEqual({ minKg: 180_000_000, maxKg: 1_100_000_000 });
   expect(restored.second).toMatchObject({ toSystemId: null });
 });
 

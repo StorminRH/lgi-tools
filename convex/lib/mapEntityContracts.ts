@@ -66,7 +66,12 @@ export const massStateValidator = v.union(...massStates, v.null());
 export const massObservationFields = {
   massState: massStateValidator,
   observedMassAtStateKg: v.optional(v.number()),
-  priorMassReports: v.optional(v.array(v.object({ state: v.union(...massStates), atKg: v.number() }))),
+  massObservedAt: v.optional(v.number()),
+  priorMassReports: v.optional(v.array(v.object({
+    state: v.union(...massStates),
+    atKg: v.number(),
+    observedAt: v.optional(v.number()),
+  }))),
 };
 
 export const lifeStageValidator = v.union(
@@ -116,7 +121,13 @@ export const connectionLifetimeValidator = v.union(
 );
 
 export const connectionResolutionValidator = v.union(
-  v.object({ kind: v.literal('open') }),
+  v.object({
+    kind: v.literal('open'),
+    previousAssignment: v.optional(v.object({
+      destinationSystemId: v.number(),
+      report: v.object(massObservationFields),
+    })),
+  }),
   v.object({
     kind: v.literal('awaiting-signature'),
     destinationSystemId: v.number(),

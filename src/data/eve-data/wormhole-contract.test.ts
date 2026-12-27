@@ -79,11 +79,44 @@ describe('wormhole-contract mass and destination math', () => {
     for (let kg = 400; kg <= 500; kg += 10) {
       observation = massObservationPatch(observation, 'reduced', kg)!;
     }
-    expect(observation.priorMassReports).toHaveLength(2);
+    expect(massObservationPatch(observation, 'reduced', 500)).toBeNull();
     expect(estimate(500)).toEqual({ minKg: 180, maxKg: 900 });
     observation = massObservationPatch(observation, 'critical', 750)!;
     expect(estimate(750)).toEqual({ minKg: 0, maxKg: 220 });
     expect(estimate(900)).toEqual({ minKg: 0, maxKg: 70 });
+  });
+
+  it('retains the reset ceiling when a later reading confirms the same band', () => {
+    const entry = { totalMass: 2_000, massRegen: 0 };
+    const initial = { massState: 'reduced' as const, observedMassAtStateKg: 0 };
+    const reset = massObservationPatch(initial, 'reduced', 1_000)!;
+    const latest = massObservationPatch(reset, 'reduced', 1_050)!;
+    expect(remainingMassAfterTravel(entry, 'reduced', 1_050, 1_050, latest.priorMassReports))
+      .toEqual({ minKg: 180, maxKg: 1_050 });
+  });
+
+  it('retains a critical report that replaced an exhausted ceiling', () => {
+    const entry = { totalMass: 2_000_000_000, massRegen: 0 };
+    const first = { massState: 'critical' as const, observedMassAtStateKg: 0 };
+    const reset = massObservationPatch(first, 'critical', 300_000_000)!;
+    const latest = massObservationPatch(reset, 'critical', 400_000_000)!;
+    expect(remainingMassAfterTravel(entry, 'critical', 400_000_000, 400_000_000, latest.priorMassReports))
+      .toEqual({ minKg: 0, maxKg: 120_000_000 });
+  });
+
+  it('never restores spent mass when reports conflict with one another or the type', () => {
+    const entry = { totalMass: 2_000_000_000, massRegen: 0 };
+    expect(remainingMassAfterTravel(entry, 'reduced', 1_500_000_000, 1_500_000_000, [
+      { state: 'reduced', atKg: 0 },
+    ])).toEqual({ minKg: 180_000_000, maxKg: 700_000_000 });
+    expect(remainingMassAfterTravel(entry, 'stable', 1_500_000_000, 1_500_000_000))
+      .toEqual({ minKg: 0, maxKg: 700_000_000 });
+  });
+
+  it.each([undefined, null])('shows a scan-linked sighting without a travel total (%s)', (total) => {
+    const entry = { totalMass: 2_000_000_000, massRegen: 0 };
+    expect(remainingMassAfterTravel(entry, 'stable', total, 1_000_000_000))
+      .toEqual({ minKg: 900_000_000, maxKg: 2_200_000_000 });
   });
 
   it('allows unseen travel between overlapping stable and critical reports', () => {

@@ -1,6 +1,6 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { blankHallway } from '@/data/maps/connection-hallway';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
@@ -14,6 +14,8 @@ const FROM = 31_000_001;
 const TO = 31_000_002;
 const AT = 1_800_000_000_000;
 const MASS = 10_000_000;
+
+afterEach(() => { vi.useRealTimers(); });
 
 async function track(t: Chain, characterId: number) {
   await t.run(async (ctx) => {
@@ -177,6 +179,7 @@ it.each([0, 1, 2])('commits only the chosen candidate %i and preserves scanned i
 });
 
 it('counts the jump when the chosen signature was marked stable before any travel', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT - 1 });
   const { t, candidates, args } = await setup();
   const targetId = candidates[1];
   if (targetId === undefined) throw new Error('missing candidate');
@@ -195,6 +198,51 @@ it('counts the jump when the chosen signature was marked stable before any trave
     observedMassKg: MASS,
   });
   expect(after.connections.some((row) => row._id === sourceId)).toBe(false);
+});
+
+it('uses a report made after landing even if outbound authoring was delayed', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT + 1 });
+  const { t, candidates, args } = await setup();
+  const targetId = candidates[1]!;
+  await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionMassState, {
+    mapId: MAP, connectionId: targetId, value: 'reduced',
+  });
+  const sourceId = await pending(t, args);
+  await t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, answer(sourceId, targetId));
+  expect(await t.run((ctx) => ctx.db.get(targetId))).toMatchObject({
+    massState: 'reduced', observedMassKg: MASS, observedMassAtStateKg: MASS,
+  });
+});
+
+it('keeps a newer report when a correction makes a second prompt actionable again', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT + 1 });
+  const { t, candidates, args } = await setup();
+  const targetId = candidates[0]!;
+  const sourceId = await pending(t, args);
+  const other = await t.run(async (ctx) => {
+    const row = await ctx.db.get(sourceId);
+    if (row?.resolution.kind !== 'awaiting-signature') throw new Error('missing prompt');
+    return ctx.db.insert('mapConnections', {
+      ...blankHallway({ mapId: MAP, fromSystemId: FROM, toSystemId: null }),
+      resolution: { ...row.resolution, destinationSystemId: TO + 1 },
+      observedMassKg: MASS * 2,
+    });
+  });
+  const report = (value: 'stable' | 'reduced') =>
+    t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionMassState, {
+      mapId: MAP, connectionId: targetId, value,
+    });
+  const move = internal.mapJumpIdentity.reassociateJumpDestination;
+  await report('stable');
+  await t.mutation(move, answer(sourceId, targetId));
+  vi.setSystemTime(AT + 2);
+  await report('reduced');
+  await t.mutation(move, answer(targetId, candidates[1]!));
+  await t.mutation(move, answer(other, targetId));
+  expect(await t.run((ctx) => ctx.db.get(targetId))).toMatchObject({
+    toSystemId: TO + 1, massState: 'reduced', observedMassKg: MASS * 2,
+    observedMassAtStateKg: MASS * 2, massObservedAt: AT + 2,
+  });
 });
 
 it('retains a selectable signature when claiming a static replaces its row id', async () => {

@@ -12,6 +12,7 @@ import { findSystem, requireSystemId } from './lib/mapSystemLookup';
 import { upsertLiveDestination } from './mapAuthoringHome';
 import { advanceJumpStamp, findJumpStamp } from './mapJumpBookkeeping';
 import { chainTombstoneState, isTombstoned } from '@/data/maps/chain-contract';
+import type { MassObservation } from '@/data/eve-data/wormhole-contract';
 import {
   blankHallway,
   destinationResolution,
@@ -196,23 +197,47 @@ function selectExistingPair(
   return livePairs[0] ?? null;
 }
 
-function nextObservedMass(
-  connection: Doc<'mapConnections'>,
-  observedShipMassKg: number | null,
-): number | undefined {
-  const observedMassKg =
-    (connection.observedMassKg ?? 0) + (observedShipMassKg ?? 0);
-  return observedMassKg === 0 ? undefined : observedMassKg;
+// The location feed can record a crossing before its mass is authored.
+// A report made after that transition already accounts for the ship.
+function reportAfterCrossing(
+  report: MassObservation | undefined,
+  { transitionObservedAt, observedShipMassKg }: ResolveJumpInput,
+): MassObservation | undefined {
+  if (observedShipMassKg === null || report?.massObservedAt === undefined
+    || report.massObservedAt < transitionObservedAt) return undefined;
+  return {
+    massState: report.massState,
+    massObservedAt: report.massObservedAt,
+    observedMassAtStateKg: (report.observedMassAtStateKg ?? 0) + observedShipMassKg,
+    priorMassReports: report.priorMassReports?.map((prior) =>
+      prior.observedAt !== undefined && prior.observedAt >= transitionObservedAt
+        ? { ...prior, atKg: prior.atKg + observedShipMassKg }
+        : prior,
+    ),
+  };
+}
+
+function crossingMassPatch(connection: Doc<'mapConnections'>, args: ResolveJumpInput) {
+  const { resolution, observedMassKg } = connection;
+  if (args.observedShipMassKg === null) return { observedMassKg };
+  const total = (observedMassKg ?? connection.observedMassAtStateKg ?? 0) + args.observedShipMassKg;
+  if (resolution.kind !== 'awaiting-signature') {
+    return { observedMassKg: total, ...reportAfterCrossing(connection, args) };
+  }
+  const candidates = resolution.candidates.map((candidate) => {
+    const massObservation = reportAfterCrossing(candidate.massObservation, args);
+    return massObservation ? { ...candidate, massObservation } : candidate;
+  });
+  return { observedMassKg: total, resolution: { ...resolution, candidates } };
 }
 
 async function convergeExistingPair(
   ctx: MutationCtx,
   connection: Doc<'mapConnections'>,
   args: ResolveJumpInput,
-  observedShipMassKg: number | null,
 ): Promise<TopologyResult> {
   const patch = {
-    observedMassKg: nextObservedMass(connection, observedShipMassKg),
+    ...crossingMassPatch(connection, args),
     observationKey: connection.observationKey ?? args.observationKey,
   };
   if (
@@ -259,13 +284,12 @@ async function resolveCandidateTopology(
   ctx: MutationCtx,
   args: ResolveJumpInput,
   selection: Extract<CandidateSelection, { kind: 'resolve' }>,
-  observedShipMassKg: number | null,
 ): Promise<TopologyResult> {
   const { candidate } = selection;
   const patch = {
+    ...crossingMassPatch(candidate, args),
     toSystemId: args.toSolarSystemId,
     resolution: destinationResolution(selection.provenance),
-    observedMassKg: nextObservedMass(candidate, observedShipMassKg),
     observationKey: candidate.observationKey ?? args.observationKey,
   };
   await ctx.db.patch(candidate._id, patch);
@@ -290,7 +314,11 @@ async function awaitSignatureTopology(
       destinationSystemId: args.toSolarSystemId,
       candidates: candidates
         .filter((row) => selection.survivors.includes(row._id))
-        .map((row) => ({ connectionId: row._id, signatureId: row.from.signatureId })),
+        .map((row) => ({
+          connectionId: row._id,
+          signatureId: row.from.signatureId,
+          massObservation: reportAfterCrossing(row, args),
+        })),
       characterId: args.characterId,
     },
     observationKey: args.observationKey,
@@ -376,7 +404,7 @@ async function authorNewTopology(
 
   await upsertLiveDestination(ctx, args.mapId, args.toSolarSystemId);
   const authored = selection.kind === 'resolve'
-    ? await resolveCandidateTopology(ctx, args, selection, observedShipMassKg)
+    ? await resolveCandidateTopology(ctx, args, selection)
     : await insertJumpTopology(ctx, args, observedShipMassKg);
   await supersedeDyingPairConnections(ctx, pairRows, authored.connection._id, now);
   return authored;
@@ -442,12 +470,7 @@ export const resolveJumpAuthoring = internalMutation({
           forward,
           now,
         )
-      : await convergeExistingPair(
-          ctx,
-          existingPair,
-          args,
-          validated.observedShipMassKg,
-        );
+      : await convergeExistingPair(ctx, existingPair, args);
     if ('status' in topology) return topology;
 
     await advanceJumpStamp(

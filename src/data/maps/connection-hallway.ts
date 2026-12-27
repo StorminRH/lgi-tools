@@ -45,7 +45,10 @@ export type ConnectionLifetime =
     };
 
 export type ConnectionResolution =
-  | { kind: 'open' }
+  | {
+      kind: 'open';
+      previousAssignment?: { destinationSystemId: number; report: MassObservation };
+    }
   | {
       kind: 'awaiting-signature';
       destinationSystemId: number;

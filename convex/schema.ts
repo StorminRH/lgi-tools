@@ -138,6 +138,7 @@ export default defineSchema({
   })
     .index('by_map', ['mapId'])
     .index('by_map_from', ['mapId', 'fromSystemId'])
+    .index('by_origin_resolution_live', ['mapId', 'fromSystemId', 'resolution.kind', 'tombstone.kind'])
     .index('by_map_to', ['mapId', 'toSystemId'])
     .index('by_tombstone_death_latest', ['tombstone.kind', 'lifetime.latestAt'])
     .index('by_purge_after', ['tombstone.purgeAfter']),

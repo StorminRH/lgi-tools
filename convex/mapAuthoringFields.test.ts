@@ -184,6 +184,28 @@ test('stamps lifeStageObservedAt on change and leaves it on an equal re-pick', a
   expect(lifetimeObservedAt(restamped!.lifetime)).toBe(NOW + 60_000);
 });
 
+test('saves and clears a signature mass report past 128 unrelated origin rows', async () => {
+  const t = convexTest(schema, modules);
+  await seedHome(t);
+  const connectionId = await t.run(async (ctx) => {
+    const origin = { mapId: MAP_A, fromSystemId: JITA };
+    for (let index = 0; index < 129; index++) {
+      await ctx.db.insert('mapConnections', connectionInsert({
+        ...origin, toSystemId: WH_A + index, deletedAt: index % 2 ? NOW : null,
+      }));
+    }
+    return ctx.db.insert('mapConnections', connectionInsert({
+      ...origin, toSystemId: null, fromSignatureId: 'AAA-001',
+    }));
+  });
+  for (const value of ['reduced', null] as const) {
+    await asUser(t).mutation(api.mapAuthoringFields.setConnectionMassState, {
+      mapId: MAP_A, connectionId, value,
+    });
+    expect((await readConnection(t, connectionId))?.massState).toBe(value);
+  }
+});
+
 test('re-stamps the mass odometer anchor after new travel even for the same shake state', async () => {
   const t = convexTest(schema, modules);
   const { connectionId } = await seedJump(t);

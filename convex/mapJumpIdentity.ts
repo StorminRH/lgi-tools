@@ -1,4 +1,5 @@
 import { ConvexError, v } from 'convex/values';
+import { copyMassObservation, type MassObservation } from '@/data/eve-data/wormhole-contract';
 import {
   blankDoor,
   destinationProvenanceOf,
@@ -45,6 +46,16 @@ export const confirmJumpIdentity = internalMutation({
   },
 });
 
+function currentReport(target: MassObservation, report?: MassObservation) {
+  if (!report || report.massState !== target.massState || report.massObservedAt !== target.massObservedAt) {
+    return {};
+  }
+  return {
+    observedMassAtStateKg: report.observedMassAtStateKg,
+    priorMassReports: report.priorMassReports,
+  };
+}
+
 async function answerAwaitingSignature(
   ctx: MutationCtx,
   source: Doc<'mapConnections'>,
@@ -70,7 +81,7 @@ async function answerAwaitingSignature(
   }
   await upsertLiveDestination(ctx, source.mapId, destinationSystemId);
   const moved = {
-    ...offered.massObservation,
+    ...currentReport(target, offered.massObservation),
     toSystemId: destinationSystemId,
     resolution: destinationResolution('human'),
     observedMassKg: source.observedMassKg,
@@ -137,8 +148,10 @@ export const reassociateJumpDestination = internalMutation({
       ...blankDoor(),
       typeCode: source.to.typeCode,
     };
-    // Travel follows the destination. Each signature keeps its own mass report.
+    // The previous odometer only applies if we undo the same assignment.
+    const previous = target.resolution.kind === 'open' ? target.resolution.previousAssignment : undefined;
     const moved = {
+      ...currentReport(target, previous?.destinationSystemId === source.toSystemId ? previous.report : undefined),
       toSystemId: source.toSystemId,
       to: movedTo,
       resolution: destinationResolution('human'),
@@ -149,7 +162,13 @@ export const reassociateJumpDestination = internalMutation({
     await ctx.db.patch(source._id, {
       toSystemId: null,
       to: clearedTo,
-      resolution: { kind: 'open' as const },
+      resolution: {
+        kind: 'open',
+        previousAssignment: source.massState === null || source.toSystemId === null ? undefined : {
+          destinationSystemId: source.toSystemId,
+          report: { massState: source.massState, ...copyMassObservation(source) },
+        },
+      },
       observedMassKg: undefined,
       observedMassAtStateKg: undefined,
       priorMassReports: undefined,

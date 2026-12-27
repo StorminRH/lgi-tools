@@ -1,5 +1,4 @@
 import { ConvexError, v } from 'convex/values';
-import { isTombstoned } from '@/data/maps/chain-contract';
 import { doorDestination } from '@/data/maps/connection-door-destinations';
 import { connectionTypePatch, sameDoorTyping } from '@/data/maps/connection-door-types';
 import {
@@ -34,9 +33,10 @@ import {
 import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type MutationCtx } from './_generated/server';
 import { requireMapAccess } from './lib/mapAccess';
+import { takeIndexedOrThrow } from './lib/indexedQuery';
 import {
+  MAP_CONNECTION_SIGNATURE_SCAN_LIMIT,
   matchesJumpCandidate,
-  readOriginConnections,
   requireLiveConnectionOnMap,
 } from './lib/mapConnectionLookup';
 import { claimStaticPlaceholder, writeDoorTypeAndClaim } from './lib/mapStaticClaim';
@@ -264,15 +264,22 @@ async function observePendingTravel(
   target: Doc<'mapConnections'>,
   value: ConnectionMassState | null,
 ): Promise<boolean> {
-  const rows = await readOriginConnections(ctx, target.mapId, target.fromSystemId);
+  const rows = await takeIndexedOrThrow(
+    ctx.db.query('mapConnections').withIndex('by_origin_resolution_live', (q) =>
+      q.eq('mapId', target.mapId).eq('fromSystemId', target.fromSystemId)
+        .eq('resolution.kind', 'awaiting-signature').eq('tombstone.kind', 'live'),
+    ),
+    MAP_CONNECTION_SIGNATURE_SCAN_LIMIT,
+    { code: 'MAP_CONNECTION_SCAN_LIMIT', detail: 'Too many pending jumps at this origin.' },
+  );
   let changed = false;
   for (const row of rows) {
-    if (row.resolution.kind !== 'awaiting-signature' || isTombstoned(row)) continue;
+    if (row.resolution.kind !== 'awaiting-signature') continue;
     const { candidates } = row.resolution;
     const choice = candidates.find((candidate) => matchesJumpCandidate(candidate, target));
     if (choice === undefined) continue;
     const massObservation = massObservationPatch(
-      choice.massObservation ?? target, value, row.observedMassKg,
+      choice.massObservation ?? target, value, row.observedMassKg, Date.now(),
     );
     if (massObservation === null) continue;
     await ctx.db.patch(row._id, {
@@ -293,10 +300,13 @@ async function applyConnectionMassState(
   value: ConnectionMassState | null,
 ): Promise<{ changed: boolean }> {
   const connection = await requireLiveConnection(ctx, mapId, connectionId);
-  const pendingChanged = connection.toSystemId === null
-    && await observePendingTravel(ctx, connection, value);
-  const patch = massObservationPatch(connection, value, connection.observedMassKg);
-  if (patch !== null) await ctx.db.patch(connectionId, patch);
+  // Other prompts can still offer this signature while a provisional link is corrected.
+  const pendingChanged = await observePendingTravel(ctx, connection, value);
+  const patch = massObservationPatch(connection, value, connection.observedMassKg, Date.now());
+  if (patch !== null) {
+    const open = connection.resolution.kind === 'open';
+    await ctx.db.patch(connectionId, open ? { ...patch, resolution: { kind: 'open' } } : patch);
+  }
   return { changed: pendingChanged || patch !== null };
 }
 
