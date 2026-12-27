@@ -95,16 +95,11 @@ const SORTS = [
 ];
 
 export function SiteFinder(props: FinderProps) {
-  const { filters, candidates, results, change, recent, reset, reveal, table } = props;
+  const { filters, candidates, change, recent, reset, reveal, table } = props;
   return (
     <div data-site-finder className="mb-4 rounded-card py-3">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="mr-auto flex items-center gap-3">
-          <h1 className={pageTitle()}>Wormhole Sites</h1>
-          <span aria-live="polite" className="whitespace-nowrap text-ui text-muted">
-            {results.length} {results.length === 1 ? 'site' : 'sites'}
-          </span>
-        </div>
+        <h1 className={pageTitle({ className: 'mr-auto' })}>Wormhole Sites</h1>
         <Button variant="bare" className="gap-2 text-ui text-muted hover:text-isk md:order-last" onClick={reset}>
           <RetryIcon /> Reset
         </Button>
