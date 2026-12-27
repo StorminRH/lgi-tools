@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectTransition, recordTransitions } from './view-transitions';
 
 const recentSites = (page: Page) =>
@@ -593,15 +593,25 @@ test('a guide names the tab, and a link back to the list closes it', async ({ pa
   await expect(card.getByRole('link', { name: /View guide/ })).toBeFocused();
 });
 
-/** Site 21's card, still closed, with its foot just inside a short window, and where that left the page. */
-async function cardAtFoot(page: Page) {
+/** Moves the page so a closed card's foot is just inside the window, and reports where that left it. */
+const footIntoView = (card: Locator) => card.evaluate(element => {
+  window.scrollBy(0, element.getBoundingClientRect().bottom - innerHeight + 32);
+  return window.scrollY;
+});
+
+/** Opens the list in a short window, with `site`'s card still closed. */
+async function shortList(page: Page, site: number) {
   await page.setViewportSize({ width: 1280, height: 500 });
   await page.goto('/sites');
   // Stacked cards are ones React has taken over, so a press is heard and nothing moves under it.
   await page.locator('[data-stacked]').first().waitFor();
-  const card = page.locator('[data-site-card="21"]');
-  await card.evaluate(element => window.scrollBy(0, element.getBoundingClientRect().bottom - innerHeight + 32));
-  return { card, from: await page.evaluate(() => window.scrollY) };
+  return page.locator(`[data-site-card="${site}"]`);
+}
+
+/** Site 21's card, still closed, with its foot just inside a short window, and where that left the page. */
+async function cardAtFoot(page: Page) {
+  const card = await shortList(page, 21);
+  return { card, from: await footIntoView(card) };
 }
 
 for (const [motion, reducedMotion, css] of [
@@ -618,6 +628,34 @@ for (const [motion, reducedMotion, css] of [
     await expect(card.locator('[data-npc-name]').first()).toBeInViewport({ ratio: 1 });
   });
 }
+
+test('a card reopened while its prices flash scrolls into view without waiting for the flash', async ({ page }) => {
+  const reply = Promise.withResolvers<void>();
+  await mockPrices(page, () => reply.promise);
+  const card = await shortList(page, 52);
+  // A flash that outlasts the test and spills well past the card, whatever the fonts here.
+  await page.addStyleTag({ content: `
+    .price-flash { animation-duration: 60s; }
+    .price-flash::before { animation: none; inset: -40px -18px; }
+  ` });
+  const summary = card.locator('summary').first();
+  await summary.click();
+  // Not by role, which would lose it while the card is closed.
+  const price = card.locator('tr', { hasText: 'C70' }).locator('.price-live');
+  await price.scrollIntoViewIfNeeded();
+  await expect(price).toHaveAttribute('data-price-state', 'pending');
+  await summary.click();
+  reply.resolve();
+  await expect(price).toHaveClass(/price-flash/);
+  const content = card.locator('details > div').first();
+  await expect.poll(() => content.evaluate(element => element.clientHeight)).toBe(0);
+
+  const from = await footIntoView(card);
+  await summary.click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(from + 50);
+  await expect(price).toHaveClass(/price-flash/);
+  expect(await content.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(1);
+});
 
 test('a card that opens under a reader who is scrolling leaves the page where they put it', async ({ page }) => {
   const { card, from } = await cardAtFoot(page);
