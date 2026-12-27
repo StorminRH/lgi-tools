@@ -45,6 +45,8 @@ export interface AnchoredLeader {
 export interface FollowerWrite {
   readonly transform: string;
   readonly side: CardAnchorSide;
+  /** Where the leader meets the card's near edge, measured down from its top. */
+  readonly attachY: number;
   readonly leader: AnchoredLeader | null;
 }
 
@@ -66,8 +68,20 @@ function anchorRise(discRadius: number): number {
   return Math.max(CARD_ANCHOR_RISE, discRadius + CARD_RISE_PAST_RIM);
 }
 
-/** Attach point on the card edge, measured down from its top: the header. */
-export const CARD_ATTACH_Y = 18;
+/** Keeps a leader clear of the card's rounded corners. */
+const CARD_ATTACH_INSET = 18;
+
+/**
+ * A card opens from its middle, so its leader lands there, and stays there
+ * while the card's content arrives. Once open the card keeps that spot:
+ * expanding a section grows it downward instead of sliding the row out from
+ * under the pointer.
+ */
+function attachOffset(cardHeight: number, held: number | null): number {
+  return held === null
+    ? cardHeight / 2
+    : Math.max(CARD_ATTACH_INSET, Math.min(held, cardHeight - CARD_ATTACH_INSET));
+}
 
 const LEADER_MIN_RUN = 10;
 
@@ -88,6 +102,7 @@ function anchoredFollowerWrite(
   side: CardAnchorSide | null,
   lift: CardAnchorLift | null,
   discRadius: number,
+  attachY: number,
 ): {
   readonly write: FollowerWrite;
   readonly side: CardAnchorSide;
@@ -100,11 +115,13 @@ function anchoredFollowerWrite(
     side,
     lift,
     discRadius,
+    attachY,
   });
   return {
     write: {
       transform: `translate(${placement.left}px, ${placement.top}px)`,
       side: placement.side,
+      attachY,
       leader: placement.leader,
     },
     side: placement.side,
@@ -114,7 +131,7 @@ function anchoredFollowerWrite(
 
 /**
  * The callout from a disc to its card: off the rim at 45° until level with
- * the card header, then straight into the card's near edge. When the card is
+ * the card's attach point, then straight into the card's near edge. When the card is
  * level with the disc it is a single horizontal run.
  */
 export function anchoredLeader(input: {
@@ -148,12 +165,13 @@ function chooseLift(
   preferred: CardAnchorLift | null,
   anchor: ScreenPoint,
   rise: number,
+  attachY: number,
   cardHeight: number,
   viewportHeight: number,
   padding: number,
 ): CardAnchorLift {
   const fits = (lift: CardAnchorLift) => {
-    const top = anchor.y + (lift === 'up' ? -rise : rise) - CARD_ATTACH_Y;
+    const top = anchor.y + (lift === 'up' ? -rise : rise) - attachY;
     return lift === 'up' ? top >= padding : top + cardHeight <= viewportHeight - padding;
   };
   if (preferred !== null && fits(preferred)) return preferred;
@@ -171,6 +189,8 @@ export function placeAnchoredCard(input: {
   readonly discRadius?: number;
   readonly side?: CardAnchorSide | null;
   readonly lift?: CardAnchorLift | null;
+  /** The attach point, measured down from the card's top. Its middle by default. */
+  readonly attachY?: number;
 }): {
   readonly left: number;
   readonly top: number;
@@ -181,17 +201,16 @@ export function placeAnchoredCard(input: {
   const gap = input.gap ?? CARD_ANCHOR_GAP;
   const padding = input.padding ?? CARD_VIEWPORT_PADDING;
   const radius = input.discRadius ?? 0;
-  const { anchor, card, viewport } = input;
+  const { anchor, card, viewport, attachY = card.height / 2 } = input;
 
   const side: CardAnchorSide =
     input.side ?? (anchor.x >= viewport.width / 2 ? 'left' : 'right');
   const rise = anchorRise(radius);
-  const lift = chooseLift(input.lift ?? null, anchor, rise, card.height, viewport.height, padding);
-  const attachY = anchor.y + (lift === 'up' ? -rise : rise);
+  const lift = chooseLift(input.lift ?? null, anchor, rise, attachY, card.height, viewport.height, padding);
   let left = side === 'left'
     ? anchor.x - radius - gap - card.width
     : anchor.x + radius + gap;
-  let top = attachY - CARD_ATTACH_Y;
+  let top = anchor.y + (lift === 'up' ? -rise : rise) - attachY;
 
   const maxLeft = Math.max(padding, viewport.width - card.width - padding);
   const maxTop = Math.max(padding, viewport.height - card.height - padding);
@@ -200,7 +219,7 @@ export function placeAnchoredCard(input: {
 
   const leader = anchoredLeader({
     anchor,
-    attach: { x: side === 'right' ? left : left + card.width, y: top + CARD_ATTACH_Y },
+    attach: { x: side === 'right' ? left : left + card.width, y: top + attachY },
     side,
     discRadius: radius,
   });
@@ -232,6 +251,7 @@ export function applyFollowerWrite(
   payload: FollowerWrite,
 ): void {
   card.style.setProperty('--map-window-transform', payload.transform);
+  card.style.setProperty('--map-reveal-y', `${payload.attachY}px`);
   card.dataset.anchorSide = payload.side;
   if (leaderPath === null) return;
   if (payload.leader === null) {
@@ -263,6 +283,7 @@ export interface FollowerBaseline {
   readonly layerHeight: number;
   readonly side: CardAnchorSide;
   readonly lift: CardAnchorLift;
+  readonly attachY: number;
 }
 
 export interface FollowerDecision {
@@ -277,10 +298,14 @@ export function computeFollowerTransform(
   anchor: MeasuredNode | undefined,
   card: ScreenSize,
   layer: ScreenSize,
+  opening = false,
 ): FollowerDecision | null {
   const frame = endpointFrame(anchor);
   if (frame === null) return null;
   const center = frameCenter(frame);
+
+  const held = baseline !== null && baseline.anchorId === anchorId ? baseline : null;
+  const attachY = attachOffset(card.height, opening ? null : held?.attachY ?? null);
 
   const [tx, ty, zoom] = viewport;
   const placed = anchoredFollowerWrite(
@@ -290,9 +315,10 @@ export function computeFollowerTransform(
     },
     card,
     layer,
-    baseline !== null && baseline.anchorId === anchorId ? baseline.side : null,
-    baseline !== null && baseline.anchorId === anchorId ? baseline.lift : null,
+    held?.side ?? null,
+    held?.lift ?? null,
     (SYSTEM_DISC_SIZE / 2) * zoom,
+    attachY,
   );
   const next: FollowerBaseline = {
     anchorId,
@@ -309,6 +335,7 @@ export function computeFollowerTransform(
     layerHeight: layer.height,
     side: placed.side,
     lift: placed.lift,
+    attachY,
   };
   if (baseline !== null && sameFields(baseline, next)) return null;
 
@@ -414,6 +441,12 @@ function createDecidedFollower<Baseline>(
   );
 }
 
+/** Whether the card is still opening. */
+function isOpening(card: HTMLElement): boolean {
+  return card.dataset.closing === undefined
+    && card.getAnimations().some((animation) => animation.playState === 'running');
+}
+
 export function createNodeFollower(
   store: NodeFollowerStore,
   anchorId: string,
@@ -434,6 +467,7 @@ export function createNodeFollower(
         state.nodeLookup.get(anchorId),
         cardSize,
         layer,
+        isOpening(card),
       ),
     write,
     scheduler,

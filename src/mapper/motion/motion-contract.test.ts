@@ -97,3 +97,11 @@ test('css properties and pre-hydration fallbacks share the ratified tempos', () 
   expect(block).toContain('--map-motion-mid: 1000ms');
   expect(block).toContain('--map-motion-slow: 1000ms');
 });
+
+test('a loading site card is hidden only while a leader can pulse for it', () => {
+  const stylesheet = readFileSync('src/mapper/motion/motion-contract.css', 'utf8');
+  const hidden = [...stylesheet.matchAll(/([^{}]*)\{\s*clip-path: inset\(50%\);/g)].map((rule) => rule[1]!);
+  expect(hidden).toHaveLength(1);
+  // Below lg the card sits over the scanner, so no leader is drawn beside it.
+  expect(hidden[0]).toContain('[data-signature-editor-leader] ~ .map-reveal');
+});

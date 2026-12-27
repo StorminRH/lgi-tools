@@ -24,7 +24,7 @@ describe('resolveMenuControls', () => {
     });
     expect(enums[1]).toMatchObject({
       kind: 'preference-enum',
-      options: ['lightbox', 'expand'],
+      options: ['condensed', 'expanded'],
     });
     expect(enums[0]!.def.key).toBe('sites.view');
     expect(enums.map((m) => m.label)).toEqual(['View', 'Detail mode']);

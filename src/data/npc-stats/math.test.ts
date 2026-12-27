@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   composeCombatStats,
   missileTypeIdFor,
+  neutralizationRate,
   summariseWave,
 } from './math';
 import type { CombatStats } from './types';
@@ -144,6 +145,11 @@ describe('per-NPC combat math vs 2.6 archetype snapshot', () => {
       });
     });
   }
+});
+
+it('uses the NPC capacitor drain cycle in milliseconds, independent of its range', () => {
+  expect(neutralizationRate({ 97: 180, 98: 70000, 942: 10000 })).toBe(18);
+  expect(neutralizationRate({ 97: 180, 98: 70000 })).toBeNull();
 });
 
 describe('summariseWave', () => {

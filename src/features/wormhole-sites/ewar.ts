@@ -1,24 +1,25 @@
+import { optionalNpc } from './wave-damage';
 import type { Npc, SiteDetail, Wave } from './types';
 
 /** An EWAR effect a sleeper can field, keyed as its pill is. */
 export type EwarKey = 'web' | 'scram' | 'neut' | 'rr';
 
 /** One count per EWAR effect. Null means nothing was recorded for it. */
-export type EwarCounts = Record<EwarKey, number | null>;
+type EwarCounts = Record<EwarKey, number | null>;
 
 /** The order EWAR pills are shown in. */
-const EWAR_ORDER: readonly EwarKey[] = ['web', 'scram', 'neut', 'rr'];
+export const EWAR_ORDER: readonly EwarKey[] = ['scram', 'web', 'neut', 'rr'];
 
 /**
  * An NPC row's EWAR, keyed as the pills are. The row keeps mergeNpc's
  * convention: scram is the raw count, web is 0 or 1, neut is negative.
  */
-export function npcEwar(npc: Npc): EwarCounts {
+function npcEwar(npc: Npc): EwarCounts {
   return { web: npc.web, scram: npc.scram, neut: npc.neut, rr: npc.rrep };
 }
 
 /** A wave's EWAR fields, keyed as the pills are. */
-export function waveEwarCounts(wave: Wave): EwarCounts {
+function waveEwarCounts(wave: Wave): EwarCounts {
   return { web: wave.ewWeb, scram: wave.ewScram, neut: wave.ewNeut, rr: wave.ewRrep };
 }
 
@@ -59,7 +60,33 @@ export function siteEwarTotals(site: Pick<SiteDetail, 'waves'>): Record<EwarKey,
   return sumEwar(site.waves, waveEwarCounts);
 }
 
-/** The EWAR keys with a non-zero count, in pill order. */
-export function activeEwarKeys(counts: EwarCounts): EwarKey[] {
-  return EWAR_ORDER.filter((key) => (counts[key] ?? 0) !== 0);
+function fields(npc: Npc, key: EwarKey): boolean {
+  return Boolean(npcEwar(npc)[key] || (key === 'neut' && npc.neutGjPerSecond));
+}
+
+export function effectSources(npcs: Npc[]) {
+  return EWAR_ORDER.flatMap((key) => {
+    const sources = npcs.filter((npc) => fields(npc, key));
+    return sources.length ? [{ key, sources }] : [];
+  });
+}
+
+function drain(npcs: Npc[]): number {
+  return npcs.reduce((total, npc) => total + (npc.neutGjPerSecond ?? 0) * npc.quantity, 0);
+}
+
+function rate(value: number): string {
+  return value ? '−' + value.toLocaleString('en-US') : '0';
+}
+
+/** Upper bound assuming every ship in range. Missing cycle data must not become zero GJ/s. */
+export function drainLabel(sources: Npc[], individual: boolean, peakWaves?: Wave[]): string | null {
+  if (sources.some((npc) => npc.neutGjPerSecond == null)) return null;
+  if (peakWaves?.length) {
+    const peak = Math.max(...peakWaves.map((wave) => drain(wave.npcs)));
+    return rate(peak) + ' GJ/s peak';
+  }
+  const high = drain(sources);
+  const low = individual ? high : drain(sources.filter((npc) => !optionalNpc(npc)));
+  return (high === low ? rate(high) : rate(low) + ' to ' + rate(high)) + ' GJ/s';
 }

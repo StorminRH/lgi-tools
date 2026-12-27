@@ -18,6 +18,13 @@ vi.mock('../authoring/use-wormhole-editor-data', () => ({
   }),
 }));
 
+const focus = vi.hoisted(() => ({ returnTo: (): HTMLElement | null => null }));
+vi.mock('../windows/use-closing-focus', () => ({
+  useClosingFocus: (_card: unknown, _closing: boolean, returnTo: () => HTMLElement | null) => {
+    focus.returnTo = returnTo;
+  },
+}));
+
 vi.mock('@/components/ui/select', () => ({
   Select: (props: { ariaLabel: string }) =>
     createElement('div', { 'data-select': props.ariaLabel }),
@@ -100,27 +107,12 @@ it('editorLeader brackets, clamps, clips, and measureEditorLeader delegates when
   expect(narrowLow.end).toEqual({ x: 200, y: 382 });
 
   const wide = { left: 280, right: 560, top: 40, bottom: 400 };
-  const callout = drawnLeader({
-    row: { left: 10, right: 180, top: 100, bottom: 128 },
-    panel: wide,
-    origin,
-  });
-  expect(callout.end).toEqual({ x: 280, y: 74 });
-  expect(callout.path.startsWith('M 183 114 L ')).toBe(true);
-  expect(callout.path).toContain(' Q ');
-
-  const high = drawnLeader({
-    row: { left: 10, right: 180, top: 0, bottom: 8 },
-    panel: wide,
-    origin,
-  });
-  expect(high.end.y).toBe(58);
-  const low = drawnLeader({
-    row: { left: 10, right: 180, top: 900, bottom: 928 },
-    panel: wide,
-    origin,
-  });
-  expect(low.end.y).toBe(382);
+  // The card opens from its middle, so the callout lands there from any row.
+  for (const [top, bottom] of [[100, 128], [0, 8], [900, 928]] as const) {
+    const callout = drawnLeader({ row: { left: 10, right: 180, top, bottom }, panel: wide, origin });
+    expect(callout.end).toEqual({ x: 280, y: 220 });
+    expect(callout.path).toContain(' Q ');
+  }
 
   const offset = drawnLeader({
     row: { left: 10, right: 180, top: 100, bottom: 128 },
@@ -210,4 +202,26 @@ it('editorLeader brackets, clamps, clips, and measureEditorLeader delegates when
     bottom: 120,
   });
   expect(selectors).toEqual(['[data-scanner-scroll]']);
+});
+
+it('gives focus back to the scanner row that opened it, and to no row when a menu did', () => {
+  const button = {};
+  const row = { querySelector: vi.fn(() => button) };
+  const page = { querySelector: vi.fn(() => row) };
+  try {
+    // From the canvas menu the card still sits beside the hole's row, but that row did not open it.
+    render();
+    vi.stubGlobal('document', page);
+    vi.stubGlobal('CSS', { escape: (value: string) => value });
+    expect(focus.returnTo()).toBeNull();
+    vi.unstubAllGlobals();
+
+    render({ anchorSignatureId: 'ABC-123' });
+    vi.stubGlobal('document', page);
+    vi.stubGlobal('CSS', { escape: (value: string) => value });
+    expect(focus.returnTo()).toBe(button);
+    expect(row.querySelector).toHaveBeenCalledWith(':scope[data-signature-row-open] > button');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

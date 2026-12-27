@@ -45,17 +45,20 @@ function mountControl(onSelect: (principal: unknown) => void) {
   const render = () =>
     [...elements(rt.render(CharacterSearchControl, { selectedPrincipals: [], onSelect }))];
   const root = () => render().find((node) => node.type === Combobox.Root)!.props;
-  const type = (text: string) => {
-    (root().onValueChange as Handler)(...([text, { reason: 'input-change' }] as never[]));
+  const change = (text: string, inputType: string) => {
+    const event = Object.assign(new Event('input'), { inputType });
+    (root().onValueChange as Handler)(...([text, { reason: 'input-change', event }] as never[]));
     render();
   };
+  const type = (text: string) => change(text, 'insertText');
+  const paste = (text: string) => change(text, 'insertFromPaste');
   const openChange = (open: boolean, reason: string) => {
     (root().onOpenChange as Handler)(...([open, { reason }] as never[]));
     render();
   };
   const busy = () => textOf(render().find((node) => node.type === Combobox.Field)!.props.trailing);
   const hint = () => textOf(render().find((node) => node.type === 'span' && node.props.id === 'character-search'));
-  return { render, root, type, openChange, busy, hint };
+  return { render, root, type, paste, openChange, busy, hint };
 }
 
 test('a picked character is handed back, and the field clears without searching for it', async () => {
@@ -132,5 +135,34 @@ test('results stay through an edit that leaves the search unchanged, and a new s
   openChange(true, 'input-change');
   expect(root()).toMatchObject({ open: true });
   expect(h.apiFetch).toHaveBeenCalledTimes(3);
+  vi.useRealTimers();
+});
+
+test('a pasted name starts immediately and backspacing to a recent match skips a second POST', async () => {
+  vi.useFakeTimers();
+  const { type, paste, busy, root } = mountControl(vi.fn());
+  h.apiFetch.mockResolvedValue({ ok: true, data: { mode: 'typeahead', results: [PILOT] } });
+  paste('Pilot');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(root()).toMatchObject({ open: true });
+  type('Pilot O');
+  await vi.advanceTimersByTimeAsync(299);
+  expect(h.apiFetch).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(h.apiFetch).toHaveBeenCalledTimes(2);
+  type('Pilot');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(busy()).toBe('');
+  expect(root()).toMatchObject({ open: true });
+  await vi.advanceTimersByTimeAsync(300);
+  expect(h.apiFetch).toHaveBeenCalledTimes(2);
+
+  // Pasting over a selected name searches at once, even when a single character differs.
+  paste('Pilot 01');
+  await vi.advanceTimersByTimeAsync(0);
+  paste('Pilot 02');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.apiFetch).toHaveBeenCalledTimes(4);
+  expect(h.apiFetch).toHaveBeenLastCalledWith(searchCharactersEndpoint, expect.objectContaining({ body: { search: 'Pilot 02' } }));
   vi.useRealTimers();
 });

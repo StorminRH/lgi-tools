@@ -3,19 +3,22 @@ import { SLEEPER_CLASS_LABEL } from '../sleeper-classes';
 import type { SiteDetail } from '../types';
 import { ShipClassIcon } from './ShipClassIcon';
 
-export function SiteShipClasses({ site }: { site: SiteDetail }) {
+export function SiteShipClasses({ site, labels = false }: {
+  site: Pick<SiteDetail, 'waves'>;
+  labels?: boolean;
+}) {
   const classes = summariseSiteShipClasses(site);
-  if (classes.length === 0) return null;
+  if (!classes.length) return null;
 
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-3.5 border-t border-border-soft pt-2">
-      {classes.map((c) => (
-        <span key={c.code} className="inline-flex items-center gap-1.5">
-          <ShipClassIcon code={c.code} size={18} />
-          <span className="text-ui tracking-optical text-name">{SLEEPER_CLASS_LABEL[c.code]}</span>
-          <span className="font-data text-ui tabular-nums text-muted">{c.count}</span>
+    <span className="ml-auto inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted">
+      {classes.map(({ code, count }) => (
+        <span key={code} className="inline-flex items-center gap-1">
+          <ShipClassIcon code={code} size={16} decorative />
+          <span className={labels ? undefined : 'sr-only'}>{SLEEPER_CLASS_LABEL[code]}</span>
+          <span className="font-data text-text">{count}</span>
         </span>
       ))}
-    </div>
+    </span>
   );
 }

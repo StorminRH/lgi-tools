@@ -3,14 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LivePrice } from '@/components/ui/live-price';
 import { SectionFooter } from '@/components/ui/section-footer';
+import { StaticTable } from '@/components/ui/static-table';
 import { dedupe } from '@/lib/array';
 import { formatIskShort } from '@/lib/format/isk';
 import { isLivePricedResource } from '../live-isk';
+import type { TextMatch } from '../site-search';
 import type { SiteResource, SiteType } from '../types';
 import { useLivePriceLookup } from './live-price-lookup';
-import { SiteResourceRow } from './ResourceRow';
+import { resourceColumns } from './ResourceRow';
+import { deriveResourceRowView, resourceTotal } from './resource-row-view';
 import {
-  resourceLiveIsk,
   SiteLiveContext,
   useSiteLive,
   type SiteLiveValue,
@@ -22,51 +24,53 @@ function eligibleTypeIdsOf(resources: SiteResource[]): number[] {
 
 export function SiteLiveProvider({
   resources,
+  paused = false,
   children,
 }: {
   resources: SiteResource[];
-  children: ReactNode;
+  /** Hidden while still mounted. It asks for nothing, and asks again only once its resources are back in view. */
+  paused?: boolean;
+  children?: ReactNode;
 }) {
   const eligibleTypeIds = useMemo(() => eligibleTypeIdsOf(resources), [resources]);
 
-  const [enabled, setEnabled] = useState(false);
-  const requestEnable = useCallback(() => setEnabled(true), []);
+  const [asked, setAsked] = useState(false);
+  if (paused && asked) setAsked(false);
+  const requestEnable = useCallback(() => setAsked(true), []);
 
-  const lookup = useLivePriceLookup(eligibleTypeIds, { enabled });
+  const lookup = useLivePriceLookup(eligibleTypeIds, {
+    enabled: asked,
+    refreshKey: paused ? 'hidden' : 'shown',
+  });
 
   const value = useMemo<SiteLiveValue>(
-    () => ({ ...lookup, requestEnable }),
-    [lookup, requestEnable],
+    () => ({ ...lookup, asked, requestEnable }),
+    [lookup, asked, requestEnable],
   );
 
   return <SiteLiveContext.Provider value={value}>{children}</SiteLiveContext.Provider>;
 }
 
 function LiveSiteTotal({ resources }: { resources: SiteResource[] }) {
-  const live = useSiteLive();
-  const total = resources.reduce((sum, resource) => sum + (resourceLiveIsk(resource, live) ?? 0), 0);
-  const pending = resources.some(
-    (resource) => isLivePricedResource(resource) && live.isPending(resource.typeId),
-  );
-  return <LivePrice value={formatIskShort(total, { unit: true })} pending={pending} />;
+  const { isk, pending } = resourceTotal(resources, useSiteLive());
+  return <LivePrice value={formatIskShort(isk, { unit: true })} pending={pending} />;
 }
 
-function ViewSentinel() {
-  const { requestEnable } = useSiteLive();
+/** Asks for prices once any part of the element is on screen, wherever the page was scrolled to when it appeared. */
+function useAskInView() {
+  const { asked, requestEnable } = useSiteLive();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || asked) return;
+    // Watches until the ask is taken: one that lands as the row is being hidden is dropped, and must not be the last.
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        requestEnable();
-        observer.disconnect();
-      }
+      if (entries.some((e) => e.isIntersecting)) requestEnable();
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [requestEnable]);
-  return <div ref={ref} aria-hidden className="h-0" />;
+  }, [asked, requestEnable]);
+  return ref;
 }
 
 export function SiteHeaderTotal({ resources }: { resources: SiteResource[] }) {
@@ -77,33 +81,30 @@ export function SiteResourcesLive({
   resources,
   siteType,
   footerLabel,
+  guide = false,
+  matches,
 }: {
   resources: SiteResource[];
   siteType: SiteType;
-  footerLabel: string;
+  footerLabel?: string;
+  guide?: boolean;
+  matches?: TextMatch;
 }) {
+  const live = useSiteLive();
+  const ref = useAskInView();
   return (
     <>
-      <ViewSentinel />
-      {resources.map((resource) => (
-        <SiteResourceRow key={resource.id} resource={resource} siteType={siteType} />
-      ))}
-      <LiveResourceFooter resources={resources} label={footerLabel} />
+      <div ref={ref} className="site-resources" data-guide={guide || undefined}>
+        <StaticTable
+          ariaLabel="Site resources"
+          columns={resourceColumns(siteType, guide)}
+          rows={resources.map((resource) => deriveResourceRowView(resource, live, matches))}
+          getRowKey={(row) => row.id}
+        />
+      </div>
+      {footerLabel && (
+        <SectionFooter label={footerLabel} value={<LiveSiteTotal resources={resources} />} />
+      )}
     </>
-  );
-}
-
-function LiveResourceFooter({
-  resources,
-  label,
-}: {
-  resources: SiteResource[];
-  label: string;
-}) {
-  return (
-    <SectionFooter
-      label={label}
-      value={<LiveSiteTotal resources={resources} />}
-    />
   );
 }

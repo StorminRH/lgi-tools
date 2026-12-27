@@ -25,6 +25,7 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import {
   readInboundConnections,
   readOriginConnections,
+  unlinkedSignatureId,
 } from './mapConnectionLookup';
 import { connectionProvenanceValidator } from './mapEntityContracts';
 import {
@@ -121,10 +122,9 @@ export async function collectEliminationEvidence(
   }
 
   const rows = await readEliminationConnections(ctx, mapId, systemId);
-  const liveFrom = rows.from.filter((connection) => !isTombstoned(connection));
-  const signatures = liveFrom.flatMap((connection) => {
-    const signatureId = connection.from.signatureId;
-    return connection.toSystemId !== null || signatureId === null
+  const signatures = rows.from.flatMap((connection) => {
+    const signatureId = unlinkedSignatureId(connection);
+    return signatureId === null
       ? []
       : [{
           signatureId,

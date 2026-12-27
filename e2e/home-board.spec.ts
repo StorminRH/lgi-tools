@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { assembleBoardCharacter } from '@/composition/board/board-assemble';
 import { buildDemoBoard, type DemoVariant, FIXTURE_NOW } from '@/composition/board/demo-board';
 import { resolveE2eStorageStatePath } from './identity';
+import { expectTransition, recordTransitions } from './view-transitions';
 
 test.use({ storageState: resolveE2eStorageStatePath() });
 
@@ -235,4 +236,68 @@ test('the sheet shows ESI attribute totals and a flat history for an inactive wa
   for (let day = 0; day < 26; day += 1) await page.keyboard.press('ArrowLeft');
   await expect(page.locator('.sparkline-tooltip').getByText('1 Sept 2026', { exact: true })).toBeVisible();
   await expect(page.getByText('ISK 1.00B', { exact: true })).toBeVisible();
+});
+
+test.describe('a scrolled overview', () => {
+  test.use({ storageState: { cookies: [], origins: [] }, viewport: { width: 1280, height: 400 } });
+
+  test('comes back where it was, with the pilot in view, however the sheet closes', async ({ page }) => {
+    await page.goto('/?demo=full');
+    const last = page.locator('[data-pilot-id]').last();
+    const back = page.getByRole('button', { name: /All characters/ });
+    const top = () => page.evaluate(() => window.scrollY);
+    await expect(last).toBeVisible({ timeout: 15_000 });
+    for (const close of [() => back.click(), () => page.keyboard.press('Escape'), () => page.goBack()]) {
+      await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+      await expect(last).toBeInViewport({ ratio: 1 });
+      const before = await top();
+      // Not a real click, which could scroll first.
+      await last.evaluate((tile: HTMLElement) => tile.click());
+      await expect(back).toBeFocused();
+      await expect.poll(top).toBeLessThan(before);
+      await close();
+      await expect(last).toBeFocused();
+      await expect.poll(top).toBe(before);
+      await expect(last).toBeInViewport({ ratio: 1 });
+    }
+  });
+
+  test('comes back where it was when the sheet closes the moment it opens', async ({ page }) => {
+    await page.goto('/?demo=full');
+    const last = page.locator('[data-pilot-id]').last();
+    await expect(last).toBeVisible({ timeout: 15_000 });
+    for (let round = 0; round < 3; round += 1) {
+      await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+      const before = await page.evaluate(() => window.scrollY);
+      // Goes back as the sheet takes focus, while its opening is still being prepared.
+      await last.evaluate((tile: HTMLElement) => new Promise<void>(resolve => {
+        document.addEventListener('focusin', () => setTimeout(() => {
+          window.history.back();
+          resolve();
+        }), { once: true });
+        tile.click();
+      }));
+      await expect(last).toBeFocused();
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
+    }
+  });
+});
+
+test('a pilot sheet animates closed from its control, Escape and Back', async ({ page }) => {
+  await recordTransitions(page);
+  await serveBoard(page);
+  await page.goto('/');
+  await expect(overview(page)).toBeVisible({ timeout: 15_000 });
+  const closings = [
+    () => page.getByRole('button', { name: /All characters/ }).click(),
+    () => page.keyboard.press('Escape'),
+    () => page.goBack(),
+  ];
+  for (const close of closings) {
+    await pilot(page, 9_900_000_002).click();
+    await expectTransition(page, 'board-open');
+    await close();
+    await expectTransition(page, 'board-close');
+    await expect(overview(page)).toBeVisible();
+  }
 });

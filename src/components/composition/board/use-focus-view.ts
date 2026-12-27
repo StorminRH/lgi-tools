@@ -6,12 +6,12 @@ import {
   type RefObject,
   startTransition,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from 'react';
 import { useEscapeDismiss } from '@/components/ui/popup-open';
+import { useFollowAddress } from '@/lib/use-follow-address';
 import { type BoardView, boardTransitionType, boardViewHref, characterParam, OVERVIEW } from './board-view-model';
 
 // Marks the history entry a character was focused from the overview, so going
@@ -57,22 +57,28 @@ export function useFocusView(resolve: (param: string | null) => BoardView, tileA
   const backRef = useRef<HTMLButtonElement>(null);
   const lastOpened = useRef<number | null>(view.view === 'character' ? view.characterId : null);
 
+  // Where the overview was scrolled when a character opened over it.
+  const overviewTop = useRef<number | null>(null);
+  const onOverview = view.view === 'overview';
+
   const show = useCallback(
     (next: string | null) => {
+      if (next !== null && onOverview) overviewTop.current = window.scrollY;
       startTransition(() => {
         addTransitionType(boardTransitionType(resolve(next)));
         setParam(next);
       });
     },
-    [resolve],
+    [resolve, onOverview],
   );
 
-  // Reconcile history navigation after Next updates the URL. Starting this
-  // transition inside popstate makes React skip the animation for restoration.
   const searchParam = characterParam(params);
-  useEffect(() => {
-    if (searchParam !== param) show(searchParam);
-  }, [searchParam, param, show]);
+  useFollowAddress(searchParam, (fromHistory) => {
+    // A link to the overview starts it at the top. Opening a character changes
+    // the address too, and that has to keep the place just saved.
+    if (!fromHistory && searchParam === null) overviewTop.current = null;
+    return searchParam === param ? null : () => show(searchParam);
+  });
 
   const toOverview = useCallback(() => {
     if (urlParam() === null) return;
@@ -106,7 +112,10 @@ export function useFocusView(resolve: (param: string | null) => BoardView, tileA
     const root = rootRef.current;
     if (root === null || shownBefore.current === shownId) return;
     shownBefore.current = shownId;
-    if (root.getBoundingClientRect().top < 0) root.scrollIntoView({ block: 'start' });
+    if (shownId === null && overviewTop.current !== null) {
+      window.scrollTo({ top: overviewTop.current, behavior: 'instant' });
+      overviewTop.current = null;
+    } else if (root.getBoundingClientRect().top < 0) root.scrollIntoView({ block: 'start' });
     if (shownId !== null) {
       lastOpened.current = shownId;
       backRef.current?.focus({ preventScroll: true });

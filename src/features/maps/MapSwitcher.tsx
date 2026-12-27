@@ -80,7 +80,7 @@ export function MapSwitcher({
           'data-map-id': selected.id,
         }}
         popupProps={{ 'data-map-switcher-panel': '' }}
-        className="grid min-w-72 grid-cols-[minmax(0,1fr)_auto]"
+        className="map-reveal grid min-w-72 grid-cols-[minmax(0,1fr)_auto]"
       >
         {maps.map((map) => (
           <div key={map.id} className="col-span-2 grid grid-cols-subgrid">

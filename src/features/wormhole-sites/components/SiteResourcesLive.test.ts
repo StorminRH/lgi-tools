@@ -1,6 +1,6 @@
 import { createElement, Fragment, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, test, vi } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { siteResource } from '../__tests__/site-fixtures';
 import { SiteHeaderTotal, SiteLiveProvider, SiteResourcesLive } from './SiteResourcesLive';
 
@@ -9,6 +9,12 @@ const refresh = vi.hoisted(() => ({
   pending: new Set<number>(),
   prices: new Map<number, { bestSell: number | null }>(),
 }));
+
+beforeEach(() => {
+  refresh.calls.length = 0;
+  refresh.pending.clear();
+  refresh.prices.clear();
+});
 
 vi.mock('@/data/market-prices/use-refresh-on-view', () => ({
   useRefreshOnView: (typeIds: number[], opts: { enabled: boolean }) => {
@@ -71,4 +77,49 @@ test('site live prices request only live-priced type ids and gate pending on the
   expect(settled).toContain('25.0M');
   expect(settled).toContain('12.5M');
   expect(count(settled, '40.5M ISK')).toBe(2);
+});
+
+function resourceTable(props: ComponentProps<typeof SiteResourcesLive>) {
+  return renderToStaticMarkup(
+    createElement(SiteLiveProvider, { resources: props.resources }, createElement(SiteResourcesLive, props)),
+  );
+}
+
+test('cards highlight a matching resource and omit the guide columns and duplicate total', () => {
+  const html = resourceTable({
+    resources: [siteResource({ resourceName: 'Bistot', volumeM3: 4_000, totalIsk: 10_000_000 })],
+    siteType: 'ore',
+    matches: name => name === 'Bistot',
+  });
+  expect(html).toContain('class="text-isk">Bistot');
+  expect(html).toContain('4,000');
+  expect(html).not.toContain('Units');
+  expect(html).not.toContain('ISK / m³');
+  expect(count(html, '10.0M')).toBe(1);
+});
+
+test('guide uses the same price for the line estimate and ISK per m³ while refreshing and after', () => {
+  const resource = siteResource({
+    typeId: 30370, units: 1_000, volumeM3: 5_000, liveEligible: true, effectiveIsk: 20_000_000,
+  });
+  const guide = () => resourceTable({ resources: [resource], siteType: 'gas', guide: true });
+  refresh.pending = new Set([30370]);
+  refresh.prices = new Map([[30370, { bestSell: 25_000 }]]);
+  const pending = guide();
+  expect(pending).toContain('20.0M');
+  expect(pending).toContain('4,000 ISK/m³');
+  refresh.pending.clear();
+  const settled = guide();
+  expect(settled).toContain('Units');
+  expect(settled).toContain('1,000 units');
+  expect(settled).toContain('25.0M');
+  expect(settled).toContain('5,000 ISK/m³');
+});
+
+test.each(['relic', 'data'] as const)('%s containers use name and price only', (siteType) => {
+  const html = resourceTable({ resources: [siteResource()], siteType, guide: true });
+  expect(html).toContain('Container');
+  expect(html).not.toContain('Volume');
+  expect(html).not.toContain('Units');
+  expect(html).not.toContain('ISK / m³');
 });

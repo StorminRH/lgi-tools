@@ -46,6 +46,7 @@ export function NodeAddMenu({
         onOpenChange={onMenuOpenChange}
         anchor={anchor}
         label="Node actions"
+        className="map-reveal"
         popupProps={{ 'data-map-node-add-menu': '', 'data-map-id': mapId }}
       >
         <MenuItem

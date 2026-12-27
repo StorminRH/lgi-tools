@@ -1,35 +1,41 @@
-import type { DotTone } from '@/components/ui/tones';
+import { formatIskShort } from '@/lib/format/isk';
 import { formatQuantity } from '@/lib/format/number';
-import { isHackingSiteType } from '../site-type';
-import type { SiteResource, SiteType } from '../types';
-import { HACKING_DOT_TONE } from './wormhole-styles';
+import { isLivePricedResource } from '../live-isk';
+import type { TextMatch } from '../site-search';
+import type { SiteResource } from '../types';
+import type { LivePriceLookup } from './live-price-lookup';
+import { resourceLiveIsk } from './site-live-context';
 
-export function formatM3(m3: number | null): string {
-  if (m3 == null) return '—';
-  return `${formatQuantity(m3)} m³`;
+function resourceQuote(resource: SiteResource, live: LivePriceLookup) {
+  const eligible = isLivePricedResource(resource);
+  const pending = eligible && live.isPending(resource.typeId);
+  const isk = pending ? resource.effectiveIsk : resourceLiveIsk(resource, live);
+  return { eligible, pending, isk };
 }
 
-export type ResourceRowView = {
-  colsClass: string;
-  meta: string | null;
-  dotTone: DotTone | null;
-};
-
-export function deriveResourceRowView(resource: SiteResource, siteType: SiteType): ResourceRowView {
-  if (isHackingSiteType(siteType)) {
-    return { colsClass: 'grid-cols-[1fr_auto]', meta: null, dotTone: HACKING_DOT_TONE[siteType] };
-  }
-  if (siteType === 'ore') {
-    const units = resource.units ?? 0;
-    return {
-      colsClass: 'grid-cols-[1fr_auto_auto]',
-      meta: `${formatQuantity(units)} rocks · ${formatM3(resource.volumeM3)}`,
-      dotTone: null,
-    };
-  }
-  const gasMeta =
-    resource.units != null
-      ? `${formatQuantity(resource.units)} units · ${formatM3(resource.volumeM3)}`
-      : formatM3(resource.volumeM3);
-  return { colsClass: 'grid-cols-[1fr_auto_auto]', meta: gasMeta, dotTone: null };
+/** The total a site's resources add up to at the prices their rows show. */
+export function resourceTotal(resources: SiteResource[], live: LivePriceLookup) {
+  const quotes = resources.map((resource) => resourceQuote(resource, live));
+  return {
+    isk: quotes.reduce((sum, quote) => sum + (quote.isk ?? 0), 0),
+    pending: quotes.some((quote) => quote.pending),
+  };
 }
+
+export function deriveResourceRowView(resource: SiteResource, live: LivePriceLookup, matches?: TextMatch) {
+  const { eligible, pending, isk } = resourceQuote(resource, live);
+  const volume = resource.volumeM3;
+  return {
+    id: resource.id,
+    name: resource.resourceName,
+    matched: matches?.(resource.resourceName) ?? false,
+    units: formatQuantity(resource.units),
+    volume: formatQuantity(volume),
+    rate: formatQuantity(isk != null && volume != null && volume > 0 ? isk / volume : null),
+    value: formatIskShort(isk),
+    eligible,
+    pending,
+  };
+}
+
+export type ResourceRowView = ReturnType<typeof deriveResourceRowView>;

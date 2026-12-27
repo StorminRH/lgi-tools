@@ -41,6 +41,7 @@ export interface ActiveSignatureEditorProps {
   readonly authoring: ConnectionAuthoringApi;
   readonly now: number;
   readonly onClose: () => void;
+  readonly closing?: boolean;
 }
 
 export function ActiveSignatureEditor({
@@ -52,6 +53,7 @@ export function ActiveSignatureEditor({
   authoring,
   now,
   onClose,
+  closing,
 }: ActiveSignatureEditorProps) {
   const connection = editedConnection(
     connectionId,
@@ -93,6 +95,7 @@ export function ActiveSignatureEditor({
       mode={selection.mode}
       now={now}
       onClose={onClose}
+      closing={closing}
       originLeads={originLeads}
     />
   );
@@ -107,6 +110,7 @@ function ActiveSignatureEditorView({
   mode,
   now,
   onClose,
+  closing,
   originLeads,
 }: {
   readonly anchorSignatureId: string | null;
@@ -117,6 +121,7 @@ function ActiveSignatureEditorView({
   readonly mode: NonNullable<ReturnType<typeof connectionEditorMode>>['mode'];
   readonly now: number;
   readonly onClose: () => void;
+  readonly closing?: boolean;
   readonly originLeads: ReturnType<typeof originLeadOptions>;
 }) {
   const lifecycle = connectionLifecycleActions({
@@ -144,6 +149,7 @@ function ActiveSignatureEditorView({
       onDelete={lifecycle.remove}
       onRestore={lifecycle.restore}
       onClose={onClose}
+      closing={closing}
     />
   );
 }

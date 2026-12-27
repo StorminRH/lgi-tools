@@ -34,8 +34,10 @@ test('a press picks the item behind the pressed option even when names repeat, a
   ];
   const root = tree.find((node) => node.type === Combobox.Root)!.props;
   const items = tree.filter((node) => node.type === Combobox.Item).map((node) => node.props);
-  const change = (value: string, reason: string) =>
-    (root.onValueChange as Handler)(...([value, { reason }] as never[]));
+  const change = (value: string, reason: string, inputType?: string) => {
+    const event = Object.assign(new Event('input'), { inputType });
+    (root.onValueChange as Handler)(...([value, { reason, event }] as never[]));
+  };
 
   expect(root.items).toEqual(['1021', '1022']);
   expect(items.map((item) => [item.value, item.onClick])).toEqual([
@@ -48,7 +50,9 @@ test('a press picks the item behind the pressed option even when names repeat, a
   expect(onPick).toHaveBeenCalledExactlyOnceWith({ structureId: 1022 });
   expect(onValueChange).not.toHaveBeenCalled();
 
-  change('Amam', 'input-change');
-  expect(onValueChange).toHaveBeenCalledExactlyOnceWith('Amam');
+  change('Amam', 'input-change', 'insertText');
+  expect(onValueChange).toHaveBeenCalledExactlyOnceWith('Amam', false);
+  change('Amamake', 'input-change', 'insertFromPaste');
+  expect(onValueChange).toHaveBeenLastCalledWith('Amamake', true);
   expect(onPick).toHaveBeenCalledOnce();
 });

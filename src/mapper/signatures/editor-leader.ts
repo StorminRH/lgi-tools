@@ -16,12 +16,6 @@ const MIN_BRACKET_PX = 10;
 /** Keeps the attach point clear of the panel's rounded corners. */
 const PANEL_INSET_PX = 18;
 
-/**
- * How far above the row the card's attach point sits, so the card floats up
- * and away from the scanner the way system cards rise off their disc.
- */
-export const SCANNER_CARD_RISE_PX = 40;
-
 /** Level run off the bracket before the leader turns toward the card. */
 const STUB_PX = 12;
 
@@ -32,9 +26,8 @@ const CORNER_RADIUS_PX = 8;
 
 /**
  * A bracket on the selected row's right edge and a callout to the card: a
- * short level stub, a 45° turn toward the card's attach point, and a level
- * run into its edge. The attach point sits SCANNER_CARD_RISE_PX above the
- * row, clamped to the card's side when the card cannot reach that height.
+ * short level stub, a 45° turn toward the card, and a level run into the
+ * middle of its edge, where the card opens from.
  */
 export function editorLeader(input: {
   readonly row: Box;
@@ -60,11 +53,7 @@ export function editorLeader(input: {
   const bottom =
     clip === undefined ? floor : Math.min(floor, clip.bottom - origin.top);
   const middle = (top + bottom) / 2;
-  const attachY = clamp(
-    middle - SCANNER_CARD_RISE_PX,
-    panel.top - origin.top + PANEL_INSET_PX,
-    panel.bottom - origin.top - PANEL_INSET_PX,
-  );
+  const attachY = (panel.top + panel.bottom) / 2 - origin.top;
   const start = { x, y: middle };
   const end = { x: panelLeft, y: attachY };
   const rise = attachY - middle;

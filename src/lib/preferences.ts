@@ -20,10 +20,11 @@ export const sitesView = define<'cards' | 'table'>(
   'cards',
 );
 
-export const sitesDetailMode = define<'lightbox' | 'expand'>(
+/** Whether opening a site card opens every wave too. A choice saved before the lightbox went reads as the default. */
+export const sitesDetailMode = define<'condensed' | 'expanded'>(
   'sites.detailMode',
-  z.enum(['lightbox', 'expand']),
-  'expand',
+  z.enum(['condensed', 'expanded']),
+  'expanded',
 );
 
 /** How the planner prices inputs: the whole batched line, or the marginal share of one build. */

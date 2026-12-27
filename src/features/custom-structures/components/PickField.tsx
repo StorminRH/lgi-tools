@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import * as Combobox from '@/components/ui/combobox';
-import { pickOrType } from '@/components/ui/combobox-pick';
+import { isPasted, pickOrType } from '@/components/ui/combobox-pick';
 import { SearchIcon } from '@/components/ui/icons';
 
 export interface PickOption<T> {
@@ -26,7 +26,7 @@ export function PickField<T>({
 }: {
   id?: string;
   value: string;
-  onValueChange: (value: string) => void;
+  onValueChange: (value: string, pasted: boolean) => void;
   options: PickOption<T>[];
   onPick: (item: T) => void;
   trailing?: ReactNode;
@@ -40,7 +40,7 @@ export function PickField<T>({
       onValueChange={(next, details) =>
         pickOrType(next, details, {
           lookup: (key) => byKey.get(key),
-          onType: onValueChange,
+          onType: (text) => onValueChange(text, isPasted(details)),
           onPick: (option) => onPick(option.item),
         })
       }

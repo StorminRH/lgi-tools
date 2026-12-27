@@ -1,9 +1,6 @@
 'use client';
 
-import {
-  type EdgeMouseHandler,
-  type NodeMouseHandler,
-} from '@xyflow/react';
+import type { EdgeMouseHandler, NodeMouseHandler } from '@xyflow/react';
 import { useCallback, useMemo, type RefObject } from 'react';
 import type { ChainNode } from '../canvas/SystemNode';
 import type { CameraFocusRequest } from '../canvas/use-camera-follow';
@@ -29,8 +26,7 @@ export function useChainFocusMenus(
   // Depend on the stable callbacks, not the menus object: useAuthoringMenus
   // returns a fresh object every render, and a new handler identity
   // re-renders every memoised React Flow node and edge wrapper.
-  const { openNodeMenu, openEdgeMenu, setEditingConnectionId, closeEdgeMenu } =
-    menus;
+  const { openNodeMenu, openEdgeMenu, setEditingConnectionId, closeEdgeMenu } = menus;
 
   const onNodeClick = useCallback<NodeMouseHandler<ChainNode>>(
     (_event, clicked) => {

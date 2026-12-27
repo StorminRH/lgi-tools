@@ -3,7 +3,7 @@
 import { useId, useMemo, useState } from 'react';
 import { CharacterPortrait } from '@/components/character-portrait';
 import * as Combobox from '@/components/ui/combobox';
-import { pickOrType } from '@/components/ui/combobox-pick';
+import { isPasted, pickOrType } from '@/components/ui/combobox-pick';
 import { eyebrow } from '@/components/ui/type-roles';
 import {
   MAX_CHARACTER_SEARCH_LENGTH,
@@ -77,12 +77,16 @@ async function searchCharacters(
   );
 }
 
+function hasMatches(answer: CharacterSearchState | null): boolean {
+  return answer !== null && !answer.failed && answer.results.length > 0;
+}
+
 function useCharacterSearch(selectedKeys: ReadonlySet<string>) {
-  const [query, setQuery] = useState('');
+  const [{ query, pasted }, setField] = useState({ query: '', pasted: false });
   // The search the popup was last closed on: it stays closed until the search changes or the field asks to open.
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const search = normalizedQuery(query);
-  const answer = useSearchAnswer(search, searchCharacters, SEARCH_DEBOUNCE_MS);
+  const answer = useSearchAnswer(search, searchCharacters, SEARCH_DEBOUNCE_MS, hasMatches, pasted);
   const { busy, failed, mode, results } = characterSearchView(search, answer);
 
   const available = results.filter(
@@ -97,7 +101,7 @@ function useCharacterSearch(selectedKeys: ReadonlySet<string>) {
     open: characterSearchPopupOpen(dismissedFor !== search, available.length),
     query,
     setOpen: (next: boolean) => setDismissedFor(next ? null : search),
-    setQuery,
+    setQuery: (next: string, fromPaste = false) => setField({ query: next, pasted: fromPaste }),
   };
 }
 
@@ -137,7 +141,7 @@ export function CharacterSearchControl({
         onValueChange={(next, details) =>
           pickOrType(next, details, {
             lookup: (id) => byId.get(id),
-            onType: setQuery,
+            onType: (text) => setQuery(text, isPasted(details)),
             onPick: (result) => {
               onSelect(principalFromCharacter(result));
               setQuery('');

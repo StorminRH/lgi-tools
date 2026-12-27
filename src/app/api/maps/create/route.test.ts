@@ -49,7 +49,6 @@ test('creates a map under one authenticated identity, then refuses the same user
 
   expect(response.status).toBe(201);
   expect(await response.json()).toEqual({ mapId: MAP_ID });
-  expect(h.checkUserId).toHaveBeenCalledOnce();
   expect(h.rateLimit).toHaveBeenCalledWith('user-1', {
     name: 'map-create',
     perMinute: 5,

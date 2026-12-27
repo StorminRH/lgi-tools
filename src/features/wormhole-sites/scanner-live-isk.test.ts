@@ -58,14 +58,25 @@ test('scanner live Est. ISK sums recipes, tracks pending, and collects unique ty
   ).toEqual([30370, 1]);
 });
 
-test('site totals preserve duplicate sites and withhold incomplete estimates', () => {
+test('site totals count duplicate sites and add nothing for a site without a value', () => {
   const catalogue = {
     estIskForName: (name: string) => name === 'Seeded' ? 50 : null,
     liveRecipesForName: (name: string) => name === 'Gas' ? [RECIPE] : [],
   };
   const prices = () => ({ bestSell: 30 });
   expect(scannerEstIskSum(['Gas', 'Gas', 'Seeded'], catalogue, prices)).toBe(60_050);
-  expect(scannerEstIskSum(['Gas', 'Unknown'], catalogue, prices)).toBeNull();
-  expect(scannerEstIskSum(['Gas', null], catalogue, prices)).toBeNull();
+  expect(scannerEstIskSum(['Gas', 'Unknown'], catalogue, prices)).toBe(30_000);
+  expect(scannerEstIskSum([null, 'Gas', 'Seeded'], catalogue, prices)).toBe(30_050);
+  expect(scannerEstIskSum(['Unknown', null], catalogue, prices)).toBeNull();
+  expect(scannerEstIskSum([], catalogue, prices)).toBeNull();
   expect(scannerEstIskSum(['Gas'], catalogue, () => undefined)).toBe(28_100_000);
+
+  // One resource without a price still leaves the site's others counted.
+  const mixed = {
+    ...catalogue,
+    liveRecipesForName: () => [RECIPE, { typeId: 1, units: 5, seedIsk: null }],
+  };
+  expect(
+    scannerEstIskSum(['Mixed'], mixed, (typeId) => (typeId === 30370 ? { bestSell: 30 } : undefined)),
+  ).toBe(30_000);
 });

@@ -22,4 +22,25 @@ ME and TE are the efficiency icons from the client's industry window. The client
 
 Structure hulls need no local copy: they use each hull's type icon from the EVE image server, like every other type.
 
+Wormhole Sites uses NPC brackets from the EVE client, tinted with CSS masks. The four effect icons are unmodified module images from the EVE Image Server. They identify effects without implying a particular fit.
+
+| Local file | Original asset | Source |
+| --- | --- | --- |
+| `npc-battleship.png` | `res:/ui/texture/shared/brackets/npcbattleship_16.png` | [PNG](https://resources.eveonline.com/42/426166d8b24a69f3_0516cb49d67be2ef1c00cb92a9e4cb83) |
+| `npc-frigate.png` | `res:/ui/texture/shared/brackets/npcfrigate_16.png` | [PNG](https://resources.eveonline.com/6d/6d67c8a9103130c7_d3f4b354d7641cd83e41d582aecab2f8) |
+| `npc-cruiser.png` | `res:/ui/texture/shared/brackets/npccruiser_16.png` | [PNG](https://resources.eveonline.com/09/095cd149b4f2c1c0_5fb121d573d857b44cb7a54f145dbe05) |
+| `npc-sentry.png` | `res:/ui/texture/shared/brackets/sentry.png` | [PNG](https://resources.eveonline.com/25/25c7e65e9c4c3e7b_b796ae1da105e646c7e8dedd48c8cc72) |
+| `ewar-scram.png` | [Warp Scrambler I](https://esi.evetech.net/latest/universe/types/447/) | [447](https://images.evetech.net/types/447/icon?size=64) |
+| `ewar-web.png` | [Stasis Webifier I](https://esi.evetech.net/latest/universe/types/526/) | [526](https://images.evetech.net/types/526/icon?size=64) |
+| `ewar-neut.png` | [Small Energy Neutralizer I](https://esi.evetech.net/latest/universe/types/533/) | [533](https://images.evetech.net/types/533/icon?size=64) |
+| `ewar-rr.png` | [Small Remote Armor Repairer I](https://esi.evetech.net/latest/universe/types/11355/) | [11355](https://images.evetech.net/types/11355/icon?size=64) |
+
+Atlas marks combat, hacking, and harvestable signatures with the brackets the EVE client draws on sites in space, from client build **3857798**. Each file's MD5 matches the client's resource index. The relic bracket stands for data and relic sites, and the ore bracket for ore and gas sites. Atlas tints them through a CSS mask.
+
+| Local file | Original client path | Source |
+| --- | --- | --- |
+| `site-combat.png` | `res:/ui/texture/shared/brackets/combatsite_16.png` | [EVE CDN](https://resources.eveonline.com/d8/d852abf8cb5f245d_7982c0424eb798bee374830a69aba25b) |
+| `site-ore.png` | `res:/ui/texture/shared/brackets/ore_site_16.png` | [EVE CDN](https://resources.eveonline.com/57/5797b3dd930976a4_4cb5ba73189bbbfd1299c3d8e70cf5db) |
+| `site-relic.png` | `res:/ui/texture/shared/brackets/relic_site_16.png` | [EVE CDN](https://resources.eveonline.com/fe/fe522f3117fcaf9d_857e4cd58d60e970de52d4a20cb5df5d) |
+
 EVE Online and this artwork belong to Fenris Creations. The artwork follows the project's EVE developer-license precedent and is not covered by the repository's MIT license.

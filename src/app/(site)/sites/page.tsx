@@ -1,15 +1,9 @@
-import { Suspense } from 'react';
+import { Suspense, ViewTransition } from 'react';
 import { Banner } from '@/components/ui/banner';
+import { OVERVIEW_MOTION } from '@/components/ui/focus-motion';
 import { PageShell } from '@/components/ui/page-shell';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
-import { UrlSync } from '@/components/ui/url-sync';
-import { SiteCard } from '@/features/wormhole-sites/components/SiteCard';
-import {
-  SitesFilterLayout,
-  SitesResults,
-  SitesViewTools,
-  type SiteCardItem,
-} from '@/features/wormhole-sites/components/SitesFilterLayout';
+import { SitesFilterLayout } from '@/features/wormhole-sites/components/SitesFilterLayout';
 import { SitesTable } from '@/features/wormhole-sites/components/SitesTable';
 import {
   SitesTableFromUrl,
@@ -17,7 +11,6 @@ import {
 } from '@/features/wormhole-sites/components/SitesTableFromUrl';
 import { selectDevSampleSites } from '@/features/wormhole-sites/dev-sample';
 import { listPricedSiteDetails } from '@/features/wormhole-sites/queries';
-import { siteClassSet } from '@/features/wormhole-sites/site-filter';
 import { buildPageMetadata } from '@/lib/page-metadata';
 
 export const metadata = buildPageMetadata({
@@ -59,15 +52,6 @@ async function SitesCatalogue({
   const fullCount = allSites.length;
   const sampled = sample !== null;
 
-  const cards: SiteCardItem[] = sites.map((site) => ({
-    meta: { id: site.id, type: site.siteType, clsSet: siteClassSet(site) },
-    node: (
-      <UrlSync key={site.id} basePath="/sites" entityId={site.id}>
-        <SiteCard site={site} />
-      </UrlSync>
-    ),
-  }));
-
   // The sort comes from the URL; until it resolves, the same sites stand in
   // unsorted, so the table is real rows from the first paint.
   const table = (
@@ -81,9 +65,7 @@ async function SitesCatalogue({
       <DevSampleBanner sampled={sampled} shown={sites.length} total={fullCount} />
       {/* Cards or table is an account setting read in the browser, so the
           prerendered page carries every site instead of waiting on a cookie. */}
-      <SitesFilterLayout sites={cards.map((card) => card.meta)} total={sites.length} tools={<SitesViewTools />}>
-        <SitesResults cards={cards} table={table} />
-      </SitesFilterLayout>
+      <SitesFilterLayout sites={sites} table={table} />
     </>
   );
 }
@@ -112,10 +94,12 @@ export default function SitesPage({
   searchParams: Promise<SitesSearchParams>;
 }) {
   return (
-    <PageShell mode="workspace">
-      <Suspense fallback={<SitesCatalogueFallback />}>
-        <SitesCatalogue searchParams={searchParams} />
-      </Suspense>
-    </PageShell>
+    <ViewTransition {...OVERVIEW_MOTION} default="none">
+      <PageShell mode="workspace">
+        <Suspense fallback={<SitesCatalogueFallback />}>
+          <SitesCatalogue searchParams={searchParams} />
+        </Suspense>
+      </PageShell>
+    </ViewTransition>
   );
 }

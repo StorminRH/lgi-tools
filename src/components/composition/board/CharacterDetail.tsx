@@ -6,7 +6,7 @@ import { backAction, Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import type { BoardCharacter, BoardHistoryDay, SkillCatalogGroup } from '@/composition/board/api-contract';
 import { AddCharacter } from './AddCharacter';
-import { PANELS_MOTION, SHEET_MOTION } from './board-motion';
+import { PANELS_MOTION, SHEET_MOTION } from '@/components/ui/focus-motion';
 import { reconnectSentence } from './board-view-model';
 import { AttributesSection } from './sections/AttributesSection';
 import { ClonesSection } from './sections/ClonesSection';

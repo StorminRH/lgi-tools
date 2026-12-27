@@ -41,7 +41,7 @@ export function HomeHero() {
       <HomeOrbits />
       <HeroBanner />
       <p className="reveal reveal-3 max-w-[560px] text-lead leading-[1.7] text-text">
-        Wormhole sites, Jita loot prices, and industry planning.
+        A collection of tools for wormhole and industrial pilots.
       </p>
       <div className="reveal reveal-4">
         <EveSignInButton size="lg" />

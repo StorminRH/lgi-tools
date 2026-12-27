@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { siteDetail, siteNpc, siteWave } from './__tests__/site-fixtures';
-import { activeEwarKeys, npcEwar, siteEwarTotals, waveEwar, waveEwarCounts } from './ewar';
+import { effectSources, siteEwarTotals, waveEwar } from './ewar';
 
 test('waveEwar sums each field over the rows, once per row, skipping rows without stats', () => {
   const wave = waveEwar([
@@ -20,13 +20,15 @@ test('waveEwar stores null for a field no row fields, -0 neut and empty waves in
   expect(waveEwar([])).toEqual({ ewScram: null, ewWeb: null, ewNeut: null, ewRrep: null });
 });
 
-test('activeEwarKeys keeps pill order and drops zero and null counts', () => {
-  expect(activeEwarKeys({ rr: 2, neut: -1, scram: 0, web: null })).toEqual(['neut', 'rr']);
-  expect(activeEwarKeys({ rr: 1, neut: -1, scram: 1, web: 1 })).toEqual(['web', 'scram', 'neut', 'rr']);
-  expect(activeEwarKeys({ web: 0, scram: null, neut: -0, rr: null })).toEqual([]);
-
-  expect(activeEwarKeys(npcEwar(siteNpc({ rrep: 3, neut: -1 })))).toEqual(['neut', 'rr']);
-  expect(activeEwarKeys(waveEwarCounts(siteWave({ ewRrep: 4, ewWeb: 1 })))).toEqual(['web', 'rr']);
+test('keeps fielding groups in display order and drops zero and null counts', () => {
+  const first = siteNpc({ scram: 1, web: 1, neut: -0, rrep: 1 });
+  const second = siteNpc({ web: 1, neutGjPerSecond: 0.5 });
+  expect(effectSources([first, second, siteNpc()])).toEqual([
+    { key: 'scram', sources: [first] },
+    { key: 'web', sources: [first, second] },
+    { key: 'neut', sources: [second] },
+    { key: 'rr', sources: [first] },
+  ]);
 });
 
 test('siteEwarTotals sums every wave, a null field counting as zero', () => {

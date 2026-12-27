@@ -40,6 +40,8 @@ function render(siteId: number, state?: unknown) {
 test('the widget loads its site, settles a network failure on the error notice, and ignores a read it abandoned', async () => {
   const loading = render(7);
   expect(loading.html).toContain('Loading wormhole site');
+  // Atlas holds the card's opening on the widget's own busy state.
+  expect(loading.html).toMatch(/^<section[^>]* aria-busy="true"/);
   h.apiFetch.mockResolvedValueOnce({ ok: false, kind: 'network', aborted: false, cause: new Error('offline') });
   loading.load();
   await settle();
@@ -51,6 +53,7 @@ test('the widget loads its site, settles a network failure on the error notice, 
   const failed = render(7, h.setState.mock.calls[0]![0]);
   expect(failed.html).toContain('This wormhole site could not be loaded.');
   expect(failed.html).not.toContain('Loading wormhole site');
+  expect(failed.html).toMatch(/^<section[^>]* aria-busy="false"/);
 
   const site = MOCK_SITES[0]!;
   h.apiFetch.mockResolvedValueOnce({ ok: true, status: 200, data: site });

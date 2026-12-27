@@ -31,9 +31,9 @@
 @import "../components/composition/board/HomeBoardView.css";
 @import "../components/composition/industry-workspace/IndustryShell.css";
 @import "../components/type-icon.css";
-@import "../features/wormhole-sites/components/LazySiteDetails.css";
-@import "../features/wormhole-sites/components/SiteCardLightbox.css";
-@import "../features/wormhole-sites/components/SitesTable.css";
+@import "../features/wormhole-sites/components/SiteResourcesLive.css";
+@import "../features/wormhole-sites/components/WaveCard.css";
+@import "../features/wormhole-sites/components/SitesFilterLayout.css";
 @import "../mapper/fog/FogLayer.css";
 @import "../mapper/motion/motion-contract.css";
 @import "../mapper/signatures/scanner-row-cells.css";
@@ -657,6 +657,16 @@ a:hover {
 }
 @keyframes vt-rise-in {
   from { opacity: 0; translate: 0 var(--vt-rise, 12px); }
+}
+
+/* React also runs a transition with no type when content streams into a page.
+ * It would fade the whole page, so it lands at once. */
+:root:not(:active-view-transition-type(board-open, board-close, industry-tab, planner-view))::view-transition-old(root) {
+  animation: none;
+  opacity: 0;
+}
+:root:not(:active-view-transition-type(board-open, board-close, industry-tab, planner-view))::view-transition-new(root) {
+  animation: none;
 }
 
 /* Live ping: radar ring around a status dot. */

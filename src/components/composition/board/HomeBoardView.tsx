@@ -9,7 +9,7 @@ import type {
   SkillCatalogGroup,
 } from '@/composition/board/api-contract';
 import { boardViewFrom, railOrder, skillNames, tileModel } from './board-view-model';
-import { OVERVIEW_MOTION } from './board-motion';
+import { OVERVIEW_MOTION } from '@/components/ui/focus-motion';
 import { CharacterDetail } from './CharacterDetail';
 import { FOCUS_OVERVIEW_GRID, FOCUS_SHEET_GRID } from './focus-rail';
 import { OverviewCards } from './OverviewCards';

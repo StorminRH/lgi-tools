@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { cn } from './cn';
 
 /**
@@ -17,9 +17,21 @@ export function CollapsibleChevron({ className, children = '▾' }: { className?
 }
 
 /**
+ * A part of a sliding Collapsible's header that folds away in step while it is
+ * open. The plain inner span is what shrinks, so spacing goes on `children`:
+ * padding on the span itself would hold it open. In a flex column, name the
+ * gap above it as `--fold-gap` and that folds too.
+ */
+export function CollapsibleFold({ className, children, ...rest }: ComponentProps<'span'>) {
+  return <span data-fold className={className} {...rest}><span>{children}</span></span>;
+}
+
+/**
  * `chevron` adds a trailing CollapsibleChevron after the header. It sits on
  * the header's first text line, so a two-line ReadoutLine header keeps its
  * chevron level with the label and value.
+ *
+ * `slide` eases the content open and closed.
  */
 export function Collapsible({
   header,
@@ -28,6 +40,7 @@ export function Collapsible({
   open,
   onOpenChange,
   chevron = false,
+  slide = false,
   className,
   headerClassName,
 }: {
@@ -37,14 +50,19 @@ export function Collapsible({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   chevron?: boolean;
+  slide?: boolean;
   className?: string;
   headerClassName?: string;
 }) {
   return (
     <details
       open={open ?? defaultOpen}
-      onToggle={onOpenChange ? (event) => onOpenChange(event.currentTarget.open) : undefined}
+      onToggle={onOpenChange ? (event) => {
+        // A nested disclosure's toggle reaches here too in builds of React where toggle bubbles.
+        if (event.target === event.currentTarget) onOpenChange(event.currentTarget.open);
+      } : undefined}
       data-collapsible
+      data-slide={slide || undefined}
       className={cn('border-b border-border-soft last:border-b-0 group', className)}
     >
       <summary

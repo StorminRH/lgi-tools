@@ -2,29 +2,30 @@
 
 import {
   useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
-import { isPopupOpen, useEscapeDismiss } from '@/components/ui/popup-open';
+import { useEscapeDismiss } from '@/components/ui/popup-open';
 import { clamp } from '@/lib/math';
 import { createFrameCoalescer, observeSize } from '../lib/frame-coalescer';
-import { CARD_ATTACH_Y } from '../windows/follower-model';
 import { MapWindow } from '../windows/MapWindow';
-import {
-  isOutsideClickGesture,
-  outsideDismissAction,
-  type ScannerAnchoredMeasure,
-} from '../windows/window-model';
-import { editorLeader, SCANNER_CARD_RISE_PX, type EditorLeader } from './editor-leader';
+import { useClosingFocus } from '../windows/use-closing-focus';
+import { useOutsideDismiss } from '../windows/use-outside-dismiss';
+import type { ScannerAnchoredMeasure } from '../windows/window-model';
+import { editorLeader, type EditorLeader } from './editor-leader';
 
 function rowElement(signatureId: string | null): Element | null {
   if (signatureId === null || typeof document === 'undefined') return null;
   return document.querySelector(
     `[data-signature-row][data-signature-id="${CSS.escape(signatureId)}"]`,
   );
+}
+
+/** The scanner row's own open button, if pressing that row is what opened the panel. */
+function openerButton(signatureId: string | null): HTMLElement | null {
+  return rowElement(signatureId)?.querySelector<HTMLElement>(':scope[data-signature-row-open] > button') ?? null;
 }
 
 export type MeasuredBox = {
@@ -85,12 +86,15 @@ const CARD_EDGE_PX = 16;
 /** Clearance kept under the card so it floats rather than rests on the edge. */
 const CARD_FLOAT_PX = 48;
 
+/** How far the card's top sits above the row, so it floats up and away from the scanner. */
+const CARD_RISE_PX = 58;
+
 const ROW_ALIGN_QUERY = '(min-width: 1024px)';
 
 /**
- * Floats the card up and away from the selected row: its header sits
- * SCANNER_CARD_RISE_PX above the row, clamped inside the layer with extra
- * clearance at the bottom. Below lg the card stacks above the dock and keeps
+ * Floats the card up and away from the selected row: its top sits
+ * CARD_RISE_PX above the row, clamped inside the layer with extra clearance
+ * at the bottom. Below lg the card stacks above the dock and keeps
  * its CSS spot.
  */
 export type AlignedLayer = MeasuredBox & { readonly clientHeight: number };
@@ -126,7 +130,7 @@ export function alignCardToRow(
     return;
   }
   const middle = (rowTop + rowBottom) / 2 - origin.top;
-  const top = clamp(middle - SCANNER_CARD_RISE_PX - CARD_ATTACH_Y, CARD_EDGE_PX, maxTop);
+  const top = clamp(middle - CARD_RISE_PX, CARD_EDGE_PX, maxTop);
   panel.style.setProperty('--scanner-card-y', `${Math.round(top)}px`);
   panel.dataset.rowAligned = '';
 }
@@ -167,77 +171,18 @@ function useEditorLeader(
   return leader;
 }
 
-function useOutsideDismiss(
-  panelRef: React.RefObject<HTMLDivElement | null>,
-  onClose: () => void,
-): void {
-  useEffect(() => {
-    let down: {
-      readonly x: number;
-      readonly y: number;
-      readonly pointerId: number;
-    } | null = null;
-
-    const clearDown = () => {
-      down = null;
-    };
-
-    const containment = (target: EventTarget | null) => {
-      const panel = panelRef.current;
-      return {
-        insideCard:
-          panel !== null && target instanceof Node && panel.contains(target),
-        insideOpenPopup:
-          target instanceof Element && target.closest('[data-open]') !== null,
-        popupOpen: isPopupOpen(),
-      };
-    };
-
-    const handlePointerDown = (event: PointerEvent) => {
-      const action = outsideDismissAction({
-        ...containment(event.target),
-        isClick: true,
-      });
-      if (action !== 'dismiss-card') {
-        clearDown();
-        return;
-      }
-      down = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
-    };
-
-    const handlePointerUp = (event: PointerEvent) => {
-      if (down === null || event.pointerId !== down.pointerId) return;
-      const start = down;
-      clearDown();
-      const action = outsideDismissAction({
-        ...containment(event.target),
-        isClick: isOutsideClickGesture(start, {
-          x: event.clientX,
-          y: event.clientY,
-        }),
-      });
-      if (action === 'dismiss-card') onClose();
-    };
-
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('pointerup', handlePointerUp);
-    document.addEventListener('pointercancel', clearDown);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('pointerup', handlePointerUp);
-      document.removeEventListener('pointercancel', clearDown);
-    };
-  }, [panelRef, onClose]);
-}
-
 const BRACKET_ARM_PX = 4;
 
-function EditorLeaderLine({ leader }: { readonly leader: EditorLeader | null }) {
+function EditorLeaderLine({ leader, closing }: {
+  readonly leader: EditorLeader | null;
+  readonly closing: boolean;
+}) {
   if (leader === null) return null;
   const { bracket, path } = leader;
   return (
     <svg
       data-signature-editor-leader
+      data-closing={closing ? '' : undefined}
       aria-hidden
       className="pointer-events-none absolute inset-0 z-[1] h-full w-full overflow-visible"
     >
@@ -263,10 +208,15 @@ function EditorLeaderLine({ leader }: { readonly leader: EditorLeader | null }) 
 }
 
 export interface ScannerAnchoredPanelProps {
+  /** The scanner row the card sits beside and its leader points to. */
   readonly signatureId: string | null;
+  /** The scanner row that opened the card, which gets focus back; null when something else did. */
+  readonly openerSignatureId: string | null;
   readonly windowId: string;
   readonly title: string;
   readonly onClose: () => void;
+  /** Plays the closing animation; the owner unmounts the panel after it. */
+  readonly closing?: boolean;
   readonly measure?: ScannerAnchoredMeasure;
   readonly showCloseButton?: boolean;
   readonly layerProps?: Record<string, string | undefined>;
@@ -275,9 +225,11 @@ export interface ScannerAnchoredPanelProps {
 
 export function ScannerAnchoredPanel({
   signatureId,
+  openerSignatureId,
   windowId,
   title,
   onClose,
+  closing = false,
   measure = 'editor',
   showCloseButton = true,
   layerProps,
@@ -286,8 +238,9 @@ export function ScannerAnchoredPanel({
   const layerRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const leader = useEditorLeader(signatureId, layerRef, panelRef);
-  useOutsideDismiss(panelRef, onClose);
-  useEscapeDismiss(onClose);
+  useClosingFocus(panelRef, closing, () => openerButton(openerSignatureId));
+  useOutsideDismiss(panelRef, onClose, { enabled: !closing });
+  useEscapeDismiss(onClose, { enabled: !closing });
 
   return (
     <div
@@ -296,14 +249,16 @@ export function ScannerAnchoredPanel({
       className="pointer-events-none absolute inset-0 z-sticky"
       {...layerProps}
     >
-      <EditorLeaderLine key={signatureId} leader={leader} />
+      <EditorLeaderLine key={signatureId} leader={leader} closing={closing} />
       <MapWindow
         ref={panelRef}
         windowId={windowId}
         title={title}
         placement={{ kind: 'scanner-anchored', measure }}
         stackIndex={3}
+        closing={closing}
         onClose={onClose}
+        showHeader={measure !== 'site'}
         showCloseButton={showCloseButton}
         onActivate={() => undefined}
       >

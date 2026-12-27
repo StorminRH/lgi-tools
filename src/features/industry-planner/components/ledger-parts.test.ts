@@ -14,7 +14,7 @@ test('a column head shows its label, count and ISK total, and collapses only whe
   expect(ledger).toBe(
     `<div class="${HEAD}"><span class="flex items-center gap-2">Minerals<span class="text-faint">· 7</span></span>`
       + `<span class="${LEADER}"></span>`
-      + '<span data-price-state="settled" class="price-live font-ui tabular-nums text-ui font-semibold tracking-normal text-isk">2.35M</span></div>',
+      + '<span data-price-state="settled" class="price-live font-ui tabular-nums text-ui font-semibold tracking-normal text-isk"><span class="price-text">2.35M</span></span></div>',
   );
   expect(ledger).not.toContain('@max-[14rem]');
 
@@ -24,7 +24,7 @@ test('a column head shows its label, count and ISK total, and collapses only whe
   expect(tier).toContain(`<div class="${HEAD} @max-[14rem]:flex-col @max-[14rem]:items-start">`);
   expect(tier).toContain(`<span class="${LEADER} @max-[14rem]:hidden"></span>`);
   expect(tier).toContain('Tier 2<span class="text-faint">· 3</span>');
-  expect(tier).toMatch(/<span data-price-state="pending" aria-busy="true" class="[^"]*price-pending[^"]*">1\.5K<\/span>/);
+  expect(tier).toMatch(/<span data-price-state="pending" aria-busy="true" class="[^"]*price-pending[^"]*"><span class="price-text">1\.5K<\/span>/);
 });
 
 test('an item name stack clamps the name over a truncated label and merges the caller layout', () => {

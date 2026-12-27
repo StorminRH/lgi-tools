@@ -53,6 +53,12 @@ describe('UrlSync', () => {
     expect(browser.location.href).toBe('http://localhost:3000/sites?sort=isk&dir=asc');
   });
 
+  it('leaves the address alone when it names another entry as this one closes', () => {
+    const { details, browser } = mount('/sites', 42, 'http://localhost:3000/sites/51?sort=name');
+    details.dispatchEvent(new Event('toggle'));
+    expect(browser.location.href).toBe('http://localhost:3000/sites/51?sort=name');
+  });
+
   it('keeps the query outside an empty base fragment when opening and closing', () => {
     const { details, browser } = mount(
       '/preview/primitives#',
