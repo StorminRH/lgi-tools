@@ -66,7 +66,7 @@ describe('wormhole-contract mass and destination math', () => {
     ).toBeNull();
   });
 
-  it('intersects reports after travel and carries forward the narrower range', () => {
+  it('uses the latest reported minimum and keeps the tighter ceiling after travel', () => {
     const entry = { totalMass: 2_000, massRegen: 0 };
     let observation: MassObservation = { massState: 'stable', observedMassAtStateKg: 0 };
     const estimate = (kg: number) => remainingMassAfterTravel(
@@ -74,16 +74,27 @@ describe('wormhole-contract mass and destination math', () => {
     );
     expect(estimate(300)).toEqual({ minKg: 600, maxKg: 1_900 });
     observation = massObservationPatch(observation, 'reduced', 300)!;
-    expect(estimate(300)).toEqual({ minKg: 600, maxKg: 1_100 });
-    expect(estimate(400)).toEqual({ minKg: 500, maxKg: 1_000 });
+    expect(estimate(300)).toEqual({ minKg: 180, maxKg: 1_100 });
+    expect(estimate(400)).toEqual({ minKg: 80, maxKg: 1_000 });
     for (let kg = 400; kg <= 500; kg += 10) {
       observation = massObservationPatch(observation, 'reduced', kg)!;
     }
     expect(observation.priorMassReports).toHaveLength(2);
-    expect(estimate(500)).toEqual({ minKg: 400, maxKg: 900 });
+    expect(estimate(500)).toEqual({ minKg: 180, maxKg: 900 });
     observation = massObservationPatch(observation, 'critical', 750)!;
-    expect(estimate(750)).toEqual({ minKg: 150, maxKg: 220 });
+    expect(estimate(750)).toEqual({ minKg: 0, maxKg: 220 });
     expect(estimate(900)).toEqual({ minKg: 0, maxKg: 70 });
+  });
+
+  it('allows unseen travel between overlapping stable and critical reports', () => {
+    const entry = { totalMass: 2_000_000_000, massRegen: 0 };
+    // 1.1B remaining minus 750M tracked and 300M untracked leaves only 50M.
+    expect(remainingMassAfterTravel(entry, 'critical', 750_000_000, 750_000_000, [
+      { state: 'stable', atKg: 0 },
+    ])).toEqual({ minKg: 0, maxKg: 220_000_000 });
+    expect(remainingMassAfterTravel(entry, 'critical', 1_000_000_000, 1_000_000_000, [
+      { state: 'reduced', atKg: 0 },
+    ])).toEqual({ minKg: 0, maxKg: 100_000_000 });
   });
 
   it('uses a contradictory sighting after unseen travel and allows correction or clearing', () => {

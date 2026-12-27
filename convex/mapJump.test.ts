@@ -353,6 +353,8 @@ test('confirms legacy pending survivors and re-associates the destination round 
     await ctx.db.patch(firstId, {
       toSystemId: DESTINATION,
       resolution: { kind: 'pending', provenance: 'assumed', candidateIds: [firstId, secondId], characterId: CHARACTER },
+      massState: 'critical',
+      observedMassAtStateKg: 0,
       observedMassKg: 10_000_000,
       observationKey: 'observation-key',
     });
@@ -380,7 +382,8 @@ test('confirms legacy pending survivors and re-associates the destination round 
     first: await ctx.db.get(firstId),
     second: await ctx.db.get(secondId),
   }));
-  expect(moved.first).toMatchObject({ toSystemId: null });
+  expect(moved.first).toMatchObject({ toSystemId: null, massState: 'critical' });
+  expect(moved.first?.observedMassKg).toBeUndefined();
   expect(
     moved.first?.resolution.kind === 'pending'
       ? moved.first.resolution.candidateIds
@@ -388,10 +391,13 @@ test('confirms legacy pending survivors and re-associates the destination round 
   ).toBeUndefined();
   expect(moved.second).toMatchObject({
     toSystemId: DESTINATION,
+    massState: null,
     resolution: { kind: 'destination', provenance: 'human' },
     observedMassKg: 10_000_000,
     observationKey: 'observation-key',
   });
+  expect(moved.second?.observedMassAtStateKg).toBeUndefined();
+  expect(moved.second?.priorMassReports).toBeUndefined();
 
   await t.mutation(jump.reassociateJumpDestination, {
     userId: EDITOR,
@@ -405,6 +411,7 @@ test('confirms legacy pending survivors and re-associates the destination round 
   }));
   expect(restored.first).toMatchObject({
     toSystemId: DESTINATION,
+    massState: 'critical',
     resolution: { kind: 'destination', provenance: 'human' },
     observedMassKg: 10_000_000,
   });

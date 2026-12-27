@@ -1,5 +1,4 @@
 import { ConvexError, v } from 'convex/values';
-import { copyMassObservation } from '@/data/eve-data/wormhole-contract';
 import {
   blankDoor,
   destinationProvenanceOf,
@@ -138,12 +137,12 @@ export const reassociateJumpDestination = internalMutation({
       ...blankDoor(),
       typeCode: source.to.typeCode,
     };
+    // Travel follows the destination. Each signature keeps its own mass report.
     const moved = {
       toSystemId: source.toSystemId,
       to: movedTo,
       resolution: destinationResolution('human'),
       observedMassKg: source.observedMassKg,
-      ...(target.massState === null ? copyMassObservation(source) : {}),
       observationKey: target.observationKey ?? source.observationKey,
     };
     await ctx.db.patch(target._id, moved);

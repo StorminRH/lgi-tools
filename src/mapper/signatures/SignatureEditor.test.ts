@@ -84,7 +84,7 @@ it('uses the named end of a K162 connection to show the refined range', () => {
       priorMassReports: [{ state: 'stable', atKg: 0 }],
     },
   });
-  expect(markup).toContain('500M kg–1B kg remaining');
+  expect(markup).toContain('80M kg–1B kg remaining');
 });
 
 it('parks one titled scanner-anchored window', () => {

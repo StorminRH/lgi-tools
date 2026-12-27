@@ -216,14 +216,13 @@ export function remainingMassBounds(
   };
 }
 
-// Compare reports at the same point in travel by adding back the tracked
-// mass at each sighting. An incompatible report supersedes the old estimate
-// (e.g. other pilots crossed without being tracked).
+// Compare reports at the same point in travel by adding back tracked mass.
+// Untracked crossings can consume the old minimum even when the bands overlap.
+// Only the old ceiling still applies, unless the new report contradicts it.
 function refineMass(previous: RemainingMassBounds, band: RemainingMassBounds, atKg: number) {
   const reported = { minKg: band.minKg + atKg, maxKg: band.maxKg + atKg };
-  const minKg = Math.max(previous.minKg, reported.minKg);
   const maxKg = Math.min(previous.maxKg, reported.maxKg);
-  return minKg <= maxKg ? { minKg, maxKg } : reported;
+  return reported.minKg <= maxKg ? { minKg: reported.minKg, maxKg } : reported;
 }
 
 export function remainingMassAfterTravel(
