@@ -21,6 +21,17 @@ export interface AuthoringMenus {
   ) => void;
 }
 
+const NO_MENU: Pick<AuthoringMenus, 'nodeMenu' | 'edgeMenu'> = { nodeMenu: null, edgeMenu: null };
+
+function connectionPanel(connectionId: Id<'mapConnections'> | null): ScannerPanelTarget {
+  return connectionId === null ? null : { kind: 'connection', connectionId, signatureId: null };
+}
+
+/** A site card is for reading, so it stays open for someone who can't edit. */
+function readOnlyPanel(target: ScannerPanelTarget): ScannerPanelTarget {
+  return target?.kind === 'connection' ? null : target;
+}
+
 /**
  * The map shows one card or menu at a time. Opening a panel or a menu here
  * clears the selected system, whose preview would sit under it, and a menu
@@ -30,17 +41,15 @@ export function useAuthoringMenus(
   canEdit: boolean | undefined,
   deselectNodes: () => void,
 ): AuthoringMenus {
-  const [nodeMenu, setNodeMenu] = useState<NodeMenuAnchor | null>(null);
-  const [edgeMenu, setEdgeMenu] = useState<EdgeMenuAnchor | null>(null);
+  const [menu, setMenu] = useState(NO_MENU);
   const [panelTarget, setTarget] = useState<ScannerPanelTarget>(null);
 
   const [prevCanEdit, setPrevCanEdit] = useState(canEdit);
   if (prevCanEdit !== canEdit) {
     setPrevCanEdit(canEdit);
     if (canEdit !== true) {
-      setNodeMenu(null);
-      setEdgeMenu(null);
-      if (panelTarget?.kind === 'connection') setTarget(null);
+      setMenu(NO_MENU);
+      setTarget(readOnlyPanel);
     }
   }
 
@@ -48,37 +57,23 @@ export function useAuthoringMenus(
     if (target !== null) deselectNodes();
     setTarget(target);
   }, [deselectNodes]);
-  const closeCards = useCallback(() => {
+  const openMenu = useCallback((next: Partial<typeof NO_MENU>) => {
     deselectNodes();
     setTarget(null);
+    setMenu({ ...NO_MENU, ...next });
   }, [deselectNodes]);
-  const openNodeMenu = useCallback((anchor: NodeMenuAnchor) => {
-    closeCards();
-    setEdgeMenu(null);
-    setNodeMenu(anchor);
-  }, [closeCards]);
-  const openEdgeMenu = useCallback((anchor: EdgeMenuAnchor) => {
-    closeCards();
-    setNodeMenu(null);
-    setEdgeMenu(anchor);
-  }, [closeCards]);
-  const closeNodeMenu = useCallback(() => setNodeMenu(null), []);
-  const closeEdgeMenu = useCallback(() => setEdgeMenu(null), []);
+  const openNodeMenu = useCallback((nodeMenu: NodeMenuAnchor) => openMenu({ nodeMenu }), [openMenu]);
+  const openEdgeMenu = useCallback((edgeMenu: EdgeMenuAnchor) => openMenu({ edgeMenu }), [openMenu]);
+  const closeNodeMenu = useCallback(() => setMenu((open) => ({ ...open, nodeMenu: null })), []);
+  const closeEdgeMenu = useCallback(() => setMenu((open) => ({ ...open, edgeMenu: null })), []);
   const closePanel = useCallback(() => setTarget(null), []);
   const setEditingConnectionId = useCallback(
-    (connectionId: Id<'mapConnections'> | null) => {
-      setPanelTarget(
-        connectionId === null
-          ? null
-          : { kind: 'connection', connectionId, signatureId: null },
-      );
-    },
+    (connectionId: Id<'mapConnections'> | null) => setPanelTarget(connectionPanel(connectionId)),
     [setPanelTarget],
   );
 
   return {
-    nodeMenu,
-    edgeMenu,
+    ...menu,
     panelTarget,
     openNodeMenu,
     openEdgeMenu,

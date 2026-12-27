@@ -19,9 +19,9 @@ const AT = { clientX: 1, clientY: 2 };
 test('the map shows one card or menu at a time, whichever way the next one opens', () => {
   const deselectNodes = vi.fn();
   const applyNodesChange = vi.fn();
-  const render = () =>
+  const render = (canEdit = true) =>
     rt.render(() => {
-      const menus = useAuthoringMenus(true, deselectNodes);
+      const menus = useAuthoringMenus(canEdit, deselectNodes);
       const focus = useChainFocusMenus(
         true, menus, 'map-1', {} as never, { current: 0 }, vi.fn(), applyNodesChange,
       );
@@ -56,4 +56,12 @@ test('the map shows one card or menu at a time, whichever way the next one opens
   render().menus.setEditingConnectionId(CONNECTION);
   expect(render().menus.panelTarget).toEqual({ kind: 'connection', connectionId: CONNECTION, signatureId: null });
   expect(deselectNodes).toHaveBeenCalledTimes(3);
+
+  // Losing edit access closes the editor and any menu, but not a site card.
+  render(false);
+  expect(render(false).menus.panelTarget).toBeNull();
+  render(true).menus.openNodeMenu({ systemId: 5, ...AT });
+  render(true).menus.setPanelTarget(SITE);
+  render(false);
+  expect(render(false).menus).toMatchObject({ panelTarget: SITE, nodeMenu: null });
 });
