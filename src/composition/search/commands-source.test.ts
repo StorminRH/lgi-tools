@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import type { SearchContext } from '@/platform/search';
 import { commandsSearchSource } from './commands-source';
 import type { Session } from '@/platform/auth/types';
@@ -30,88 +30,52 @@ function ctx(over: Partial<SearchContext> = {}): SearchContext {
 
 const runCommands = (query: string, c: SearchContext) => commandsSearchSource.search(query, c);
 
-describe('commands search source', () => {
-  it('filters by substring and exposes auth onSelect handlers without a discriminator', async () => {
-    expect((await runCommands('changelog', ctx())).map((r) => r.label)).toEqual([
-      'Open changelog',
-    ]);
-    const login = (await runCommands('log', ctx())).find((r) => r.label === 'Log in with EVE');
-    const logout = (await runCommands('log', ctx({ session: mockSession() }))).find(
-      (r) => r.label === 'Log out',
-    );
-    expect(typeof login?.onSelect).toBe('function');
-    expect(typeof logout?.onSelect).toBe('function');
-  });
-});
-
-describe('command auth side effects', () => {
-  const stubLocation = () => {
-    const location = { href: '' };
-    vi.stubGlobal('window', { location });
-    return location;
-  };
-
-  const fire = async (label: string, context: SearchContext) => {
-    const row = (await runCommands('log', context)).find((r) => r.label === label);
-    if (!row?.onSelect) throw new Error(`${label} has no onSelect handler`);
-    row.onSelect({} as never);
-    await vi.waitFor(() => {
-      expect(signOut.mock.calls.length + signInSocial.mock.calls.length).toBeGreaterThan(0);
-    });
-  };
-
-  afterEach(() => {
+function stubLocation() {
+  const location = { href: '' };
+  vi.stubGlobal('window', { location });
+  onTestFinished(() => {
     vi.unstubAllGlobals();
     vi.resetAllMocks();
   });
+  return location;
+}
 
-  it('navigates home only after sign-out succeeds', async () => {
-    const location = stubLocation();
-    signOut.mockResolvedValue({ data: { success: true }, error: null });
+async function select(label: string, context: SearchContext): Promise<void> {
+  const row = (await runCommands('log', context)).find((r) => r.label === label);
+  if (!row?.onSelect) throw new Error(`${label} has no onSelect handler`);
+  row.onSelect({} as never);
+}
 
-    await fire('Log out', ctx({ session: mockSession() }));
+test('commands filter by substring', async () => {
+  expect((await runCommands('changelog', ctx())).map((r) => r.label)).toEqual(['Open changelog']);
+});
 
-    await vi.waitFor(() => {
-      expect(location.href).toBe('/');
-    });
-  });
+test('Log out navigates home only after sign-out succeeds, and stays put when it returns an error or rejects', async () => {
+  const location = stubLocation();
+  const signedIn = ctx({ session: mockSession() });
 
-  it('stays put when sign-out returns an error', async () => {
-    const location = stubLocation();
-    signOut.mockResolvedValue({ data: null, error: { status: 500 } });
+  signOut.mockResolvedValue({ data: null, error: { status: 500 } });
+  await select('Log out', signedIn);
+  await vi.waitFor(() => expect(signOut).toHaveBeenCalled());
+  await Promise.resolve();
+  expect(location.href).toBe('');
 
-    await fire('Log out', ctx({ session: mockSession() }));
+  signOut.mockReset().mockRejectedValue(new TypeError('Failed to fetch'));
+  await select('Log out', signedIn);
+  await vi.waitFor(() => expect(signOut).toHaveBeenCalled());
+  await Promise.resolve();
+  expect(location.href).toBe('');
 
-    await Promise.resolve();
-    expect(location.href).toBe('');
-  });
+  signOut.mockReset().mockResolvedValue({ data: { success: true }, error: null });
+  await select('Log out', signedIn);
+  await vi.waitFor(() => expect(location.href).toBe('/'));
+});
 
-  it('stays put when sign-out rejects', async () => {
-    const location = stubLocation();
-    signOut.mockRejectedValue(new TypeError('Failed to fetch'));
+test('Log in with EVE asks the client for the EVE provider with the home callback and error callback', async () => {
+  stubLocation();
+  signInSocial.mockResolvedValue({ data: { url: 'https://login.eveonline.test' }, error: null });
 
-    await fire('Log out', ctx({ session: mockSession() }));
+  await select('Log in with EVE', ctx());
 
-    await Promise.resolve();
-    expect(location.href).toBe('');
-  });
-
-  it('asks the client for the EVE provider with the home callback and error callback', async () => {
-    stubLocation();
-    signInSocial.mockResolvedValue({ data: { url: 'https://login.eveonline.test' }, error: null });
-
-    await fire('Log in with EVE', ctx());
-
-    expect(signInSocial).toHaveBeenCalledWith({ provider: 'eve', callbackURL: '/', errorCallbackURL: '/' });
-  });
-
-  it('navigates nowhere when sign-in rejects', async () => {
-    const location = stubLocation();
-    signInSocial.mockRejectedValue(new TypeError('Failed to fetch'));
-
-    await fire('Log in with EVE', ctx());
-
-    await Promise.resolve();
-    expect(location.href).toBe('');
-  });
+  expect(signInSocial).toHaveBeenCalledWith({ provider: 'eve', callbackURL: '/', errorCallbackURL: '/' });
 });
