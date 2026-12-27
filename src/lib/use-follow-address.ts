@@ -1,4 +1,4 @@
-import { useEffectEvent, useLayoutEffect } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react';
 
 /**
  * Asks `follow` what to do when `address` changes, for a view kept in state
@@ -12,16 +12,29 @@ import { useEffectEvent, useLayoutEffect } from 'react';
  * entry's scroll in between, under the view that is still closing. That view
  * keeps its own scroll here, and the one that opens has to set its own. After
  * a swipe the browser has already animated the change, so nothing waits.
- * `follow` learns whether Back or Forward made the change.
+ *
+ * `follow` learns whether Back or Forward made the change. React puts one off
+ * while it is still preparing an earlier animation, as when a view is closed
+ * the moment it opens, and by then the browser is done and there is no event
+ * left to see. So the address Back or Forward went to is kept until the next
+ * change.
  */
 export function useFollowAddress(address: string | null, follow: (fromHistory: boolean) => (() => void) | null): void {
   const changeFor = useEffectEvent(follow);
+  const wentTo = useRef<string | null>(null);
+  useEffect(() => {
+    const note = () => { wentTo.current = window.location.href; };
+    // Capturing, because React can make the change before a later listener hears of it.
+    window.addEventListener('popstate', note, { capture: true });
+    return () => window.removeEventListener('popstate', note, { capture: true });
+  }, []);
   useLayoutEffect(() => {
     const event = window.event;
-    const fromHistory = event?.type === 'popstate';
-    const change = changeFor(fromHistory);
+    const duringPop = event?.type === 'popstate';
+    const change = changeFor(duringPop || wentTo.current === window.location.href);
+    wentTo.current = null;
     if (change === null) return;
-    if (!fromHistory || (event as PopStateEvent).hasUAVisualTransition) {
+    if (!duringPop || (event as PopStateEvent).hasUAVisualTransition) {
       change();
       return;
     }

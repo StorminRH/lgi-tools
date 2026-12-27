@@ -15,36 +15,47 @@ async function mountCard(page: Page, busy: boolean) {
       </svg>
       <section class="map-reveal"><div><section aria-busy="${busy}">Site</section></div></section>
     </template>`);
-  // Added once the page is up, as Atlas adds a card, so it plays its opening.
-  await page.evaluate(() => {
-    const card = document.querySelector('template')!.content.cloneNode(true);
-    document.querySelector('[data-signature-editor-layer]')!.append(card);
-  });
 }
+
+/** Added once the page is up, as Atlas adds a card, so it plays its opening. */
+const addCard = (page: Page) => page.evaluate(() => {
+  const card = document.querySelector('template')!.content.cloneNode(true);
+  document.querySelector('[data-signature-editor-layer]')!.append(card);
+});
 
 const shut = (page: Page) => page.locator('.map-reveal').evaluate(
   card => Number(getComputedStyle(card).getPropertyValue('--map-reveal-side')));
 
-/** Dismisses the card, letting its site settle a frame later, and reports whether any of it ever showed. */
-const showedWhileClosing = (page: Page) => page.evaluate(async () => {
+/**
+ * Adds a card and dismisses it at once, letting its site settle with the
+ * dismissal or a frame later, and reports whether any of it ever showed. All
+ * in one call, so a slow runner cannot give the card time to open.
+ */
+const showedWhileClosing = (page: Page, settles: 'with it' | 'a frame later') => page.evaluate(async (settles) => {
+  document.querySelector('[data-signature-editor-layer]')!
+    .append(document.querySelector('template')!.content.cloneNode(true));
   const card = document.querySelector('.map-reveal')!;
   const line = document.querySelector('.map-leader-path')!;
   const frame = () => new Promise(requestAnimationFrame);
-  await frame();
-  await frame();
+  const showing = () => {
+    const [box, path] = [getComputedStyle(card), getComputedStyle(line)];
+    const drawn = path.strokeDasharray === 'none' || parseFloat(path.strokeDashoffset) < 1;
+    return (Number(box.opacity) > 0 && Number(box.getPropertyValue('--map-reveal-side')) < 1)
+      || (path.visibility === 'visible' && Number(path.opacity) > 0 && drawn);
+  };
+  // Reading the styles starts the opening.
+  let showed = showing();
   card.setAttribute('data-closing', '');
   line.parentElement!.setAttribute('data-closing', '');
-  await frame();
+  if (settles === 'a frame later') await frame();
   card.querySelector('[aria-busy]')!.setAttribute('aria-busy', 'false');
-  let showed = false;
-  for (const end = performance.now() + 260; performance.now() < end; await frame()) {
-    if (Number(getComputedStyle(card).getPropertyValue('--map-reveal-side')) < 1) showed = true;
-  }
+  for (const end = performance.now() + 260; performance.now() < end; await frame()) showed ||= showing();
   return showed;
-});
+}, settles);
 
 test('an Atlas card opens, and shuts again when it is dismissed', async ({ page }) => {
   await mountCard(page, false);
+  await addCard(page);
   await expect.poll(() => shut(page)).toBeLessThan(0);
   await page.locator('.map-reveal').evaluate(card => card.setAttribute('data-closing', ''));
   await expect.poll(() => shut(page)).toBe(1);
@@ -52,11 +63,15 @@ test('an Atlas card opens, and shuts again when it is dismissed', async ({ page 
 
 test('an Atlas card dismissed before it opens never shows', async ({ page }) => {
   await mountCard(page, false);
-  expect(await showedWhileClosing(page)).toBe(false);
+  expect(await showedWhileClosing(page, 'with it')).toBe(false);
 });
 
-test('an Atlas card dismissed while its site loads stays hidden when the request settles', async ({ page }) => {
-  await mountCard(page, true);
-  expect(await shut(page)).toBe(1);
-  expect(await showedWhileClosing(page)).toBe(false);
-});
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  for (const settles of ['with it', 'a frame later'] as const) {
+    test(`an Atlas card dismissed while its site loads stays hidden when the request settles ${settles} (${reducedMotion})`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion });
+      await mountCard(page, true);
+      expect(await showedWhileClosing(page, settles)).toBe(false);
+    });
+  }
+}

@@ -7,11 +7,20 @@ import { useFollowAddress } from './use-follow-address';
 
 const change = vi.fn();
 const follow = vi.fn<(fromHistory: boolean) => (() => void) | null>();
-const page = { event: undefined as object | undefined, scrollY: 0, scrollTo: vi.fn() };
+const history = new EventTarget();
+const page = {
+  event: undefined as object | undefined,
+  location: { href: '/sites' },
+  scrollY: 0,
+  scrollTo: vi.fn(),
+  addEventListener: history.addEventListener.bind(history),
+  removeEventListener: history.removeEventListener.bind(history),
+};
 
 /** Renders at `address`, as part of handling `event`. */
 function at(address: string, event?: object) {
   page.event = event;
+  page.location.href = address;
   rt.render(useFollowAddress, address, follow);
   page.event = undefined;
 }
@@ -49,6 +58,18 @@ test('Back waits until the browser is done with it, and undoes the scroll it res
   expect(page.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 40, behavior: 'instant' });
   expect(follow).toHaveBeenCalledExactlyOnceWith(true);
   expect(change).toHaveBeenCalledOnce();
+});
+
+test('Back that React only gets to once the browser is done is still Back, and the link after it is not', () => {
+  page.location.href = '/sites/21';
+  history.dispatchEvent(new Event('popstate'));
+  at('/sites/21');
+  expect(follow).toHaveBeenLastCalledWith(true);
+  expect(change).toHaveBeenCalledOnce();
+  expect(page.scrollTo).not.toHaveBeenCalled();
+  at('/sites');
+  at('/sites/21');
+  expect(follow.mock.calls).toEqual([[true], [false], [false]]);
 });
 
 test('Back to a view that already fits keeps the scroll the browser restores', () => {

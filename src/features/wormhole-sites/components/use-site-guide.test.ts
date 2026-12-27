@@ -41,6 +41,8 @@ function fakeHistory() {
     },
     scrollY: 640,
     scrollTo,
+    addEventListener: () => {},
+    removeEventListener: () => {},
   };
 }
 

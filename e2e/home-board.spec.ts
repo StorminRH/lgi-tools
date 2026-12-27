@@ -261,6 +261,26 @@ test.describe('a scrolled overview', () => {
       await expect(last).toBeInViewport({ ratio: 1 });
     }
   });
+
+  test('comes back where it was when the sheet closes the moment it opens', async ({ page }) => {
+    await page.goto('/?demo=full');
+    const last = page.locator('[data-pilot-id]').last();
+    await expect(last).toBeVisible({ timeout: 15_000 });
+    for (let round = 0; round < 3; round += 1) {
+      await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+      const before = await page.evaluate(() => window.scrollY);
+      // Goes back as the sheet takes focus, while its opening is still being prepared.
+      await last.evaluate((tile: HTMLElement) => new Promise<void>(resolve => {
+        document.addEventListener('focusin', () => setTimeout(() => {
+          window.history.back();
+          resolve();
+        }), { once: true });
+        tile.click();
+      }));
+      await expect(last).toBeFocused();
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
+    }
+  });
 });
 
 test('a pilot sheet animates closed from its control, Escape and Back', async ({ page }) => {

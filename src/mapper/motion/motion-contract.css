@@ -422,7 +422,8 @@
   [data-closing] > :is(.map-leader-path, .map-leader-dot, .map-leader-bracket) {
     opacity: 0;
     scale: 1;
-    transition: opacity 160ms linear;
+    /* As above, a line still hidden for a loading site stays hidden. */
+    transition: opacity 160ms linear, visibility 0s 1s;
   }
   [data-signature-editor-layer]:has(.map-reveal > * > [aria-busy='true']) :not([data-closing]) > .map-leader-bracket {
     animation: none;
