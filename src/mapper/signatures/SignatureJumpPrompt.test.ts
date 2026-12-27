@@ -38,12 +38,31 @@ const RESOLUTION: JumpResolutionModel = {
 
 beforeEach(() => buttonProps.mockClear());
 
+it('closes the unanswered jump without selecting either signature', () => {
+  const onPick = vi.fn();
+  const onDismiss = vi.fn();
+  const connectionId = 'awaiting' as Id<'mapConnections'>;
+  renderToStaticMarkup(createElement(SignatureJumpPrompt, {
+    resolution: { ...RESOLUTION, connectionId },
+    onPick,
+    onDismiss,
+  }));
+  const close = buttonProps.mock.calls.find(
+    ([props]) => props['aria-label'] === 'Close wormhole prompt',
+  );
+  expect(close).toBeDefined();
+  close?.[0].onClick();
+  expect(onDismiss).toHaveBeenCalledExactlyOnceWith(connectionId);
+  expect(onPick).not.toHaveBeenCalled();
+});
+
 it('shows ordered matcher survivors and dispatches the exact picked button', () => {
   const onPick = vi.fn();
   const markup = renderToStaticMarkup(
     createElement(SignatureJumpPrompt, {
       resolution: RESOLUTION,
       onPick,
+      onDismiss: vi.fn(),
     }),
   );
 
