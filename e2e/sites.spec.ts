@@ -348,6 +348,8 @@ test('a price can be selected and copied while it waves and once it settles', as
   await expect(price.locator('.price-wave')).toHaveCount(0);
   // The wave ending leaves the selection alone, and the settled price selects the same way.
   expect(await page.evaluate(() => getSelection()!.toString().trim())).toBe('360.0B');
+  // Without its flash, which starts larger than the price and would shrink away from the pointer.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   expect(await dragAcross()).toBe('360.0B');
 });
 
