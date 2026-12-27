@@ -118,9 +118,10 @@ export const reassociateJumpDestination = internalMutation({
     if (source.fromSystemId !== target.fromSystemId) {
       throw new ConvexError({ code: 'DIFFERENT_ORIGIN' });
     }
+    // Setting a mass state before the first crossing records a zero baseline.
     if (
       target.observedMassKg !== undefined
-      || target.observedMassAtStateKg !== undefined
+      || (target.observedMassAtStateKg ?? 0) !== 0
     ) {
       throw new ConvexError({ code: 'TARGET_HAS_JUMP_FACTS' });
     }
@@ -143,7 +144,7 @@ export const reassociateJumpDestination = internalMutation({
       to: movedTo,
       resolution: destinationResolution('human'),
       observedMassKg: source.observedMassKg,
-      observedMassAtStateKg: source.observedMassAtStateKg,
+      observedMassAtStateKg: source.observedMassAtStateKg ?? target.observedMassAtStateKg,
       observationKey: target.observationKey ?? source.observationKey,
     };
     await ctx.db.patch(target._id, moved);
