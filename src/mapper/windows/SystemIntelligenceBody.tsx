@@ -126,7 +126,7 @@ function EffectDisclosure({ effect, whClassId }: { readonly effect: WormholeEffe
       role="group"
       aria-label="Effect"
       data-intel-effect
-      className="gap-1.5 text-micro"
+      className="gap-2 text-micro"
       header={
         <>
           <WormholeEffectIcon effect={effect} />
@@ -149,7 +149,7 @@ function WormholeLocation({ systemId, effect, whClassId }: {
     <>
       {slots.length > 0 ? (
         <IntelSection section="statics" title="Statics">
-          <div role="group" aria-label="Statics" data-intel-statics className="flex flex-wrap items-center gap-x-3 gap-y-1 font-data text-micro">
+          <div role="group" aria-label="Statics" data-intel-statics className="flex flex-wrap items-center gap-x-2 gap-y-1 font-data text-micro">
             <IntelIcon kind="wormhole" />
             {slots.map((slot) => <span key={slot.code} className="text-muted">{slot.code} <span className="text-name">{slot.className}</span></span>)}
           </div>
@@ -172,7 +172,7 @@ function KnownSpaceLocation({ systemId }: { readonly systemId: number }) {
     <IntelSection section="hubs" title="Trade hubs">
       <div data-intel-hubs className="grid grid-cols-2 gap-x-4 gap-y-0.5 font-data text-micro">
         {hubs.map((hub) => (
-          <span key={hub.id} className="flex items-center gap-1.5">
+          <span key={hub.id} className="flex items-center gap-2">
             <IntelIcon kind="market" />
             <span className="flex-1 text-name">{hub.name}</span>
             <span className="tabular-nums text-muted" aria-label={hub.jumps === null ? 'Unreachable' : `${hub.jumps} jumps`}>{hub.jumps ?? '—'}</span>

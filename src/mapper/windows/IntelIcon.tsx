@@ -1,27 +1,30 @@
 import type { ReactNode } from 'react';
-import { EveImage } from '@/components/eve-image';
 import { cn } from '@/components/ui/cn';
 import type { WormholeEffect } from '@/data/eve-data/wormhole-contract';
 
 export type IntelIconKind = 'harvestables' | 'hacking' | 'combat' | 'pilot' | 'market' | 'wormhole' | 'expand';
 
-/** The brackets the EVE client draws on sites in space. */
-const SITE_BRACKET = {
-  harvestables: 'mask-[url(/icons/ccp/site-ore.png)]',
-  hacking: 'mask-[url(/icons/ccp/site-relic.png)]',
-  combat: 'mask-[url(/icons/ccp/site-combat.png)]',
-} as const;
+// Keep about 14px of visible ink in a 16px box, including at the edge of a map node.
+// The site and wormhole silhouettes follow the EVE brackets in public/icons/ccp.
+const ICON_SIZE = 'size-4 shrink-0';
 
-type SiteIconKind = keyof typeof SITE_BRACKET;
-
-function isSiteIcon(kind: IntelIconKind): kind is SiteIconKind {
-  return kind in SITE_BRACKET;
-}
-
-const PATHS: Record<Exclude<IntelIconKind, SiteIconKind | 'wormhole'>, string> = {
-  pilot: 'M8 1.5a3 3 0 1 1 0 6 3 3 0 0 1 0-6ZM2 15v-2a6 5 0 0 1 12 0v2Z',
-  market: 'M2 2h1v11h12v1H2Zm3 6h2v3H5Zm4-3h2v6H9Zm4-4h2v10h-2Z',
-  expand: 'm5 2 6 6-6 6Z',
+const GLYPH: Record<IntelIconKind, ReactNode> = {
+  harvestables: (
+    <path d="M5.5 2h5L13 5l-2.5 3h-5L3 5ZM2.5 9H6l1.5 2.5L6 14H2.5L1 11.5Zm7.5 0h3.5l1.5 2.5-1.5 2.5H10l-1.5-2.5Z" />
+  ),
+  hacking: (
+    <>
+      <circle cx="8" cy="6.5" r="3.25" fillOpacity={0.5} stroke="currentColor" strokeWidth={1.5} />
+      <path d="M1 5h2v1.5a5 5 0 0 0 10 0V5h2v1.5a7 7 0 0 1-14 0Z" />
+    </>
+  ),
+  combat: <path d="M8 1.5 12.5 6h-9ZM1 7h5.5L8 9l1.5-2H15l-7 8Z" />,
+  wormhole: (
+    <path d="M9.5.5Q7.8 2.6 9 5q3.3-2 6 .8-2.7-.6-4 1.4 3.4 1.8 2.3 5.6Q12.4 10 10 10q.2 3.8-3.5 5.5Q8.2 13.4 7 11q-3.3 2-6-.8 2.7.6 4-1.4Q1.6 7 2.7 3.2 3.6 6 6 6 5.8 2.2 9.5.5Z" />
+  ),
+  pilot: <path d="M8 1.5a3 3 0 1 1 0 6 3 3 0 0 1 0-6ZM2 15v-2a6 5 0 0 1 12 0v2Z" />,
+  market: <path d="M2 2h1v11h12v1H2Zm3 6h2v3H5Zm4-3h2v6H9Zm4-4h2v10h-2Z" />,
+  expand: <path d="m5 2 6 6-6 6Z" />,
 };
 
 const TONE: Record<IntelIconKind, string> = {
@@ -35,21 +38,9 @@ const TONE: Record<IntelIconKind, string> = {
 };
 
 export function IntelIcon({ kind, className }: { readonly kind: IntelIconKind; readonly className?: string }) {
-  if (kind === 'wormhole') {
-    return <EveImage source="static" src="/icons/ccp/wormhole.png" width={16} height={16} alt="" aria-hidden="true" className={cn('size-icon-sm shrink-0', className)} />;
-  }
-  if (isSiteIcon(kind)) {
-    // The brackets are 16px art, so they draw at that size to stay sharp.
-    return (
-      <span
-        aria-hidden="true"
-        className={cn('inline-block size-4 shrink-0 bg-current mask-contain mask-center mask-no-repeat', SITE_BRACKET[kind], TONE[kind], className)}
-      />
-    );
-  }
   return (
-    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className={cn('size-icon-sm shrink-0', TONE[kind], className)}>
-      <path d={PATHS[kind]} fillRule="evenodd" />
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className={cn(ICON_SIZE, TONE[kind], className)}>
+      {GLYPH[kind]}
     </svg>
   );
 }
@@ -58,7 +49,7 @@ const EFFECT_GLYPH: Record<WormholeEffect, ReactNode> = {
   pulsar: (
     <>
       <circle cx="12" cy="12" r="2.6" fill="currentColor" />
-      <circle cx="12" cy="12" r="6.2" opacity={0.45} />
+      <circle cx="12" cy="12" r="7" opacity={0.7} />
       <path d="M14.3 9.7 21 3M9.7 14.3 3 21" strokeWidth={2.3} />
     </>
   ),
@@ -72,7 +63,7 @@ const EFFECT_GLYPH: Record<WormholeEffect, ReactNode> = {
   magnetar: (
     <>
       <circle cx="12" cy="12" r="2.3" fill="currentColor" />
-      <path d="M10.4 10.2C3.5 3.5 3.5 20.5 10.4 13.8M13.6 10.2C20.5 3.5 20.5 20.5 13.6 13.8M12 2.5v4M12 17.5v4" />
+      <path d="M10 10C0 0 0 24 10 14M14 10C24 0 24 24 14 14M12 2v4M12 18v4" />
     </>
   ),
   'red-giant': (
@@ -84,10 +75,10 @@ const EFFECT_GLYPH: Record<WormholeEffect, ReactNode> = {
   ),
   'cataclysmic-variable': (
     <>
-      <circle cx="8.5" cy="13" r="4.3" fill="currentColor" fillOpacity={0.35} />
-      <circle cx="8.5" cy="13" r="4.3" />
-      <circle cx="18" cy="9.5" r="2.1" fill="currentColor" />
-      <path d="M12.6 11.4q2.6-1.6 3.6-1.6" />
+      <circle cx="8" cy="13.5" r="5.5" fill="currentColor" fillOpacity={0.35} />
+      <circle cx="8" cy="13.5" r="5.5" />
+      <circle cx="19" cy="8" r="2.5" fill="currentColor" />
+      <path d="M13 11q1.5-1.5 4-2" />
     </>
   ),
   'wolf-rayet': (
@@ -117,11 +108,11 @@ export function WormholeEffectIcon({ effect, className }: { readonly effect: Wor
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.6}
+      strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className={cn('size-icon-sm shrink-0', EFFECT_TONE[effect], className)}
+      className={cn(ICON_SIZE, EFFECT_TONE[effect], className)}
     >
       {EFFECT_GLYPH[effect]}
     </svg>

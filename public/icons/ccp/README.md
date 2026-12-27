@@ -35,7 +35,7 @@ Wormhole Sites uses NPC brackets from the EVE client, tinted with CSS masks. The
 | `ewar-neut.png` | [Small Energy Neutralizer I](https://esi.evetech.net/latest/universe/types/533/) | [533](https://images.evetech.net/types/533/icon?size=64) |
 | `ewar-rr.png` | [Small Remote Armor Repairer I](https://esi.evetech.net/latest/universe/types/11355/) | [11355](https://images.evetech.net/types/11355/icon?size=64) |
 
-Atlas marks combat, hacking, and harvestable signatures with the brackets the EVE client draws on sites in space, from client build **3857798**. Each file's MD5 matches the client's resource index. The relic bracket stands for data and relic sites, and the ore bracket for ore and gas sites. Atlas tints them through a CSS mask.
+Atlas marks combat, hacking, and harvestable signatures with the brackets the EVE client draws on sites in space, from client build **3857798**. Each file's MD5 matches the client's resource index. The relic bracket stands for data and relic sites, and the ore bracket for ore and gas sites. These PNGs and the wormhole PNG above are the references for the scalable SVG renditions in `src/mapper/windows/IntelIcon.tsx`. Atlas draws those renditions in the system panel and on the zoomable map.
 
 | Local file | Original client path | Source |
 | --- | --- | --- |
