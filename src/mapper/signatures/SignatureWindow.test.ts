@@ -357,6 +357,7 @@ describe('SignatureWindow component prompt and filter states', () => {
 
   it('stacks missing-scan and ambiguous-jump prompts in one scanner rail', () => {
     const jumpResolution: JumpResolutionModel = {
+      dismissalKey: 'connection-1',
       connectionId: 'connection-1' as Id<'mapConnections'>,
       destination: { label: 'J123456 - C4', tone: 'text-wh-c4' },
       candidates: [

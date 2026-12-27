@@ -131,6 +131,7 @@ export const connectionResolutionValidator = v.union(
   }),
   v.object({
     kind: v.literal('awaiting-signature'),
+    lastOutboundAt: v.optional(v.number()),
     destinationSystemId: v.number(),
     candidates: v.array(v.object({
       connectionId: v.id('mapConnections'),

@@ -80,6 +80,29 @@ async function snapshot(t: Chain) {
 describe('return traversal before signature selection', () => {
   afterEach(() => { vi.useRealTimers(); });
 
+  it.each([MASS, null])('advances the prompt only on outbound trips with ship mass %s', async (observedShipMassKg) => {
+    const { t, args, awaitingId } = await prepareReturn();
+    const prompt = () => t.run((ctx) => ctx.db.get(awaitingId));
+    expect(await prompt()).toMatchObject({ resolution: { lastOutboundAt: AT } });
+    const resolve = internal.mapJumpAuthoring.resolveJumpAuthoring;
+    await t.mutation(resolve, { ...args, observedShipMassKg });
+    expect(await prompt()).toMatchObject({ lastCrossingAt: AT + 1, resolution: { lastOutboundAt: AT } });
+
+    const outbound = { fromSolarSystemId: A, toSolarSystemId: B, transitionObservedAt: AT + 2 };
+    await t.mutation(internal.mapFixtureTracking.advanceTrackedLocationFixture, {
+      mapId: MAP, userId: USER, characterId: CHARACTER, prevFresh: true, ...outbound,
+    });
+    const next = { ...args, ...outbound, observedShipMassKg, observationKey: 'outbound-again' };
+    await t.mutation(resolve, next);
+    const updated = await prompt();
+    expect(updated).toMatchObject({
+      resolution: { lastOutboundAt: AT + 2, destinationSystemId: B, characterId: CHARACTER },
+      observedMassKg: observedShipMassKg === null ? MASS : MASS * 3,
+    });
+    expect(await t.mutation(resolve, next)).toEqual({ status: 'converged', reason: 'processed' });
+    expect(await prompt()).toEqual(updated);
+  });
+
   it('deducts only the return from a reduced report made between pending crossings', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: AT });
     const { t, args, firstId, awaitingId } = await prepareReturn(true);

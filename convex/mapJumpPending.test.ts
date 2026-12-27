@@ -457,6 +457,19 @@ it('retains a selectable signature when claiming a static replaces its row id', 
   expect((await state(t)).connections.find((row) => row._id === claimedId)).toMatchObject({ staticCode: 'C247', seatOrderAt: AT - 200 });
 });
 
+it('counts a delayed pilot without reopening an older outbound prompt', async () => {
+  const { t, args } = await setup();
+  const sourceId = await pending(t, args);
+  await track(t, 2, TO, AT - 1);
+  await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, {
+    ...args, characterId: 2, transitionObservedAt: AT - 1,
+  });
+  expect(await t.run((ctx) => ctx.db.get(sourceId))).toMatchObject({
+    resolution: { lastOutboundAt: AT, characterId: 1 },
+    firstCrossingAt: AT - 1, lastCrossingAt: AT, observedMassKg: MASS * 2,
+  });
+});
+
 it('shares one pending jump across tracked characters and counts each transition once', async () => {
   const { t, args } = await setup();
   await track(t, 2);

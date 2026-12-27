@@ -213,23 +213,40 @@ function crossingTimes(connection: Doc<'mapConnections'>, at: number) {
   };
 }
 
-function crossingMassPatch(connection: Doc<'mapConnections'>, args: ResolveJumpInput) {
-  const { resolution, observedMassKg } = connection;
-  const times = crossingTimes(connection, args.transitionObservedAt);
-  if (args.observedShipMassKg === null) return times;
-  const total = (observedMassKg ?? 0) + args.observedShipMassKg;
-  if (resolution.kind !== 'awaiting-signature') {
-    const orphaned = observedMassKg === undefined && (connection.observedMassAtStateKg ?? 0) > 0;
-    // An imported report can carry a counter from a different connection.
-    const reset = orphaned ? { observedMassAtStateKg: 0, priorMassReports: undefined } : {};
-    const adjusted = reportAfterCrossing({ ...connection, ...reset }, args);
-    return { ...times, observedMassKg: total, ...reset, ...adjusted };
-  }
-  const candidates = resolution.candidates.map((candidate) => {
+function pendingCrossing(
+  resolution: Extract<Doc<'mapConnections'>['resolution'], { kind: 'awaiting-signature' }>,
+  lastCrossingAt: number | undefined,
+  args: ResolveJumpInput,
+) {
+  // Returns and delayed events still count toward travel without reopening the prompt.
+  const outbound = args.toSolarSystemId === resolution.destinationSystemId
+    && args.transitionObservedAt > (lastCrossingAt ?? resolution.lastOutboundAt ?? -Infinity);
+  const candidates = args.observedShipMassKg === null ? resolution.candidates : resolution.candidates.map((candidate) => {
     const massObservation = reportAfterCrossing(candidate.massObservation, args);
     return massObservation ? { ...candidate, massObservation } : candidate;
   });
-  return { ...times, observedMassKg: total, resolution: { ...resolution, candidates } };
+  return {
+    ...resolution,
+    candidates,
+    lastOutboundAt: outbound ? args.transitionObservedAt : resolution.lastOutboundAt,
+  };
+}
+
+function crossingMassPatch(connection: Doc<'mapConnections'>, args: ResolveJumpInput) {
+  const { resolution, observedMassKg } = connection;
+  const travel = {
+    ...crossingTimes(connection, args.transitionObservedAt),
+    observedMassKg: args.observedShipMassKg === null ? observedMassKg : (observedMassKg ?? 0) + args.observedShipMassKg,
+  };
+  if (resolution.kind === 'awaiting-signature') {
+    return { ...travel, resolution: pendingCrossing(resolution, connection.lastCrossingAt, args) };
+  }
+  if (args.observedShipMassKg === null) return travel;
+  const orphaned = observedMassKg === undefined && (connection.observedMassAtStateKg ?? 0) > 0;
+  // An imported report can carry a counter from a different connection.
+  const reset = orphaned ? { observedMassAtStateKg: 0, priorMassReports: undefined } : {};
+  const adjusted = reportAfterCrossing({ ...connection, ...reset }, args);
+  return { ...travel, ...reset, ...adjusted };
 }
 
 async function convergeExistingPair(
@@ -305,6 +322,7 @@ async function awaitSignatureTopology(
     }),
     resolution: {
       kind: 'awaiting-signature',
+      lastOutboundAt: args.transitionObservedAt,
       destinationSystemId: args.toSolarSystemId,
       candidates: candidates
         .filter((row) => selection.survivors.includes(row._id))

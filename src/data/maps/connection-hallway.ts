@@ -63,6 +63,7 @@ export type ConnectionResolution =
     }
   | {
       kind: 'awaiting-signature';
+      lastOutboundAt?: number;
       destinationSystemId: number;
       candidates: {
         connectionId: ConnectionRowId;

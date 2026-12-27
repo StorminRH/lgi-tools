@@ -62,7 +62,7 @@ export function ScannerPromptRail({
   readonly onRemoveMissing: () => void;
   readonly jumpResolution: JumpResolutionModel | null;
   readonly onPickJumpCandidate: (candidate: JumpResolutionCandidate) => void;
-  readonly onDismissJump: (connectionId: string) => void;
+  readonly onDismissJump: (dismissalKey: string) => void;
   readonly pendingPaste: PendingScannerPaste | null;
   readonly onChooseScanner: (characterId: number) => void;
   readonly onCancelPendingPaste: () => void;

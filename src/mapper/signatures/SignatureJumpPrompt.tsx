@@ -12,7 +12,7 @@ import {
 export interface SignatureJumpPromptProps {
   readonly resolution: JumpResolutionModel;
   readonly onPick: (candidate: JumpResolutionCandidate) => void;
-  readonly onDismiss: (connectionId: string) => void;
+  readonly onDismiss: (dismissalKey: string) => void;
 }
 
 export function SignatureJumpPrompt({
@@ -37,7 +37,7 @@ export function SignatureJumpPrompt({
             variant="bare"
             aria-label="Close wormhole prompt"
             className="-my-1 -mr-1 size-6 shrink-0 cursor-pointer justify-center text-muted hover:text-name"
-            onClick={() => onDismiss(resolution.connectionId)}
+            onClick={() => onDismiss(resolution.dismissalKey)}
           >
             <CloseIcon size={14} />
           </Button>

@@ -18,6 +18,7 @@ vi.mock('@/components/ui/button', async () => {
 });
 
 const RESOLUTION: JumpResolutionModel = {
+  dismissalKey: 'c1',
   connectionId: 'c1' as Id<'mapConnections'>,
   destination: { label: 'J123456 - C4', tone: 'text-wh-c4' },
   candidates: [
@@ -43,7 +44,7 @@ it('closes the unanswered jump without selecting either signature', () => {
   const onDismiss = vi.fn();
   const connectionId = 'awaiting' as Id<'mapConnections'>;
   renderToStaticMarkup(createElement(SignatureJumpPrompt, {
-    resolution: { ...RESOLUTION, connectionId },
+    resolution: { ...RESOLUTION, connectionId, dismissalKey: 'awaiting:10' },
     onPick,
     onDismiss,
   }));
@@ -52,7 +53,7 @@ it('closes the unanswered jump without selecting either signature', () => {
   );
   expect(close).toBeDefined();
   close?.[0].onClick();
-  expect(onDismiss).toHaveBeenCalledExactlyOnceWith(connectionId);
+  expect(onDismiss).toHaveBeenCalledExactlyOnceWith('awaiting:10');
   expect(onPick).not.toHaveBeenCalled();
 });
 
