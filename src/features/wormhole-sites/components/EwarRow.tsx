@@ -84,8 +84,7 @@ export function IconKey() {
         ))}
       </div>
       <p className="text-small">
-        * Only optional ships apply this effect. Ranges include optional groups.
-        Neut shows potential capacitor drain in range. Peak is the highest drain in one wave.
+        * From ships that may not spawn
       </p>
     </Popover>
   );
