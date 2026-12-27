@@ -298,6 +298,7 @@ function MassSection({
           connection.observedMassKg,
           connection.observedMassAtStateKg,
           connection.priorMassReports,
+          connection.massBaselineUpperKg,
         )}
       />
     </OptionalSelectField>

@@ -101,6 +101,7 @@ export function massRowDisplay(
   observedMassKg: number | null,
   observedMassAtStateKg: number | null,
   priorMassReports?: readonly MassReport[],
+  massBaselineUpperKg?: number,
 ): MassRowDisplay {
   if (!isTypedCodexEntry(entry)) return { kind: 'none' };
   if (entry.massRegen > 0) {
@@ -112,6 +113,7 @@ export function massRowDisplay(
     observedMassKg,
     observedMassAtStateKg,
     priorMassReports,
+    massBaselineUpperKg,
   );
   if (bounds === null) return { kind: 'none' };
   return {

@@ -231,6 +231,7 @@ async function estimate(t: Chain, connectionId: Id<'mapConnections'>) {
   return remainingMassAfterTravel(
     { totalMass: 2_000_000_000, massRegen: 0 }, row.massState,
     row.observedMassKg, row.observedMassAtStateKg, row.priorMassReports,
+    row.massBaselineUpperKg,
   );
 }
 
@@ -363,8 +364,12 @@ it('keeps a baseline unknown through late authoring and a new observation resets
   await report(wrong, 'reduced', AT + 2);
   await link(wrong);
   await delayed();
-  expect((await t.run((ctx) => ctx.db.get(target)))?.observedMassAtStateKg).toBeUndefined();
+  const linked = await t.run((ctx) => ctx.db.get(target));
+  expect(linked?.observedMassAtStateKg).toBeUndefined();
+  expect(linked?.massBaselineUpperKg).toBe(SHIP + MASS);
+  expect(linked?.linkedMass?.to?.aligned?.massBaselineUpperKg).toBe(SHIP + MASS);
   await report(target, 'reduced', AT + 6);
+  expect((await t.run((ctx) => ctx.db.get(target)))?.massBaselineUpperKg).toBeUndefined();
   expect(await estimate(t, target)).toEqual({ minKg: 180_000_000, maxKg: 1_100_000_000 });
 });
 
@@ -810,4 +815,48 @@ it('rejects unauthorized, non-offered and unusable answers without publishing a 
     expect(await state(t), change).toEqual(unchanged);
   }
   expect((await state(t)).systems.map((row) => row.systemId)).toEqual([FROM]);
+});
+
+it('moves return-side evidence with the jump and preserves it through undo and eviction', async () => {
+  const { t, target, candidates, wrong, right, link, report, delayed } = await correctionFixture();
+  const move = internal.mapJumpIdentity.reassociateJumpDestination;
+  const other = candidates[1]!;
+  await report(target, 'stable', AT + 2);
+  await report(wrong, 'critical', AT + 3);
+  await link(wrong);
+  await delayed();
+  await t.mutation(move, answer(target, other));
+  expect((await t.run((ctx) => ctx.db.get(target)))?.massState).toBe('stable');
+  expect(await estimate(t, other)).toEqual({ minKg: 0, maxKg: 220_000_000 });
+  await t.mutation(move, answer(other, target));
+  expect((await t.run((ctx) => ctx.db.get(other)))?.massState).toBeNull();
+  expect(await estimate(t, target)).toEqual({ minKg: 0, maxKg: 220_000_000 });
+  await link(right);
+  expect((await state(t)).connections.find((row) => row.from.signatureId === 'XXX-123'))
+    .toMatchObject({ massState: 'critical', observedMassAtStateKg: 0 });
+  expect((await estimate(t, target))?.minKg).toBe(900_000_000);
+});
+
+it('respects a clear when the displaced signature is linked again', async () => {
+  const { t, target, wrong, right, link, report } = await correctionFixture();
+  await report(wrong, 'critical', AT + 1);
+  await link(wrong);
+  await report(target, null, AT + 2);
+  await link(right);
+  const stub = (await state(t)).connections.find((row) => row.from.signatureId === 'XXX-123')!;
+  expect(stub.massState).toBeNull();
+  await link(stub._id);
+  expect((await t.run((ctx) => ctx.db.get(target)))?.massState).toBeNull();
+});
+
+it('subtracts later crossings even when travel at link time was undated', async () => {
+  const { t, target, wrong, link, report, delayed } = await correctionFixture();
+  await t.run((ctx) => ctx.db.patch(target, {
+    firstCrossingAt: undefined, lastCrossingAt: undefined, massCheckpoints: undefined,
+  }));
+  await report(wrong, 'critical', AT);
+  await link(wrong);
+  expect((await estimate(t, target))?.maxKg).toBe(220_000_000);
+  await delayed();
+  expect((await estimate(t, target))?.maxKg).toBe(210_000_000);
 });

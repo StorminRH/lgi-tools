@@ -124,6 +124,8 @@ export interface MassReport {
 export interface MassObservation {
   massState: ConnectionMassState | null;
   observedMassAtStateKg?: number;
+  // Maximum possible counter at a sighting whose exact timing is unknown.
+  massBaselineUpperKg?: number;
   massObservedAt?: number;
   priorMassReports?: MassReport[];
 }
@@ -133,6 +135,7 @@ export function copyMassObservation(source: MassObservation): MassObservation | 
   return {
     massState: source.massState,
     observedMassAtStateKg: source.observedMassAtStateKg,
+    massBaselineUpperKg: source.massBaselineUpperKg,
     massObservedAt: source.massObservedAt,
     priorMassReports: source.priorMassReports,
   };
@@ -146,11 +149,12 @@ function earlierReports(previous: MassObservation, state: ConnectionMassState | 
   const last = previous.massState;
   // A missing anchor is an observation with unknown timing. Display it
   // conservatively, but never promote it to a lasting zero-counter ceiling.
-  if (state === null || last === null || previous.observedMassAtStateKg === undefined) return undefined;
+  if (state === null || last === null) return undefined;
   // A correction to a healthier state starts a new series.
   if (CONNECTION_MASS_STATES.indexOf(state) < CONNECTION_MASS_STATES.indexOf(last)) {
     return undefined;
   }
+  if (previous.observedMassAtStateKg === undefined) return previous.priorMassReports;
   // Several delayed crossings can split reports recorded at one reading.
   // Retain recent times plus the first observation at each distinct reading.
   const history = previous.priorMassReports ?? [];
@@ -177,6 +181,7 @@ export function massObservationPatch(
   return {
     massState: state,
     observedMassAtStateKg: trackedKg,
+    massBaselineUpperKg: undefined,
     massObservedAt: state === null ? undefined : observedAt,
     priorMassReports: (previous.observedMassAtStateKg ?? 0) > trackedKg
       ? undefined
@@ -265,19 +270,22 @@ function boundsFromReports(
   return bounds;
 }
 
-// With an unknown counter, all tracked travel could follow the sighting
-// (minimum), or precede it (maximum). Known travel always limits capacity.
+// At most the travel already recorded when we linked could precede the
+// sighting. Later crossings and compatible earlier ceilings still count.
 function unknownMassBaseline(
   entry: WormholeMassFacts | null | undefined,
   state: ConnectionMassState,
   total: number,
+  reports: readonly MassReport[],
+  upper = total,
 ): RemainingMassBounds | null {
   const band = remainingMassBounds(entry, state);
-  const physical = remainingMassBounds(entry, null);
-  if (!band || !physical) return null;
+  const previous = boundsFromReports(entry, reports);
+  if (!band || !previous) return null;
+  const limit = Math.min(previous.maxKg, band.maxKg + Math.min(upper, total));
   return {
     minKg: Math.max(0, Math.round(band.minKg - total)),
-    maxKg: Math.max(0, Math.min(band.maxKg, Math.round(physical.maxKg - total))),
+    maxKg: Math.max(0, Math.round(limit - total)),
   };
 }
 
@@ -287,6 +295,7 @@ export function remainingMassAfterTravel(
   observedMassKg: number | null | undefined,
   observedMassAtStateKg: number | null | undefined,
   priorMassReports: readonly MassReport[] = [],
+  massBaselineUpperKg?: number,
 ): RemainingMassBounds | null {
   const anchor = observedMassAtStateKg ?? 0;
   if (!Number.isFinite(anchor) || anchor < 0) return null;
@@ -294,7 +303,7 @@ export function remainingMassAfterTravel(
   if (observedMassKg == null) return remainingMassBounds(entry, massState);
   if (!Number.isFinite(observedMassKg) || observedMassKg < anchor) return null;
   if (massState !== null && observedMassAtStateKg == null) {
-    return unknownMassBaseline(entry, massState, observedMassKg);
+    return unknownMassBaseline(entry, massState, observedMassKg, priorMassReports, massBaselineUpperKg);
   }
   const reports = massState === null ? [] : [...priorMassReports, { state: massState, atKg: anchor }];
   const bounds = boundsFromReports(entry, reports);

@@ -26,6 +26,7 @@ const syncDataset = v.union(...SYNC_DATASET_HISTORY.map((dataset) => v.literal(d
 const linkedSignatureMass = v.optional(v.object({
   signatureId: v.string(),
   report: v.object(massObservationFields),
+  aligned: v.optional(v.object(massObservationFields)),
   cleared: v.optional(v.boolean()),
 }));
 

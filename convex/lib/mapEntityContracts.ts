@@ -66,6 +66,7 @@ export const massStateValidator = v.union(...massStates, v.null());
 export const massObservationFields = {
   massState: massStateValidator,
   observedMassAtStateKg: v.optional(v.number()),
+  massBaselineUpperKg: v.optional(v.number()),
   massObservedAt: v.optional(v.number()),
   priorMassReports: v.optional(v.array(v.object({
     state: v.union(...massStates),

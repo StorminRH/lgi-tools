@@ -11,7 +11,7 @@ import { setRemovedPurgeAfter } from './lib/mapConnectionTombstone';
 import { findSystem, requireSystemId } from './lib/mapSystemLookup';
 import { upsertLiveDestination } from './mapAuthoringHome';
 import { advanceJumpStamp, findJumpStamp } from './mapJumpBookkeeping';
-import { massCheckpointsAfterCrossing } from '@/data/maps/connection-mass';
+import { massCheckpointsAfterCrossing, type SignatureMass } from '@/data/maps/connection-mass';
 import { chainTombstoneState, isTombstoned } from '@/data/maps/chain-contract';
 import { copyMassObservation, type MassObservation } from '@/data/eve-data/wormhole-contract';
 import {
@@ -193,11 +193,14 @@ function reportAfterCrossing(
   { transitionObservedAt, observedShipMassKg }: ResolveJumpInput,
 ): MassObservation | undefined {
   if (observedShipMassKg === null || report?.massState === null || report?.massObservedAt === undefined
-    || report.observedMassAtStateKg === undefined || report.massObservedAt < transitionObservedAt) return undefined;
+    || report.massObservedAt < transitionObservedAt) return undefined;
   return {
     massState: report.massState,
     massObservedAt: report.massObservedAt,
-    observedMassAtStateKg: report.observedMassAtStateKg + observedShipMassKg,
+    observedMassAtStateKg: report.observedMassAtStateKg === undefined
+      ? undefined : report.observedMassAtStateKg + observedShipMassKg,
+    massBaselineUpperKg: report.massBaselineUpperKg === undefined
+      ? undefined : report.massBaselineUpperKg + observedShipMassKg,
     priorMassReports: report.priorMassReports?.map((prior) =>
       prior.observedAt !== undefined && prior.observedAt >= transitionObservedAt
         ? { ...prior, atKg: prior.atKg + observedShipMassKg }
@@ -237,8 +240,18 @@ function pendingCrossing(
 function crossedReport(report: MassObservation, total: number | undefined, args: ResolveJumpInput) {
   // An imported report can carry a counter from a different connection.
   const orphaned = total === undefined && (report.observedMassAtStateKg ?? 0) > 0;
-  const reset = orphaned ? { observedMassAtStateKg: 0, priorMassReports: undefined } : {};
-  return { ...reset, ...reportAfterCrossing({ ...report, ...reset }, args) };
+  if (orphaned) {
+    const reset = { observedMassAtStateKg: 0, massBaselineUpperKg: undefined, priorMassReports: undefined };
+    return { ...reset, ...reportAfterCrossing({ ...report, ...reset }, args) };
+  }
+  const unknown = report.massState !== null && report.observedMassAtStateKg === undefined;
+  const bound = unknown ? { massBaselineUpperKg: report.massBaselineUpperKg ?? total ?? 0 } : {};
+  return { ...bound, ...reportAfterCrossing({ ...report, ...bound }, args) };
+}
+
+function crossedSignature(source: SignatureMass | undefined, total: number | undefined, args: ResolveJumpInput) {
+  if (!source?.aligned || source.cleared) return source;
+  return { ...source, aligned: { ...source.aligned, ...crossedReport(source.aligned, total, args) } };
 }
 
 function crossingMassPatch(connection: Doc<'mapConnections'>, args: ResolveJumpInput) {
@@ -256,7 +269,9 @@ function crossingMassPatch(connection: Doc<'mapConnections'>, args: ResolveJumpI
   const patch = { ...travel, ...crossedReport(connection, observedMassKg, args) };
   if (!linkedMass) return patch;
   const base = { ...linkedMass.base, ...crossedReport(linkedMass.base, observedMassKg, args) };
-  return { ...patch, linkedMass: { ...linkedMass, base } };
+  const from = crossedSignature(linkedMass.from, observedMassKg, args);
+  const to = crossedSignature(linkedMass.to, observedMassKg, args);
+  return { ...patch, linkedMass: { base, from, to } };
 }
 
 async function convergeExistingPair(

@@ -25,9 +25,14 @@ export function massCheckpointsAfterCrossing(row: TrackedMass, at: number, kg: n
   const history = row.massCheckpoints ?? (lastCrossingAt !== undefined && observedMassKg !== undefined
     ? [{ at: lastCrossingAt, totalKg: observedMassKg }]
     : undefined);
-  if (kg === null) return history;
+  if (kg === null) {
+    if (observedMassKg !== undefined) return history;
+    return [{ at: Math.min(row.firstCrossingAt ?? at, at), totalKg: 0 }];
+  }
   // A delayed crossing also changes every subsequent reading.
-  const points = (history ?? []).map((point) =>
+  const initial = observedMassKg === undefined && row.firstCrossingAt !== undefined
+    ? [{ at: row.firstCrossingAt, totalKg: 0 }] : [];
+  const points = (history ?? initial).map((point) =>
     point.at >= at ? { at: point.at, totalKg: point.totalKg + kg } : point,
   );
   const before = row.observedMassKg === undefined ? 0 : trackedAt(row, at);
@@ -48,25 +53,38 @@ function alignedReports(row: TrackedMass, stub: MassObservation): MassReport[] {
   return reports;
 }
 
-function mergeReports(survivor: MassObservation, incoming: MassReport[], stub: MassReport, newer: boolean) {
-  const reports = [...(survivor.priorMassReports ?? []), ...incoming];
-  let latest = stub;
-  if (survivor.massState !== null && survivor.observedMassAtStateKg !== undefined) {
-    const current = {
-      state: survivor.massState,
-      atKg: survivor.observedMassAtStateKg,
-      observedAt: survivor.massObservedAt,
-    };
-    if (!newer) latest = current;
-    if (stub.observedAt !== current.observedAt) reports.push(newer ? current : stub);
+function alignReport(row: TrackedMass, report: MassObservation): MassObservation {
+  if (row.observedMassKg === undefined) return report;
+  const anchor = report.massObservedAt === undefined ? undefined : trackedAt(row, report.massObservedAt);
+  const priors = alignedReports(row, report);
+  return {
+    ...report,
+    observedMassAtStateKg: anchor,
+    massBaselineUpperKg: anchor === undefined ? row.observedMassKg : undefined,
+    priorMassReports: priors.length ? priors : undefined,
+  };
+}
+
+function mergeReports(earlier: MassObservation, latest: MassObservation, total: number): MassObservation {
+  const reports = [...(earlier.priorMassReports ?? []), ...(latest.priorMassReports ?? [])];
+  if (earlier.massState !== null && earlier.observedMassAtStateKg !== undefined
+    && earlier.massObservedAt !== latest.massObservedAt) {
+    reports.push({ state: earlier.massState, atKg: earlier.observedMassAtStateKg, observedAt: earlier.massObservedAt });
   }
   reports.sort((a, b) => a.atKg - b.atKg || (a.observedAt ?? 0) - (b.observedAt ?? 0));
+  // Use the upper bound to order the history, never as an exact reading.
+  const limit = latest.observedMassAtStateKg ?? latest.massBaselineUpperKg ?? total;
   let merged: MassObservation = { massState: null };
   for (const { state, atKg, observedAt } of reports) {
-    if (atKg > latest.atKg) break;
+    if (atKg > limit) break;
     merged = massObservationPatch(merged, state, atKg, observedAt) ?? merged;
   }
-  return massObservationPatch(merged, latest.state, latest.atKg, latest.observedAt) ?? merged;
+  const current = massObservationPatch(merged, latest.massState, limit, latest.massObservedAt) ?? merged;
+  return {
+    ...current,
+    observedMassAtStateKg: latest.observedMassAtStateKg,
+    massBaselineUpperKg: latest.massBaselineUpperKg,
+  };
 }
 
 function stubIsNewer(surviving: MassObservation, observedAt: number | undefined) {
@@ -75,26 +93,24 @@ function stubIsNewer(surviving: MassObservation, observedAt: number | undefined)
   return observedAt > surviving.massObservedAt;
 }
 
-export function absorbedMass(surviving: MassObservation & TrackedMass, stub: MassObservation) {
-  const { massState, massObservedAt } = stub;
-  const newer = stubIsNewer(surviving, massObservedAt);
-  if (massState === null || newer === null) return;
-  if (surviving.observedMassKg === undefined) return newer ? copyMassObservation(stub) : undefined;
-  if (!newer && surviving.observedMassAtStateKg === undefined) return;
-
-  const anchor = massObservedAt === undefined ? undefined : trackedAt(surviving, massObservedAt);
-  if (anchor === undefined) {
-    // Undated or older than the retained history. Do not invent a prior ceiling.
-    if (!newer) return;
-    return { massState, massObservedAt, observedMassAtStateKg: undefined, priorMassReports: undefined };
-  }
-  const report = { state: massState, atKg: anchor, observedAt: massObservedAt };
-  return mergeReports(surviving, alignedReports(surviving, stub), report, newer);
+export function absorbedMass(
+  surviving: MassObservation & TrackedMass,
+  stub: MassObservation,
+  aligned?: MassObservation,
+) {
+  const newer = stubIsNewer(surviving, stub.massObservedAt);
+  if (stub.massState === null || newer === null) return;
+  const total = surviving.observedMassKg;
+  if (total === undefined) return newer ? copyMassObservation(stub) : undefined;
+  const incoming = aligned ?? alignReport(surviving, stub);
+  return newer ? mergeReports(surviving, incoming, total) : mergeReports(incoming, surviving, total);
 }
 
 export interface SignatureMass {
   signatureId: string;
   report: MassObservation;
+  // Preserve the alignment independently of the rolling crossing history.
+  aligned?: MassObservation;
   cleared?: boolean;
 }
 
@@ -113,12 +129,15 @@ export function linkSignatureMass(
   stub: MassObservation,
   side: ConnectionDoorSide,
   signatureId: string | null,
+  aligned?: MassObservation,
 ) {
   const report = copyMassObservation(stub);
-  const patch = absorbedMass(connection, stub);
-  if (!report || signatureId === null) return patch;
+  if (!report) return;
+  const snapshot = aligned ?? alignReport(connection, report);
+  const patch = absorbedMass(connection, report, snapshot);
+  if (signatureId === null) return patch;
   const sources = connection.linkedMass ?? { base: copyMassObservation(connection) ?? { massState: null } };
-  return { ...patch, linkedMass: { ...sources, [side]: { signatureId, report } } };
+  return { ...patch, linkedMass: { ...sources, [side]: { signatureId, report, aligned: snapshot } } };
 }
 
 export function detachSignatureMass(connection: LinkedConnection, side: ConnectionDoorSide, signatureId: string) {
@@ -131,7 +150,7 @@ export function detachSignatureMass(connection: LinkedConnection, side: Connecti
   const { observedMassKg, firstCrossingAt, lastCrossingAt, massCheckpoints } = connection;
   const direct = { ...base, observedMassKg, firstCrossingAt, lastCrossingAt, massCheckpoints };
   const restored = other && !other.cleared
-    ? absorbedMass(direct, other.report) ?? base
+    ? absorbedMass(direct, other.report, other.aligned) ?? base
     : base;
   return {
     connection: {
@@ -139,10 +158,12 @@ export function detachSignatureMass(connection: LinkedConnection, side: Connecti
       massObservedAt: restored.massObservedAt,
       observedMassAtStateKg: restored.observedMassAtStateKg,
       priorMassReports: restored.priorMassReports,
+      massBaselineUpperKg: restored.massBaselineUpperKg,
       linkedMass: other ? { base, [otherSide]: other } : undefined,
     },
-    stub: {
+    stub: source.cleared ? { massState: null } : {
       ...source.report,
+      massBaselineUpperKg: undefined,
       observedMassAtStateKg: 0,
       priorMassReports: source.report.priorMassReports?.map((prior) => ({ ...prior, atKg: 0 })),
     },

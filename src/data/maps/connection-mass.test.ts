@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { absorbedMass, massCheckpointsAfterCrossing, type TrackedMass } from './connection-mass';
+import { massObservationPatch, remainingMassAfterTravel } from '@/data/eve-data/wormhole-contract';
+import { absorbedMass, detachSignatureMass, linkSignatureMass, massCheckpointsAfterCrossing, type TrackedMass } from './connection-mass';
 
 const jump = (previous: TrackedMass, at: number, kg: number): TrackedMass => ({
   observedMassKg: (previous.observedMassKg ?? 0) + kg,
@@ -36,4 +37,42 @@ it('keeps the earlier ceiling even when the survivor has the newest report', () 
     massObservedAt: 12, observedMassAtStateKg: 300,
     priorMassReports: [{ state: 'reduced', observedAt: 5, atKg: 0 }],
   });
+});
+
+it('records zero tracked travel between an unweighed trip and the first weighed trip', () => {
+  const row = jump({
+    firstCrossingAt: 10, lastCrossingAt: 10, massCheckpoints: massCheckpointsAfterCrossing({}, 10, null),
+  }, 30, 100);
+  expect(absorbedMass({ ...row, massState: null }, { massState: 'critical', massObservedAt: 20 }))
+    .toMatchObject({ observedMassAtStateKg: 0 });
+});
+
+function ageHistory(row: TrackedMass) {
+  for (let at = 30; at < 159; at++) row = jump(row, at, 1);
+  return row;
+}
+
+it('keeps the other signature aligned after its crossing checkpoint expires', () => {
+  const row = { ...jump({}, 10, 300), massState: null };
+  const origin = { ...row, ...linkSignatureMass(row, { massState: 'stable', massObservedAt: 5 }, 'from', 'AAA') };
+  const linked = { ...origin, ...linkSignatureMass(origin, { massState: 'critical', massObservedAt: 20 }, 'to', 'BBB') };
+  const aged = { ...linked, ...ageHistory(linked) };
+  const restored = detachSignatureMass(aged, 'from', 'AAA')!.connection;
+  expect(restored.observedMassAtStateKg).toBe(300);
+  expect(remainingMassAfterTravel({ totalMass: 2000, massRegen: 0 }, restored.massState,
+    aged.observedMassKg, restored.observedMassAtStateKg, restored.priorMassReports)?.maxKg).toBe(91);
+});
+
+it('retains a known ceiling when the next report predates the oldest checkpoint', () => {
+  const row = {
+    ...ageHistory({ firstCrossingAt: 10, lastCrossingAt: 10 }),
+    massState: 'critical' as const, observedMassAtStateKg: 0, massObservedAt: 5,
+  };
+  const report = absorbedMass(row, { massState: 'critical', massObservedAt: 20 })!;
+  expect(report.observedMassAtStateKg).toBeUndefined();
+  expect(remainingMassAfterTravel({ totalMass: 2000, massRegen: 0 }, report.massState,
+    row.observedMassKg, report.observedMassAtStateKg, report.priorMassReports)?.maxKg).toBe(91);
+  expect(massObservationPatch(report, 'critical', 129, 200)?.priorMassReports)
+    .toEqual([{ state: 'critical', atKg: 0, observedAt: 5 }]);
+  expect(massObservationPatch(report, 'stable', 129, 200)?.priorMassReports).toBeUndefined();
 });

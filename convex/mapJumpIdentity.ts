@@ -5,6 +5,7 @@ import {
   destinationProvenanceOf,
   destinationResolution,
 } from '@/data/maps/connection-hallway';
+import { detachSignatureMass, linkSignatureMass } from '@/data/maps/connection-mass';
 import { isTombstoned } from '@/data/maps/chain-contract';
 import type { Doc } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
@@ -47,13 +48,14 @@ export const confirmJumpIdentity = internalMutation({
 });
 
 function currentReport(target: MassObservation, total: number | undefined, report?: MassObservation) {
-  if ((report?.observedMassAtStateKg ?? 0) > (total ?? 0)) return {};
+  if ((report?.observedMassAtStateKg ?? report?.massBaselineUpperKg ?? 0) > (total ?? 0)) return {};
   if (!report || report.massState !== target.massState || report.massObservedAt !== target.massObservedAt) {
     return {};
   }
   return {
     observedMassAtStateKg: report.observedMassAtStateKg,
     priorMassReports: report.priorMassReports,
+    massBaselineUpperKg: report.massBaselineUpperKg,
   };
 }
 
@@ -108,6 +110,34 @@ async function answerAwaitingSignature(
   return emissionFacts({ ...target, ...moved });
 }
 
+function moveReturnMass(source: Doc<'mapConnections'>, target: Doc<'mapConnections'>) {
+  const signatureId = source.to.signatureId;
+  const detached = signatureId && detachSignatureMass(source, 'to', signatureId);
+  if (!detached) return { report: copyMassObservation(source) };
+  const moved = linkSignatureMass(target, detached.stub, 'to', signatureId, source.linkedMass?.to?.aligned);
+  return { report: copyMassObservation(detached.connection), moved };
+}
+
+function validateReassignment(source: Doc<'mapConnections'>, target: Doc<'mapConnections'>) {
+  if (
+    (source.toSystemId === null && source.resolution.kind !== 'awaiting-signature')
+    || target.toSystemId !== null
+    || target.resolution.kind === 'awaiting-signature'
+  ) {
+    throw new ConvexError({ code: 'INVALID_REASSOCIATION' });
+  }
+  if (source.fromSystemId !== target.fromSystemId) {
+    throw new ConvexError({ code: 'DIFFERENT_ORIGIN' });
+  }
+  // Setting a mass state before the first crossing records a zero baseline.
+  if (
+    target.observedMassKg !== undefined
+    || (target.observedMassAtStateKg ?? 0) !== 0
+  ) {
+    throw new ConvexError({ code: 'TARGET_HAS_JUMP_FACTS' });
+  }
+}
+
 export const reassociateJumpDestination = internalMutation({
   args: {
     userId: v.string(),
@@ -125,24 +155,7 @@ export const reassociateJumpDestination = internalMutation({
     }
     const source = await requireLiveConnectionOnMap(ctx, mapId, connectionId);
     const target = await requireLiveConnectionOnMap(ctx, mapId, targetConnectionId);
-    if (
-      (source.toSystemId === null && source.resolution.kind !== 'awaiting-signature')
-      || target.toSystemId !== null
-      || target.resolution.kind === 'awaiting-signature'
-    ) {
-      throw new ConvexError({ code: 'INVALID_REASSOCIATION' });
-    }
-    if (source.fromSystemId !== target.fromSystemId) {
-      throw new ConvexError({ code: 'DIFFERENT_ORIGIN' });
-    }
-    // Setting a mass state before the first crossing records a zero baseline.
-    if (
-      target.observedMassKg !== undefined
-      || (target.observedMassAtStateKg ?? 0) !== 0
-    ) {
-      throw new ConvexError({ code: 'TARGET_HAS_JUMP_FACTS' });
-    }
-
+    validateReassignment(source, target);
     if (source.resolution.kind === 'awaiting-signature') {
       return await answerAwaitingSignature(ctx, source, target);
     }
@@ -158,17 +171,18 @@ export const reassociateJumpDestination = internalMutation({
       ...blankDoor(),
       typeCode: source.to.typeCode,
     };
+    const restored = { ...restoredReport(source, target), ...connectionTravel(source) };
+    const { report, moved: returnMass } = moveReturnMass(source, { ...target, ...restored });
     const moved = {
-      ...restoredReport(source, target),
+      ...restored,
+      ...returnMass,
       toSystemId: source.toSystemId,
       to: movedTo,
       resolution: destinationResolution('human'),
-      ...connectionTravel(source),
       travelId,
       observationKey: target.observationKey ?? source.observationKey,
     };
     await ctx.db.patch(target._id, moved);
-    const report = copyMassObservation(source);
     await ctx.db.patch(source._id, {
       toSystemId: null,
       to: clearedTo,
@@ -184,6 +198,9 @@ export const reassociateJumpDestination = internalMutation({
       firstCrossingAt: undefined,
       lastCrossingAt: undefined,
       linkedMass: undefined,
+      massState: report?.massState ?? null,
+      massObservedAt: report?.massObservedAt,
+      massBaselineUpperKg: undefined,
       observedMassAtStateKg: report ? 0 : undefined,
       priorMassReports: undefined,
       observationKey: target.observationKey === undefined ? undefined : source.observationKey,
