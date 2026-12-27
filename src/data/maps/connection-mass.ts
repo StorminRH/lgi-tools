@@ -4,7 +4,7 @@ import {
   type MassObservation,
   type MassReport,
 } from '@/data/eve-data/wormhole-contract';
-import type { ConnectionHallway } from './connection-hallway';
+import type { ConnectionDoorSide, ConnectionHallway } from './connection-hallway';
 
 export type TrackedMass = Pick<ConnectionHallway,
   'observedMassKg' | 'firstCrossingAt' | 'lastCrossingAt' | 'massCheckpoints'
@@ -90,4 +90,61 @@ export function absorbedMass(surviving: MassObservation & TrackedMass, stub: Mas
   }
   const report = { state: massState, atKg: anchor, observedAt: massObservedAt };
   return mergeReports(surviving, alignedReports(surviving, stub), report, newer);
+}
+
+export interface SignatureMass {
+  signatureId: string;
+  report: MassObservation;
+  cleared?: boolean;
+}
+
+export interface LinkedMass {
+  base: MassObservation;
+  from?: SignatureMass;
+  to?: SignatureMass;
+}
+
+export type LinkedConnection = MassObservation & TrackedMass & { linkedMass?: LinkedMass };
+
+// Keep direct observations independent of both signatures. Either door can
+// be replaced later, including a door attached by elimination in the same edit.
+export function linkSignatureMass(
+  connection: LinkedConnection,
+  stub: MassObservation,
+  side: ConnectionDoorSide,
+  signatureId: string | null,
+) {
+  const report = copyMassObservation(stub);
+  const patch = absorbedMass(connection, stub);
+  if (!report || signatureId === null) return patch;
+  const sources = connection.linkedMass ?? { base: copyMassObservation(connection) ?? { massState: null } };
+  return { ...patch, linkedMass: { ...sources, [side]: { signatureId, report } } };
+}
+
+export function detachSignatureMass(connection: LinkedConnection, side: ConnectionDoorSide, signatureId: string) {
+  const sources = connection.linkedMass;
+  const source = sources?.[side];
+  if (!sources || source?.signatureId !== signatureId) return;
+  const otherSide = side === 'from' ? 'to' : 'from';
+  const other = sources[otherSide];
+  const { base } = sources;
+  const { observedMassKg, firstCrossingAt, lastCrossingAt, massCheckpoints } = connection;
+  const direct = { ...base, observedMassKg, firstCrossingAt, lastCrossingAt, massCheckpoints };
+  const restored = other && !other.cleared
+    ? absorbedMass(direct, other.report) ?? base
+    : base;
+  return {
+    connection: {
+      massState: restored.massState,
+      massObservedAt: restored.massObservedAt,
+      observedMassAtStateKg: restored.observedMassAtStateKg,
+      priorMassReports: restored.priorMassReports,
+      linkedMass: other ? { base, [otherSide]: other } : undefined,
+    },
+    stub: {
+      ...source.report,
+      observedMassAtStateKg: 0,
+      priorMassReports: source.report.priorMassReports?.map((prior) => ({ ...prior, atKg: 0 })),
+    },
+  };
 }

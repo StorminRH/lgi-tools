@@ -265,6 +265,22 @@ function boundsFromReports(
   return bounds;
 }
 
+// With an unknown counter, all tracked travel could follow the sighting
+// (minimum), or precede it (maximum). Known travel always limits capacity.
+function unknownMassBaseline(
+  entry: WormholeMassFacts | null | undefined,
+  state: ConnectionMassState,
+  total: number,
+): RemainingMassBounds | null {
+  const band = remainingMassBounds(entry, state);
+  const physical = remainingMassBounds(entry, null);
+  if (!band || !physical) return null;
+  return {
+    minKg: Math.max(0, Math.round(band.minKg - total)),
+    maxKg: Math.max(0, Math.min(band.maxKg, Math.round(physical.maxKg - total))),
+  };
+}
+
 export function remainingMassAfterTravel(
   entry: WormholeMassFacts | null | undefined,
   massState: ConnectionMassState | null,
@@ -277,6 +293,9 @@ export function remainingMassAfterTravel(
   // A scan-linked report can survive without the odometer it was based on.
   if (observedMassKg == null) return remainingMassBounds(entry, massState);
   if (!Number.isFinite(observedMassKg) || observedMassKg < anchor) return null;
+  if (massState !== null && observedMassAtStateKg == null) {
+    return unknownMassBaseline(entry, massState, observedMassKg);
+  }
   const reports = massState === null ? [] : [...priorMassReports, { state: massState, atKg: anchor }];
   const bounds = boundsFromReports(entry, reports);
   if (bounds === null) return null;

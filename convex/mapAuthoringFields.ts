@@ -1,4 +1,5 @@
 import { ConvexError, v } from 'convex/values';
+import type { SignatureMass } from '@/data/maps/connection-mass';
 import { doorDestination } from '@/data/maps/connection-door-destinations';
 import { connectionTypePatch, sameDoorTyping } from '@/data/maps/connection-door-types';
 import {
@@ -286,6 +287,22 @@ async function observePendingTravel(
   return changed;
 }
 
+function updateLinkedMass(connection: Doc<'mapConnections'>, value: ConnectionMassState | null, at: number) {
+  const sources = connection.linkedMass;
+  if (!sources) return {};
+  const base = massObservationPatch(sources.base, value, connection.observedMassKg, at) ?? sources.base;
+  if (value !== null) return { linkedMass: { ...sources, base } };
+  // A clear must survive later corrections on either side.
+  const cleared = (source?: SignatureMass) => source && { ...source, cleared: true };
+  return {
+    linkedMass: {
+      base,
+      from: cleared(sources.from),
+      to: cleared(sources.to),
+    },
+  };
+}
+
 async function applyConnectionMassState(
   ctx: MutationCtx,
   mapId: string,
@@ -299,7 +316,11 @@ async function applyConnectionMassState(
   const patch = massObservationPatch(connection, value, connection.observedMassKg, observedAt);
   if (patch !== null) {
     const open = connection.resolution.kind === 'open';
-    await ctx.db.patch(connectionId, open ? { ...patch, resolution: { kind: 'open' } } : patch);
+    await ctx.db.patch(connectionId, {
+      ...patch,
+      ...updateLinkedMass(connection, value, observedAt),
+      ...(open ? { resolution: { kind: 'open' as const } } : {}),
+    });
   }
   return { changed: pendingChanged || patch !== null };
 }

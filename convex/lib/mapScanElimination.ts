@@ -1,4 +1,5 @@
 import { ConvexError, type Infer, v } from 'convex/values';
+import { detachSignatureMass } from '@/data/maps/connection-mass';
 import { isTombstoned } from '@/data/maps/chain-contract';
 import {
   absorbDoorKnowledge,
@@ -236,12 +237,14 @@ async function recreateOccupiedDoorAsStub(
   systemId: number,
   occupant: string,
   side: ConnectionDoorSide,
-): Promise<void> {
+) {
+  const mass = detachSignatureMass(target, side, occupant);
   const doorType = hallwayDoorTypes(target)[side];
   const doors = typedDoorsFrom('from', doorType);
   const provenance = target.identity.kind === 'typed' ? target.identity.provenance : null;
   await ctx.db.insert('mapConnections', {
     ...blankHallway({ mapId: target.mapId, fromSystemId: systemId, toSystemId: null }),
+    ...mass?.stub,
     from: {
       ...doors.from,
       signatureId: occupant,
@@ -250,6 +253,7 @@ async function recreateOccupiedDoorAsStub(
     to: doors.to,
     identity: identityFromDoors(doors.from.typeCode, doors.to.typeCode, provenance),
   });
+  return { ...vacateOccupiedDoor(target, side), ...mass?.connection };
 }
 
 export async function applyLinkDeduction(
@@ -286,8 +290,7 @@ export async function applyLinkDeduction(
     if (!replaceOccupied) {
       return { signatureId, outcome: 'protected', observationKey };
     }
-    await recreateOccupiedDoorAsStub(ctx, target, systemId, current, side);
-    surviving = vacateOccupiedDoor(target, side);
+    surviving = await recreateOccupiedDoorAsStub(ctx, target, systemId, current, side);
   }
   let next = applyLinkKnowledge(surviving, source, side);
   next = applyDoorSignature(next, side, signatureId);

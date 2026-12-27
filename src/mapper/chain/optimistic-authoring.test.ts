@@ -247,6 +247,8 @@ describe('optimisticAddSystemFromNode', () => {
       { mapId: MAP, fromSystemId: JITA, toSystemId: AMARR },
       99,
     );
+    optimisticAddSystemFromNode(store, { mapId: MAP, fromSystemId: AMARR, toSystemId: JITA });
+    optimisticAddSystemFromNode(store, { mapId: MAP, fromSystemId: JITA, toSystemId: AMARR });
     expect(store.systems).toHaveLength(2);
     expect(store.connections).toHaveLength(1);
   });

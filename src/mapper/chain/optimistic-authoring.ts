@@ -195,6 +195,12 @@ export function optimisticAddSystemFromNode(
     now,
   );
 
+  const pages = loadedPages(localStore, api.mapChainConnections.watchMapConnections, args.mapId);
+  if (pages.some(({ value }) => value.page.some((row) => !isTombstoned(row) && (
+    (row.fromSystemId === args.fromSystemId && row.toSystemId === args.toSystemId)
+    || (row.fromSystemId === args.toSystemId && row.toSystemId === args.fromSystemId)
+  )))) return;
+
   insertAtTop({
     paginatedQuery: api.mapChainConnections.watchMapConnections,
     argsToMatch: { mapId: args.mapId },

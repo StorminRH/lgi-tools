@@ -193,11 +193,11 @@ function reportAfterCrossing(
   { transitionObservedAt, observedShipMassKg }: ResolveJumpInput,
 ): MassObservation | undefined {
   if (observedShipMassKg === null || report?.massState === null || report?.massObservedAt === undefined
-    || report.massObservedAt < transitionObservedAt) return undefined;
+    || report.observedMassAtStateKg === undefined || report.massObservedAt < transitionObservedAt) return undefined;
   return {
     massState: report.massState,
     massObservedAt: report.massObservedAt,
-    observedMassAtStateKg: (report.observedMassAtStateKg ?? 0) + observedShipMassKg,
+    observedMassAtStateKg: report.observedMassAtStateKg + observedShipMassKg,
     priorMassReports: report.priorMassReports?.map((prior) =>
       prior.observedAt !== undefined && prior.observedAt >= transitionObservedAt
         ? { ...prior, atKg: prior.atKg + observedShipMassKg }
@@ -234,6 +234,13 @@ function pendingCrossing(
   };
 }
 
+function crossedReport(report: MassObservation, total: number | undefined, args: ResolveJumpInput) {
+  // An imported report can carry a counter from a different connection.
+  const orphaned = total === undefined && (report.observedMassAtStateKg ?? 0) > 0;
+  const reset = orphaned ? { observedMassAtStateKg: 0, priorMassReports: undefined } : {};
+  return { ...reset, ...reportAfterCrossing({ ...report, ...reset }, args) };
+}
+
 function crossingMassPatch(connection: Doc<'mapConnections'>, args: ResolveJumpInput) {
   const { resolution, observedMassKg } = connection;
   const travel = {
@@ -245,11 +252,11 @@ function crossingMassPatch(connection: Doc<'mapConnections'>, args: ResolveJumpI
     return { ...travel, resolution: pendingCrossing(resolution, args) };
   }
   if (args.observedShipMassKg === null) return travel;
-  const orphaned = observedMassKg === undefined && (connection.observedMassAtStateKg ?? 0) > 0;
-  // An imported report can carry a counter from a different connection.
-  const reset = orphaned ? { observedMassAtStateKg: 0, priorMassReports: undefined } : {};
-  const adjusted = reportAfterCrossing({ ...connection, ...reset }, args);
-  return { ...travel, ...reset, ...adjusted };
+  const { linkedMass } = connection;
+  const patch = { ...travel, ...crossedReport(connection, observedMassKg, args) };
+  if (!linkedMass) return patch;
+  const base = { ...linkedMass.base, ...crossedReport(linkedMass.base, observedMassKg, args) };
+  return { ...patch, linkedMass: { ...linkedMass, base } };
 }
 
 async function convergeExistingPair(

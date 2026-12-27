@@ -66,6 +66,15 @@ describe('wormhole-contract mass and destination math', () => {
     ).toBeNull();
   });
 
+  it('bounds unknown report timing separately from a known zero baseline', () => {
+    const entry = { totalMass: 2_000, massRegen: 0 };
+    expect(remainingMassAfterTravel(entry, 'critical', 310, undefined)).toEqual({ minKg: 0, maxKg: 220 });
+    expect(remainingMassAfterTravel(entry, 'critical', 310, 0)).toEqual({ minKg: 0, maxKg: 0 });
+    expect(remainingMassAfterTravel(entry, 'stable', 310, null)).toEqual({ minKg: 590, maxKg: 1_890 });
+    expect(remainingMassAfterTravel(entry, 'reduced', 1_500, undefined)).toEqual({ minKg: 0, maxKg: 700 });
+    expect(remainingMassAfterTravel(entry, 'critical', 2_300, undefined)).toEqual({ minKg: 0, maxKg: 0 });
+  });
+
   it('uses the latest reported minimum and keeps the tighter ceiling after travel', () => {
     const entry = { totalMass: 2_000, massRegen: 0 };
     let observation: MassObservation = { massState: 'stable', observedMassAtStateKg: 0 };

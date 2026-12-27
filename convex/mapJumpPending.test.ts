@@ -292,6 +292,99 @@ it.each([true, false])('aligns the return history with tracked crossings (repeat
     : { minKg: 0, maxKg: 210_000_000 });
 });
 
+async function correctionFixture() {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT });
+  const { t, args, candidates } = await setup();
+  const target = candidates[0]!;
+  await linkedJump(t, args, target);
+  const editor = t.withIdentity({ subject: USER });
+  const stub = (signatureId: string) => t.run((ctx) => {
+    const base = blankHallway({ mapId: MAP, fromSystemId: TO, toSystemId: null });
+    return ctx.db.insert('mapConnections', { ...base, from: { ...base.from, signatureId } });
+  });
+  const wrong = await stub('XXX-123');
+  const right = await stub('YYY-123');
+  const link = (stubConnectionId: Id<'mapConnections'>) => editor.mutation(api.mapScan.linkStubToResolvedConnection, {
+    mapId: MAP, stubConnectionId, resolvedConnectionId: target,
+  });
+  const report = (connectionId: Id<'mapConnections'>, value: 'stable' | 'reduced' | 'critical' | null, at: number) => {
+    vi.setSystemTime(at);
+    return editor.mutation(api.mapAuthoringFields.setConnectionMassState, { mapId: MAP, connectionId, value });
+  };
+  const delayed = async () => {
+    await track(t, 2, TO, AT + 1);
+    await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, {
+      ...args, characterId: 2, transitionObservedAt: AT + 1,
+    });
+  };
+  return { t, target, candidates, wrong, right, link, report, delayed };
+}
+
+it.each([['stable', 'critical'], ['critical', 'stable']] as const)(
+  'restores the original %s connection and returns the %s report to the evicted signature',
+  async (original, incoming) => {
+    const { t, target, wrong, right, link, report, delayed } = await correctionFixture();
+    await report(target, original, AT + 2);
+    await report(wrong, incoming, AT + 3);
+    await link(wrong);
+    expect((await t.run((ctx) => ctx.db.get(target)))?.massState).toBe(incoming);
+    await delayed();
+    await link(right);
+    const { connections } = await state(t);
+    const restored = connections.find((row) => row.from.signatureId === 'XXX-123');
+    expect(restored).toMatchObject({ massState: incoming, massObservedAt: AT + 3, observedMassAtStateKg: 0 });
+    expect(restored?.observedMassKg).toBeUndefined();
+    expect(connections.find((row) => row._id === target)).toMatchObject({
+      massState: original, massObservedAt: AT + 2, observedMassAtStateKg: SHIP + MASS,
+    });
+    expect(await estimate(t, target)).toEqual(original === 'stable'
+      ? { minKg: 900_000_000, maxKg: 1_890_000_000 }
+      : { minKg: 0, maxKg: 220_000_000 });
+  },
+);
+
+it('removes the wrong signature from later reports and still accepts a newer replacement', async () => {
+  const { t, target, wrong, right, link, report } = await correctionFixture();
+  await report(wrong, 'reduced', AT - 1);
+  await link(wrong);
+  await report(target, 'reduced', AT + 1);
+  expect((await estimate(t, target))?.maxKg).toBe(800_000_000);
+  await link(right);
+  expect(await estimate(t, target)).toEqual({ minKg: 180_000_000, maxKg: 1_100_000_000 });
+  const restored = (await state(t)).connections.find((row) => row.from.signatureId === 'XXX-123')!;
+  await report(restored._id, 'critical', AT + 2);
+  await link(restored._id);
+  expect((await estimate(t, target))?.maxKg).toBe(220_000_000);
+});
+
+it('keeps a baseline unknown through late authoring and a new observation resets it', async () => {
+  const { t, target, wrong, link, report, delayed } = await correctionFixture();
+  await t.run((ctx) => ctx.db.patch(target, { massCheckpoints: undefined, lastCrossingAt: AT + 5 }));
+  await report(wrong, 'reduced', AT + 2);
+  await link(wrong);
+  await delayed();
+  expect((await t.run((ctx) => ctx.db.get(target)))?.observedMassAtStateKg).toBeUndefined();
+  await report(target, 'reduced', AT + 6);
+  expect(await estimate(t, target)).toEqual({ minKg: 180_000_000, maxKg: 1_100_000_000 });
+});
+
+it.each([false, true])('handles elimination on the opposite door after correction (cleared %s)', async (clear) => {
+  const { t, target, candidates, wrong, right, link, report } = await correctionFixture();
+  const other = candidates[1]!;
+  await t.run(async (ctx) => {
+    const row = (await ctx.db.get(target))!;
+    await ctx.db.patch(target, { from: { ...row.from, signatureId: null } });
+    await ctx.db.delete(candidates[2]!);
+  });
+  await report(other, 'stable', AT + 1);
+  await report(wrong, 'critical', AT + 2);
+  await link(wrong);
+  expect((await t.run((ctx) => ctx.db.get(target)))?.from.signatureId).toBe('BBB-002');
+  if (clear) await report(target, null, AT + 3);
+  await link(right);
+  expect((await t.run((ctx) => ctx.db.get(target)))?.massState).toBe(clear ? null : 'stable');
+});
+
 it('keeps the middle report when two crossings arrive after three reduced saves', async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: AT });
   const { t, args, candidates } = await setup();
@@ -402,6 +495,7 @@ it('rejects a saved baseline beyond the returning counter and transfers the cros
   await reportReduced(t, original, AT + 1);
   await t.mutation(move, answer(original, moved));
   const cleared = await t.run((ctx) => ctx.db.get(original));
+  expect(cleared?.observedMassAtStateKg).toBe(0);
   expect(cleared?.firstCrossingAt).toBeUndefined();
   expect(cleared?.lastCrossingAt).toBeUndefined();
   await t.run((ctx) => ctx.db.patch(moved, { observedMassKg: MASS }));

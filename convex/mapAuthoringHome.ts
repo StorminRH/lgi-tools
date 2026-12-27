@@ -89,6 +89,15 @@ async function insertLiveSystem(
   return inserted;
 }
 
+async function livePair(ctx: MutationCtx, mapId: string, from: number, to: number) {
+  const find = (a: number, b: number) => ctx.db.query('mapConnections')
+    .withIndex('by_live_pair', (q) => q.eq('mapId', mapId)
+      .eq('fromSystemId', a).eq('toSystemId', b).eq('tombstone.kind', 'live'))
+    .first();
+  const [forward, reverse] = await Promise.all([find(from, to), find(to, from)]);
+  return forward ?? reverse;
+}
+
 async function addFromNode(
   ctx: MutationCtx,
   mapId: string,
@@ -109,6 +118,8 @@ async function addFromNode(
     detail: `Origin system ${fromSystemId} is not a live system on map ${mapId}.`,
   });
   const systemId = await upsertLiveDestination(ctx, mapId, toSystemId);
+  const existing = await livePair(ctx, mapId, fromSystemId, toSystemId);
+  if (existing) return { systemId, connectionId: existing._id };
   // A manual edge resolves the pair without choosing a scanned signature.
   const [forward, reverse] = await Promise.all([
     readPendingJumps(ctx, mapId, fromSystemId),

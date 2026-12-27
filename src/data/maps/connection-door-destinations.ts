@@ -3,7 +3,7 @@ import {
   type ConnectionProvenance,
   type WormholeSizeClass,
 } from '@/data/eve-data/wormhole-contract';
-import { absorbedMass, type TrackedMass } from './connection-mass';
+import { linkSignatureMass, type LinkedMass, type LinkedConnection } from './connection-mass';
 import { isTombstoned } from '@/data/maps/chain-contract';
 import { returnDoorTypePatch } from '@/data/maps/connection-door-types';
 import type {
@@ -64,7 +64,7 @@ export function absorbDoorLeadsNote(
   return leadsToFromSystem(kept);
 }
 
-export interface DoorKnowledgeHallway extends MassObservation, TrackedMass {
+export interface DoorKnowledgeHallway extends LinkedConnection {
   readonly from: ConnectionDoorValue;
   readonly to: ConnectionDoorValue;
   readonly identity: ConnectionIdentity;
@@ -73,6 +73,7 @@ export interface DoorKnowledgeHallway extends MassObservation, TrackedMass {
 }
 
 export interface DoorKnowledgePatch extends Partial<MassObservation> {
+  readonly linkedMass?: LinkedMass;
   readonly from?: ConnectionDoorValue;
   readonly to?: ConnectionDoorValue;
   readonly identity?: ConnectionIdentity;
@@ -139,7 +140,7 @@ export function absorbDoorKnowledge(
     from: typePatch.from,
     to: typePatch.to,
     identity: typePatch.identity,
-    ...absorbedMass(surviving, stub),
+    ...linkSignatureMass(surviving, stub, attachedSide, stub.from.signatureId),
   };
   if (surviving.shipSize === null && stub.shipSize !== null) {
     patch.shipSize = stub.shipSize;

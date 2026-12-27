@@ -107,7 +107,7 @@ describe('connection door destinations', () => {
       expect(linked.observedMassAtStateKg).toBeUndefined();
       expect(linked.priorMassReports).toBeUndefined();
       expect(remainingMassAfterTravel(entry, linked.massState, 300, linked.observedMassAtStateKg))
-        .toEqual({ minKg: 0, maxKg: 800 });
+        .toEqual({ minKg: 0, maxKg: 1_100 });
       const report = massObservationPatch(linked, 'reduced', 300, 40)!;
       expect(remainingMassAfterTravel(entry, report.massState, 300, report.observedMassAtStateKg, report.priorMassReports))
         .toEqual({ minKg: 180, maxKg: 1_100 });

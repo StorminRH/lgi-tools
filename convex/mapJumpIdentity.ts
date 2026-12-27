@@ -183,7 +183,8 @@ export const reassociateJumpDestination = internalMutation({
       massCheckpoints: undefined,
       firstCrossingAt: undefined,
       lastCrossingAt: undefined,
-      observedMassAtStateKg: undefined,
+      linkedMass: undefined,
+      observedMassAtStateKg: report ? 0 : undefined,
       priorMassReports: undefined,
       observationKey: target.observationKey === undefined ? undefined : source.observationKey,
     });

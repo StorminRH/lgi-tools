@@ -103,6 +103,28 @@ describe('return traversal before signature selection', () => {
     expect(await prompt()).toEqual(updated);
   });
 
+  it('allows the owner to reopen a prompt even if another pilot crossed later', async () => {
+    const { t, args, awaitingId } = await prepareReturn();
+    const resolve = internal.mapJumpAuthoring.resolveJumpAuthoring;
+    await t.mutation(resolve, args);
+    const forward = { fromSolarSystemId: A, toSolarSystemId: B };
+    const tracking = internal.mapFixtureTracking;
+    const pilot = { mapId: MAP, userId: USER, characterId: CHARACTER + 1 };
+    await t.mutation(tracking.seedTrackedLocationFixture, {
+      ...pilot, solarSystemId: A, shipTypeId: 587, transitionObservedAt: AT,
+    });
+    for (const [characterId, transitionObservedAt] of [[CHARACTER + 1, AT + 3], [CHARACTER, AT + 2]] as const) {
+      await t.mutation(tracking.advanceTrackedLocationFixture, {
+        ...pilot, ...forward, prevFresh: true, characterId, transitionObservedAt,
+      });
+      await t.mutation(resolve, { ...args, ...forward, characterId, transitionObservedAt });
+    }
+    expect(await t.run((ctx) => ctx.db.get(awaitingId))).toMatchObject({
+      resolution: { characterId: CHARACTER, lastOutboundAt: AT + 2 },
+      lastCrossingAt: AT + 3, observedMassKg: MASS * 4,
+    });
+  });
+
   it('deducts only the return from a reduced report made between pending crossings', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: AT });
     const { t, args, firstId, awaitingId } = await prepareReturn(true);

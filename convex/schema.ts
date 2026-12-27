@@ -23,6 +23,12 @@ import { runObservabilityFields } from './lib/syncFields';
 
 const syncDataset = v.union(...SYNC_DATASET_HISTORY.map((dataset) => v.literal(dataset)));
 
+const linkedSignatureMass = v.optional(v.object({
+  signatureId: v.string(),
+  report: v.object(massObservationFields),
+  cleared: v.optional(v.boolean()),
+}));
+
 export default defineSchema({
   syncSubjects: defineTable({
     dataset: syncDataset,
@@ -125,6 +131,11 @@ export default defineSchema({
     from: connectionDoorValidator,
     to: connectionDoorValidator,
     ...massObservationFields,
+    linkedMass: v.optional(v.object({
+      base: v.object(massObservationFields),
+      from: linkedSignatureMass,
+      to: linkedSignatureMass,
+    })),
     shipSize: shipSizeValidator,
     identity: connectionIdentityValidator,
     lifetime: connectionLifetimeValidator,
@@ -142,6 +153,7 @@ export default defineSchema({
   })
     .index('by_map', ['mapId'])
     .index('by_map_from', ['mapId', 'fromSystemId'])
+    .index('by_live_pair', ['mapId', 'fromSystemId', 'toSystemId', 'tombstone.kind'])
     .index('by_origin_resolution_live', ['mapId', 'fromSystemId', 'resolution.kind', 'tombstone.kind'])
     .index('by_map_to', ['mapId', 'toSystemId'])
     .index('by_tombstone_death_latest', ['tombstone.kind', 'lifetime.latestAt'])
