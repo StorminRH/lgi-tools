@@ -263,6 +263,7 @@ async function observePendingTravel(
   ctx: MutationCtx,
   target: Doc<'mapConnections'>,
   value: ConnectionMassState | null,
+  observedAt: number,
 ): Promise<boolean> {
   const rows = await takeIndexedOrThrow(
     ctx.db.query('mapConnections').withIndex('by_origin_resolution_live', (q) =>
@@ -278,9 +279,9 @@ async function observePendingTravel(
     const { candidates } = row.resolution;
     const choice = candidates.find((candidate) => matchesJumpCandidate(candidate, target));
     if (choice === undefined) continue;
-    const massObservation = massObservationPatch(
-      choice.massObservation ?? target, value, row.observedMassKg, Date.now(),
-    );
+    // A linked target's odometer belongs to a different jump.
+    const previous = choice.massObservation ?? (target.toSystemId === null ? target : { massState: null });
+    const massObservation = massObservationPatch(previous, value, row.observedMassKg, observedAt);
     if (massObservation === null) continue;
     await ctx.db.patch(row._id, {
       resolution: {
@@ -301,8 +302,9 @@ async function applyConnectionMassState(
 ): Promise<{ changed: boolean }> {
   const connection = await requireLiveConnection(ctx, mapId, connectionId);
   // Other prompts can still offer this signature while a provisional link is corrected.
-  const pendingChanged = await observePendingTravel(ctx, connection, value);
-  const patch = massObservationPatch(connection, value, connection.observedMassKg, Date.now());
+  const observedAt = Date.now();
+  const pendingChanged = await observePendingTravel(ctx, connection, value, observedAt);
+  const patch = massObservationPatch(connection, value, connection.observedMassKg, observedAt);
   if (patch !== null) {
     const open = connection.resolution.kind === 'open';
     await ctx.db.patch(connectionId, open ? { ...patch, resolution: { kind: 'open' } } : patch);

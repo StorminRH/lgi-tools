@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
 import { afterEach, expect, it, vi } from 'vitest';
+import { remainingMassAfterTravel } from '@/data/eve-data/wormhole-contract';
 import { blankHallway } from '@/data/maps/connection-hallway';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
@@ -17,17 +18,17 @@ const MASS = 10_000_000;
 
 afterEach(() => { vi.useRealTimers(); });
 
-async function track(t: Chain, characterId: number) {
+async function track(t: Chain, characterId: number, destination = TO, at = AT) {
   await t.run(async (ctx) => {
     await ctx.db.insert('mapTracking', { mapId: MAP, userId: USER, characterId });
     await ctx.db.insert('characterLocation', {
       userId: USER,
       characterId,
-      solarSystemId: TO,
+      solarSystemId: destination,
       prevSolarSystemId: FROM,
       prevFresh: true,
-      transitionObservedAt: AT,
-      observedAt: AT,
+      transitionObservedAt: at,
+      observedAt: at,
       stationId: null,
       structureId: null,
       shipTypeId: 587,
@@ -212,6 +213,52 @@ it('uses a report made after landing even if outbound authoring was delayed', as
   expect(await t.run((ctx) => ctx.db.get(targetId))).toMatchObject({
     massState: 'reduced', observedMassKg: MASS, observedMassAtStateKg: MASS,
   });
+});
+
+async function reportReduced(t: Chain, connectionId: Id<'mapConnections'>, at: number) {
+  vi.setSystemTime(at);
+  await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionMassState, {
+    mapId: MAP, connectionId, value: 'reduced',
+  });
+}
+
+async function estimate(t: Chain, connectionId: Id<'mapConnections'>) {
+  const row = await t.run((ctx) => ctx.db.get(connectionId));
+  if (!row) throw new Error('missing chosen signature');
+  return remainingMassAfterTravel(
+    { totalMass: 2_000_000_000, massRegen: 0 }, row.massState,
+    row.observedMassKg, row.observedMassAtStateKg, row.priorMassReports,
+  );
+}
+
+it('keeps the pre-crossing ceiling when reduced is repeated before travel is authored', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT - 1 });
+  const { t, candidates, args } = await setup();
+  const target = candidates[0]!;
+  await reportReduced(t, target, AT - 1);
+  await reportReduced(t, target, AT + 1);
+  const source = await pending(t, { ...args, observedShipMassKg: 300_000_000 });
+  await t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, answer(source, target));
+  expect(await estimate(t, target)).toEqual({ minKg: 180_000_000, maxKg: 800_000_000 });
+});
+
+it.each([MASS, 3 * MASS])('keeps a second prompt independent of a first jump of %i kg', async (firstMass) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT });
+  const { t, candidates, args } = await setup();
+  const target = candidates[0]!;
+  const first = await pending(t, { ...args, observedShipMassKg: firstMass });
+  await reportReduced(t, target, AT + 1);
+  await track(t, 2, TO + 1, AT + 2);
+  const second = await pending(t, {
+    ...args, characterId: 2, toSolarSystemId: TO + 1, transitionObservedAt: AT + 2,
+    observationKey: 'second', observedShipMassKg: 2 * MASS,
+  });
+  const move = internal.mapJumpIdentity.reassociateJumpDestination;
+  await t.mutation(move, answer(first, target));
+  await reportReduced(t, target, AT + 3);
+  await t.mutation(move, answer(target, candidates[1]!));
+  await t.mutation(move, answer(second, target));
+  expect(await estimate(t, target)).toEqual({ minKg: 180_000_000, maxKg: 1_080_000_000 });
 });
 
 it('keeps a newer report when a correction makes a second prompt actionable again', async () => {

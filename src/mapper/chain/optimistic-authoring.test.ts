@@ -569,6 +569,17 @@ describe('explicit lifetime proposals', () => {
     });
     const sig = connectionRow('sig', JITA, AMARR, {
       toSystemId: null,
+      massState: 'reduced',
+      resolution: {
+        kind: 'open',
+        previousAssignment: {
+          destinationSystemId: AMARR,
+          report: {
+            massState: 'reduced', observedMassAtStateKg: 10_000_000,
+            priorMassReports: [{ state: 'stable', atKg: 0 }],
+          },
+        },
+      },
       from: {
         typeCode: null,
         signatureId: 'ABC-123',
@@ -594,6 +605,8 @@ describe('explicit lifetime proposals', () => {
       },
       identity: { kind: 'typed', provenance: 'human' },
       lifetime: sig.lifetime,
+      massState: 'reduced',
+      resolution: sig.resolution,
     });
   });
 

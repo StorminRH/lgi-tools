@@ -128,8 +128,8 @@ export interface MassObservation {
   priorMassReports?: MassReport[];
 }
 
-export function copyMassObservation(source: MassObservation): Partial<MassObservation> {
-  if (source.massState === null) return {};
+export function copyMassObservation(source: MassObservation): MassObservation | undefined {
+  if (source.massState === null) return undefined;
   return {
     massState: source.massState,
     observedMassAtStateKg: source.observedMassAtStateKg,
@@ -162,14 +162,15 @@ export function massObservationPatch(
   observedAt?: number,
 ): MassObservation | null {
   const repeated = previous.massState === state && previous.observedMassAtStateKg === trackedKg;
-  // Refresh the time on a repeat in case an already observed crossing is still pending.
+  // Equal counters at different times can straddle a crossing that is still being processed.
   if (repeated && (state === null || observedAt === undefined || previous.massObservedAt === observedAt)) return null;
-  const history = repeated ? previous.priorMassReports : earlierReports(previous, state);
   return {
     massState: state,
     observedMassAtStateKg: trackedKg,
     massObservedAt: state === null ? undefined : observedAt,
-    priorMassReports: (previous.observedMassAtStateKg ?? 0) > trackedKg ? undefined : history,
+    priorMassReports: (previous.observedMassAtStateKg ?? 0) > trackedKg
+      ? undefined
+      : earlierReports(previous, state),
   };
 }
 

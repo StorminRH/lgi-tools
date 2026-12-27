@@ -343,11 +343,31 @@ test('does not treat static placeholders as jump candidates', async () => {
   expect(jumped[0]?.staticCode).toBeUndefined();
 });
 
-test('confirms legacy pending survivors and re-associates the destination round trip', async () => {
+async function claimStatic(t: Chain, id: Id<'mapConnections'>, mode: 'manual' | 'deduced') {
+  await t.mutation(internal.mapStatics.applyStaticPlaceholders, {
+    mapId: MAP, systemId: ORIGIN, codes: ['C247'],
+  });
+  if (mode === 'manual') {
+    await t.withIdentity({ subject: EDITOR }).mutation(api.mapAuthoringFields.setConnectionWormholeType, {
+      mapId: MAP, connectionId: id, value: 'C247',
+    });
+  } else {
+    await t.mutation(internal.mapScan.applyEliminationDeductions, {
+      userId: EDITOR, mapId: MAP, systemId: ORIGIN,
+      deductions: [{ signatureId: 'AAA-001', typeCode: 'C247', provenance: 'assumed' }],
+    });
+  }
+  const survivor = (await mapState(t)).connections.find((row) => row.staticCode === 'C247');
+  expect(await t.run((ctx) => ctx.db.get(id))).toBeNull();
+  expect(survivor?.from.signatureId).toBe('AAA-001');
+  return survivor!._id;
+}
+
+test.each(['none', 'manual', 'deduced'] as const)('restores a corrected jump and report after static claim (%s)', async (mode) => {
   const t = convexTest(schema, modules);
   await grantMapAccess(t, MAP, EDITOR, ['editor']);
   await seedTrackedTransition(t);
-  const firstId = await seedCandidate(t, 'AAA', 'C247');
+  const firstId = await seedCandidate(t, 'AAA-001', mode === 'none' ? 'C247' : null);
   const secondId = await seedCandidate(t, 'BBB', null);
 
   await t.run(async (ctx) => {
@@ -401,14 +421,15 @@ test('confirms legacy pending survivors and re-associates the destination round 
   expect(moved.second?.observedMassAtStateKg).toBeUndefined();
   expect(moved.second?.priorMassReports).toBeUndefined();
 
+  const restoredId = mode === 'none' ? firstId : await claimStatic(t, firstId, mode);
   await t.mutation(jump.reassociateJumpDestination, {
     userId: EDITOR,
     mapId: MAP,
     connectionId: secondId,
-    targetConnectionId: firstId,
+    targetConnectionId: restoredId,
   });
   const restored = await t.run(async (ctx) => ({
-    first: await ctx.db.get(firstId),
+    first: await ctx.db.get(restoredId),
     second: await ctx.db.get(secondId),
   }));
   expect(restored.first).toMatchObject({

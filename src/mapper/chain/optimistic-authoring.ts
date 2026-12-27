@@ -22,7 +22,6 @@ import {
   type ConnectionDeathWindow,
 } from '@/data/maps/connection-lifetime';
 import {
-  copyMassObservation,
   isTypedCodexEntry,
   massObservationPatch,
   type WormholeDestinationHint,
@@ -46,6 +45,7 @@ import {
   lifetimeStage,
   liveTombstone,
   replaceDoor,
+  staticClaimMassPatch,
 } from '@/data/maps/connection-hallway';
 import type {
   ConnectionDoorSide,
@@ -415,7 +415,7 @@ function optimisticClaimStaticPlaceholder(
           },
           identity: claimant.identity,
           lifetime: claimant.lifetime,
-          ...copyMassObservation(claimant),
+          ...staticClaimMassPatch(claimant),
         }];
       }),
     });

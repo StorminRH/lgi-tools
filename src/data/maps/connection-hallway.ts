@@ -1,9 +1,10 @@
-import type {
-  MassObservation,
-  ConnectionProvenance,
-  WormholeDestinationHint,
-  WormholeLifeStage,
-  WormholeSizeClass,
+import {
+  copyMassObservation,
+  type MassObservation,
+  type ConnectionProvenance,
+  type WormholeDestinationHint,
+  type WormholeLifeStage,
+  type WormholeSizeClass,
 } from '@/data/eve-data/wormhole-contract';
 import type { ConnectionDeathWindow } from '@/data/maps/connection-lifetime';
 
@@ -254,9 +255,18 @@ export function destinationProvenanceOf(
 export function clearPendingResolution(
   resolution: ConnectionResolution,
 ): ConnectionResolution {
+  if (resolution.kind === 'open') return resolution;
   const provenance = destinationProvenanceOf(resolution);
   if (provenance === null) return { kind: 'open' };
   return { kind: 'destination', provenance };
+}
+
+// The signature's report and its saved assignment move together when the
+// static placeholder takes over its row. An unreported signature adds neither.
+export function staticClaimMassPatch(claimant: ConnectionHallway) {
+  const report = copyMassObservation(claimant);
+  if (!report) return {};
+  return claimant.resolution.kind === 'open' ? { ...report, resolution: claimant.resolution } : report;
 }
 
 export function isConnectionRemoved(tombstone: ConnectionTombstone): boolean {

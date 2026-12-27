@@ -12,7 +12,7 @@ import { findSystem, requireSystemId } from './lib/mapSystemLookup';
 import { upsertLiveDestination } from './mapAuthoringHome';
 import { advanceJumpStamp, findJumpStamp } from './mapJumpBookkeeping';
 import { chainTombstoneState, isTombstoned } from '@/data/maps/chain-contract';
-import type { MassObservation } from '@/data/eve-data/wormhole-contract';
+import { copyMassObservation, type MassObservation } from '@/data/eve-data/wormhole-contract';
 import {
   blankHallway,
   destinationResolution,
@@ -317,7 +317,8 @@ async function awaitSignatureTopology(
         .map((row) => ({
           connectionId: row._id,
           signatureId: row.from.signatureId,
-          massObservation: reportAfterCrossing(row, args),
+          // Snapshot even pre-crossing reports before another prompt can link this row.
+          massObservation: reportAfterCrossing(row, args) ?? copyMassObservation(row),
         })),
       characterId: args.characterId,
     },

@@ -159,15 +159,15 @@ export const reassociateJumpDestination = internalMutation({
       observationKey: target.observationKey ?? source.observationKey,
     };
     await ctx.db.patch(target._id, moved);
+    const report = copyMassObservation(source);
     await ctx.db.patch(source._id, {
       toSystemId: null,
       to: clearedTo,
       resolution: {
         kind: 'open',
-        previousAssignment: source.massState === null || source.toSystemId === null ? undefined : {
-          destinationSystemId: source.toSystemId,
-          report: { massState: source.massState, ...copyMassObservation(source) },
-        },
+        previousAssignment: report && source.toSystemId !== null
+          ? { destinationSystemId: source.toSystemId, report }
+          : undefined,
       },
       observedMassKg: undefined,
       observedMassAtStateKg: undefined,

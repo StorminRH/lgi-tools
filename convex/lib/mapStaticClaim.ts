@@ -1,5 +1,4 @@
 import { isTombstoned } from '@/data/maps/chain-contract';
-import { copyMassObservation } from '@/data/eve-data/wormhole-contract';
 import { typedDoorsFrom } from '@/data/maps/connection-door-types';
 import {
   blankHallway,
@@ -7,6 +6,7 @@ import {
   identityFromDoors,
   isStaticPlaceholder,
   seatOrderOf,
+  staticClaimMassPatch,
   type ConnectionDoorSide,
   type ConnectionIdentity,
 } from '@/data/maps/connection-hallway';
@@ -113,7 +113,7 @@ function sigClaimPatch(
       leadsTo: claimant.from.leadsTo,
     },
     lifetime: claimant.lifetime,
-    ...copyMassObservation(claimant),
+    ...staticClaimMassPatch(claimant),
     identity: claimedIdentity(placeholder, claimant),
     ...mergeSeatFields(placeholder, claimant),
     ...(firstSeenAt === undefined ? {} : { firstSeenAt }),
