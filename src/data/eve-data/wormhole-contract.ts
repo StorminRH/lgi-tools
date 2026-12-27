@@ -140,12 +140,18 @@ export function copyMassObservation(source: MassObservation): MassObservation | 
 
 // A report at a new odometer reading can reset an earlier ceiling even in
 // the same band. Only the reader knows the type and can detect that reset.
-function earlierReports(previous: MassObservation, state: ConnectionMassState | null) {
+function earlierReports(previous: MassObservation, state: ConnectionMassState | null, repeated: boolean) {
   const last = previous.massState;
   if (state === null || last === null) return undefined;
   // A correction to a healthier state starts a new series.
   if (CONNECTION_MASS_STATES.indexOf(state) < CONNECTION_MASS_STATES.indexOf(last)) {
     return undefined;
+  }
+  // At an unchanged counter, the first and latest sightings can straddle a
+  // delayed crossing. Keep the first here and the latest on the observation.
+  const prior = previous.priorMassReports?.at(-1);
+  if (repeated && prior?.state === last && prior.atKg === previous.observedMassAtStateKg) {
+    return previous.priorMassReports;
   }
   const report = {
     state: last,
@@ -162,7 +168,6 @@ export function massObservationPatch(
   observedAt?: number,
 ): MassObservation | null {
   const repeated = previous.massState === state && previous.observedMassAtStateKg === trackedKg;
-  // Equal counters at different times can straddle a crossing that is still being processed.
   if (repeated && (state === null || observedAt === undefined || previous.massObservedAt === observedAt)) return null;
   return {
     massState: state,
@@ -170,7 +175,7 @@ export function massObservationPatch(
     massObservedAt: state === null ? undefined : observedAt,
     priorMassReports: (previous.observedMassAtStateKg ?? 0) > trackedKg
       ? undefined
-      : earlierReports(previous, state),
+      : earlierReports(previous, state, repeated),
   };
 }
 

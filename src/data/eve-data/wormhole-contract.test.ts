@@ -86,6 +86,24 @@ describe('wormhole-contract mass and destination math', () => {
     expect(estimate(900)).toEqual({ minKg: 0, maxKg: 70 });
   });
 
+  it('keeps just the first and latest times for repeated saves without travel', () => {
+    let observation: MassObservation = { massState: null };
+    for (let at = 1; at <= 10_000; at++) {
+      observation = massObservationPatch(observation, 'reduced', 0, at)!;
+    }
+    expect(observation.priorMassReports).toEqual([{ state: 'reduced', atKg: 0, observedAt: 1 }]);
+    expect(observation.massObservedAt).toBe(10_000);
+    expect(massObservationPatch(observation, 'reduced', 0, 10_000)).toBeNull();
+
+    const later = massObservationPatch(observation, 'reduced', 300, 10_001)!;
+    const repeated = massObservationPatch(later, 'reduced', 300, 10_002)!;
+    expect(repeated.priorMassReports).toEqual([
+      { state: 'reduced', atKg: 0, observedAt: 1 },
+      { state: 'reduced', atKg: 0, observedAt: 10_000 },
+      { state: 'reduced', atKg: 300, observedAt: 10_001 },
+    ]);
+  });
+
   it('retains the reset ceiling when a later reading confirms the same band', () => {
     const entry = { totalMass: 2_000, massRegen: 0 };
     const initial = { massState: 'reduced' as const, observedMassAtStateKg: 0 };

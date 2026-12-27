@@ -237,7 +237,15 @@ it('keeps the pre-crossing ceiling when reduced is repeated before travel is aut
   const target = candidates[0]!;
   await reportReduced(t, target, AT - 1);
   await reportReduced(t, target, AT + 1);
+  await reportReduced(t, target, AT + 2);
   const source = await pending(t, { ...args, observedShipMassKg: 300_000_000 });
+  const prompt = await t.run((ctx) => ctx.db.get(source));
+  if (prompt?.resolution.kind !== 'awaiting-signature') throw new Error('missing prompt');
+  expect(prompt.resolution.candidates[0]?.massObservation).toMatchObject({
+    observedMassAtStateKg: 300_000_000,
+    massObservedAt: AT + 2,
+    priorMassReports: [{ state: 'reduced', atKg: 0, observedAt: AT - 1 }],
+  });
   await t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, answer(source, target));
   expect(await estimate(t, target)).toEqual({ minKg: 180_000_000, maxKg: 800_000_000 });
 });
