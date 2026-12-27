@@ -1,7 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectTransition, recordTransitions } from './view-transitions';
 
 const recentSites = (page: Page) =>
   page.evaluate(() => JSON.parse(sessionStorage.getItem('lgi.sites.recent') ?? '[]'));
+
+/** Opening a card opens its waves too unless the reader picks condensed. */
+const keepWavesClosed = (page: Page) =>
+  page.addInitScript(() => localStorage.setItem('lgi:pref:sites.detailMode', JSON.stringify('condensed')));
 
 async function openTable(page: Page, path = '/sites') {
   await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.view', JSON.stringify('table')));
@@ -10,6 +15,7 @@ async function openTable(page: Page, path = '/sites') {
 }
 
 test('a scanner lookup opens a wave and returns from the guide with the same context', async ({ page }) => {
+  await keepWavesClosed(page);
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
   await expect(search).toBeVisible();
@@ -47,6 +53,7 @@ test('a scanner lookup opens a wave and returns from the guide with the same con
 });
 
 test('mobile resource search keeps prices visible while toggling defenders', async ({ page }) => {
+  await keepWavesClosed(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
@@ -169,8 +176,7 @@ for (const place of ['table', 'card'] as const) {
   });
 }
 
-test('the expanded detail mode opens every wave with the card, and condensed leaves them closed', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.detailMode', JSON.stringify('expanded')));
+test('a card opens every wave with it by default, and the condensed detail mode leaves them closed', async ({ page }) => {
   await page.goto('/sites');
   const card = page.locator('[data-site-card="21"]');
   const openWaves = card.locator('.encounter-wave[open]');
@@ -179,7 +185,7 @@ test('the expanded detail mode opens every wave with the card, and condensed lea
   await openWaves.first().locator('summary').click();
   await expect(openWaves).toHaveCount(2);
 
-  await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.detailMode', JSON.stringify('condensed')));
+  await keepWavesClosed(page);
   await page.reload();
   await card.locator('summary').first().click();
   await expect(card.locator('.encounter-wave')).toHaveCount(3);
@@ -553,4 +559,42 @@ test('opening a card at the foot of the screen scrolls its waves into view', asy
   await card.evaluate(element => window.scrollBy(0, element.getBoundingClientRect().bottom - innerHeight + 32));
   await card.locator('summary').first().click();
   await expect(card.locator('[data-wave-cues]').last()).toBeInViewport({ ratio: 1 });
+});
+
+test('a guide animates closed from its link, Escape and Back, and the list keeps its place', async ({ page }) => {
+  await recordTransitions(page);
+  await page.goto('/sites');
+  const link = page.locator('[data-site-card="22"]').getByRole('link', { name: /View guide/ });
+  await link.scrollIntoViewIfNeeded();
+  const listTop = await page.evaluate(() => window.scrollY);
+  expect(listTop).toBeGreaterThan(0);
+
+  const closings = [
+    () => page.getByRole('button', { name: /Back to sites/ }).click(),
+    () => page.keyboard.press('Escape'),
+    () => page.goBack(),
+  ];
+  for (const close of closings) {
+    await link.click();
+    await expectTransition(page, 'board-open');
+    await close();
+    // The closing guide must not jump to the list's scroll as it fades.
+    await expectTransition(page, 'board-close', 0);
+    await expect(link).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(listTop);
+  }
+
+  await page.goForward();
+  await expectTransition(page, 'board-open', listTop);
+  await page.goBack();
+  await expectTransition(page, 'board-close', 0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(listTop);
+});
+
+test('a guide opened by its address animates back to the list', async ({ page }) => {
+  await recordTransitions(page);
+  await page.goto('/sites/22');
+  await page.getByRole('link', { name: /Back to sites/ }).click();
+  await expectTransition(page, 'board-close');
+  await expect(page.getByRole('searchbox', { name: 'Search sites' })).toBeVisible();
 });

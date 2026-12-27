@@ -21,11 +21,13 @@ vi.mock('next/link', () => ({
   default: ({
     href,
     children,
+    transitionTypes,
     ...rest
   }: {
     href: string;
     children?: unknown;
-  }) => createElement('a', { href, ...rest }, children as never),
+    transitionTypes?: string[];
+  }) => createElement('a', { href, 'data-transition': transitionTypes?.join(' '), ...rest }, children as never),
 }));
 
 vi.mock('@/features/wormhole-sites/queries', () => ({
@@ -116,7 +118,7 @@ test('a resolved site prefetch streams the real price strip without reading the 
     const stream = await renderToReadableStream(tree);
     await stream.allReady;
     const html = await new Response(stream).text();
-    expect(html).toContain('/sites?type=relic');
+    expect(html).toContain('<a href="/sites?type=relic" data-transition="board-close"');
     expect(html).toContain('Last price update');
     expect(html).not.toContain('Switched to client rendering');
     expect(clock).not.toHaveBeenCalled();

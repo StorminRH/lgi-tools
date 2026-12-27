@@ -1,6 +1,7 @@
 import { usePathname } from 'next/navigation';
-import { addTransitionType, startTransition, useCallback, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { addTransitionType, startTransition, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useEscapeDismiss } from '@/components/ui/popup-open';
+import { useFollowAddress } from '@/lib/use-follow-address';
 import { guideAt } from '../site-guide-url';
 import { deriveSiteMeta } from '../site-meta';
 import type { SiteDetail } from '../types';
@@ -51,11 +52,10 @@ export function useSiteGuide(sites: SiteDetail[]) {
 
   // The address decides which guide shows, whether Back, Forward or a link
   // changed it, and again when this page returns after another one was showing.
-  const followAddress = useEffectEvent(() => {
+  useFollowAddress(pathname, () => {
     const next = guideAt(window.location.pathname, window.history.state, guide, sites);
     if (next !== guide) show(next);
   });
-  useLayoutEffect(() => followAddress(), [pathname]);
 
   const close = useCallback(() => {
     if (window.history.state?.lgiSiteGuide) {

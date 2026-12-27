@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { assembleBoardCharacter } from '@/composition/board/board-assemble';
 import { buildDemoBoard, type DemoVariant, FIXTURE_NOW } from '@/composition/board/demo-board';
 import { resolveE2eStorageStatePath } from './identity';
+import { expectTransition, recordTransitions } from './view-transitions';
 
 test.use({ storageState: resolveE2eStorageStatePath() });
 
@@ -235,4 +236,23 @@ test('the sheet shows ESI attribute totals and a flat history for an inactive wa
   for (let day = 0; day < 26; day += 1) await page.keyboard.press('ArrowLeft');
   await expect(page.locator('.sparkline-tooltip').getByText('1 Sept 2026', { exact: true })).toBeVisible();
   await expect(page.getByText('ISK 1.00B', { exact: true })).toBeVisible();
+});
+
+test('a pilot sheet animates closed from its control, Escape and Back', async ({ page }) => {
+  await recordTransitions(page);
+  await serveBoard(page);
+  await page.goto('/');
+  await expect(overview(page)).toBeVisible({ timeout: 15_000 });
+  const closings = [
+    () => page.getByRole('button', { name: /All characters/ }).click(),
+    () => page.keyboard.press('Escape'),
+    () => page.goBack(),
+  ];
+  for (const close of closings) {
+    await pilot(page, 9_900_000_002).click();
+    await expectTransition(page, 'board-open');
+    await close();
+    await expectTransition(page, 'board-close');
+    await expect(overview(page)).toBeVisible();
+  }
 });

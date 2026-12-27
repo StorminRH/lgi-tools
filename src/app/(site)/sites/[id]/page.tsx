@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Suspense } from 'react';
+import { Suspense, ViewTransition } from 'react';
 import { JsonLd } from '@/components/composition/JsonLd';
+import { SHEET_MOTION } from '@/components/ui/focus-motion';
 import { PageShell } from '@/components/ui/page-shell';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { eyebrow } from '@/components/ui/type-roles';
@@ -53,6 +54,7 @@ function DeepLinkMetaView({
       <div className="w-full mb-4">
         <Link
           href={backHref}
+          transitionTypes={['board-close']}
           className={eyebrow({ font: 'inherit', weight: 'inherit' })}
         >
           ← Back to sites
@@ -149,12 +151,14 @@ export default function SiteDetailPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   return (
-    <PageShell mode="detail">
-      <div className="mx-auto flex max-w-[56rem] flex-col items-center pb-20">
-        <Suspense fallback={<SiteDetailFallback />}>
-          <SiteDetailContent params={params} searchParams={searchParams} />
-        </Suspense>
-      </div>
-    </PageShell>
+    <ViewTransition {...SHEET_MOTION} default="none">
+      <PageShell mode="detail">
+        <div className="mx-auto flex max-w-[56rem] flex-col items-center pb-20">
+          <Suspense fallback={<SiteDetailFallback />}>
+            <SiteDetailContent params={params} searchParams={searchParams} />
+          </Suspense>
+        </div>
+      </PageShell>
+    </ViewTransition>
   );
 }

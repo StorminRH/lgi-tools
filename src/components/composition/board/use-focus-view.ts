@@ -6,12 +6,12 @@ import {
   type RefObject,
   startTransition,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from 'react';
 import { useEscapeDismiss } from '@/components/ui/popup-open';
+import { useFollowAddress } from '@/lib/use-follow-address';
 import { type BoardView, boardTransitionType, boardViewHref, characterParam, OVERVIEW } from './board-view-model';
 
 // Marks the history entry a character was focused from the overview, so going
@@ -57,8 +57,11 @@ export function useFocusView(resolve: (param: string | null) => BoardView, tileA
   const backRef = useRef<HTMLButtonElement>(null);
   const lastOpened = useRef<number | null>(view.view === 'character' ? view.characterId : null);
 
+  const overviewTop = useRef<number | null>(null);
+
   const show = useCallback(
     (next: string | null) => {
+      if (next !== null) overviewTop.current = window.scrollY;
       startTransition(() => {
         addTransitionType(boardTransitionType(resolve(next)));
         setParam(next);
@@ -67,12 +70,12 @@ export function useFocusView(resolve: (param: string | null) => BoardView, tileA
     [resolve],
   );
 
-  // Reconcile history navigation after Next updates the URL. Starting this
-  // transition inside popstate makes React skip the animation for restoration.
   const searchParam = characterParam(params);
-  useEffect(() => {
+  useFollowAddress(searchParam, (fromHistory) => {
+    // A link to the overview starts it at the top.
+    if (!fromHistory) overviewTop.current = null;
     if (searchParam !== param) show(searchParam);
-  }, [searchParam, param, show]);
+  });
 
   const toOverview = useCallback(() => {
     if (urlParam() === null) return;
@@ -106,7 +109,10 @@ export function useFocusView(resolve: (param: string | null) => BoardView, tileA
     const root = rootRef.current;
     if (root === null || shownBefore.current === shownId) return;
     shownBefore.current = shownId;
-    if (root.getBoundingClientRect().top < 0) root.scrollIntoView({ block: 'start' });
+    if (shownId === null && overviewTop.current !== null) {
+      window.scrollTo({ top: overviewTop.current, behavior: 'instant' });
+      overviewTop.current = null;
+    } else if (root.getBoundingClientRect().top < 0) root.scrollIntoView({ block: 'start' });
     if (shownId !== null) {
       lastOpened.current = shownId;
       backRef.current?.focus({ preventScroll: true });

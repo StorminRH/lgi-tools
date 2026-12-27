@@ -1,5 +1,6 @@
-import { Suspense } from 'react';
+import { Suspense, ViewTransition } from 'react';
 import { Banner } from '@/components/ui/banner';
+import { OVERVIEW_MOTION } from '@/components/ui/focus-motion';
 import { PageShell } from '@/components/ui/page-shell';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { SitesFilterLayout } from '@/features/wormhole-sites/components/SitesFilterLayout';
@@ -93,10 +94,12 @@ export default function SitesPage({
   searchParams: Promise<SitesSearchParams>;
 }) {
   return (
-    <PageShell mode="workspace">
-      <Suspense fallback={<SitesCatalogueFallback />}>
-        <SitesCatalogue searchParams={searchParams} />
-      </Suspense>
-    </PageShell>
+    <ViewTransition {...OVERVIEW_MOTION} default="none">
+      <PageShell mode="workspace">
+        <Suspense fallback={<SitesCatalogueFallback />}>
+          <SitesCatalogue searchParams={searchParams} />
+        </Suspense>
+      </PageShell>
+    </ViewTransition>
   );
 }

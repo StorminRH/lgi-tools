@@ -24,6 +24,7 @@ vi.mock('react', async (importOriginal) => ({
   },
 }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => h.params }));
+vi.mock('@/lib/use-follow-address', () => ({ useFollowAddress: () => undefined }));
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
 
 import { HomeBoardView } from './HomeBoardView';
