@@ -22,6 +22,7 @@ vi.mock('./use-system-label', () => ({
 }));
 
 import { MapWindowLayer } from './MapWindowLayer';
+import { CARD_EXIT_MS } from './use-lingering';
 
 interface SummaryProps {
   readonly summaryId: number | null;
@@ -62,7 +63,7 @@ test('a deselected card lingers for its exit animation, and a new selection repl
     // Deselecting keeps the card up, marked closing, until the exit timing ends.
     select();
     expect(card()).toEqual({ summaryId: 5, closing: true, title: 'J5' });
-    vi.advanceTimersByTime(179);
+    vi.advanceTimersByTime(CARD_EXIT_MS - 1);
     expect(card()).toEqual({ summaryId: 5, closing: true, title: 'J5' });
     vi.advanceTimersByTime(1);
     expect(card()).toEqual({ summaryId: null, closing: false, title: undefined });

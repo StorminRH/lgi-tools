@@ -23,8 +23,7 @@ describe('ActiveSiteViewer', () => {
     expect(markup).toContain('data-map-window="site-viewer"');
     expect(markup).toContain('data-map-window-placement="scanner-anchored"');
     expect(markup).toContain('data-site-viewer="true"');
-    expect(markup).toContain('map-site-enter');
-    expect(markup).not.toContain('map-card-enter');
+    expect(markup).toContain('map-reveal');
     // A visible scroll bar would push the edge-to-edge card off center.
     expect(markup).toContain('[scrollbar-width:none]');
     expect(markup).not.toContain('scroll-area');
@@ -34,5 +33,13 @@ describe('ActiveSiteViewer', () => {
     expect(markup).not.toContain('<header');
     expect(markup).not.toContain('data-map-connection-fields');
     expect(markup).not.toContain('data-map-window="signature-editor"');
+  });
+
+  it('marks the card and its leader layer as closing', () => {
+    const markup = renderToStaticMarkup(
+      createElement(ActiveSiteViewer, { siteId: 49, signatureId: 'GAS-001', onClose: vi.fn(), closing: true }),
+    );
+    expect(markup).toMatch(/<section[^>]* data-closing=""/);
+    expect(markup).toContain('pointer-events-none');
   });
 });

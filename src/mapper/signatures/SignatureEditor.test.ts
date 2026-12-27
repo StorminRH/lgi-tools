@@ -100,36 +100,12 @@ it('editorLeader brackets, clamps, clips, and measureEditorLeader delegates when
   expect(narrowLow.end).toEqual({ x: 200, y: 382 });
 
   const wide = { left: 280, right: 560, top: 40, bottom: 400 };
-  const callout = drawnLeader({
-    row: { left: 10, right: 180, top: 100, bottom: 128 },
-    panel: wide,
-    origin,
-  });
-  expect(callout.end).toEqual({ x: 280, y: 74 });
-  expect(callout.path.startsWith('M 183 114 L ')).toBe(true);
-  expect(callout.path).toContain(' Q ');
-
-  // A site card opens from its middle, so the callout lands there.
-  const middle = drawnLeader({
-    row: { left: 10, right: 180, top: 100, bottom: 128 },
-    panel: wide,
-    origin,
-    attach: 'middle',
-  });
-  expect(middle.end).toEqual({ x: 280, y: 220 });
-
-  const high = drawnLeader({
-    row: { left: 10, right: 180, top: 0, bottom: 8 },
-    panel: wide,
-    origin,
-  });
-  expect(high.end.y).toBe(58);
-  const low = drawnLeader({
-    row: { left: 10, right: 180, top: 900, bottom: 928 },
-    panel: wide,
-    origin,
-  });
-  expect(low.end.y).toBe(382);
+  // The card opens from its middle, so the callout lands there from any row.
+  for (const [top, bottom] of [[100, 128], [0, 8], [900, 928]] as const) {
+    const callout = drawnLeader({ row: { left: 10, right: 180, top, bottom }, panel: wide, origin });
+    expect(callout.end).toEqual({ x: 280, y: 220 });
+    expect(callout.path).toContain(' Q ');
+  }
 
   const offset = drawnLeader({
     row: { left: 10, right: 180, top: 100, bottom: 128 },

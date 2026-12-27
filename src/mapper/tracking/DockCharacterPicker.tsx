@@ -109,7 +109,7 @@ export function DockCharacterPicker({
       }
       triggerProps={{ 'data-dock-character-picker': selection.mode }}
       triggerClassName={TRIGGER_CLASS}
-      className="min-w-60"
+      className="map-reveal min-w-60"
       align="start"
       sideOffset={4}
     >

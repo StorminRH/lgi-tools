@@ -6,6 +6,7 @@ import {
   computeFollowerTransform,
   createNodeFollower,
   placeAnchoredCard,
+  type FollowerBaseline,
   type FollowerState,
   type FollowerWrite,
 } from './follower-model';
@@ -42,6 +43,8 @@ function cardElement(size = NODE_CARD_FALLBACK): HTMLElement {
     offsetWidth: size.width,
     offsetHeight: size.height,
     style: { setProperty: vi.fn() },
+    dataset: {},
+    getAnimations: () => [],
   } as unknown as HTMLElement;
 }
 
@@ -57,7 +60,7 @@ describe('placeAnchoredCard', () => {
     });
     expect(left.side).toBe('left');
     expect(left.left).toBe(368);
-    expect(left.top).toBe(250);
+    expect(left.top).toBe(164);
     expect(left.lift).toBe('up');
 
     const right = placeAnchoredCard({
@@ -67,7 +70,7 @@ describe('placeAnchoredCard', () => {
     });
     expect(right.side).toBe('right');
     expect(right.left).toBe(144);
-    expect(right.top).toBe(250);
+    expect(right.top).toBe(164);
     expect(right.lift).toBe('up');
 
     const pushed = placeAnchoredCard({
@@ -86,7 +89,7 @@ describe('placeAnchoredCard', () => {
       viewport,
     });
     expect(low.lift).toBe('down');
-    expect(low.top).toBe(54);
+    expect(low.top).toBe(16);
 
     // A remembered lift gives way once the disc is panned against that edge.
     const panned = placeAnchoredCard({ anchor: { x: 100, y: 40 }, card, viewport, lift: 'up' });
@@ -100,10 +103,10 @@ describe('placeAnchoredCard', () => {
       viewport: { width: 320, height: 600 },
     });
     expect(clamped.left).toBe(16);
-    expect(clamped.top).toBe(24);
+    expect(clamped.top).toBe(16);
   });
 
-  it('runs the callout off the rim at 45° into the card header and drops it when covered', () => {
+  it('runs the callout off the rim at 45° into the middle of the card and drops it when covered', () => {
     expect(
       placeAnchoredCard({
         anchor: { x: 200, y: 200 },
@@ -122,7 +125,7 @@ describe('placeAnchoredCard', () => {
       discRadius,
     });
     expect(placed.left).toBe(171.5);
-    expect(placed.top).toBe(242.5);
+    expect(placed.top).toBe(156.5);
     const leader = placed.leader;
     if (leader === null) throw new Error('expected a leader');
     expect(leader.end).toEqual({ x: 171.5, y: 260.5 });
@@ -152,6 +155,23 @@ describe('placeAnchoredCard', () => {
 });
 
 describe('node follower model', () => {
+  it('keeps the leader where it landed when the open card grows, and inside a card that shrinks', () => {
+    const layer = { width: 1440, height: 900 };
+    const at = (baseline: FollowerBaseline | null, anchorId: string, height: number, opening = false) =>
+      computeFollowerTransform(baseline, anchorId, [0, 300, 1], node(), { width: 288, height }, layer, opening);
+
+    const opened = at(null, '2', 200);
+    expect(opened?.write.attachY).toBe(100);
+    const grown = at(opened?.baseline ?? null, '2', 320);
+    expect(grown?.write.attachY).toBe(100);
+    expect(grown?.write.transform).toBe(opened?.write.transform);
+    expect(at(opened?.baseline ?? null, '2', 80)?.write.attachY).toBe(62);
+    // Content that arrives while the card opens moves the middle.
+    expect(at(opened?.baseline ?? null, '2', 320, true)?.write.attachY).toBe(160);
+    // Another system's card opens from its own middle.
+    expect(at(opened?.baseline ?? null, '3', 320)?.write.attachY).toBe(160);
+  });
+
   it('writes a viewport-aware transform on first arm and skips an identical frame', () => {
     const layer = { width: 800, height: 600 };
     const card = NODE_CARD_FALLBACK;
@@ -163,8 +183,9 @@ describe('node follower model', () => {
       card,
       layer,
     );
-    expect(first?.write.transform).toBe('translate(291px, 77px)');
+    expect(first?.write.transform).toBe('translate(291px, 125px)');
     expect(first?.write.leader).not.toBeNull();
+    expect(first?.write.attachY).toBe(card.height / 2);
     expect(
       computeFollowerTransform(
         first?.baseline ?? null,
@@ -234,8 +255,8 @@ describe('node follower model', () => {
       card,
       layer,
     );
-    // Too close to the top to lift, so the card drops below the disc.
-    expect(first?.write.transform).toBe('translate(146.5px, 76.5px)');
+    // Too close to the top to lift, so the card drops and rests on the padding.
+    expect(first?.write.transform).toBe('translate(146.5px, 16px)');
     expect(first?.baseline.width).toBe(SYSTEM_FRAME_WIDTH);
     expect(first?.baseline.height).toBe(SYSTEM_FRAME_HEIGHT);
   });

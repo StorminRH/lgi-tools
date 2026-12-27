@@ -26,7 +26,7 @@ export function EdgeContextMenu({
       onOpenChange={onOpenChange}
       anchor={menu === null ? null : pointerAnchor(menu.clientX, menu.clientY)}
       label="Connection actions"
-      className="min-w-40"
+      className="map-reveal min-w-40"
       popupProps={{ 'data-map-edge-menu': '' }}
       finalFocus={finalFocus}
     >

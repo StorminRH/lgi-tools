@@ -239,11 +239,103 @@
   }
 }
 
-/* ── Anchored cards and their leaders ─────────────────────────────────────
- * One sequence: the leader draws out from its source (disc rim or scanner
- * row), and the card settles in from the leader's side just as the line
- * reaches it. On close the card leaves first and the line retracts after it.
- * Timings pair with CARD_EXIT_MS in MapWindowLayer.tsx. */
+/* ── Cards, menus and their leaders ───────────────────────────────────────
+ * Every card and menu on the map opens like an old TV. A leader, where there
+ * is one, draws from its source (disc rim or scanner row) to the card's near
+ * edge and runs on across the card as a bright line, which then parts up and
+ * down. Closing plays it back: the card shuts to a line, the line runs home
+ * and the leader retracts. Card timings pair with CARD_EXIT_MS in
+ * windows/use-lingering.ts.
+ *
+ * Give the class to a card, or to a menu's className. One pair of registered
+ * properties drives the clip and both bright edges, so they cannot drift
+ * apart: 1 is shut, 0 is the card's own edge, and past 0 clears its shadow.
+ * --map-reveal-y is where the leader lands, down from the card's top. */
+@property --map-reveal-gap {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: -10;
+}
+@property --map-reveal-side {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: -10;
+}
+@keyframes map-reveal-open {
+  from {
+    --map-reveal-gap: 1;
+    --map-reveal-side: 1;
+    animation-timing-function: ease-out;
+  }
+  30% {
+    --map-reveal-gap: 1;
+    --map-reveal-side: 0;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  to {
+    --map-reveal-gap: -0.2;
+    --map-reveal-side: -0.2;
+  }
+}
+@keyframes map-reveal-shut {
+  from {
+    --map-reveal-gap: 0;
+    --map-reveal-side: 0;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1);
+  }
+  65% {
+    --map-reveal-gap: 1;
+    --map-reveal-side: 0;
+    animation-timing-function: ease-in;
+  }
+  to {
+    --map-reveal-gap: 1;
+    --map-reveal-side: 1;
+  }
+}
+@keyframes map-reveal-beam {
+  from, 30% { opacity: 1; background-color: var(--color-isk); }
+  40% { background-color: color-mix(in oklab, var(--color-isk) 16%, transparent); }
+  85% { opacity: 1; }
+}
+@keyframes map-reveal-beam-shut {
+  from { opacity: 1; }
+  50% { background-color: color-mix(in oklab, var(--color-isk) 16%, transparent); }
+  65%, to { opacity: 1; background-color: var(--color-isk); }
+}
+
+.map-reveal {
+  --map-reveal-top: calc(var(--map-reveal-y, 50%) * var(--map-reveal-gap) - 1px);
+  --map-reveal-bottom: calc((100% - var(--map-reveal-y, 50%)) * var(--map-reveal-gap) - 1px);
+  --map-reveal-delay: 140ms;
+
+  clip-path: inset(var(--map-reveal-top) calc(100% * var(--map-reveal-side)) var(--map-reveal-bottom) -10%);
+  animation: map-reveal-open 400ms var(--map-reveal-delay) backwards;
+}
+.map-reveal[data-anchor-side='left'] {
+  clip-path: inset(var(--map-reveal-top) -10% var(--map-reveal-bottom) calc(100% * var(--map-reveal-side)));
+}
+.map-reveal[role='menu'] {
+  --map-reveal-delay: 0ms;
+
+  position: relative;
+}
+.map-reveal::after {
+  content: '';
+  position: absolute;
+  inset: max(0px, var(--map-reveal-top)) 0 max(0px, var(--map-reveal-bottom));
+  border-block: 1px solid var(--color-isk);
+  opacity: 0;
+  pointer-events: none;
+  animation: map-reveal-beam 400ms var(--map-reveal-delay) backwards;
+}
+.map-reveal:is([data-closing], [data-closed]) {
+  animation: map-reveal-shut 200ms both;
+}
+.map-reveal:is([data-closing], [data-closed])::after {
+  animation: map-reveal-beam-shut 200ms both;
+}
+
 @keyframes map-leader-draw {
   from { stroke-dashoffset: 1; }
 }
@@ -256,21 +348,6 @@
 @keyframes map-leader-dot-out {
   to { scale: 0; }
 }
-@keyframes map-card-in {
-  from {
-    opacity: 0;
-    translate: var(--map-card-shift, -10px) 0;
-    scale: 0.97;
-  }
-}
-@keyframes map-card-out {
-  to {
-    opacity: 0;
-    translate: var(--map-card-shift, -10px) 0;
-    scale: 0.97;
-  }
-}
-
 .map-leader-path {
   stroke-dasharray: 1 1;
   animation: map-leader-draw 260ms var(--ease-out-expo) both;
@@ -281,43 +358,10 @@
   animation: map-leader-dot-in 220ms var(--ease-out-expo) both;
 }
 [data-closing] > .map-leader-path {
-  animation: map-leader-retract 140ms ease-in 40ms both;
+  animation: map-leader-retract 100ms ease-in 160ms both;
 }
 [data-closing] > .map-leader-dot {
-  animation: map-leader-dot-out 120ms ease-in 60ms both;
-}
-
-.map-card-enter {
-  transform-origin: left 18px;
-  animation: map-card-in 320ms var(--ease-out-expo) 140ms both;
-}
-.map-card-enter[data-anchor-side='left'] {
-  --map-card-shift: 10px;
-  transform-origin: right 18px;
-}
-.map-card-enter[data-map-window-placement='scanner-anchored'] {
-  transform-origin: left center;
-}
-.map-card-enter[data-closing] {
-  animation: map-card-out 160ms ease-in both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .map-leader-path,
-  .map-leader-dot {
-    stroke-dasharray: none;
-    animation: map-fade-in 160ms linear both;
-  }
-  [data-closing] > .map-leader-path,
-  [data-closing] > .map-leader-dot {
-    animation: map-fade-out 160ms linear both;
-  }
-  .map-card-enter {
-    animation: map-fade-in 160ms linear both;
-  }
-  .map-card-enter[data-closing] {
-    animation: map-fade-out 160ms linear both;
-  }
+  animation: map-leader-dot-out 80ms ease-in 180ms both;
 }
 
 /* The scanner bracket opens from the row's centre, then its connector draws. */
@@ -332,67 +376,21 @@
 .map-leader-path-after-bracket {
   animation-delay: 60ms;
 }
-@media (prefers-reduced-motion: reduce) {
-  .map-leader-bracket {
-    animation: map-fade-in 160ms linear both;
-  }
+[data-closing] > .map-leader-bracket {
+  animation: map-fade-out 80ms linear 180ms both;
 }
 
-/* ── Site cards ───────────────────────────────────────────────────────────
- * A site card opens like an old TV. The leader reaches the middle of its near
- * edge, runs on across it as a bright line, and that line parts up and down.
- * One pair of registered properties drives the clip and the two bright edges,
- * so they cannot drift apart. Past 0% they sit clear of the card's shadow. */
-@property --map-site-edge {
-  syntax: '<percentage>';
-  inherits: true;
-  initial-value: -10%;
-}
-@property --map-site-side {
-  syntax: '<percentage>';
-  inherits: true;
-  initial-value: -10%;
-}
-@keyframes map-site-open {
-  from {
-    --map-site-edge: 50%;
-    --map-site-side: 100%;
-    animation-timing-function: ease-out;
-  }
-  30% {
-    --map-site-edge: 50%;
-    --map-site-side: 0%;
-    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-  }
-}
-@keyframes map-site-beam {
-  from, 30% { background-color: var(--color-isk); }
-  40% { background-color: color-mix(in oklab, var(--color-isk) 16%, transparent); }
-}
-.map-site-enter {
-  clip-path: inset(calc(var(--map-site-edge) - 1px) var(--map-site-side) calc(var(--map-site-edge) - 1px) -10%);
-  animation: map-site-open 400ms 140ms both;
-}
-.map-site-enter::after {
-  content: '';
-  position: absolute;
-  inset: calc(var(--map-site-edge) - 1px) 0;
-  border-block: 1px solid var(--color-isk);
-  pointer-events: none;
-  animation: map-site-beam 400ms 140ms both;
-}
-
-/* The card has no height worth opening to until its site has loaded, so the
- * row's bracket pulses and the rest of the sequence waits. Only the widget
+/* A site card has no height worth opening to until its site has loaded, so
+ * the row's bracket pulses and the rest of the sequence waits. Only the widget
  * itself counts: a price refresh inside the open card is busy too. */
-.map-site-enter:has(> * > [aria-busy='true']) {
+.map-reveal:has(> * > [aria-busy='true']) {
   clip-path: inset(50%);
   animation: none;
 }
 @keyframes map-leader-bracket-wait {
   50% { opacity: 0.35; }
 }
-[data-signature-editor-layer]:has(.map-site-enter > * > [aria-busy='true']) {
+[data-signature-editor-layer]:has(.map-reveal > * > [aria-busy='true']) {
   & .map-leader-path {
     visibility: hidden;
     animation: none;
@@ -403,15 +401,26 @@
       map-leader-bracket-wait 1s ease-in-out 300ms infinite;
   }
 }
+
 @media (prefers-reduced-motion: reduce) {
-  .map-site-enter {
+  .map-leader-path,
+  .map-leader-dot,
+  .map-leader-bracket,
+  [data-signature-editor-layer]:has(.map-reveal > * > [aria-busy='true']) .map-leader-bracket {
+    stroke-dasharray: none;
+    animation: map-fade-in 160ms linear both;
+  }
+  [data-closing] > :is(.map-leader-path, .map-leader-dot, .map-leader-bracket) {
+    animation: map-fade-out 160ms linear both;
+  }
+  .map-reveal {
     clip-path: none;
     animation: map-fade-in 160ms linear both;
   }
-  .map-site-enter::after {
-    content: none;
+  .map-reveal:is([data-closing], [data-closed]) {
+    animation: map-fade-out 160ms linear both;
   }
-  [data-signature-editor-layer]:has(.map-site-enter > * > [aria-busy='true']) .map-leader-bracket {
-    animation: map-fade-in 160ms linear both;
+  .map-reveal::after {
+    content: none;
   }
 }

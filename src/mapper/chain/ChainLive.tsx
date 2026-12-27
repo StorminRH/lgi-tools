@@ -63,13 +63,12 @@ export function ChainLive({ mapId }: { readonly mapId: string }) {
     neighboursOf,
   } = useMapChain(mapId, config, haloLimits);
   const authoring = useChainAuthoringMutations();
-  const menus = useAuthoringMenus(canEdit);
   const {
     deselectNodes,
     drawnSystemIds,
     edges,
     nodeIds,
-    onNodesChange,
+    onNodesChange: applyNodesChange,
     truth,
   } = useChainNodeSync(
     state,
@@ -79,11 +78,13 @@ export function ChainLive({ mapId }: { readonly mapId: string }) {
     treeParents,
     connectionPresentationNow,
   );
+  const menus = useAuthoringMenus(canEdit, deselectNodes);
   const {
     edgeActions,
     onEdgeContextMenu,
     onNodeClick,
     onNodeContextMenu,
+    onNodesChange,
   } = useChainFocusMenus(
     canEdit,
     menus,
@@ -91,6 +92,7 @@ export function ChainLive({ mapId }: { readonly mapId: string }) {
     authoring,
     focusTokenRef,
     setFocusRequest,
+    applyNodesChange,
   );
 
   const showHomePrompt =

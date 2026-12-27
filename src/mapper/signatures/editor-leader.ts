@@ -16,12 +16,6 @@ const MIN_BRACKET_PX = 10;
 /** Keeps the attach point clear of the panel's rounded corners. */
 const PANEL_INSET_PX = 18;
 
-/**
- * How far above the row the card's attach point sits, so the card floats up
- * and away from the scanner the way system cards rise off their disc.
- */
-export const SCANNER_CARD_RISE_PX = 40;
-
 /** Level run off the bracket before the leader turns toward the card. */
 const STUB_PX = 12;
 
@@ -32,20 +26,16 @@ const CORNER_RADIUS_PX = 8;
 
 /**
  * A bracket on the selected row's right edge and a callout to the card: a
- * short level stub, a 45° turn toward the card's attach point, and a level
- * run into its edge. The attach point sits SCANNER_CARD_RISE_PX above the
- * row, clamped to the card's side when the card cannot reach that height, or
- * halfway down the card, where a site card opens from.
+ * short level stub, a 45° turn toward the card, and a level run into the
+ * middle of its edge, where the card opens from.
  */
 export function editorLeader(input: {
   readonly row: Box;
   readonly panel: Box;
   readonly origin: { readonly left: number; readonly top: number };
   readonly clip?: Box;
-  /** Where on the card's edge the callout lands: near its header, or halfway down. */
-  readonly attach?: 'header' | 'middle';
 }): EditorLeader | null {
-  const { row, panel, origin, clip, attach = 'header' } = input;
+  const { row, panel, origin, clip } = input;
   const rowTop = clip === undefined ? row.top : Math.max(row.top, clip.top);
   const rowBottom =
     clip === undefined ? row.bottom : Math.min(row.bottom, clip.bottom);
@@ -63,13 +53,7 @@ export function editorLeader(input: {
   const bottom =
     clip === undefined ? floor : Math.min(floor, clip.bottom - origin.top);
   const middle = (top + bottom) / 2;
-  const attachY = attach === 'middle'
-    ? (panel.top + panel.bottom) / 2 - origin.top
-    : clamp(
-        middle - SCANNER_CARD_RISE_PX,
-        panel.top - origin.top + PANEL_INSET_PX,
-        panel.bottom - origin.top - PANEL_INSET_PX,
-      );
+  const attachY = (panel.top + panel.bottom) / 2 - origin.top;
   const start = { x, y: middle };
   const end = { x: panelLeft, y: attachY };
   const rise = attachY - middle;

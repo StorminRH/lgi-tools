@@ -2,7 +2,6 @@
 
 import { useStore, useStoreApi } from '@xyflow/react';
 import {
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -29,7 +28,12 @@ import {
   SystemIntelligenceBody,
   SystemTitleAccessory,
 } from './SystemIntelligenceBody';
+import { useLingering } from './use-lingering';
+import { useOutsideDismiss } from './use-outside-dismiss';
 import { useSystemLabel } from './use-system-label';
+
+/** Clicking a system moves the card there, so React Flow handles that click. */
+const SYSTEM_NODE_SELECTOR = '.react-flow__node';
 
 function useSelectedSystemIds(): readonly number[] {
   return useStore(
@@ -51,28 +55,6 @@ function useWindowStack(liveIds: readonly MapWindowId[]) {
   };
 
   return { renderedStack, activate };
-}
-
-/** Matches the exit timing in motion-contract.css (.map-card-exit). */
-const CARD_EXIT_MS = 180;
-
-/**
- * Keeps the last anchored card on screen for its exit animation after the
- * selection clears. A new selection replaces it at once.
- */
-function useLingeringCard(liveId: number | null): {
-  readonly id: number | null;
-  readonly closing: boolean;
-} {
-  const [heldId, setHeldId] = useState<number | null>(liveId);
-  if (liveId !== null && liveId !== heldId) setHeldId(liveId);
-  const closing = liveId === null && heldId !== null;
-  useEffect(() => {
-    if (!closing) return;
-    const timer = setTimeout(() => setHeldId(null), CARD_EXIT_MS);
-    return () => clearTimeout(timer);
-  }, [closing]);
-  return { id: liveId ?? heldId, closing };
 }
 
 function useNodeFollower(
@@ -216,9 +198,9 @@ function MountedMapWindowLayer({
     boxSelectActive,
   });
   const { renderedStack, activate } = useWindowStack(liveIds);
-  const card = useLingeringCard(summarySystemId);
+  const card = useLingering(summarySystemId);
   const dockTitleName = useSystemLabel(dockSystemId)?.name;
-  const summaryTitle = useSystemLabel(card.id)?.name;
+  const summaryTitle = useSystemLabel(card.shown)?.name;
   const followerStore = useMemo<NodeFollowerStore>(
     () => ({
       getState: () => store.getState(),
@@ -226,8 +208,12 @@ function MountedMapWindowLayer({
     }),
     [store],
   );
-  useNodeFollower(followerStore, card.id, cardRef, leaderRef);
+  useNodeFollower(followerStore, card.shown, cardRef, leaderRef);
   useEscapeDismiss(onDeselect, { enabled: summarySystemId !== null });
+  useOutsideDismiss(cardRef, onDeselect, {
+    enabled: summarySystemId !== null,
+    ignore: SYSTEM_NODE_SELECTOR,
+  });
 
   const zIndex = (id: MapWindowId) => renderedStack.indexOf(id) + 1;
 
@@ -236,7 +222,7 @@ function MountedMapWindowLayer({
       data-map-window-layer
       className="pointer-events-none absolute inset-0 z-float"
     >
-      <MapWindowLeader key={`leader-${card.id}`} ref={leaderRef} closing={card.closing} />
+      <MapWindowLeader key={`leader-${card.shown}`} ref={leaderRef} closing={card.closing} />
       <DockSurface
         visible={liveIds.includes('dock')}
         dockSystemId={dockSystemId}
@@ -245,8 +231,8 @@ function MountedMapWindowLayer({
         stackIndex={zIndex('dock')}
       />
       <SummarySurface
-        key={`card-${card.id}`}
-        summaryId={card.id}
+        key={`card-${card.shown}`}
+        summaryId={card.shown}
         closing={card.closing}
         title={summaryTitle}
         stackIndex={Math.max(1, zIndex('summary'))}
