@@ -1,4 +1,5 @@
 import { isTombstoned } from '@/data/maps/chain-contract';
+import { copyMassObservation } from '@/data/eve-data/wormhole-contract';
 import { typedDoorsFrom } from '@/data/maps/connection-door-types';
 import {
   blankHallway,
@@ -112,6 +113,7 @@ function sigClaimPatch(
       leadsTo: claimant.from.leadsTo,
     },
     lifetime: claimant.lifetime,
+    ...copyMassObservation(claimant),
     identity: claimedIdentity(placeholder, claimant),
     ...mergeSeatFields(placeholder, claimant),
     ...(firstSeenAt === undefined ? {} : { firstSeenAt }),
@@ -159,7 +161,7 @@ async function rebindAwaitingCandidates(
         ...row.resolution,
         candidates: row.resolution.candidates.map((candidate) =>
           candidate.connectionId === claimant._id
-            ? { connectionId: survivorId, signatureId: claimant.from.signatureId ?? candidate.signatureId }
+            ? { ...candidate, connectionId: survivorId, signatureId: claimant.from.signatureId ?? candidate.signatureId }
             : candidate,
         ),
       },

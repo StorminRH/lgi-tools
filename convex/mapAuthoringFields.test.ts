@@ -216,7 +216,12 @@ test('re-stamps the mass odometer anchor after new travel even for the same shak
   expect(await readConnection(t, connectionId)).toMatchObject({
     massState: 'reduced',
     observedMassAtStateKg: 25_000_000,
+    priorMassReports: [{ state: 'reduced', atKg: 10_000_000 }],
   });
+  await asUser(t).mutation(api.mapAuthoringFields.setConnectionMassState, {
+    mapId: MAP_A, connectionId, value: null,
+  });
+  expect((await readConnection(t, connectionId))?.priorMassReports).toBeUndefined();
 });
 
 test('records manual type identity and clears pending automatic candidates on edits', async () => {

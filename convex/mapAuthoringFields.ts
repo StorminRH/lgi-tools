@@ -1,4 +1,5 @@
 import { ConvexError, v } from 'convex/values';
+import { isTombstoned } from '@/data/maps/chain-contract';
 import { doorDestination } from '@/data/maps/connection-door-destinations';
 import { connectionTypePatch, sameDoorTyping } from '@/data/maps/connection-door-types';
 import {
@@ -25,6 +26,7 @@ import {
 } from '@/data/maps/connection-lifetime';
 import {
   isWormholeTypeCode,
+  massObservationPatch,
   type ConnectionMassState,
   type WormholeDestinationHint,
   type WormholeSizeClass,
@@ -32,7 +34,11 @@ import {
 import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type MutationCtx } from './_generated/server';
 import { requireMapAccess } from './lib/mapAccess';
-import { requireLiveConnectionOnMap } from './lib/mapConnectionLookup';
+import {
+  matchesJumpCandidate,
+  readOriginConnections,
+  requireLiveConnectionOnMap,
+} from './lib/mapConnectionLookup';
 import { claimStaticPlaceholder, writeDoorTypeAndClaim } from './lib/mapStaticClaim';
 import {
   connectionDoorSideValidator,
@@ -251,6 +257,35 @@ async function applyConnectionShipSize(
   return { changed: true };
 }
 
+// Until a pilot picks a signature, its pending travel belongs to none of
+// the choices. Record the observation against each possible jump separately.
+async function observePendingTravel(
+  ctx: MutationCtx,
+  target: Doc<'mapConnections'>,
+  value: ConnectionMassState | null,
+): Promise<boolean> {
+  const rows = await readOriginConnections(ctx, target.mapId, target.fromSystemId);
+  let changed = false;
+  for (const row of rows) {
+    if (row.resolution.kind !== 'awaiting-signature' || isTombstoned(row)) continue;
+    const { candidates } = row.resolution;
+    const choice = candidates.find((candidate) => matchesJumpCandidate(candidate, target));
+    if (choice === undefined) continue;
+    const massObservation = massObservationPatch(
+      choice.massObservation ?? target, value, row.observedMassKg,
+    );
+    if (massObservation === null) continue;
+    await ctx.db.patch(row._id, {
+      resolution: {
+        ...row.resolution,
+        candidates: candidates.map((item) => item === choice ? { ...item, massObservation } : item),
+      },
+    });
+    changed = true;
+  }
+  return changed;
+}
+
 async function applyConnectionMassState(
   ctx: MutationCtx,
   mapId: string,
@@ -258,18 +293,11 @@ async function applyConnectionMassState(
   value: ConnectionMassState | null,
 ): Promise<{ changed: boolean }> {
   const connection = await requireLiveConnection(ctx, mapId, connectionId);
-  const observedMassAtStateKg = connection.observedMassKg ?? 0;
-  if (
-    connection.massState === value
-    && connection.observedMassAtStateKg === observedMassAtStateKg
-  ) {
-    return { changed: false };
-  }
-  await ctx.db.patch(connectionId, {
-    massState: value satisfies ConnectionMassState | null,
-    observedMassAtStateKg,
-  });
-  return { changed: true };
+  const pendingChanged = connection.toSystemId === null
+    && await observePendingTravel(ctx, connection, value);
+  const patch = massObservationPatch(connection, value, connection.observedMassKg);
+  if (patch !== null) await ctx.db.patch(connectionId, patch);
+  return { changed: pendingChanged || patch !== null };
 }
 
 async function applyConnectionLifeStage(

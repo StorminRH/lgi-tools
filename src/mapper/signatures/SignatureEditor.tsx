@@ -1,6 +1,8 @@
 'use client';
 
 import type { SystemIdentityReadout } from '@/data/eve-data/system-identity';
+import { namedDoorType } from '@/data/maps/connection-door-types';
+import { hallwayDoorTypes } from '@/data/maps/connection-hallway';
 import {
   ConnectionFields,
   type ConnectionFieldSetters,
@@ -39,7 +41,7 @@ export function SignatureEditor({
 }: SignatureEditorProps) {
   const { codes, preferredCodes, entry } = useWormholeEditorData(
     connection.fromSystemId,
-    connection.from.typeCode,
+    namedDoorType(hallwayDoorTypes(connection)).typeCode,
   );
 
   return (

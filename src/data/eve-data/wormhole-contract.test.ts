@@ -5,6 +5,8 @@ import {
   hintAdmitsClass,
   isAttributableWormholeTypeCode,
   isTypedCodexEntry,
+  massObservationPatch,
+  type MassObservation,
   remainingMassAfterTravel,
   remainingMassBounds,
 } from './wormhole-contract';
@@ -32,11 +34,11 @@ describe('wormhole-contract mass and destination math', () => {
     ).toBeNull();
   });
 
-  it('subtracts only travel since the latest mass-state anchor and fails closed on bad counters', () => {
+  it('keeps the full mass ceiling after travel even on the first report and rejects bad counters', () => {
     const entry = { totalMass: 2_000_000_000, massRegen: 0 };
     expect(remainingMassAfterTravel(entry, 'stable', 300_000_000, 100_000_000)).toEqual({
       minKg: 700_000_000,
-      maxKg: 2_000_000_000,
+      maxKg: 1_900_000_000,
     });
     expect(remainingMassAfterTravel(entry, 'critical', 300_000_000, 0)).toEqual({
       minKg: 0,
@@ -45,11 +47,11 @@ describe('wormhole-contract mass and destination math', () => {
 
     expect(remainingMassAfterTravel(entry, 'stable', 300_000_000, 300_000_000)).toEqual({
       minKg: 900_000_000,
-      maxKg: 2_200_000_000,
+      maxKg: 1_900_000_000,
     });
     expect(remainingMassAfterTravel(entry, 'stable', 350_000_000, 300_000_000)).toEqual({
       minKg: 850_000_000,
-      maxKg: 2_150_000_000,
+      maxKg: 1_850_000_000,
     });
 
     expect(remainingMassAfterTravel(entry, null, undefined, undefined)).toEqual({
@@ -62,6 +64,39 @@ describe('wormhole-contract mass and destination math', () => {
     expect(
       remainingMassAfterTravel({ totalMass: 2_000_000_000, massRegen: 1 }, 'stable', 1, 0),
     ).toBeNull();
+  });
+
+  it('intersects reports after travel and carries forward the narrower range', () => {
+    const entry = { totalMass: 2_000, massRegen: 0 };
+    let observation: MassObservation = { massState: 'stable', observedMassAtStateKg: 0 };
+    const estimate = (kg: number) => remainingMassAfterTravel(
+      entry, observation.massState, kg, observation.observedMassAtStateKg, observation.priorMassReports,
+    );
+    expect(estimate(300)).toEqual({ minKg: 600, maxKg: 1_900 });
+    observation = massObservationPatch(observation, 'reduced', 300)!;
+    expect(estimate(300)).toEqual({ minKg: 600, maxKg: 1_100 });
+    expect(estimate(400)).toEqual({ minKg: 500, maxKg: 1_000 });
+    for (let kg = 400; kg <= 500; kg += 10) {
+      observation = massObservationPatch(observation, 'reduced', kg)!;
+    }
+    expect(observation.priorMassReports).toHaveLength(2);
+    expect(estimate(500)).toEqual({ minKg: 400, maxKg: 900 });
+    observation = massObservationPatch(observation, 'critical', 750)!;
+    expect(estimate(750)).toEqual({ minKg: 150, maxKg: 220 });
+    expect(estimate(900)).toEqual({ minKg: 0, maxKg: 70 });
+  });
+
+  it('uses a contradictory sighting after unseen travel and allows correction or clearing', () => {
+    const entry = { totalMass: 2_000, massRegen: 0 };
+    const stable = { massState: 'stable' as const, observedMassAtStateKg: 0 };
+    const critical = massObservationPatch(stable, 'critical', 10)!;
+    expect(remainingMassAfterTravel(entry, 'critical', 50, 10, critical.priorMassReports))
+      .toEqual({ minKg: 0, maxKg: 180 });
+    expect(massObservationPatch(critical, 'stable', 50)?.priorMassReports).toBeUndefined();
+    expect(massObservationPatch(critical, null, 50)?.priorMassReports).toBeUndefined();
+    expect(remainingMassAfterTravel(entry, null, 50, 50)).toEqual({ minKg: 0, maxKg: 2_150 });
+    expect(remainingMassAfterTravel(entry, 'critical', 50, 10, [{ state: 'stable', atKg: 11 }]))
+      .toBeNull();
   });
 
   it.each([

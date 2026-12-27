@@ -6,6 +6,14 @@ import { takeIndexedOrThrow } from './indexedQuery';
 
 export const MAP_CONNECTION_SIGNATURE_SCAN_LIMIT = 128;
 
+export function matchesJumpCandidate(
+  candidate: { connectionId: Id<'mapConnections'>; signatureId: string | null },
+  target: Doc<'mapConnections'>,
+): boolean {
+  return candidate.connectionId === target._id
+    || (candidate.signatureId !== null && candidate.signatureId === target.from.signatureId);
+}
+
 // Only live, unlinked origin signatures participate in elimination.
 export function unlinkedSignatureId(connection: Doc<'mapConnections'>): string | null {
   return connection.toSystemId === null && !isTombstoned(connection)

@@ -246,6 +246,9 @@ it('rebinds an unscanned candidate when typing it claims a static placeholder', 
     });
   });
   const sourceId = await pending(t, args);
+  await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionMassState, {
+    mapId: MAP, connectionId: targetId, value: 'reduced',
+  });
   await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionWormholeType, {
     mapId: MAP,
     connectionId: targetId,
@@ -254,6 +257,9 @@ it('rebinds an unscanned candidate when typing it claims a static placeholder', 
   });
   const afterClaim = await state(t);
   expect(afterClaim.connections.some((row) => row._id === targetId)).toBe(false);
+  expect(afterClaim.connections.find((row) => row._id === placeholderId)).toMatchObject({
+    massState: 'reduced', observedMassAtStateKg: 0,
+  });
   expect(afterClaim.connections.find((row) => row._id === sourceId)?.resolution).toMatchObject({
     kind: 'awaiting-signature',
     candidates: [
@@ -264,6 +270,9 @@ it('rebinds an unscanned candidate when typing it claims a static placeholder', 
   });
   expect(await t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, answer(sourceId, placeholderId)))
     .toMatchObject({ connectionId: placeholderId, toSystemId: TO });
+  expect(await t.run((ctx) => ctx.db.get(placeholderId))).toMatchObject({
+    massState: 'reduced', observedMassKg: MASS, observedMassAtStateKg: MASS,
+  });
 });
 
 it('skeletons a dying pair to the same destination when deferring and when answering the jump', async () => {

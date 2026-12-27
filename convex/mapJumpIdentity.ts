@@ -1,4 +1,5 @@
 import { ConvexError, v } from 'convex/values';
+import { copyMassObservation } from '@/data/eve-data/wormhole-contract';
 import {
   blankDoor,
   destinationProvenanceOf,
@@ -8,7 +9,7 @@ import { isTombstoned } from '@/data/maps/chain-contract';
 import type { Doc } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import { requireMapAccessForUser } from './lib/mapAccess';
-import { requireLiveConnectionOnMap } from './lib/mapConnectionLookup';
+import { matchesJumpCandidate, requireLiveConnectionOnMap } from './lib/mapConnectionLookup';
 import { emissionFacts, readConnectionsFrom, type EmissionFacts } from './mapJumpReads';
 import { upsertLiveDestination } from './mapAuthoringHome';
 import { supersedeDyingPairsForEndpoints } from './mapJumpAuthoring';
@@ -54,11 +55,8 @@ async function answerAwaitingSignature(
     throw new ConvexError({ code: 'INVALID_REASSOCIATION' });
   }
   const { destinationSystemId, candidates } = source.resolution;
-  const offered = candidates.some((candidate) =>
-    candidate.connectionId === target._id
-    || (candidate.signatureId !== null && candidate.signatureId === target.from.signatureId),
-  );
-  if (!offered) throw new ConvexError({ code: 'INVALID_SIGNATURE_CHOICE' });
+  const offered = candidates.find((candidate) => matchesJumpCandidate(candidate, target));
+  if (offered === undefined) throw new ConvexError({ code: 'INVALID_SIGNATURE_CHOICE' });
   await requireLiveSystem(ctx, source.mapId, source.fromSystemId, { code: 'UNKNOWN_ORIGIN' });
   const [forward, reverse] = await Promise.all([
     readConnectionsFrom(ctx, source.mapId, source.fromSystemId, 'pair'),
@@ -73,6 +71,7 @@ async function answerAwaitingSignature(
   }
   await upsertLiveDestination(ctx, source.mapId, destinationSystemId);
   const moved = {
+    ...offered.massObservation,
     toSystemId: destinationSystemId,
     resolution: destinationResolution('human'),
     observedMassKg: source.observedMassKg,
@@ -144,7 +143,7 @@ export const reassociateJumpDestination = internalMutation({
       to: movedTo,
       resolution: destinationResolution('human'),
       observedMassKg: source.observedMassKg,
-      observedMassAtStateKg: source.observedMassAtStateKg ?? target.observedMassAtStateKg,
+      ...(target.massState === null ? copyMassObservation(source) : {}),
       observationKey: target.observationKey ?? source.observationKey,
     };
     await ctx.db.patch(target._id, moved);
@@ -154,6 +153,7 @@ export const reassociateJumpDestination = internalMutation({
       resolution: { kind: 'open' as const },
       observedMassKg: undefined,
       observedMassAtStateKg: undefined,
+      priorMassReports: undefined,
       observationKey: target.observationKey === undefined ? undefined : source.observationKey,
     });
     const facts: EmissionFacts = emissionFacts({ ...target, ...moved });
