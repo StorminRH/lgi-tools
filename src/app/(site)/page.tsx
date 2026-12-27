@@ -15,10 +15,11 @@ import { buildPageMetadata } from '@/lib/page-metadata';
 import { requestNow } from '@/lib/request-now';
 import type { AuthErrorCode, BetterAuthLinkError, BetterAuthSignInError } from '@/platform/auth/api-contract';
 
+const DESCRIPTION = 'A collection of Eve Online tools for wormhole and industrial pilots.';
+
 export const metadata = buildPageMetadata({
   title: 'Eve Online Wormhole Site Database & Live Jita Loot Prices — LGI.tools',
-  description:
-    'Browse Eve Online wormhole sites by class, type, and ISK value, with live Jita prices on ore and gas resources. Free tools for wormhole pilots.',
+  description: DESCRIPTION,
   canonical: '/',
   absoluteTitle: true,
 });
@@ -38,8 +39,7 @@ const HOME_JSON_LD = {
       '@id': `${SITE_URL}/#website`,
       name: 'LGI.tools',
       url: SITE_URL,
-      description:
-        'Eve Online tools for wormhole pilots — a searchable database of wormhole sites with live Jita loot prices.',
+      description: DESCRIPTION,
       publisher: { '@id': `${SITE_URL}/#organization` },
     },
   ],
