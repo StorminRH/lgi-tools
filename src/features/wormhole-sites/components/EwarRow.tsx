@@ -43,7 +43,7 @@ export function EwarRow({ npcs, peakWaves, individual = false }: {
   const missing = npcs.some((npc) => npc.web == null && npc.scram == null && npc.dps == null);
   return (
     <span className="flex flex-wrap items-center gap-1 text-small text-muted" data-effects>
-      {effects.length === 0 && (missing ? 'EWAR unknown' : 'No EWAR')}
+      {effects.length === 0 && missing && 'EWAR unknown'}
       {effects.map(({ key, sources }) => (
         <EffectBadge
           key={key}

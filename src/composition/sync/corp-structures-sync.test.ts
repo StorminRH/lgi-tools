@@ -163,13 +163,14 @@ test('gives the settings and structures pages each corp with the viewer grant, a
   setup();
   viewWithThreeCorps();
   mocks.resolveEntityNames.mockResolvedValue({ [SHARED_CORP]: 'Shared Corp' });
-  mocks.refreshDue.mockResolvedValue(true);
+  mocks.refreshDue.mockResolvedValueOnce(true);
 
   const pages = await getCorpStructuresPageData('user-1');
 
   // The viewer waits on these names, so a maintenance pause must not hold them back.
   expect(mocks.resolveEntityNames).toHaveBeenCalledWith([SHARED_CORP, MANAGED_CORP, PRIVATE_CORP], { interactive: true });
   expect(pages.refreshing).toBe(true);
+  expect(mocks.refreshDue).toHaveBeenCalledOnce();
   expect(mocks.resolveCorpViewer).toHaveBeenCalledWith('user-1');
   expect(mocks.readCorpViewer).not.toHaveBeenCalled();
   expect(mocks.after).toHaveBeenCalledOnce();
@@ -185,6 +186,9 @@ test('gives the settings and structures pages each corp with the viewer grant, a
     { corporationId: MANAGED_CORP, corporationName: `Corporation ${MANAGED_CORP}`, structureAccess: 'manage', canManageSharing: false, sharing: 'off', structureIds: [2] },
     { corporationId: PRIVATE_CORP, corporationName: `Corporation ${PRIVATE_CORP}`, structureAccess: 'none', canManageSharing: false, sharing: 'off', structureIds: [] },
   ]);
+
+  await expect(getCorpStructuresPageData('user-1')).resolves.toEqual({ ...pages, refreshing: false });
+  expect(mocks.refreshDue).toHaveBeenCalledTimes(2);
 });
 
 test('draws a page render\'s first copy without re-entering request APIs or scheduling refresh', async () => {

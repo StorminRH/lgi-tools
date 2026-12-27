@@ -29,6 +29,7 @@ test('summary names trigger and tackle without counts, expanded rows show group 
   expect(summary).toContain('Scram:</span>Keeper');
   expect(summary).not.toContain('×');
   expect(summary).toContain('/icons/ccp/ewar-scram.png');
+  expect(markup.split('data-npc-group')[1]).toMatch(/data-effects="true"><\/span>/);
   expect(markup).toContain('6.5 km');
   expect(markup).toContain('50 DPS');
   expect(markup).toContain('36 DPS');
@@ -55,4 +56,5 @@ test('a ship class is named once: by its text where there is some, by its icon a
   }
   const row = renderToStaticMarkup(createElement(WaveCard, { wave, open: true })).split('data-npc-group')[1];
   expect(row).toContain('role="img" aria-label="Cruiser"');
+  expect(row).toContain('EWAR unknown');
 });

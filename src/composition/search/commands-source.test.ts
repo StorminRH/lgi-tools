@@ -71,11 +71,13 @@ test('Log out navigates home only after sign-out succeeds, and stays put when it
   await vi.waitFor(() => expect(location.href).toBe('/'));
 });
 
-test('Log in with EVE asks the client for the EVE provider with the home callback and error callback', async () => {
-  stubLocation();
-  signInSocial.mockResolvedValue({ data: { url: 'https://login.eveonline.test' }, error: null });
+test('Log in with EVE requests home callbacks and stays on the current page if the request rejects', async () => {
+  const location = stubLocation();
+  location.href = '/sites';
+  signInSocial.mockRejectedValue(new TypeError('Failed to fetch'));
 
   await select('Log in with EVE', ctx());
 
   expect(signInSocial).toHaveBeenCalledWith({ provider: 'eve', callbackURL: '/', errorCallbackURL: '/' });
+  expect(location.href).toBe('/sites');
 });
