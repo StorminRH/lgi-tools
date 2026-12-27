@@ -30,8 +30,8 @@ test('seats glance marks as labelled images and the pilot badge last, each place
   const html = markup();
   expect(html).toContain('data-chain-node-widget-seat="0" role="img" aria-label="Combat" data-glance-mark="combat"');
   expect(html).toContain('data-chain-node-widget-seat="1" role="img" aria-label="Hacking" data-glance-mark="hacking"');
-  expect(html).toContain('mask-[url(/icons/ccp/site-combat.png)]');
-  expect(html).toContain('mask-[url(/icons/ccp/site-relic.png)]');
+  expect(html).toMatch(/data-glance-mark="combat"[^>]*><svg[^>]*size-\[16px\][^>]*text-intel-combat/);
+  expect(html).toMatch(/data-glance-mark="hacking"[^>]*><svg[^>]*size-\[16px\][^>]*text-intel-hack/);
   const pilotSeat = html.slice(html.indexOf('data-chain-node-widget-seat="2"'));
   expect(pilotSeat).toMatch(/^data-chain-node-widget-seat="2" class=/);
   expect(pilotSeat).toContain('data-pilot-presence="live"');
@@ -50,5 +50,5 @@ test('seats glance marks as labelled images and the pilot badge last, each place
   expect(h.writes).toEqual([]);
   h.marks = ['harvestables'];
   expect(markup()).toContain('aria-label="Harvestables"');
-  expect(markup()).toContain('mask-[url(/icons/ccp/site-ore.png)]');
+  expect(markup()).toMatch(/data-glance-mark="harvestables"[^>]*><svg[^>]*size-\[16px\][^>]*text-intel-harvest/);
 });
