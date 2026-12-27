@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { compassKernel } from '../layout/compass';
 import { ICON_TRACK_CLEARANCE_PX } from './disc-chrome';
 import { SYSTEM_DISC_SIZE, SYSTEM_FRAME_HEIGHT, SYSTEM_FRAME_WIDTH } from './disc-chrome';
 import {
@@ -145,15 +146,30 @@ test('asymmetric captions remain attached to their endpoint for paths and revers
     { ...node(0, 0, MEASURED), data: { whClassId: 2 } },
     { ...node(0, 200, MEASURED), data: { security: 1 } },
   );
-  expect(segment).toEqual({ startX: 75, startY: 100.5, endX: 75, endY: 181.5 });
+  expect(segment).toEqual({ startX: 75, startY: 100.5, endX: 75, endY: 183.5 });
   if (segment === null) throw new Error('Expected separated endpoints to render');
   const path = (fogSide: 'source' | 'target' | undefined) =>
     segmentPath(visibleChainLinkSegment(segment, fogSide, 0.25));
-  expect(path(undefined)).toBe('M 75,100.5 L 75,181.5');
-  expect(path('target')).toBe('M 75,100.5 L 75,120.75');
-  expect(path('source')).toBe('M 75,161.25 L 75,181.5');
-  expect(pointAlongSegment(segment, 0.25, true)).toEqual({ x: 75, y: 120.75, angle: 90 });
-  expect(pointAlongSegment(segment, 0.25, false)).toEqual({ x: 75, y: 161.25, angle: -90 });
+  expect(path(undefined)).toBe('M 75,100.5 L 75,183.5');
+  expect(path('target')).toBe('M 75,100.5 L 75,121.25');
+  expect(path('source')).toBe('M 75,162.75 L 75,183.5');
+  expect(pointAlongSegment(segment, 0.25, true)).toEqual({ x: 75, y: 121.25, angle: 90 });
+  expect(pointAlongSegment(segment, 0.25, false)).toEqual({ x: 75, y: 162.75, angle: -90 });
+});
+
+test('a loop to a known-space neighbor on the second ring keeps its interaction path', async () => {
+  // Four children of the east branch put 7 and 5 in adjacent slots 2 and 3.
+  const links = [[1, 2], [1, 3], [3, 4], [3, 5], [3, 6], [3, 7], [7, 5]] as const;
+  const positions = await compassKernel({
+    systems: [1, 2, 3, 4, 5, 6, 7].map(systemId => ({ systemId })),
+    connections: links.map(([fromSystemId, toSystemId]) => ({ fromSystemId, toSystemId })),
+  });
+  const upper = positions.get(7)!;
+  const lower = positions.get(5)!;
+  const wormhole = { ...node(upper.x, upper.y, MEASURED), data: { whClassId: 4 } };
+  const knownSpace = { ...node(lower.x, lower.y, MEASURED), data: { security: 1 } };
+  expect(chainLinkSegment(wormhole, knownSpace)).not.toBeNull();
+  expect(chainLinkSegment(knownSpace, wormhole)).not.toBeNull();
 });
 
 test('k-space captions push an arriving line out past the text', () => {
@@ -169,11 +185,11 @@ test('k-space captions push an arriving line out past the text', () => {
     endX: to.x,
     endY: to.y + caption.top,
   });
-  expect(caption.top).toBe(-73.5);
+  expect(caption.top).toBe(-71.5);
 });
 
 test('wormhole names and derived nodes use the frame label, k-space uses the caption', () => {
-  const caption = { left: -CX, right: CX, top: -73.5, bottom: -33.5 };
+  const caption = { left: -CX, right: CX, top: -71.5, bottom: -33.5 };
   const frameName = { left: 4 - CX, right: CX - 4, top: 4 - CY, bottom: 4 - CY + 14 * 1.6 };
   expect(connectionLabelBox(undefined)).toBeNull();
   expect(connectionLabelBox({ security: 1 })).toStrictEqual(caption);

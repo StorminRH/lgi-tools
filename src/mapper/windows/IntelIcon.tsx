@@ -6,7 +6,7 @@ export type IntelIconKind = 'harvestables' | 'hacking' | 'combat' | 'pilot' | 'm
 
 // Keep about 14px of visible ink in a 16px box, including at the edge of a map node.
 // The site and wormhole silhouettes follow the EVE brackets in public/icons/ccp.
-const ICON_SIZE = 'size-4 shrink-0';
+const ICON_SIZE = 'size-[16px] shrink-0';
 
 const GLYPH: Record<IntelIconKind, ReactNode> = {
   harvestables: (

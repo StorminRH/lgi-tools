@@ -161,8 +161,8 @@ describe('SystemIntelligenceBody', () => {
     const withStatics = bodyMarkup();
     expect(withStatics).toContain('data-intel-statics');
     expect(withStatics).toContain('aria-label="Effect"');
-    expect(withStatics).toMatch(/<svg[^>]*size-4[^>]*text-intel-wormhole/);
-    expect(withStatics).toMatch(/<svg[^>]*size-4[^>]*text-effect-cataclysmic-variable/);
+    expect(withStatics).toMatch(/<svg[^>]*size-\[16px\][^>]*text-intel-wormhole/);
+    expect(withStatics).toMatch(/<svg[^>]*size-\[16px\][^>]*text-effect-cataclysmic-variable/);
     expect(withStatics).toMatch(/<svg[^>]*size-2[^>]*text-muted/);
     expect(withStatics).toContain('>Cataclysmic Variable<');
     expect(withStatics.indexOf('data-intel-statics')).toBeLessThan(withStatics.indexOf('data-intel-effect'));

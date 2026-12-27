@@ -127,6 +127,10 @@
   /* Beats BaseEdge's inline stroke-opacity: 0 so visibleStroke/stroke can hit. */
   stroke-opacity: 1 !important;
 }
+/* Clipping between adjacent captions can leave a one-pixel link. Extend only its hit area. */
+.react-flow__edge.selectable [data-short-edge] .react-flow__edge-interaction {
+  stroke-linecap: round;
+}
 .react-flow__edge.selectable:hover .react-flow__edge-path {
   filter: drop-shadow(0 0 6px var(--color-card-glow-shadow));
 }
