@@ -7,7 +7,21 @@ describe('convexClient construction', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     vi.resetModules();
+  });
+
+  it.each([
+    ['development', 'https://localhost:3443', 'http://127.0.0.1:3210', 'https://localhost:3443/_local/convex'],
+    ['development', 'http://localhost:3000', 'http://127.0.0.1:3210', 'http://127.0.0.1:3210'],
+    ['development', 'https://localhost:3443', 'https://example.convex.cloud', 'https://example.convex.cloud'],
+    ['production', 'https://localhost:3443', 'http://127.0.0.1:3210', 'http://127.0.0.1:3210'],
+  ] as const)('selects the browser endpoint in %s on %s with %s', async (env, origin, deployment, expected) => {
+    vi.stubEnv('NODE_ENV', env);
+    vi.stubEnv('NEXT_PUBLIC_CONVEX_URL', deployment);
+    vi.stubGlobal('window', { location: { origin } });
+    const { convexClient } = await import('./client');
+    expect(convexClient?.url).toBe(expected);
   });
 
   it('builds with a custom logger and reuses the first mint on connect', async () => {

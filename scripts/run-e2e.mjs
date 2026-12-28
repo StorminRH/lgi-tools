@@ -8,7 +8,7 @@ function run(command, args) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-const baseUrl = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000';
+const baseUrl = process.env.PLAYWRIGHT_BASE_URL ?? 'https://localhost:3443';
 const skipSeed = process.env.E2E_SKIP_SEED === '1';
 const guardError = remoteSkipSeedError({
   baseUrl,
