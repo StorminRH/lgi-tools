@@ -21,7 +21,7 @@ export async function runWriteBehind(
   scope: string,
   attempted: number,
   persist: () => Promise<{ succeeded: number; written: number }>,
-  observer?: (result: WriteBehindResult) => void,
+  observer?: (result: WriteBehindResult) => void | Promise<void>,
 ): Promise<void> {
   const startedAt = Date.now();
   let tally = { succeeded: 0, written: 0 };

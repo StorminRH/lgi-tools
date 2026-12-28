@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { boardResponseSchema, type BoardSection } from './api-contract';
-import { buildDemoBoard, DEMO_VARIANTS, demoVariant, FIXTURE_NOW } from './demo-board';
+import { buildDemoBoard, DEMO_SKILL_CATALOG, DEMO_VARIANTS, demoVariant, FIXTURE_NOW } from './demo-board';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -40,7 +40,6 @@ describe('buildDemoBoard', () => {
     expect(buildDemoBoard(FIXTURE_NOW, 'reconnect').characters.map((c) => c.name)).toEqual(['Ilyana Mirek', 'Bram Oskarsen']);
     const empty = buildDemoBoard(FIXTURE_NOW, 'empty');
     expect(empty.characters).toEqual([]);
-    expect(empty.skillCatalog.length).toBeGreaterThan(0);
   });
 
   it('uses synthetic character ids and NPC corporations', () => {
@@ -117,13 +116,13 @@ describe('buildDemoBoard', () => {
   });
 
   it('keeps levels inside the catalog so the grouped view is consistent', () => {
-    const catalogIds = new Set(full.skillCatalog.flatMap((group) => group.skills.map((s) => String(s.typeId))));
+    const catalogIds = new Set(DEMO_SKILL_CATALOG.flatMap((group) => group.skills.map((s) => String(s.typeId))));
     for (const character of full.characters) {
       if (character.skills.state !== 'ready') continue;
       for (const typeId of Object.keys(character.skills.data.levels)) expect(catalogIds).toContain(typeId);
       expect(character.skills.data.known).toBe(Object.keys(character.skills.data.levels).length);
     }
-    expect(full.skillCatalog).toHaveLength(10);
+    expect(DEMO_SKILL_CATALOG).toHaveLength(10);
   });
 
   it('shows one docked, one undocked and one structure-named clone location', () => {

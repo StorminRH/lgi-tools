@@ -17,11 +17,6 @@ vi.mock('@/data/eve-data/queries', () => ({
   }),
 }));
 
-const linkedByUser: Record<string, Array<{ characterId: number }>> = {};
-vi.mock('@/platform/auth/linked-characters', () => ({
-  listLinkedCharacters: vi.fn(async (userId: string) => linkedByUser[userId] ?? []),
-}));
-
 const store = vi.hoisted(() => ({
   isDueFor: vi.fn(async (_userId: string, _keys: unknown[]) => false),
   health: vi.fn(async (_userId: string) => [] as unknown[]),
@@ -30,26 +25,26 @@ vi.mock('@/data/esi-store', () => ({ isDueFor: store.isDueFor }));
 vi.mock('./owner-sync-port', () => ({ listCharactersWithHealth: store.health }));
 
 import type { EsiStoreKey } from '@/data/esi-store';
+import type { EnumeratedOwner } from '@/platform/owner-sync';
 import { characterRow, getLiveDatasetOnView, type OwnerRow, readCharacterOwners, refreshDue } from './live-dataset-view';
 
 const KEY: EsiStoreKey = { route: '/characters/{character_id}/industry/jobs/', holder: { kind: 'character', id: 10 } };
 
+const pilot = (characterId: number): EnumeratedOwner =>
+  ({ characterId, corporationId: null, hasRefreshToken: true, missingScopes: [] });
+
 beforeEach(() => {
   afterCalls.length = 0;
   nameRecordArgs.length = 0;
-  for (const key of Object.keys(linkedByUser)) delete linkedByUser[key];
   store.isDueFor.mockReset().mockResolvedValue(false);
   store.health.mockReset().mockResolvedValue([]);
 });
 
 describe('refreshDue', () => {
-  it('asks the store, as this user sees it, about the keys the refresh would check for the linked characters', async () => {
-    const owners = [{ characterId: 10, corporationId: null, hasRefreshToken: true, missingScopes: [] }];
-    store.health.mockResolvedValue(owners);
+  it('asks the store, as this user sees it, about the keys the refresh would check', async () => {
     store.isDueFor.mockResolvedValue(true);
-    const dueKeys = vi.fn(() => [KEY]);
-    await expect(refreshDue('u1', dueKeys)).resolves.toBe(true);
-    expect(dueKeys).toHaveBeenCalledExactlyOnceWith(owners);
+    await expect(refreshDue('u1', [KEY])).resolves.toBe(true);
+    expect(store.health).not.toHaveBeenCalled();
     expect(store.isDueFor).toHaveBeenCalledExactlyOnceWith('u1', [KEY]);
   });
 });
@@ -75,7 +70,6 @@ describe('characterRow', () => {
 
 describe('readCharacterOwners', () => {
   it('reads data and one batched state map concurrently, keying owners by id in roster order', async () => {
-    linkedByUser.u1 = [{ characterId: 1 }, { characterId: 2 }, { characterId: 3 }];
     const pendingData = Promise.withResolvers<Map<number, { n: number }>>();
     const readData = vi.fn((_ids: number[]) => pendingData.promise);
     const readStates = vi.fn(async (_ids: number[]) => new Map([
@@ -83,7 +77,7 @@ describe('readCharacterOwners', () => {
       [1, { lastRefreshedAt: new Date('2026-06-28T10:00:00Z') }],
     ]));
 
-    const read = readCharacterOwners('u1', readData, readStates);
+    const read = readCharacterOwners(Promise.resolve([1, 2, 3].map(pilot)), readData, readStates);
     await vi.waitFor(() => expect(readData).toHaveBeenCalledExactlyOnceWith([1, 2, 3]));
     expect(readStates).toHaveBeenCalledExactlyOnceWith([1, 2, 3]);
     pendingData.resolve(new Map([[1, { n: 1 }]]));
@@ -98,7 +92,7 @@ describe('readCharacterOwners', () => {
   });
 
   it('returns empty owners for a user with no linked characters', async () => {
-    const { owners, data } = await readCharacterOwners('nobody', async () => new Map(), async () => new Map());
+    const { owners, data } = await readCharacterOwners(Promise.resolve([]), async () => new Map(), async () => new Map());
     expect(owners).toEqual([]);
     expect(data.size).toBe(0);
   });
@@ -107,22 +101,23 @@ describe('readCharacterOwners', () => {
 describe('getLiveDatasetOnView', () => {
   it('builds rows from owners+data, schedules the refresh, says whether it will reach ESI, and resolves the name ids the rows reference', async () => {
     const refresh = vi.fn();
-    const owners = [{ characterId: 10, corporationId: null, hasRefreshToken: true, missingScopes: [] }];
+    const owners = [pilot(10)];
     store.health.mockResolvedValue(owners);
     store.isDueFor.mockResolvedValue(true);
     const dueKeys = vi.fn(() => [KEY]);
+    const read = vi.fn(async (_userId: string, _characters: Promise<readonly EnumeratedOwner[]>) => ({
+      owners: [
+        { id: 10, lastRefreshedAt: null },
+        { id: 20, lastRefreshedAt: null },
+      ],
+      data: new Map([
+        [10, { ids: [100, 200] }],
+      ]),
+    }));
     const result = await getLiveDatasetOnView<{ ids: number[] }, { key: number; data: { ids: number[] } | null }>(
       'u1',
       {
-        read: async () => ({
-          owners: [
-            { id: 10, lastRefreshedAt: null },
-            { id: 20, lastRefreshedAt: null },
-          ],
-          data: new Map([
-            [10, { ids: [100, 200] }],
-          ]),
-        }),
+        read,
         refresh,
         dueKeys,
         makeRow: (owner, data) => ({ key: owner.id, data }),
@@ -135,6 +130,9 @@ describe('getLiveDatasetOnView', () => {
       { key: 20, data: null },
     ]);
     expect(result.refreshing).toBe(true);
+    // One listing serves both the read and the refresh decision.
+    expect(store.health).toHaveBeenCalledExactlyOnceWith('u1');
+    await expect(read.mock.calls[0]![1]).resolves.toBe(owners);
     expect(dueKeys).toHaveBeenCalledExactlyOnceWith('u1', owners);
     expect(store.isDueFor).toHaveBeenCalledExactlyOnceWith('u1', [KEY]);
     expect(afterCalls).toHaveLength(1);

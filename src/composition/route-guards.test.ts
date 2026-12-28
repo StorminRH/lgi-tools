@@ -59,7 +59,7 @@ test('checkSession and checkUserId return typed unauthenticated failures or the 
 });
 
 test('checkAdmin uses forbidden for anonymous and non-admin callers and hands back an admin session', async () => {
-  h.getSessionMock.mockResolvedValueOnce(null).mockResolvedValueOnce(MEMBER).mockResolvedValueOnce(ADMIN);
+  h.getSessionMock.mockResolvedValueOnce(null).mockResolvedValueOnce(MEMBER).mockResolvedValue(ADMIN);
   await expect(checkAdmin()).resolves.toEqual({
     ok: false,
     failure: { category: 'forbidden', code: 'forbidden' },
@@ -71,6 +71,21 @@ test('checkAdmin uses forbidden for anonymous and non-admin callers and hands ba
   await expect(checkAdmin()).resolves.toEqual({ ok: true, session: ADMIN });
   // Through getFullSession, every signed-in caller schedules the check, a forbidden member included.
   expect(h.afterMock).toHaveBeenCalledTimes(2);
+});
+
+test('an admin cookie the database no longer backs is refused', async () => {
+  const refused = { ok: false, failure: { category: 'forbidden', code: 'forbidden' } };
+  for (const stored of [null, MEMBER]) {
+    h.getSessionMock.mockReset().mockResolvedValueOnce(ADMIN).mockResolvedValueOnce(stored);
+    await expect(checkAdmin()).resolves.toEqual(refused);
+    expect(h.getSessionMock).toHaveBeenLastCalledWith({
+      headers: expect.any(Headers),
+      query: { disableCookieCache: true },
+    });
+  }
+  h.getSessionMock.mockReset().mockResolvedValueOnce(ADMIN).mockResolvedValueOnce(null);
+  await expect(requireAdminPage()).rejects.toThrow('NEXT_REDIRECT');
+  expect(h.redirectMock).toHaveBeenCalledWith('/?auth_error=admin_required');
 });
 
 test('requireAdminPage redirects anonymous and non-admin callers and returns an admin session', async () => {

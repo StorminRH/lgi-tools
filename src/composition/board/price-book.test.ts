@@ -3,14 +3,14 @@ import type { MarketPrice } from '@/data/market-prices/types';
 import { unitValue } from '@/features/net-worth/valuation';
 
 const mocks = vi.hoisted(() => ({
-  getPrices: vi.fn(),
+  getScalarPrices: vi.fn(),
   getAveragePrices: vi.fn(),
   getTypeMarketFacts: vi.fn(),
   seedPlaceholderPrices: vi.fn(),
 }));
 
 vi.mock('@/db', () => ({ db: {} }));
-vi.mock('@/data/market-prices/queries', () => ({ getPrices: mocks.getPrices }));
+vi.mock('@/data/market-prices/queries', () => ({ getScalarPrices: mocks.getScalarPrices }));
 vi.mock('@/data/market-prices/ingest', () => ({ seedPlaceholderPrices: mocks.seedPlaceholderPrices }));
 vi.mock('@/data/industry-indices/queries', () => ({ getAveragePrices: mocks.getAveragePrices }));
 vi.mock('@/data/eve-data/character-facts', () => ({ getTypeMarketFacts: mocks.getTypeMarketFacts }));
@@ -48,7 +48,7 @@ beforeEach(() => {
 
 describe('resolveValuationBook', () => {
   it('floors a legacy junk bid away so an Ishtar-like row values at min(ask, average)', async () => {
-    mocks.getPrices.mockResolvedValue(new Map([[ISHTAR, book(ISHTAR, 3_275_400, 139_095_000)]]));
+    mocks.getScalarPrices.mockResolvedValue(new Map([[ISHTAR, book(ISHTAR, 3_275_400, 139_095_000)]]));
     mocks.getAveragePrices.mockResolvedValue(new Map([[ISHTAR, 138_145_641.51]]));
 
     const { prices } = await resolveValuationBook([ISHTAR]);
@@ -58,7 +58,7 @@ describe('resolveValuationBook', () => {
   });
 
   it('leaves a tight book alone and applies min(mid, average)', async () => {
-    mocks.getPrices.mockResolvedValue(new Map([[TRITANIUM, { ...book(TRITANIUM, 3.95, 4.05), bestBuy: 3.9, bestSell: 4.1 }]]));
+    mocks.getScalarPrices.mockResolvedValue(new Map([[TRITANIUM, { ...book(TRITANIUM, 3.95, 4.05), bestBuy: 3.9, bestSell: 4.1 }]]));
     mocks.getAveragePrices.mockResolvedValue(new Map([[TRITANIUM, 3.5]]));
 
     const { prices } = await resolveValuationBook([TRITANIUM]);
@@ -68,7 +68,7 @@ describe('resolveValuationBook', () => {
   });
 
   it('keeps the ask alone when the bid is floored and there is no average, and names unseeded marketable types', async () => {
-    mocks.getPrices.mockResolvedValue(new Map([[CARACAL, book(CARACAL, 490_497, 12_000_000)]]));
+    mocks.getScalarPrices.mockResolvedValue(new Map([[CARACAL, book(CARACAL, 490_497, 12_000_000)]]));
     mocks.getAveragePrices.mockResolvedValue(new Map());
     mocks.getTypeMarketFacts.mockResolvedValue(
       new Map([

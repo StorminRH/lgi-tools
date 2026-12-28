@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { cacheLife, cacheTag } from 'next/cache';
 import { db } from '@/db';
-import { getOrInsertComputed } from '@/lib/array';
+import { getOrInsertComputed, sortedUniqueIds } from '@/lib/array';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import {
   ATTRIBUTE_BONUS_DOGMA_NAMES,
@@ -22,26 +22,30 @@ export interface SystemFacts {
   secClass: SecurityClass;
 }
 
-export async function getSystemFacts(ids: number[]): Promise<Map<number, SystemFacts>> {
-  const out = new Map<number, SystemFacts>();
-  if (ids.length === 0) return out;
-  const rows = await db
-    .select({
-      id: eveSolarSystems.id,
-      name: eveSolarSystems.name,
-      security: eveSolarSystems.securityStatus,
-      wormholeClassId: eveSolarSystems.wormholeClassId,
-    })
-    .from(eveSolarSystems)
-    .where(inArray(eveSolarSystems.id, ids));
-  for (const row of rows) {
-    out.set(row.id, {
-      name: row.name,
-      security: row.security,
-      secClass: systemSecurityClass(row.security, row.wormholeClassId),
-    });
-  }
-  return out;
+export async function getSystemFacts(ids: Iterable<number>): Promise<Map<number, SystemFacts>> {
+  const sortedIds = sortedUniqueIds(ids);
+  return sortedIds.length === 0 ? new Map() : cachedSystemFacts(sortedIds);
+}
+
+async function cachedSystemFacts(ids: number[]): Promise<Map<number, SystemFacts>> {
+  'use cache: remote';
+  cacheLife('max');
+  cacheTag(SDE_CACHE_TAG);
+  const rows = await withColdStartRetry(() =>
+    db
+      .select({
+        id: eveSolarSystems.id,
+        name: eveSolarSystems.name,
+        security: eveSolarSystems.securityStatus,
+        wormholeClassId: eveSolarSystems.wormholeClassId,
+      })
+      .from(eveSolarSystems)
+      .where(inArray(eveSolarSystems.id, ids)),
+  );
+  return new Map(rows.map(({ id, name, security, wormholeClassId }) => [
+    id,
+    { name, security, secClass: systemSecurityClass(security, wormholeClassId) },
+  ]));
 }
 
 export interface NpcStationFacts {
@@ -49,15 +53,23 @@ export interface NpcStationFacts {
   systemId: number;
 }
 
-export async function getNpcStationFacts(ids: number[]): Promise<Map<number, NpcStationFacts>> {
-  const out = new Map<number, NpcStationFacts>();
-  if (ids.length === 0) return out;
-  const rows = await db
-    .select({ id: eveNpcStations.id, name: eveNpcStations.name, systemId: eveNpcStations.solarSystemId })
-    .from(eveNpcStations)
-    .where(inArray(eveNpcStations.id, ids));
-  for (const row of rows) out.set(row.id, { name: row.name, systemId: row.systemId });
-  return out;
+export async function getNpcStationFacts(ids: Iterable<number>): Promise<Map<number, NpcStationFacts>> {
+  const sortedIds = sortedUniqueIds(ids);
+  return sortedIds.length === 0 ? new Map() : cachedNpcStationFacts(sortedIds);
+}
+
+/** A name read from ESI after an import clears the tag as well, so a nameless station is never kept past it. */
+async function cachedNpcStationFacts(ids: number[]): Promise<Map<number, NpcStationFacts>> {
+  'use cache: remote';
+  cacheLife('max');
+  cacheTag(SDE_CACHE_TAG);
+  const rows = await withColdStartRetry(() =>
+    db
+      .select({ id: eveNpcStations.id, name: eveNpcStations.name, systemId: eveNpcStations.solarSystemId })
+      .from(eveNpcStations)
+      .where(inArray(eveNpcStations.id, ids)),
+  );
+  return new Map(rows.map(({ id, name, systemId }) => [id, { name, systemId }]));
 }
 
 const DOGMA_NAMES = [IMPLANT_SLOT_DOGMA, SKILL_RANK_DOGMA, ...Object.values(ATTRIBUTE_BONUS_DOGMA_NAMES)];

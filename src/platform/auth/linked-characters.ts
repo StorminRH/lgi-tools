@@ -1,10 +1,10 @@
-import { asc, and, eq, exists, sql } from 'drizzle-orm';
+import { asc, and, eq, exists, inArray, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import {
+  accountMatch,
   characterProfileJoin,
   eveAccountsForUser,
   mapLinkedRows,
-  parseLinkedAccountId,
   userAccountMatch,
 } from './eve-account-shared';
 import { EVE_PROVIDER_ID } from '@/lib/eve-provider';
@@ -53,6 +53,14 @@ export async function upsertCharacterLoginIdentity(
   if (row === undefined) {
     throw new Error(`Character login identity upsert returned no row for ${input.characterId}.`);
   }
+  // Runs before Better Auth reads the user back, so the new session cookie carries this name and portrait.
+  await db
+    .update(user)
+    .set({ activeCharacterName: row.name, activeCharacterPortrait: row.portraitUrl, updatedAt: now })
+    .where(and(
+      eq(user.activeCharacterId, row.characterId),
+      inArray(user.id, db.select({ userId: account.userId }).from(account).where(accountMatch(row.characterId))),
+    ));
   return {
     characterId: row.characterId,
     name: row.name,
@@ -137,50 +145,6 @@ export async function listUserIdsWithLinkedCharacters(): Promise<string[]> {
   return rows.map((row) => row.userId);
 }
 
-export interface ActiveCharacter {
-  characterId: number;
-  name: string | null;
-  portraitUrl: string | null;
-}
-
-export async function resolveActiveCharacter(
-  userId: string,
-  preferredId: number | null,
-): Promise<ActiveCharacter | null> {
-  const rows = await db
-    .select({
-      accountId: account.accountId,
-      name: characters.name,
-      portraitUrl: characters.portraitUrl,
-    })
-    .from(account)
-    .leftJoin(characters, characterProfileJoin)
-    .where(eveAccountsForUser(userId))
-    .orderBy(asc(account.createdAt));
-
-  const linked = mapLinkedRows(rows, (characterId, r) => ({ characterId, name: r.name, portraitUrl: r.portraitUrl }));
-
-  const [first] = linked;
-  if (first === undefined) return null;
-
-  const preferred = preferredId != null ? linked.find((r) => r.characterId === preferredId) : undefined;
-  const chosen = preferred ?? first;
-
-  if (preferredId != null && preferred === undefined) {
-    scheduleStaleActiveCharacterRepair(userId, chosen.characterId);
-  }
-
-  return { characterId: chosen.characterId, name: chosen.name, portraitUrl: chosen.portraitUrl };
-}
-
-function scheduleStaleActiveCharacterRepair(userId: string, characterId: number): void {
-  void db
-    .update(user)
-    .set({ activeCharacterId: characterId, updatedAt: new Date() })
-    .where(eq(user.id, userId))
-    .catch((err) => console.error('[auth] active-character backfill failed', err));
-}
-
 /** The self-service refusal for a character the caller's account does not hold. */
 export function notLinkedFailure(): AppFailure {
   return validationFailure('not_linked', 'Character not linked to your account');
@@ -211,28 +175,58 @@ export async function setActiveCharacter(userId: string, characterId: number): P
     .select({ one: sql`1` })
     .from(account)
     .where(userAccountMatch(userId, characterId));
+  const profile = (column: typeof characters.name | typeof characters.portraitUrl) =>
+    db.select({ value: column }).from(characters).where(eq(characters.characterId, characterId));
   const [row] = await db
     .update(user)
-    .set({ activeCharacterId: characterId, updatedAt: new Date() })
+    .set({
+      activeCharacterId: characterId,
+      activeCharacterName: sql`(${profile(characters.name)})`,
+      activeCharacterPortrait: sql`(${profile(characters.portraitUrl)})`,
+      updatedAt: new Date(),
+    })
     .where(and(eq(user.id, userId), exists(owned)))
     .returning({ id: user.id });
   return row != null;
 }
 
-export async function repointActiveToOldest(userId: string): Promise<number | null> {
-  const [row] = await db
-    .select({ accountId: account.accountId })
-    .from(account)
-    .where(eveAccountsForUser(userId))
-    .orderBy(asc(account.createdAt))
-    .limit(1);
-
-  const next = row ? parseLinkedAccountId(row.accountId) : null;
-  await db
-    .update(user)
-    .set({ activeCharacterId: next, updatedAt: new Date() })
-    .where(eq(user.id, userId));
-  return next;
+/**
+ * Settles the user's active character on one they hold: the current choice
+ * while it is still linked, else the oldest link, else none. It also brings
+ * the stored name and portrait up to date. Sessions read these columns as
+ * they stand, so everything that moves a link runs this. Nothing is written
+ * when the row is already right, and a choice made meanwhile wins.
+ */
+export async function settleActiveCharacter(userId: string): Promise<void> {
+  await db.execute(sql`
+    with settled as (
+      select ${user.id} as user_id, ${user.activeCharacterId} as previous_id,
+        link.character_id, link.name, link.portrait_url
+      from ${user}
+      left join lateral (
+        select ${account.accountId}::bigint as character_id, ${characters.name}, ${characters.portraitUrl}
+        from ${account}
+        left join ${characters} on ${characterProfileJoin}
+        where ${account.userId} = ${user.id}
+          and ${account.providerId} = ${EVE_PROVIDER_ID}
+          and ${account.accountId} ~ '^[0-9]{1,15}$'
+        order by (${account.accountId} = ${user.activeCharacterId}::text) desc nulls last,
+          ${account.createdAt}, ${account.id}
+        limit 1
+      ) link on true
+      where ${user.id} = ${userId}
+    )
+    update ${user} set
+      active_character_id = settled.character_id,
+      active_character_name = settled.name,
+      active_character_portrait = settled.portrait_url,
+      updated_at = now()
+    from settled
+    where ${user.id} = settled.user_id
+      and ${user.activeCharacterId} is not distinct from settled.previous_id
+      and (${user.activeCharacterId}, ${user.activeCharacterName}, ${user.activeCharacterPortrait})
+        is distinct from (settled.character_id, settled.name, settled.portrait_url)
+  `);
 }
 
 export async function getStoredActiveCharacterId(userId: string): Promise<number | null> {

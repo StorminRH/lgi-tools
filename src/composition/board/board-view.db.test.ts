@@ -532,19 +532,8 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     });
   });
 
-  it('sends the catalog once and derives reconnect states from token and scope health', async () => {
+  it('derives reconnect states from token and scope health', async () => {
     const board = await getBoardForUserOnView(USER_ID);
-    expect(board.skillCatalog).toEqual([
-      {
-        groupId: 257,
-        name: 'Spaceship Command',
-        skills: [
-          { typeId: 3334, name: 'Caldari Cruiser', rank: 5 },
-          { typeId: 3327, name: 'Spaceship Command', rank: 1 },
-        ],
-      },
-    ]);
-
     const bram = pilotAt(board, 1);
     const ilyana = pilotAt(board, 2);
     expect(bram.gaps).toEqual([...BOARD_GAPS]);

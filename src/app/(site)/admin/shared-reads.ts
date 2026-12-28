@@ -13,7 +13,7 @@ import {
   getPriceRefreshDays,
   getPriceSourceDegradation,
 } from '@/data/telemetry/queries';
-import { getCapabilityLatency, getCapabilityOutcomeStats, getEsiClientErrors } from '@/data/telemetry/sli-breakdown';
+import { getCapabilityLatency, getCapabilityOutcomeStats } from '@/data/telemetry/sli-breakdown';
 import type { DateRange } from '@/data/telemetry/types';
 import { getUserOwningCharacter, listAdminUsers } from '@/platform/auth/admin-users';
 
@@ -43,7 +43,6 @@ export const getStaticsSummaryShared = cache(getWhStaticsOperatorSummary);
 // Telemetry
 export const getCapabilityOutcomeStatsShared = sharedRangeRead(getCapabilityOutcomeStats);
 export const getCapabilityLatencyShared = sharedRangeRead(getCapabilityLatency);
-export const getEsiClientErrorsShared = sharedRangeRead(getEsiClientErrors);
 export const getCronOutcomesShared = sharedRangeRead(getCronOutcomes);
 export const getLastCronRunsShared = cache(getLastCronRuns);
 /** Every job's own record of its latest run, except the SDE's. */

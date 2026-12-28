@@ -101,6 +101,8 @@ async function createSyntheticPilotRows(tx: Pick<typeof db, 'insert'>): Promise<
     image: portraitUrl,
     role: SYNTHETIC_PILOT.role,
     activeCharacterId: SYNTHETIC_PILOT.characterId,
+    activeCharacterName: SYNTHETIC_PILOT.name,
+    activeCharacterPortrait: portraitUrl,
   });
   const identity = {
     name: SYNTHETIC_PILOT.name,

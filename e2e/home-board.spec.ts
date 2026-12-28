@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { assembleBoardCharacter } from '@/composition/board/board-assemble';
-import { buildDemoBoard, type DemoVariant, FIXTURE_NOW } from '@/composition/board/demo-board';
+import { buildDemoBoard, DEMO_SKILL_CATALOG, type DemoVariant, FIXTURE_NOW } from '@/composition/board/demo-board';
 import { resolveE2eStorageStatePath } from './identity';
 import { expectTransition, recordTransitions } from './view-transitions';
 
@@ -9,6 +9,7 @@ test.use({ storageState: resolveE2eStorageStatePath() });
 async function serveBoard(page: Page, variant: DemoVariant = 'full', board = buildDemoBoard(FIXTURE_NOW, variant)) {
   await page.clock.install({ time: FIXTURE_NOW });
   await page.route('**/api/account/board', (route) => route.fulfill({ json: board }));
+  await page.route('**/api/eve/skill-catalog', (route) => route.fulfill({ json: { groups: DEMO_SKILL_CATALOG } }));
 }
 
 // Aurel with a 42-entry queue whose first three entries have already finished.
@@ -16,7 +17,7 @@ function longQueueBoard() {
   const board = buildDemoBoard(FIXTURE_NOW, 'full');
   const [aurel] = board.characters;
   if (aurel?.skills.state !== 'ready') throw new Error('demo pilot has no skills');
-  const skillIds = board.skillCatalog.flatMap((group) => group.skills.map((skill) => skill.typeId));
+  const skillIds = DEMO_SKILL_CATALOG.flatMap((group) => group.skills.map((skill) => skill.typeId));
   const HOUR = 3_600_000;
   aurel.skills.data.queue = Array.from({ length: 42 }, (_, i) => {
     const start = FIXTURE_NOW + (i - 3.5) * 6 * HOUR;
@@ -260,7 +261,7 @@ test('the sheet shows ESI attribute totals and a flat history for an inactive wa
     jobs: { data: null, refreshedAt: null },
   }, {
     types: new Map([[10222, { name: 'Cybernetic Subprocessor', implantSlot: 4, attributeBonus: { intelligence: 4 } }]]),
-    systems: new Map(), npcStations: new Map(), entities: {}, skillCatalog: [],
+    systems: new Map(), npcStations: new Map(), entities: {},
   }, FIXTURE_NOW);
   character.attributes = assembled.attributes;
   character.wallet = { state: 'ready', refreshedAt: FIXTURE_NOW, data: { balance: 1_000_000_000 } };

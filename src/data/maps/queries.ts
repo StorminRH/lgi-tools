@@ -143,7 +143,22 @@ async function readAuthorizedMapRows(
   lifecycleCondition: SQL | undefined,
   database: AnyPgDb,
 ): Promise<RawAuthorizedMapRow[]> {
+  // Two index lookups, one per way in. An OR across maps and map_access can use
+  // neither index and checks every live map.
+  const candidate = database.$with('candidate').as(
+    database
+      .select({ mapId: maps.id })
+      .from(maps)
+      .where(eq(maps.userId, userId))
+      .union(
+        database
+          .select({ mapId: mapAccess.mapId })
+          .from(mapAccess)
+          .where(and(principalGrantCondition(principals), not(userBlockedFromMap(userId, mapAccess.mapId)))),
+      ),
+  );
   const rows = await database
+    .with(candidate)
     .select({
       id: maps.id,
       userId: maps.userId,
@@ -155,7 +170,8 @@ async function readAuthorizedMapRows(
       ownerId: mapAccess.ownerId,
       role: mapAccess.role,
     })
-    .from(maps)
+    .from(candidate)
+    .innerJoin(maps, eq(maps.id, candidate.mapId))
     .innerJoin(user, eq(user.id, maps.userId))
     .leftJoin(
       mapAccess,
@@ -164,15 +180,7 @@ async function readAuthorizedMapRows(
         principalGrantCondition(principals),
       ),
     )
-    .where(
-      and(
-        lifecycleCondition,
-        or(
-          eq(maps.userId, userId),
-          and(isNotNull(mapAccess.mapId), not(userBlockedFromMap(userId, maps.id))),
-        ),
-      ),
-    )
+    .where(lifecycleCondition)
     .orderBy(desc(maps.createdAt), asc(maps.id));
   return rows;
 }

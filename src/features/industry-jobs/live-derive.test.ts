@@ -48,6 +48,8 @@ describe('deriveCorpJobs', () => {
         { corporationId: 6000, data: null, lastRefreshedAt: null, syncError: 'needs_role' },
       ],
       names: {},
+      entityNames: {},
+      pendingEntityIds: [],
       refreshing: false,
     };
     const corps = deriveCorpJobs(response, NOW);

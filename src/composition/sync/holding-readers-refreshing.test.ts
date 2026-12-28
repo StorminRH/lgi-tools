@@ -6,7 +6,6 @@ import { ownerFixture } from '@/platform/owner-sync/__tests__/owner-fixtures';
 const mocks = vi.hoisted(() => ({
   after: vi.fn(),
   isDueFor: vi.fn<(userId: string, keys: readonly EsiStoreKey[]) => Promise<boolean>>(),
-  listCharactersWithHealth: vi.fn(),
   resolveCorpViewer: vi.fn(),
   resolveEntityNames: vi.fn(),
 }));
@@ -19,7 +18,7 @@ vi.mock('@/data/eve-data/entity-names', () => ({ resolveEntityNames: mocks.resol
 vi.mock('@/data/eve-data/queries', () => ({ getTypeNameRecord: vi.fn(async () => ({})) }));
 vi.mock('@/platform/auth/linked-characters', () => ({ listLinkedCharacters: vi.fn() }));
 vi.mock('./owner-sync-port', () => ({
-  listCharactersWithHealth: mocks.listCharactersWithHealth,
+  listCharactersWithHealth: vi.fn(),
   readRolesForSync: vi.fn(),
   vendTokenFor: vi.fn(),
 }));
@@ -52,12 +51,15 @@ const DIVISIONS_ROUTE = '/corporations/{corporation_id}/divisions/';
 const onlyDivisionsDue = async (_userId: string, keys: readonly EsiStoreKey[]) =>
   keys.some((key) => key.route === DIVISIONS_ROUTE && key.holder.kind === 'corporation' && key.holder.id === CORP);
 
+function viewWith(...characters: ReturnType<typeof ownerFixture>[]): void {
+  mocks.resolveCorpViewer.mockResolvedValue({ scope: compileReadScope([1], []), corporations: [], characters });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   __resetEsiGateForTests();
   mocks.resolveEntityNames.mockResolvedValue({});
-  mocks.listCharactersWithHealth.mockResolvedValue([ownerFixture(1, { corporationId: CORP })]);
-  mocks.resolveCorpViewer.mockResolvedValue({ scope: compileReadScope([1], []), corporations: [] });
+  viewWith(ownerFixture(1, { corporationId: CORP }));
 });
 
 describe.each([
@@ -101,9 +103,7 @@ describe.each([
   });
 
   it('asks about no corp context for a member who cannot run the context pass', async () => {
-    mocks.listCharactersWithHealth.mockResolvedValue([
-      ownerFixture(1, { corporationId: CORP, missingScopes: ['esi-corporations.read_divisions.v1'] }),
-    ]);
+    viewWith(ownerFixture(1, { corporationId: CORP, missingScopes: ['esi-corporations.read_divisions.v1'] }));
     mocks.isDueFor.mockImplementation(onlyDivisionsDue);
 
     await expect(read('u1')).resolves.toMatchObject({ refreshing: false });

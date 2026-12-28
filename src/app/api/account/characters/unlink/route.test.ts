@@ -4,7 +4,7 @@ import {
   recordedCapabilityOutcomes,
 } from '@/lib/__tests__/capability-outcomes';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
-import { sessionFixture } from '@/composition/__tests__/session-fixture';
+import { authCookieContextFixture, sessionFixture } from '@/composition/__tests__/session-fixture';
 import type { BetterAuthSession } from '@/composition/route-guards';
 
 const SESSION = sessionFixture();
@@ -32,6 +32,7 @@ vi.mock('@/composition/auth', () => ({
       getSession: () => getSessionMock(),
       unlinkAccount: (args: unknown) => unlinkAccountMock(args),
     },
+    $context: Promise.resolve(authCookieContextFixture()),
   },
 }));
 
@@ -148,6 +149,7 @@ describe('POST /api/account/characters/unlink', () => {
     expect(res.status).toBe(303);
     expect(eraseNetWorthHistoryMock).toHaveBeenCalledWith('eve-user-1', 100);
     expect(locationOf(res)).toBe('http://localhost:3000/settings/characters');
+    expect(res.headers.getSetCookie()).toContain('better-auth.session_data=; Max-Age=0; Path=/');
     expect(unlinkAccountMock).toHaveBeenCalledWith({
       body: { accountId: 'account-row-100' },
       headers: expect.any(Headers),

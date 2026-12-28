@@ -17,14 +17,14 @@ import {
   exchangeCodeForToken,
   verifyEveJwt,
 } from './eve-sso';
-import { resolveActiveCharacter, upsertCharacterLoginIdentity } from './linked-characters';
+import { settleActiveCharacter, upsertCharacterLoginIdentity } from './linked-characters';
 import { readLinkIntent, rebindLinkTarget } from './link-intent';
 import { recordMerge } from './merge-context';
 import { withCurrentEveGrant, withOwnerHashFromToken } from './owner-hash-claim';
 import type { IdentityProjectionRunners } from './identity-projection-runners';
 import { getCachedJwks } from './jwks-cache';
 import { account, jwks, session, user, verification } from '@/db/auth-schema';
-import { syntheticEmail } from './synthetic-email';
+import { syntheticEmail, syntheticEmailCharacterId } from './synthetic-email';
 import { releaseSyntheticEmail } from './account-purge';
 import { encryptToken } from './token-crypto';
 import { encryptAccountTokens } from './account-token-encryption';
@@ -75,6 +75,22 @@ export function createAuth({ runners, proveCharacter, refreshCharacterAffiliatio
       }),
     },
     databaseHooks: {
+      user: {
+        create: {
+          // The new user's cookie is written from this row before the account hook below runs.
+          before: async (created) => {
+            const characterId = syntheticEmailCharacterId(created.email);
+            if (characterId === null) return;
+            return {
+              data: {
+                activeCharacterId: characterId,
+                activeCharacterName: created.name,
+                activeCharacterPortrait: created.image ?? null,
+              },
+            };
+          },
+        },
+      },
       account: {
         create: {
           before: async (acct) => ({
@@ -84,6 +100,7 @@ export function createAuth({ runners, proveCharacter, refreshCharacterAffiliatio
             if (acct.providerId !== EVE_PROVIDER_ID) return;
             const characterId = parseLinkedAccountId(acct.accountId);
             if (characterId === null) return;
+            await settleActiveCharacter(acct.userId);
             await runners.runAfterCharacterLinkChanged({ userId: acct.userId, characterId });
           },
         },
@@ -121,6 +138,8 @@ export function createAuth({ runners, proveCharacter, refreshCharacterAffiliatio
       additionalFields: {
         role: { type: 'string', required: false, defaultValue: 'USER', input: false },
         activeCharacterId: { type: 'number', bigint: true, required: false, input: false },
+        activeCharacterName: { type: 'string', required: false, input: false },
+        activeCharacterPortrait: { type: 'string', required: false, input: false },
         deletionRequestedAt: { type: 'date', required: false, input: false, returned: false },
       },
     },
@@ -130,6 +149,8 @@ export function createAuth({ runners, proveCharacter, refreshCharacterAffiliatio
       cookieCache: {
         enabled: process.env.NODE_ENV === 'production',
         maxAge: 300,
+        // Bump when the cached user gains a field, so cookies without it are read again from the database.
+        version: '2',
       },
     },
     plugins: [
@@ -221,10 +242,10 @@ export function createAuth({ runners, proveCharacter, refreshCharacterAffiliatio
     ...options,
     plugins: [
       ...options.plugins,
-      customSession(async ({ user: u, session: s }) => {
-        const active = await resolveActiveCharacter(u.id, u.activeCharacterId ?? null);
-        return deriveSessionIdentity({ user: u, session: s, active, isAdmin: isAdminIdentity });
-      }, options),
+      customSession(
+        async ({ user: u, session: s }) => deriveSessionIdentity({ user: u, session: s, isAdmin: isAdminIdentity }),
+        options,
+      ),
     ],
   });
 }

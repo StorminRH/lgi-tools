@@ -14,6 +14,11 @@ import { CHARACTER_ROLES } from '@/config/character-roles';
 
 export const characterRoleEnum = pgEnum('character_role', CHARACTER_ROLES);
 
+const rowTimestamps = () => ({
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const characters = pgTable('characters', {
   characterId: bigint('character_id', { mode: 'number' }).primaryKey(),
   name: text('name').notNull(),
@@ -22,8 +27,7 @@ export const characters = pgTable('characters', {
   allianceId: bigint('alliance_id', { mode: 'number' }),
   factionId: bigint('faction_id', { mode: 'number' }),
   affiliationRefreshedAt: timestamp('affiliation_refreshed_at'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  ...rowTimestamps(),
   lastLoginAt: timestamp('last_login_at').defaultNow().notNull(),
 }, (table) => [
   index('characters_corporation_id_idx').on(table.corporationId),
@@ -37,12 +41,14 @@ export const user = pgTable('user', {
   image: text('image'),
   role: characterRoleEnum('role').default('USER').notNull(),
   activeCharacterId: bigint('active_character_id', { mode: 'number' }),
+  // Copies of the active character's profile, so the session cookie carries the whole identity.
+  activeCharacterName: text('active_character_name'),
+  activeCharacterPortrait: text('active_character_portrait'),
   lastAnnouncementRevision: integer('last_announcement_revision').default(0).notNull(),
   // Set when account deletion starts; the daily run retries until the row is gone.
   deletionRequestedAt: timestamp('deletion_requested_at'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+  ...rowTimestamps(),
+}, (table) => [index('user_role_idx').on(table.role)]);
 
 export const session = pgTable(
   'session',
@@ -50,15 +56,17 @@ export const session = pgTable(
     id: text('id').primaryKey(),
     expiresAt: timestamp('expires_at').notNull(),
     token: text('token').notNull().unique(),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
-    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    ...rowTimestamps(),
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
     userId: text('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
   },
-  (table) => [index('session_user_id_idx').on(table.userId)],
+  (table) => [
+    index('session_user_id_expires_at_idx').on(table.userId, table.expiresAt),
+    index('session_expires_at_idx').on(table.expiresAt),
+  ],
 );
 
 export const account = pgTable(
@@ -90,8 +98,7 @@ export const account = pgTable(
     // Set when a character purge starts; the daily run retries until the link is gone.
     deletionRequestedAt: timestamp('deletion_requested_at'),
     password: text('password'),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
-    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    ...rowTimestamps(),
   },
   (table) => [
     index('account_user_id_idx').on(table.userId),
@@ -106,10 +113,12 @@ export const verification = pgTable(
     identifier: text('identifier').notNull(),
     value: text('value').notNull(),
     expiresAt: timestamp('expires_at').notNull(),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
-    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    ...rowTimestamps(),
   },
-  (table) => [index('verification_identifier_idx').on(table.identifier)],
+  (table) => [
+    index('verification_identifier_idx').on(table.identifier),
+    index('verification_expires_at_idx').on(table.expiresAt),
+  ],
 );
 
 /**
@@ -140,7 +149,7 @@ export const corpMemberRoles = pgTable('corp_member_roles', {
   rolesAtBase: text('roles_at_base').array().notNull(),
   rolesAtOther: text('roles_at_other').array().notNull(),
   fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull(),
-});
+}, (table) => [index('corp_member_roles_corporation_id_idx').on(table.corporationId)]);
 
 export const corpDataSharing = pgTable('corp_structure_sharing', {
   corporationId: bigint('corporation_id', { mode: 'number' }).primaryKey(),

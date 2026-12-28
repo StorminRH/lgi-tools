@@ -36,6 +36,8 @@ export interface CorpViewerCorporation {
 export interface CorpViewer {
   readonly scope: OwnedReadScope;
   readonly corporations: readonly CorpViewerCorporation[];
+  /** Every linked character the viewer was compiled from, so a caller planning a refresh lists them only once. */
+  readonly characters: readonly EnumeratedOwner[];
 }
 
 const ROLES_SCOPE: EveScope = 'esi-characters.read_corporation_roles.v1';
@@ -150,6 +152,7 @@ export async function readCorpViewer(userId: string): Promise<CorpViewer> {
   return {
     scope: compileReadScope([...access.allCharacterIds], corporations.map((corporation) => corporation.grant)),
     corporations,
+    characters: health,
   };
 }
 

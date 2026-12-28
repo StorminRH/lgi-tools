@@ -1,13 +1,12 @@
-import { cacheLife, cacheTag } from 'next/cache';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
 import { insertInBatches, replaceOwnerSnapshot } from '@/db/snapshot-replace';
 import type { CorpAssetEvidence } from '@/data/corp-holdings/placement';
-import { datasetTag, storedExpiry, untilExpires } from '@/data/esi-store';
+import { getOrInsertComputed } from '@/lib/array';
 import { ownerKeyWhere } from '@/lib/db-columns';
 import type { AnyPgDb } from '@/lib/db-types';
-import type { CorpGrant, OwnedReadScope } from '@/platform/auth/corp-visibility';
+import type { OwnedReadScope } from '@/platform/auth/corp-visibility';
 import {
-  type BlueprintMapInput,
   type BlueprintRow,
   characterBlueprintInputs,
   type OwnedBlueprintMap,
@@ -15,58 +14,54 @@ import {
   visibleCorpBlueprintInputs,
 } from './blueprint-map';
 import type { OwnedBlueprint } from './esi-projection';
-import { ownedBlueprintsKey } from './keys';
 import type { OwnerKey } from '@/platform/owner-sync';
 import { ownedBlueprints, ownedBlueprintSyncs } from './schema';
 
-/** One owner's blueprint rows, cached across instances until the stored paged answer behind them expires. */
-async function getOwnerBlueprintRows(owner: OwnerKey): Promise<BlueprintRow[]> {
-  'use cache: remote';
-  const key = ownedBlueprintsKey(owner);
-  cacheTag(datasetTag(key));
-  const [rows, expiresAt] = await Promise.all([
-    db
-      .select({
-        itemId: ownedBlueprints.itemId,
-        typeId: ownedBlueprints.typeId,
-        materialEfficiency: ownedBlueprints.materialEfficiency,
-        timeEfficiency: ownedBlueprints.timeEfficiency,
-        runs: ownedBlueprints.runs,
-        locationId: ownedBlueprints.locationId,
-        locationFlag: ownedBlueprints.locationFlag,
-      })
-      .from(ownedBlueprints)
-      .where(ownerKeyWhere(ownedBlueprints, owner)),
-    storedExpiry([key]),
-  ]);
-  cacheLife(untilExpires(expiresAt));
-  return rows;
+/** Uncached, in one query: each listed owner's blueprints of the given types; an owner with none is absent. */
+async function listOwnerBlueprintRows(
+  ownerType: OwnerKey['ownerType'],
+  ownerIds: readonly number[],
+  typeIds: readonly number[],
+): Promise<Map<number, BlueprintRow[]>> {
+  if (ownerIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      ownerId: ownedBlueprints.ownerId,
+      itemId: ownedBlueprints.itemId,
+      typeId: ownedBlueprints.typeId,
+      materialEfficiency: ownedBlueprints.materialEfficiency,
+      timeEfficiency: ownedBlueprints.timeEfficiency,
+      runs: ownedBlueprints.runs,
+      locationId: ownedBlueprints.locationId,
+      locationFlag: ownedBlueprints.locationFlag,
+    })
+    .from(ownedBlueprints)
+    .where(and(
+      eq(ownedBlueprints.ownerType, ownerType),
+      inArray(ownedBlueprints.ownerId, [...ownerIds]),
+      inArray(ownedBlueprints.typeId, [...typeIds]),
+    ));
+  const byOwner = new Map<number, BlueprintRow[]>();
+  for (const { ownerId, ...row } of rows) getOrInsertComputed(byOwner, ownerId, () => []).push(row);
+  return byOwner;
 }
 
-async function characterInputs(characterId: number): Promise<BlueprintMapInput[]> {
-  return characterBlueprintInputs(
-    await getOwnerBlueprintRows({ ownerType: 'character', ownerId: characterId }),
-    characterId,
-  );
-}
-
-async function corpInputs(grant: CorpGrant, evidence: CorpAssetEvidence | null): Promise<BlueprintMapInput[]> {
-  return visibleCorpBlueprintInputs(
-    await getOwnerBlueprintRows({ ownerType: 'corporation', ownerId: grant.corporationId }),
-    grant,
-    evidence,
-  );
-}
-
+/** The best visible copy of each given blueprint type, personal and corporation. */
 export async function getOwnedBlueprintMap(
   scope: OwnedReadScope,
+  typeIds: readonly number[],
   evidenceByCorp: ReadonlyMap<number, CorpAssetEvidence | null>,
 ): Promise<OwnedBlueprintMap> {
   const [characters, corps] = await Promise.all([
-    Promise.all(scope.characterIds.map(characterInputs)),
-    Promise.all(scope.corps.map((grant) => corpInputs(grant, evidenceByCorp.get(grant.corporationId) ?? null))),
+    listOwnerBlueprintRows('character', scope.characterIds, typeIds),
+    listOwnerBlueprintRows('corporation', scope.corps.map((grant) => grant.corporationId), typeIds),
   ]);
-  return toOwnedBlueprintMap([...characters.flat(), ...corps.flat()]);
+  return toOwnedBlueprintMap([
+    ...scope.characterIds.flatMap((id) => characterBlueprintInputs(characters.get(id) ?? [], id)),
+    ...scope.corps.flatMap((grant) => visibleCorpBlueprintInputs(
+      corps.get(grant.corporationId) ?? [], grant, evidenceByCorp.get(grant.corporationId) ?? null,
+    )),
+  ]);
 }
 
 /**

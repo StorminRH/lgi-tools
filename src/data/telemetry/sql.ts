@@ -2,6 +2,12 @@ import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { usageLogs } from './schema';
 import type { DateRange } from './types';
 
+/**
+ * How long an admin statistic is shared between requests: an operator reads
+ * one minute's figures from one scan, however many tabs and cards ask.
+ */
+export const ADMIN_STATS_LIFE = { revalidate: 60, expire: 300 };
+
 export function inRange(range: DateRange) {
   return and(gte(usageLogs.timestamp, range.from), lt(usageLogs.timestamp, range.to));
 }

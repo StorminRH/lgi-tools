@@ -14,7 +14,7 @@ import {
   industryTargetFilters,
   typeDogma,
 } from './schema';
-import { groupBy } from '@/lib/array';
+import { groupBy, sortedUniqueIds } from '@/lib/array';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import {
   SDE_CACHE_TAG,
@@ -107,20 +107,31 @@ export async function readShipMassByType(
   return row?.mass ?? null;
 }
 
-export async function getTypeNames(ids: number[], database: AnyPgDb = db): Promise<Map<number, string>> {
-  const out = new Map<number, string>();
-  if (ids.length === 0) return out;
+export async function readTypeNames(ids: number[], database: AnyPgDb = db): Promise<Map<number, string>> {
+  if (ids.length === 0) return new Map();
   const rows = await database
     .select({ id: eveTypes.id, name: eveTypes.name })
     .from(eveTypes)
     .where(inArray(eveTypes.id, ids));
-  for (const r of rows) out.set(r.id, r.name);
-  return out;
+  return new Map(rows.map((row) => [row.id, row.name]));
+}
+
+async function cachedTypeNames(sortedIds: number[]): Promise<Map<number, string>> {
+  'use cache: remote';
+  cacheLife('max');
+  cacheTag(SDE_CACHE_TAG);
+  return withColdStartRetry(() => readTypeNames(sortedIds));
+}
+
+/** `readTypeNames`, shared across instances until the next SDE. The same ids in any order share one entry. */
+export async function getTypeNames(ids: Iterable<number>): Promise<Map<number, string>> {
+  const sortedIds = sortedUniqueIds(ids);
+  return sortedIds.length === 0 ? new Map() : cachedTypeNames(sortedIds);
 }
 
 /** Names of the distinct `ids` keyed by decimal id, the wire shape of a names response; unknown ids are absent. */
 export async function getTypeNameRecord(ids: Iterable<number>): Promise<Record<string, string>> {
-  return Object.fromEntries(await getTypeNames([...new Set(ids)]));
+  return Object.fromEntries(await getTypeNames(ids));
 }
 
 export type TypeLabel = { name: string; groupId: number; groupName: string; categoryId: number; categoryName: string };
@@ -153,7 +164,7 @@ export async function getTypeLabels(ids: number[], database: AnyPgDb = db): Prom
   return out;
 }
 
-export async function getTypeAttributesBatch(
+export async function readTypeAttributes(
   typeIds: number[],
   database: AnyPgDb = db,
 ): Promise<Map<number, AttrMap>> {
@@ -168,6 +179,19 @@ export async function getTypeAttributesBatch(
     result.set(r.typeId, r.attributes);
   }
   return result;
+}
+
+async function cachedTypeAttributes(sortedIds: number[]): Promise<Map<number, AttrMap>> {
+  'use cache: remote';
+  cacheLife('max');
+  cacheTag(SDE_CACHE_TAG);
+  return withColdStartRetry(() => readTypeAttributes(sortedIds));
+}
+
+/** `readTypeAttributes`, shared across instances until the next SDE. */
+export async function getTypeAttributesBatch(typeIds: Iterable<number>): Promise<Map<number, AttrMap>> {
+  const sortedIds = sortedUniqueIds(typeIds);
+  return sortedIds.length === 0 ? new Map() : cachedTypeAttributes(sortedIds);
 }
 
 export async function getBlueprintTree(
@@ -400,8 +424,15 @@ function isProductionModifier<Row extends { activity: string; kind: string }>(
 }
 
 /** The manufacturing and reaction bonuses each hull or rig type carries. */
-export async function getProductionModifiers(typeIds: number[]): Promise<Map<number, ProductionModifier[]>> {
-  if (typeIds.length === 0) return new Map();
+export async function getProductionModifiers(typeIds: Iterable<number>): Promise<Map<number, ProductionModifier[]>> {
+  const sortedIds = sortedUniqueIds(typeIds);
+  return sortedIds.length === 0 ? new Map() : cachedProductionModifiers(sortedIds);
+}
+
+async function cachedProductionModifiers(typeIds: number[]): Promise<Map<number, ProductionModifier[]>> {
+  'use cache: remote';
+  cacheLife('max');
+  cacheTag(SDE_CACHE_TAG);
   const rows = await withColdStartRetry(() =>
     db
       .select()

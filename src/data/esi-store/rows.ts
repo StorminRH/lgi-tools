@@ -1,4 +1,4 @@
-import { and, eq, gt, or, sql, type Query, type SQL } from 'drizzle-orm';
+import { and, eq, gt, sql, type Query, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db, runAtomically } from '@/db';
 import { directDatabase } from '@/db/direct-database';
@@ -12,6 +12,14 @@ import { identityText, rowIdentity, type EsiResponseHolderType, type RowIdentity
 import { esiResponses } from './schema';
 import type { EsiResponseMeta, EsiStoreKey, StoredRow } from './types';
 
+const IDENTITY_COLUMNS = [
+  esiResponses.route,
+  esiResponses.holderType,
+  esiResponses.holderId,
+  esiResponses.userId,
+  esiResponses.params,
+];
+
 function identityWhere(identity: RowIdentity): SQL {
   return sql`(${and(
     eq(esiResponses.route, identity.route),
@@ -20,6 +28,22 @@ function identityWhere(identity: RowIdentity): SQL {
     eq(esiResponses.userId, identity.userId),
     eq(esiResponses.params, identity.params),
   )})`;
+}
+
+/**
+ * Matches the rows of a set of identities. One array per key column keeps the
+ * statement's text the same however many keys it carries, where an OR of five
+ * equalities per key made every batch size a new statement to plan.
+ */
+function identitiesWhere(identities: readonly RowIdentity[]): SQL {
+  const column = (name: keyof RowIdentity) => sql.param(identities.map((identity) => identity[name]));
+  return sql`(${sql.join(IDENTITY_COLUMNS, sql`, `)}) in (select * from unnest(
+    ${column('route')}::text[],
+    ${column('holderType')}::"public"."esi_response_holder"[],
+    ${column('holderId')}::bigint[],
+    ${column('userId')}::text[],
+    ${column('params')}::text[]
+  ))`;
 }
 
 /**
@@ -57,7 +81,7 @@ function toStoredRow(row: SelectedRow): StoredRow {
 export async function readStoredRows(keys: readonly EsiStoreKey[]): Promise<(StoredRow | null)[]> {
   if (keys.length === 0) return [];
   const identities = keys.map(rowIdentity);
-  const filter = or(...identities.map(identityWhere));
+  const filter = identitiesWhere(identities);
   const rows = await withColdStartRetry(() => db.select().from(esiResponses).where(filter));
   const byIdentity = new Map(rows.map((row) => [identityText(row), toStoredRow(row)] as const));
   return identities.map((identity) => byIdentity.get(identityText(identity)) ?? null);
@@ -69,7 +93,7 @@ export async function readExpiryRows(keys: readonly EsiStoreKey[]) {
   if (keys.length === 0) return [];
   const identities = keys.map(rowIdentity);
   const unique = new Map(identities.map((id) => [identityText(id), id]));
-  const filter = or(...Array.from(unique.values(), identityWhere));
+  const filter = identitiesWhere([...unique.values()]);
   const rows = await withColdStartRetry(() => db.select({
     route: esiResponses.route,
     holderType: esiResponses.holderType,
@@ -85,16 +109,8 @@ export async function readExpiryRows(keys: readonly EsiStoreKey[]) {
 /** Deletes the stored row of each key; a key with no row is nothing to delete. */
 export async function deleteStoredRows(keys: readonly EsiStoreKey[]): Promise<void> {
   if (keys.length === 0) return;
-  await db.delete(esiResponses).where(or(...keys.map((key) => identityWhere(rowIdentity(key)))));
+  await db.delete(esiResponses).where(identitiesWhere(keys.map(rowIdentity)));
 }
-
-const IDENTITY_COLUMNS = [
-  esiResponses.route,
-  esiResponses.holderType,
-  esiResponses.holderId,
-  esiResponses.userId,
-  esiResponses.params,
-];
 
 /** Rows per esi_responses statement: ten binds a row at most, far below the driver's parameter cap. */
 const UPSERT_CHUNK_SIZE = 1000;

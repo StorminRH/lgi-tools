@@ -30,5 +30,6 @@ export const marketPrices = pgTable(
   },
   (t) => ({
     staleAfterIdx: index('market_prices_stale_after_idx').on(t.staleAfter),
+    updatedAtIdx: index('market_prices_updated_at_idx').on(t.updatedAt),
   }),
 );

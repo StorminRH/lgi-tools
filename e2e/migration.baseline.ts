@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { buildDemoBoard, FIXTURE_NOW } from '@/composition/board/demo-board';
+import { buildDemoBoard, DEMO_SKILL_CATALOG, FIXTURE_NOW } from '@/composition/board/demo-board';
 import { E2E_CHARACTER_ID, E2E_CHARACTER_NAME, E2E_USER_ID } from './identity';
 
 test.beforeEach(async ({ page }) => {
@@ -25,6 +25,7 @@ test('account overview, offline pilot, training and restricted pilot', async ({ 
   await page.clock.setFixedTime(FIXTURE_NOW);
   const board = buildDemoBoard(FIXTURE_NOW, 'full');
   await page.route('**/api/account/board', route => route.fulfill({ json: board }));
+  await page.route('**/api/eve/skill-catalog', route => route.fulfill({ json: { groups: DEMO_SKILL_CATALOG } }));
   await page.goto('/');
   const overview = page.getByRole('region', { name: 'Pilot overview' });
   await expect(overview).toContainText('7.75B');
@@ -97,6 +98,7 @@ test('loading, unavailable and retry with a populated board', async ({ page }) =
   await page.clock.setFixedTime(FIXTURE_NOW);
   let failed = true;
   const gate = Promise.withResolvers<void>();
+  await page.route('**/api/eve/skill-catalog', route => route.fulfill({ json: { groups: DEMO_SKILL_CATALOG } }));
   await page.route('**/api/account/board', async route => {
     await gate.promise;
     if (failed) return route.fulfill({ status: 503 });
@@ -121,7 +123,7 @@ test('guest isolation and empty inventory for the tokenless pilot', async ({ pag
   try {
     const response = await guest.get('/api/account/board');
     expect(response.status()).toBe(200);
-    expect(await response.json()).toEqual({ characters: [], history: [], skillCatalog: [], refreshing: false });
+    expect(await response.json()).toEqual({ characters: [], history: [], refreshing: false });
   } finally {
     await guest.dispose();
   }
