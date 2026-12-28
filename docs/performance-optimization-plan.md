@@ -341,7 +341,7 @@ Implemented on top of [PR #801](https://github.com/StorminRH/lgi-tools/pull/801)
 
 #### Local results
 
-- The skill catalogue is 54,147 bytes of JSON (5,703 gzipped) for 513 skills. It was part of every board answer and poll. It is now a separate request that revalidates by ETag.
+- The skill catalogue is 30,269 bytes of JSON (5,838 gzipped) for 513 skills. It was part of every board answer and poll. It is now a separate request that revalidates by ETag.
 - One query now reads the requested blueprint types for all of a viewer's characters. Before, every character's full list was read separately.
 - The migration applied to the local database, and `drizzle-kit generate` finds no schema drift. These changes have not been measured against production-sized data.
 
