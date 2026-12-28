@@ -327,13 +327,22 @@ Implemented in [PR #801](https://github.com/StorminRH/lgi-tools/pull/801) agains
 - Signed-in cold visits to Sites made zero Convex token requests and opened zero sockets. Atlas opened one socket. Leaving Atlas cleared authentication and kept the socket available for reuse.
 - Total font preloads stayed at six. The JetBrains Mono Latin file grew from 31,340 to 40,480 bytes. The logo fell from 3,947,696 to 1,808,356 bytes at its original dimensions.
 
-### Wave 2 — Auth, Database, Caching & Server Offloading (2–3 PRs)
-- [ ] **Eliminate per-request Neon DB hit in Better Auth `customSession` (Option A)**: Add `activeCharacterName` + `activeCharacterPortrait` columns to `user` via Drizzle migration (with backfill + atomic updates on login, active-character switch, and unlink repoint), expose via `user.additionalFields`, and remove the per-request DB lookup so `cookieCache` delivers **0-DB, 0-Redis** sessions.
-- [ ] **Gate `checkUserCharacterAuthorizations`** behind an Upstash Redis 5-minute cooldown; deduplicate `listLinkedCharacters` with `React.cache()`.
-- [ ] **Database migration & query hardening**: Add missing Drizzle indexes (`market_prices(updated_at)`, `session(expires_at)`, `session(user_id, expires_at)`, `verification(expires_at)`, `user(role)`, etc.); switch `esi-store/rows.ts` to `unnest(...)`; batch `market-history` write-behind; add `getScalarPrices` & date-windowed `getStoredHistory`; rewrite `readAuthorizedMapRows` to `UNION`/CTE.
-- [ ] **Scope `MARKET_PRICES_TAG` for Wormhole Sites** (`WH_SITE_PRICES_TAG` or SWR), derive `getPricedSiteDetail(id)` from shared `listPricedSiteDetails()`, and move `liveEligible` into `SDE_CACHE_TAG`.
-- [ ] **Add missing `'use cache'` / HTTP `Cache-Control`**: Cache `getNpcStationFacts`, `getSystemFacts`, `getTypeNames`, `getTypeAttributesBatch`, `getProductionModifiers` under `SDE_CACHE_TAG`; normalize `getMarketHistoryInputs` cache keys; add short-TTL `'use cache: remote'` on Admin telemetry queries; add `Cache-Control` to `/api/sites*` and versioned immutable URLs to `/api/industry/{blueprints,stations,systems}` + `skillCatalog`.
-- [ ] **Scope `/api/industry/owned-{assets,blueprints}` SQL queries** with `inArray(typeId, requestedTypeIds)`, hoist `targetFilterSets` once in `/api/account/structures`, and resolve corp/installer names server-side in `/api/account/corp-industry-jobs`.
+### Wave 2 — Auth, Database, Caching & Server Offloading
+
+Implemented on top of [PR #801](https://github.com/StorminRH/lgi-tools/pull/801).
+
+- [x] **Remove the per-request Neon read from Better Auth sessions (Option A)**: The active character's name and portrait now live on `user`. The migration backfills them. Sign-in, character switches, unlinks and the five-minute authorization check keep them current. Resolving a session from the cookie cache reads neither Neon nor Redis. Admin routes still confirm the role in Neon.
+- [x] **Gate `checkUserCharacterAuthorizations`** behind a five-minute Redis cooldown, so the check after each signed-in response costs one Redis call and reaches Neon once per user per window. Each view lists linked characters once and passes the list to its refresh check. `React.cache()` was not used because it does not memoize in route handlers or `after()`.
+- [x] **Database migration and query hardening**: Add the missing indexes, look up stored ESI rows with `unnest(...)`, write market history in one batch, add `getScalarPrices`, limit `getStoredHistory` to its 90-day window and rewrite `readAuthorizedMapRows` as a `UNION`.
+- [x] **Scope wormhole site prices** to `WH_SITE_PRICES_TAG`. `getPricedSiteDetail(id)` reads the shared `listPricedSiteDetails()` catalogue, and `liveEligible` is part of the SDE-cached site data.
+- [x] **Add missing caching**: Cache the station, system, type name, dogma and production modifier lookups until the next SDE. Share market history inputs whatever order their ids arrive in. Share admin statistics for 60 seconds and derive the ESI 4xx figures from the outcome read instead of a second scan. Send `Cache-Control` on `/api/sites*`. Serve the skill catalogue from a static `/api/eve/skill-catalog`.
+- [ ] **Versioned URLs for `/api/industry/{blueprints,stations,systems}` and the skill catalogue**: Not done. These routes are already prerendered and answer repeat visits with `304`. The browser would first need the SDE version from a `no-store` request, which replaces the revalidation it saves. Seeding `sdeVersion` from the server (Wave 4) removes that cost.
+- [x] **Scope the owned assets and blueprints queries** to the requested types, send `targetFilterSets` once per `/api/account/structures` answer and name corporations and installers in `/api/account/corp-industry-jobs`.
+
+#### Local results
+
+- The skill catalogue is 54,147 bytes of JSON (5,703 gzipped) for 513 skills. It was part of every board answer and poll. It is now a separate request that revalidates by ETag.
+- LOCAL_CHECKS
 
 ### Wave 3 — Leaning Into Next.js `16.5.1` & Eliminating Waterfalls (2–3 PRs)
 - [ ] **Remove both layout-wide PPR holes (Approved)**: Move `NavServerStatus` + closed `NavEveStatusPanel` to a short-TTL edge-cached client fetch (fetching SDE/ESI panel details lazily on popover open) and remove `requestNow()` from `AnnouncementSlot`, promoting `/contact`, `/legal`, `/changelog`, `/changelog/[slug]`, and `/preview/cards` to true `static (○)` in [scripts/route-classification.json](../scripts/route-classification.json).
