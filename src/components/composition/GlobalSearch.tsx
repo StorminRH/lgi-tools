@@ -86,6 +86,10 @@ export function GlobalSearch({ active, onActiveChange, siteIndex }: Props) {
         onValueChange={(next, details) =>
           pickOrType(next, details, { lookup: (key) => rows.get(key), onType: setValue, onPick: fireResult })
         }
+        onItemHighlighted={(key) => {
+          const result = key == null ? undefined : rows.get(key);
+          if (result && !result.disabled && !result.onSelect) router.prefetch(result.href, { kind: 'full' });
+        }}
         filter={null}
         open={open}
         onOpenChange={(nextOpen: boolean) => {

@@ -31,7 +31,7 @@ export function BlueprintSearch() {
       // The highlighted result is the likely pick: fetch its route ahead of the press.
       onItemHighlighted={(id) => {
         const hit = hits.find((candidate) => candidate.id === id);
-        if (hit) router.prefetch(hit.href);
+        if (hit) router.prefetch(hit.href, { kind: 'full' });
       }}
       filter={null}
     >
