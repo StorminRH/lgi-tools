@@ -2,6 +2,7 @@
 import { convexTest } from 'convex-test';
 import { expect, test } from 'vitest';
 import { tombstoneDeletedAt } from '@/data/maps/chain-contract';
+import { remainingMassAfterTravel } from '@/data/eve-data/wormhole-contract';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
@@ -146,6 +147,32 @@ async function mapState(t: Chain) {
       .collect(),
   }));
 }
+
+test.each([
+  ['stable', OBSERVED_AT - 1, 0, 890_000_000],
+  ['stable', OBSERVED_AT + 1, 10_000_000, 900_000_000],
+  [null, undefined, 0, 0],
+] as const)('starts real travel from zero with an orphaned %s anchor at %s', async (massState, massObservedAt, anchor, minKg) => {
+  const t = convexTest(schema, modules);
+  await grantMapAccess(t, MAP, EDITOR, ['editor']);
+  await seedTrackedTransition(t);
+  const id = await seedCandidate(t, 'AAA-001');
+  await t.run((ctx) => ctx.db.patch(id, {
+    massState, massObservedAt, observedMassAtStateKg: 1_000_000_000,
+    priorMassReports: [{ state: 'stable', atKg: 500_000_000 }],
+  }));
+  await t.mutation(jump.resolveJumpAuthoring, authorArgs({
+    decision: { kind: 'resolve', candidateId: id, provenance: 'jump-verified', candidateIds: [id], survivors: [id] },
+  }));
+  const row = requiredRow(await t.run((ctx) => ctx.db.get(id)));
+  expect(row.observedMassKg).toBe(10_000_000);
+  expect(row.observedMassAtStateKg ?? 0).toBe(anchor);
+  expect(row.priorMassReports).toBeUndefined();
+  expect(remainingMassAfterTravel(
+    { totalMass: 2_000_000_000, massRegen: 0 }, row.massState,
+    row.observedMassKg, row.observedMassAtStateKg, row.priorMassReports,
+  )).toEqual({ minKg, maxKg: 2_190_000_000 });
+});
 
 test('returns one access-safe evidence packet and resolves a repeated doorbell exactly once', async () => {
   const t = convexTest(schema, modules);
@@ -342,17 +369,40 @@ test('does not treat static placeholders as jump candidates', async () => {
   expect(jumped[0]?.staticCode).toBeUndefined();
 });
 
-test('confirms legacy pending survivors and re-associates the destination round trip', async () => {
+async function claimStatic(t: Chain, id: Id<'mapConnections'>, mode: 'manual' | 'deduced') {
+  await t.mutation(internal.mapStatics.applyStaticPlaceholders, {
+    mapId: MAP, systemId: ORIGIN, codes: ['C247'],
+  });
+  if (mode === 'manual') {
+    await t.withIdentity({ subject: EDITOR }).mutation(api.mapAuthoringFields.setConnectionWormholeType, {
+      mapId: MAP, connectionId: id, value: 'C247',
+    });
+  } else {
+    await t.mutation(internal.mapScan.applyEliminationDeductions, {
+      userId: EDITOR, mapId: MAP, systemId: ORIGIN,
+      deductions: [{ signatureId: 'AAA-001', typeCode: 'C247', provenance: 'assumed' }],
+    });
+  }
+  const survivor = (await mapState(t)).connections.find((row) => row.staticCode === 'C247');
+  expect(await t.run((ctx) => ctx.db.get(id))).toBeNull();
+  expect(survivor?.from.signatureId).toBe('AAA-001');
+  return survivor!._id;
+}
+
+test.each(['none', 'manual', 'deduced'] as const)('restores a corrected jump and report after static claim (%s)', async (mode) => {
   const t = convexTest(schema, modules);
   await grantMapAccess(t, MAP, EDITOR, ['editor']);
   await seedTrackedTransition(t);
-  const firstId = await seedCandidate(t, 'AAA', 'C247');
+  const firstId = await seedCandidate(t, 'AAA-001', mode === 'none' ? 'C247' : null);
   const secondId = await seedCandidate(t, 'BBB', null);
 
   await t.run(async (ctx) => {
     await ctx.db.patch(firstId, {
       toSystemId: DESTINATION,
       resolution: { kind: 'pending', provenance: 'assumed', candidateIds: [firstId, secondId], characterId: CHARACTER },
+      massState: 'reduced',
+      observedMassAtStateKg: 10_000_000,
+      priorMassReports: [{ state: 'stable', atKg: 0 }],
       observedMassKg: 10_000_000,
       observationKey: 'observation-key',
     });
@@ -380,7 +430,8 @@ test('confirms legacy pending survivors and re-associates the destination round 
     first: await ctx.db.get(firstId),
     second: await ctx.db.get(secondId),
   }));
-  expect(moved.first).toMatchObject({ toSystemId: null });
+  expect(moved.first).toMatchObject({ toSystemId: null, massState: 'reduced' });
+  expect(moved.first?.observedMassKg).toBeUndefined();
   expect(
     moved.first?.resolution.kind === 'pending'
       ? moved.first.resolution.candidateIds
@@ -388,26 +439,38 @@ test('confirms legacy pending survivors and re-associates the destination round 
   ).toBeUndefined();
   expect(moved.second).toMatchObject({
     toSystemId: DESTINATION,
+    massState: null,
     resolution: { kind: 'destination', provenance: 'human' },
     observedMassKg: 10_000_000,
     observationKey: 'observation-key',
   });
+  expect(moved.second?.observedMassAtStateKg).toBeUndefined();
+  expect(moved.second?.priorMassReports).toBeUndefined();
 
+  const restoredId = mode === 'none' ? firstId : await claimStatic(t, firstId, mode);
   await t.mutation(jump.reassociateJumpDestination, {
     userId: EDITOR,
     mapId: MAP,
     connectionId: secondId,
-    targetConnectionId: firstId,
+    targetConnectionId: restoredId,
   });
   const restored = await t.run(async (ctx) => ({
-    first: await ctx.db.get(firstId),
+    first: await ctx.db.get(restoredId),
     second: await ctx.db.get(secondId),
   }));
   expect(restored.first).toMatchObject({
     toSystemId: DESTINATION,
+    massState: 'reduced',
+    observedMassAtStateKg: 10_000_000,
+    priorMassReports: [{ state: 'stable', atKg: 0 }],
     resolution: { kind: 'destination', provenance: 'human' },
     observedMassKg: 10_000_000,
   });
+  const row = restored.first!;
+  expect(remainingMassAfterTravel(
+    { totalMass: 2_000_000_000, massRegen: 0 }, row.massState,
+    row.observedMassKg, row.observedMassAtStateKg, row.priorMassReports,
+  )).toEqual({ minKg: 180_000_000, maxKg: 1_100_000_000 });
   expect(restored.second).toMatchObject({ toSystemId: null });
 });
 

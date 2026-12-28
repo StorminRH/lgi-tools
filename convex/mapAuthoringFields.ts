@@ -1,4 +1,5 @@
 import { ConvexError, v } from 'convex/values';
+import type { SignatureMass } from '@/data/maps/connection-mass';
 import { doorDestination } from '@/data/maps/connection-door-destinations';
 import { connectionTypePatch, sameDoorTyping } from '@/data/maps/connection-door-types';
 import {
@@ -25,6 +26,7 @@ import {
 } from '@/data/maps/connection-lifetime';
 import {
   isWormholeTypeCode,
+  massObservationPatch,
   type ConnectionMassState,
   type WormholeDestinationHint,
   type WormholeSizeClass,
@@ -32,7 +34,11 @@ import {
 import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type MutationCtx } from './_generated/server';
 import { requireMapAccess } from './lib/mapAccess';
-import { requireLiveConnectionOnMap } from './lib/mapConnectionLookup';
+import {
+  readPendingJumps,
+  matchesJumpCandidate,
+  requireLiveConnectionOnMap,
+} from './lib/mapConnectionLookup';
 import { claimStaticPlaceholder, writeDoorTypeAndClaim } from './lib/mapStaticClaim';
 import {
   connectionDoorSideValidator,
@@ -251,6 +257,52 @@ async function applyConnectionShipSize(
   return { changed: true };
 }
 
+// Until a pilot picks a signature, its pending travel belongs to none of
+// the choices. Record the observation against each possible jump separately.
+async function observePendingTravel(
+  ctx: MutationCtx,
+  target: Doc<'mapConnections'>,
+  value: ConnectionMassState | null,
+  observedAt: number,
+): Promise<boolean> {
+  const rows = await readPendingJumps(ctx, target.mapId, target.fromSystemId);
+  let changed = false;
+  for (const row of rows) {
+    if (row.resolution.kind !== 'awaiting-signature') continue;
+    const { candidates } = row.resolution;
+    const choice = candidates.find((candidate) => matchesJumpCandidate(candidate, target));
+    if (choice === undefined) continue;
+    // A linked target's odometer belongs to a different jump.
+    const previous = choice.massObservation ?? (target.toSystemId === null ? target : { massState: null });
+    const massObservation = massObservationPatch(previous, value, row.observedMassKg, observedAt);
+    if (massObservation === null) continue;
+    await ctx.db.patch(row._id, {
+      resolution: {
+        ...row.resolution,
+        candidates: candidates.map((item) => item === choice ? { ...item, massObservation } : item),
+      },
+    });
+    changed = true;
+  }
+  return changed;
+}
+
+function updateLinkedMass(connection: Doc<'mapConnections'>, value: ConnectionMassState | null, at: number) {
+  const sources = connection.linkedMass;
+  if (!sources) return {};
+  const base = massObservationPatch(sources.base, value, connection.observedMassKg, at) ?? sources.base;
+  if (value !== null) return { linkedMass: { ...sources, base } };
+  // A clear must survive later corrections on either side.
+  const cleared = (source?: SignatureMass) => source && { ...source, cleared: true };
+  return {
+    linkedMass: {
+      base,
+      from: cleared(sources.from),
+      to: cleared(sources.to),
+    },
+  };
+}
+
 async function applyConnectionMassState(
   ctx: MutationCtx,
   mapId: string,
@@ -258,18 +310,19 @@ async function applyConnectionMassState(
   value: ConnectionMassState | null,
 ): Promise<{ changed: boolean }> {
   const connection = await requireLiveConnection(ctx, mapId, connectionId);
-  const observedMassAtStateKg = connection.observedMassKg ?? 0;
-  if (
-    connection.massState === value
-    && connection.observedMassAtStateKg === observedMassAtStateKg
-  ) {
-    return { changed: false };
+  // Other prompts can still offer this signature while a provisional link is corrected.
+  const observedAt = Date.now();
+  const pendingChanged = await observePendingTravel(ctx, connection, value, observedAt);
+  const patch = massObservationPatch(connection, value, connection.observedMassKg, observedAt);
+  if (patch !== null) {
+    const open = connection.resolution.kind === 'open';
+    await ctx.db.patch(connectionId, {
+      ...patch,
+      ...updateLinkedMass(connection, value, observedAt),
+      ...(open ? { resolution: { kind: 'open' as const } } : {}),
+    });
   }
-  await ctx.db.patch(connectionId, {
-    massState: value satisfies ConnectionMassState | null,
-    observedMassAtStateKg,
-  });
-  return { changed: true };
+  return { changed: pendingChanged || patch !== null };
 }
 
 async function applyConnectionLifeStage(

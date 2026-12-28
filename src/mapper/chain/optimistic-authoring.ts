@@ -23,6 +23,7 @@ import {
 } from '@/data/maps/connection-lifetime';
 import {
   isTypedCodexEntry,
+  massObservationPatch,
   type WormholeDestinationHint,
   type WormholeLifeStage,
 } from '@/data/eve-data/wormhole-contract';
@@ -44,6 +45,7 @@ import {
   lifetimeStage,
   liveTombstone,
   replaceDoor,
+  staticClaimMassPatch,
 } from '@/data/maps/connection-hallway';
 import type {
   ConnectionDoorSide,
@@ -192,6 +194,12 @@ export function optimisticAddSystemFromNode(
     args.toSystemId,
     now,
   );
+
+  const pages = loadedPages(localStore, api.mapChainConnections.watchMapConnections, args.mapId);
+  if (pages.some(({ value }) => value.page.some((row) => !isTombstoned(row) && (
+    (row.fromSystemId === args.fromSystemId && row.toSystemId === args.toSystemId)
+    || (row.fromSystemId === args.toSystemId && row.toSystemId === args.fromSystemId)
+  )))) return;
 
   insertAtTop({
     paginatedQuery: api.mapChainConnections.watchMapConnections,
@@ -413,6 +421,7 @@ function optimisticClaimStaticPlaceholder(
           },
           identity: claimant.identity,
           lifetime: claimant.lifetime,
+          ...staticClaimMassPatch(claimant),
         }];
       }),
     });
@@ -504,12 +513,6 @@ export function swallowMutationRejection<Args, Result>(
   };
 }
 
-type ConnectionFieldArgs = {
-  mapId: string;
-  connectionId: string;
-  value: OptimisticConnectionRow['shipSize'] | OptimisticConnectionRow['massState'];
-};
-
 function optimisticPatchDoorLeadsTo(
   localStore: OptimisticLocalStore,
   args: {
@@ -566,16 +569,15 @@ function optimisticSetConnectionDestinationHint(
   });
 }
 
-function optimisticConnectionField(
-  field: 'shipSize' | 'massState',
-): (localStore: OptimisticLocalStore, args: ConnectionFieldArgs) => void {
-  return (localStore, args) => {
-    optimisticPatchConnection(localStore, {
-      mapId: args.mapId,
-      connectionId: args.connectionId,
-      patch: { [field]: args.value },
-    });
-  };
+export function optimisticSetConnectionMassState(
+  localStore: OptimisticLocalStore,
+  args: { mapId: string; connectionId: string; value: ConnectionHallway['massState'] },
+): void {
+  updateConnectionRows(localStore, args.mapId, (row) => {
+    if (row._id !== args.connectionId) return row;
+    const patch = massObservationPatch(row, args.value, row.observedMassKg);
+    return patch === null ? row : { ...row, ...patch };
+  });
 }
 
 export function useChainAuthoringMutations() {
@@ -596,12 +598,16 @@ export function useChainAuthoringMutations() {
   );
   const setConnectionShipSize = swallowMutationRejection(
     useMutation(api.mapAuthoringFields.setConnectionShipSize).withOptimisticUpdate(
-      optimisticConnectionField('shipSize'),
+      (store, args) => optimisticPatchConnection(store, {
+        mapId: args.mapId,
+        connectionId: args.connectionId,
+        patch: { shipSize: args.value },
+      }),
     ),
   );
   const setConnectionMassState = swallowMutationRejection(
     useMutation(api.mapAuthoringFields.setConnectionMassState).withOptimisticUpdate(
-      optimisticConnectionField('massState'),
+      optimisticSetConnectionMassState,
     ),
   );
   const setConnectionLifeStage = swallowMutationRejection(

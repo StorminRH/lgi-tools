@@ -17,6 +17,7 @@ import {
   optimisticRestoreSeveredBranch,
   optimisticSetConnectionDestination,
   optimisticSetConnectionLifeStage,
+  optimisticSetConnectionMassState,
   optimisticSetHomeSystem,
   optimisticSetConnectionWormholeType,
   optimisticSeverConnection,
@@ -246,12 +247,27 @@ describe('optimisticAddSystemFromNode', () => {
       { mapId: MAP, fromSystemId: JITA, toSystemId: AMARR },
       99,
     );
+    optimisticAddSystemFromNode(store, { mapId: MAP, fromSystemId: AMARR, toSystemId: JITA });
+    optimisticAddSystemFromNode(store, { mapId: MAP, fromSystemId: JITA, toSystemId: AMARR });
     expect(store.systems).toHaveLength(2);
     expect(store.connections).toHaveLength(1);
   });
 });
 
 describe('optimisticPatchConnection', () => {
+  it('refines the existing mass observation at the current travel total', () => {
+    const store = mockStore({
+      connections: [connectionRow('c1', JITA, AMARR, {
+        massState: 'stable', observedMassAtStateKg: 0, observedMassKg: 300,
+      })],
+    });
+    optimisticSetConnectionMassState(store, { mapId: MAP, connectionId: 'c1', value: 'reduced' });
+    expect(store.connections[0]).toMatchObject({
+      massState: 'reduced', observedMassAtStateKg: 300,
+      priorMassReports: [{ state: 'stable', atKg: 0 }],
+    });
+  });
+
   it('patches one field on the matching connection id', () => {
     const store = mockStore({
       connections: [connectionRow('c1', JITA, AMARR)],
@@ -555,6 +571,17 @@ describe('explicit lifetime proposals', () => {
     });
     const sig = connectionRow('sig', JITA, AMARR, {
       toSystemId: null,
+      massState: 'reduced',
+      resolution: {
+        kind: 'open',
+        previousAssignment: {
+          destinationSystemId: AMARR,
+          report: {
+            massState: 'reduced', observedMassAtStateKg: 10_000_000,
+            priorMassReports: [{ state: 'stable', atKg: 0 }],
+          },
+        },
+      },
       from: {
         typeCode: null,
         signatureId: 'ABC-123',
@@ -580,6 +607,8 @@ describe('explicit lifetime proposals', () => {
       },
       identity: { kind: 'typed', provenance: 'human' },
       lifetime: sig.lifetime,
+      massState: 'reduced',
+      resolution: sig.resolution,
     });
   });
 

@@ -228,32 +228,16 @@ test('authors a new line when the destination is already in trash', async () => 
   });
 });
 
-test('inserts only a connection when the destination is already live (loop)', async () => {
+test('reuses a live pair in either direction and still permits a loop through a third system', async () => {
   const t = convexTest(schema, modules);
-  await seedJump(t);
-  const before = await t.run(async (ctx) =>
-    await ctx.db
-      .query('mapSystems')
-      .withIndex('by_map', (q) => q.eq('mapId', MAP_A))
-      .collect(),
-  );
-  await asUser(t).mutation(api.mapAuthoringHome.addSystemFromNode, {
-    mapId: MAP_A,
-    fromSystemId: AMARR,
-    toSystemId: JITA,
-  });
-  const after = await t.run(async (ctx) =>
-    await ctx.db
-      .query('mapSystems')
-      .withIndex('by_map', (q) => q.eq('mapId', MAP_A))
-      .collect(),
-  );
-  expect(after).toHaveLength(before.length);
-  const connections = await t.run(async (ctx) =>
-    await ctx.db
-      .query('mapConnections')
-      .withIndex('by_map', (q) => q.eq('mapId', MAP_A))
-      .collect(),
-  );
-  expect(connections).toHaveLength(2);
+  const first = await seedJump(t);
+  const add = (fromSystemId: number, toSystemId: number) =>
+    asUser(t).mutation(api.mapAuthoringHome.addSystemFromNode, { mapId: MAP_A, fromSystemId, toSystemId });
+  expect(await add(JITA, AMARR)).toEqual(first);
+  expect((await add(AMARR, JITA)).connectionId).toBe(first.connectionId);
+  await add(AMARR, DODIXIE);
+  await add(DODIXIE, JITA);
+  const rows = await t.run((ctx) => ctx.db.query('mapConnections')
+    .withIndex('by_map', (q) => q.eq('mapId', MAP_A)).collect());
+  expect(rows).toHaveLength(3);
 });

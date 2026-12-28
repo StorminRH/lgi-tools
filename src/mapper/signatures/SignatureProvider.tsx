@@ -75,7 +75,7 @@ export function SignatureProvider({
     authoring,
   });
   const identifyRow = useIdentifySignature(mapId);
-  const { jumpResolution, pickJumpCandidate } = useSignatureJumpFlow(
+  const { jumpResolution, pickJumpCandidate, dismissResolution } = useSignatureJumpFlow(
     mapId,
     canEdit,
     connectionDetails,
@@ -109,6 +109,7 @@ export function SignatureProvider({
         onRemoveMissing={removeMissingRows}
         jumpResolution={jumpResolution}
         onPickJumpCandidate={pickJumpCandidate}
+        onDismissJump={dismissResolution}
         pendingPaste={pendingPaste}
         onChooseScanner={chooseScanner}
         onCancelPendingPaste={cancelPendingPaste}

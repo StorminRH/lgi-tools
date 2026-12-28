@@ -75,6 +75,10 @@ describe('jump resolution', () => {
       connectionId: 'claimed-static' as Id<'mapConnections'>,
     };
     const first: UnresolvedHoleSummary = { ...pending(), toSystemId: null, resolution: { kind: 'open' } };
+    const swapped = { ...HOLES[0], connectionId: C1 };
+    const recreated = { ...first, connectionId: 'new' as Id<'mapConnections'> };
+    expect(jumpResolutionCandidates(awaiting, [swapped, recreated])?.map(jumpAnswerTarget))
+      .toEqual([recreated.connectionId, swapped.connectionId]);
     const systemInfo = (id: number) => ({ id, name: 'J123456', regionName: 'Test Region', security: -1, whClassId: 4, effect: null });
     const model = pendingJumpResolution(
       new Map(), [first, claimed], new Set(), systemInfo, OWN, [awaiting],
@@ -88,6 +92,34 @@ describe('jump resolution', () => {
     expect(remaining?.candidates.map((candidate) => [jumpAnswerTarget(candidate), candidate.isCurrent]))
       .toEqual([[C1, false]]);
     expect(pendingJumpResolution(new Map(), [], new Set(), systemInfo, OWN, [awaiting])).toBeNull();
+  });
+
+  it.each([undefined, 10])('dismisses only the displayed outbound crossing (%s)', (lastOutboundAt) => {
+    const awaiting: AwaitingJumpSummary = {
+      ...pending(), toSystemId: null, _creationTime: 1,
+      resolution: {
+        kind: 'awaiting-signature', characterId: 101, destinationSystemId: 2, lastOutboundAt,
+        candidates: [
+          { connectionId: STUB, signatureId: 'DEF-456' },
+          { connectionId: C1, signatureId: 'ABC-123' },
+        ],
+      },
+    };
+    const systemInfo = (id: number) => ({ id, name: 'J123456', regionName: 'Test Region', security: -1, whClassId: 4, effect: null });
+    const show = (row: AwaitingJumpSummary, dismissed: ReadonlySet<string>) =>
+      pendingJumpResolution(new Map(), HOLES, dismissed, systemInfo, OWN, [row]);
+    const initial = show(awaiting, new Set())!;
+    const dismissed = new Set([initial.dismissalKey]);
+    expect(show({ ...awaiting, observedMassKg: 20 }, dismissed)).toBeNull();
+    const next = { ...awaiting, resolution: { ...awaiting.resolution, lastOutboundAt: 30 } };
+    const reopened = show(next, dismissed)!;
+    expect(reopened.connectionId).toBe(initial.connectionId);
+    expect(reopened.dismissalKey).not.toBe(initial.dismissalKey);
+    expect(show(next, new Set([reopened.dismissalKey]))).toBeNull();
+    expect(dismissed).toEqual(new Set([initial.dismissalKey]));
+    const other = { ...awaiting, connectionId: 'other' as Id<'mapConnections'>, _creationTime: 20 };
+    expect(pendingJumpResolution(new Map(), HOLES, dismissed, systemInfo, OWN, [other, next])?.connectionId)
+      .toBe(C1);
   });
 
   it('keeps surviving choices available when a candidate disappears before the answer', () => {

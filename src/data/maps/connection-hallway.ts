@@ -1,9 +1,10 @@
-import type {
-  ConnectionMassState,
-  ConnectionProvenance,
-  WormholeDestinationHint,
-  WormholeLifeStage,
-  WormholeSizeClass,
+import {
+  copyMassObservation,
+  type MassObservation,
+  type ConnectionProvenance,
+  type WormholeDestinationHint,
+  type WormholeLifeStage,
+  type WormholeSizeClass,
 } from '@/data/eve-data/wormhole-contract';
 import type { ConnectionDeathWindow } from '@/data/maps/connection-lifetime';
 
@@ -12,6 +13,17 @@ export const CONNECTION_DOOR_SIDES = ['from', 'to'] as const;
 export type ConnectionDoorSide = (typeof CONNECTION_DOOR_SIDES)[number];
 
 export type ConnectionRowId = string & { __tableName: 'mapConnections' };
+
+// Linking a different signature can reuse the original connection row.
+export function matchesSignatureChoice(
+  candidate: { connectionId: ConnectionRowId; signatureId: string | null },
+  connectionId: ConnectionRowId,
+  signatureId: string | null,
+): boolean {
+  return candidate.signatureId !== null && signatureId !== null
+    ? candidate.signatureId === signatureId
+    : candidate.connectionId === connectionId;
+}
 
 export type DoorLeadsTo =
   | { kind: 'unset' }
@@ -45,11 +57,24 @@ export type ConnectionLifetime =
     };
 
 export type ConnectionResolution =
-  | { kind: 'open' }
+  | {
+      kind: 'open';
+      previousAssignment?: {
+        destinationSystemId: number;
+        connectionId?: ConnectionRowId;
+        travelId?: string;
+        report: MassObservation;
+      };
+    }
   | {
       kind: 'awaiting-signature';
+      lastOutboundAt?: number;
       destinationSystemId: number;
-      candidates: { connectionId: ConnectionRowId; signatureId: string | null }[];
+      candidates: {
+        connectionId: ConnectionRowId;
+        signatureId: string | null;
+        massObservation?: MassObservation;
+      }[];
       characterId: number;
     }
   | { kind: 'destination'; provenance: ConnectionProvenance }
@@ -68,13 +93,12 @@ export type ConnectionTombstone =
       purgeAfter: number | null;
     };
 
-export interface ConnectionHallway {
+export interface ConnectionHallway extends MassObservation {
   mapId: string;
   fromSystemId: number;
   toSystemId: number | null;
   from: ConnectionDoorValue;
   to: ConnectionDoorValue;
-  massState: ConnectionMassState | null;
   shipSize: WormholeSizeClass | null;
   identity: ConnectionIdentity;
   lifetime: ConnectionLifetime;
@@ -82,7 +106,10 @@ export interface ConnectionHallway {
   tombstone: ConnectionTombstone;
   firstSeenAt?: number;
   observedMassKg?: number;
-  observedMassAtStateKg?: number;
+  travelId?: string;
+  massCheckpoints?: { at: number; totalKg: number }[];
+  firstCrossingAt?: number;
+  lastCrossingAt?: number;
   observationKey?: string;
   staticCode?: string;
   seatOrderAt?: number;
@@ -249,9 +276,18 @@ export function destinationProvenanceOf(
 export function clearPendingResolution(
   resolution: ConnectionResolution,
 ): ConnectionResolution {
+  if (resolution.kind === 'open') return resolution;
   const provenance = destinationProvenanceOf(resolution);
   if (provenance === null) return { kind: 'open' };
   return { kind: 'destination', provenance };
+}
+
+// The signature's report and its saved assignment move together when the
+// static placeholder takes over its row. An unreported signature adds neither.
+export function staticClaimMassPatch(claimant: ConnectionHallway) {
+  const report = copyMassObservation(claimant);
+  if (!report) return {};
+  return claimant.resolution.kind === 'open' ? { ...report, resolution: claimant.resolution } : report;
 }
 
 export function isConnectionRemoved(tombstone: ConnectionTombstone): boolean {

@@ -2,6 +2,7 @@ import {
   isTypedCodexEntry,
   remainingMassAfterTravel,
   type ConnectionMassState,
+  type MassReport,
 } from '@/data/eve-data/wormhole-contract';
 import type {
   TypedWormholeCodexEntry,
@@ -99,6 +100,8 @@ export function massRowDisplay(
   massState: ConnectionMassState | null,
   observedMassKg: number | null,
   observedMassAtStateKg: number | null,
+  priorMassReports?: readonly MassReport[],
+  massBaselineUpperKg?: number,
 ): MassRowDisplay {
   if (!isTypedCodexEntry(entry)) return { kind: 'none' };
   if (entry.massRegen > 0) {
@@ -109,6 +112,8 @@ export function massRowDisplay(
     massState,
     observedMassKg,
     observedMassAtStateKg,
+    priorMassReports,
+    massBaselineUpperKg,
   );
   if (bounds === null) return { kind: 'none' };
   return {

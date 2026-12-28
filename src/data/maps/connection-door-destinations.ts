@@ -1,8 +1,9 @@
-import type {
-  ConnectionMassState,
-  ConnectionProvenance,
-  WormholeSizeClass,
+import {
+  type MassObservation,
+  type ConnectionProvenance,
+  type WormholeSizeClass,
 } from '@/data/eve-data/wormhole-contract';
+import { linkSignatureMass, type LinkedMass, type LinkedConnection } from './connection-mass';
 import { isTombstoned } from '@/data/maps/chain-contract';
 import { returnDoorTypePatch } from '@/data/maps/connection-door-types';
 import type {
@@ -63,23 +64,20 @@ export function absorbDoorLeadsNote(
   return leadsToFromSystem(kept);
 }
 
-export interface DoorKnowledgeHallway {
+export interface DoorKnowledgeHallway extends LinkedConnection {
   readonly from: ConnectionDoorValue;
   readonly to: ConnectionDoorValue;
   readonly identity: ConnectionIdentity;
   readonly lifetime: ConnectionLifetime;
-  readonly massState: ConnectionMassState | null;
-  readonly observedMassAtStateKg?: number;
   readonly shipSize: WormholeSizeClass | null;
 }
 
-export interface DoorKnowledgePatch {
+export interface DoorKnowledgePatch extends Partial<MassObservation> {
+  readonly linkedMass?: LinkedMass;
   readonly from?: ConnectionDoorValue;
   readonly to?: ConnectionDoorValue;
   readonly identity?: ConnectionIdentity;
   readonly lifetime?: ConnectionLifetime;
-  readonly massState?: ConnectionMassState | null;
-  readonly observedMassAtStateKg?: number;
   readonly shipSize?: WormholeSizeClass | null;
 }
 
@@ -137,20 +135,13 @@ export function absorbDoorKnowledge(
     to: ConnectionDoorValue;
     identity: ConnectionIdentity;
     lifetime?: ConnectionLifetime;
-    massState?: ConnectionMassState | null;
-    observedMassAtStateKg?: number;
     shipSize?: WormholeSizeClass | null;
   } = {
     from: typePatch.from,
     to: typePatch.to,
     identity: typePatch.identity,
+    ...linkSignatureMass(surviving, stub, attachedSide, stub.from.signatureId),
   };
-  if (surviving.massState === null && stub.massState !== null) {
-    patch.massState = stub.massState;
-    if (stub.observedMassAtStateKg !== undefined) {
-      patch.observedMassAtStateKg = stub.observedMassAtStateKg;
-    }
-  }
   if (surviving.shipSize === null && stub.shipSize !== null) {
     patch.shipSize = stub.shipSize;
   }

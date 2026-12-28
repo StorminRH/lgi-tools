@@ -11,7 +11,9 @@ import { setRemovedPurgeAfter } from './lib/mapConnectionTombstone';
 import { findSystem, requireSystemId } from './lib/mapSystemLookup';
 import { upsertLiveDestination } from './mapAuthoringHome';
 import { advanceJumpStamp, findJumpStamp } from './mapJumpBookkeeping';
+import { massCheckpointsAfterCrossing, type SignatureMass } from '@/data/maps/connection-mass';
 import { chainTombstoneState, isTombstoned } from '@/data/maps/chain-contract';
+import { copyMassObservation, type MassObservation } from '@/data/eve-data/wormhole-contract';
 import {
   blankHallway,
   destinationResolution,
@@ -116,30 +118,14 @@ function sameIds(
   return rightSet.size === right.length && left.every((id) => rightSet.has(id));
 }
 
-function validObservedMass(value: number | null): number | null {
-  if (value === null) return null;
-  if (!Number.isFinite(value) || value <= 0) {
-    throw new ConvexError({ code: 'INVALID_OBSERVED_MASS' });
-  }
-  return value;
-}
-
-function connectionBase(
-  mapId: string,
-  fromSystemId: number,
-  toSystemId: number,
-  observedMassKg: number | null,
-  observationKey: string,
-): Omit<Doc<'mapConnections'>, '_id' | '_creationTime'> {
+function initialTravel(args: ResolveJumpInput) {
   return {
-    ...blankHallway({ mapId, fromSystemId, toSystemId }),
-    observationKey,
-    ...(observedMassKg === null ? {} : { observedMassKg }),
+    observationKey: args.observationKey,
+    massCheckpoints: massCheckpointsAfterCrossing({}, args.transitionObservedAt, args.observedShipMassKg),
+    firstCrossingAt: args.transitionObservedAt,
+    lastCrossingAt: args.transitionObservedAt,
+    observedMassKg: args.observedShipMassKg ?? undefined,
   };
-}
-
-interface ValidJumpInput {
-  readonly observedShipMassKg: number | null;
 }
 
 type CandidateSelection =
@@ -151,7 +137,7 @@ type CandidateSelection =
     }
   | { readonly kind: 'insert' };
 
-function validateJumpInput(args: ResolveJumpInput): ValidJumpInput | StaleResult {
+function validateJumpInput(args: ResolveJumpInput): StaleResult | null {
   requireSystemId(args.fromSolarSystemId);
   requireSystemId(args.toSolarSystemId);
   if (args.fromSolarSystemId === args.toSolarSystemId) return stale('same-system');
@@ -161,7 +147,11 @@ function validateJumpInput(args: ResolveJumpInput): ValidJumpInput | StaleResult
   ) {
     throw new ConvexError({ code: 'INVALID_JUMP_INPUT' });
   }
-  return { observedShipMassKg: validObservedMass(args.observedShipMassKg) };
+  const mass = args.observedShipMassKg;
+  if (mass !== null && (!Number.isFinite(mass) || mass <= 0)) {
+    throw new ConvexError({ code: 'INVALID_OBSERVED_MASS' });
+  }
+  return null;
 }
 
 function transitionMatches(
@@ -196,31 +186,103 @@ function selectExistingPair(
   return livePairs[0] ?? null;
 }
 
-function nextObservedMass(
-  connection: Doc<'mapConnections'>,
-  observedShipMassKg: number | null,
-): number | undefined {
-  const observedMassKg =
-    (connection.observedMassKg ?? 0) + (observedShipMassKg ?? 0);
-  return observedMassKg === 0 ? undefined : observedMassKg;
+// The location feed can record a crossing before its mass is authored.
+// A report made after that transition already accounts for the ship.
+function reportAfterCrossing(
+  report: MassObservation | undefined,
+  { transitionObservedAt, observedShipMassKg }: ResolveJumpInput,
+): MassObservation | undefined {
+  if (observedShipMassKg === null || report?.massState === null || report?.massObservedAt === undefined
+    || report.massObservedAt < transitionObservedAt) return undefined;
+  return {
+    massState: report.massState,
+    massObservedAt: report.massObservedAt,
+    observedMassAtStateKg: report.observedMassAtStateKg === undefined
+      ? undefined : report.observedMassAtStateKg + observedShipMassKg,
+    massBaselineUpperKg: report.massBaselineUpperKg === undefined
+      ? undefined : report.massBaselineUpperKg + observedShipMassKg,
+    priorMassReports: report.priorMassReports?.map((prior) =>
+      prior.observedAt !== undefined && prior.observedAt >= transitionObservedAt
+        ? { ...prior, atKg: prior.atKg + observedShipMassKg }
+        : prior,
+    ),
+  };
+}
+
+function crossingTimes(connection: Doc<'mapConnections'>, at: number) {
+  // An older connection with travel but no clock has an unknown start.
+  const first = connection.firstCrossingAt ?? (connection.observedMassKg === undefined ? at : undefined);
+  return {
+    firstCrossingAt: first === undefined ? undefined : Math.min(first, at),
+    lastCrossingAt: Math.max(connection.lastCrossingAt ?? at, at),
+  };
+}
+
+function pendingCrossing(
+  resolution: Extract<Doc<'mapConnections'>['resolution'], { kind: 'awaiting-signature' }>,
+  args: ResolveJumpInput,
+) {
+  // Travel is shared, but only the owner's outbound trips refresh their prompt.
+  const outbound = args.characterId === resolution.characterId
+    && args.toSolarSystemId === resolution.destinationSystemId
+    && args.transitionObservedAt > (resolution.lastOutboundAt ?? -Infinity);
+  const candidates = args.observedShipMassKg === null ? resolution.candidates : resolution.candidates.map((candidate) => {
+    const massObservation = reportAfterCrossing(candidate.massObservation, args);
+    return massObservation ? { ...candidate, massObservation } : candidate;
+  });
+  return {
+    ...resolution,
+    candidates,
+    lastOutboundAt: outbound ? args.transitionObservedAt : resolution.lastOutboundAt,
+  };
+}
+
+function crossedReport(report: MassObservation, total: number | undefined, args: ResolveJumpInput) {
+  // An imported report can carry a counter from a different connection.
+  const orphaned = total === undefined && (report.observedMassAtStateKg ?? 0) > 0;
+  if (orphaned) {
+    const reset = { observedMassAtStateKg: 0, massBaselineUpperKg: undefined, priorMassReports: undefined };
+    return { ...reset, ...reportAfterCrossing({ ...report, ...reset }, args) };
+  }
+  const unknown = report.massState !== null && report.observedMassAtStateKg === undefined;
+  const bound = unknown ? { massBaselineUpperKg: report.massBaselineUpperKg ?? total ?? 0 } : {};
+  return { ...bound, ...reportAfterCrossing({ ...report, ...bound }, args) };
+}
+
+function crossedSignature(source: SignatureMass | undefined, total: number | undefined, args: ResolveJumpInput) {
+  if (!source?.aligned || source.cleared) return source;
+  return { ...source, aligned: { ...source.aligned, ...crossedReport(source.aligned, total, args) } };
+}
+
+function crossingMassPatch(connection: Doc<'mapConnections'>, args: ResolveJumpInput) {
+  const { resolution, observedMassKg } = connection;
+  const travel = {
+    ...crossingTimes(connection, args.transitionObservedAt),
+    massCheckpoints: massCheckpointsAfterCrossing(connection, args.transitionObservedAt, args.observedShipMassKg),
+    observedMassKg: args.observedShipMassKg === null ? observedMassKg : (observedMassKg ?? 0) + args.observedShipMassKg,
+  };
+  if (resolution.kind === 'awaiting-signature') {
+    return { ...travel, resolution: pendingCrossing(resolution, args) };
+  }
+  if (args.observedShipMassKg === null) return travel;
+  const { linkedMass } = connection;
+  const patch = { ...travel, ...crossedReport(connection, observedMassKg, args) };
+  if (!linkedMass) return patch;
+  const base = { ...linkedMass.base, ...crossedReport(linkedMass.base, observedMassKg, args) };
+  const from = crossedSignature(linkedMass.from, observedMassKg, args);
+  const to = crossedSignature(linkedMass.to, observedMassKg, args);
+  return { ...patch, linkedMass: { base, from, to } };
 }
 
 async function convergeExistingPair(
   ctx: MutationCtx,
   connection: Doc<'mapConnections'>,
   args: ResolveJumpInput,
-  observedShipMassKg: number | null,
 ): Promise<TopologyResult> {
   const patch = {
-    observedMassKg: nextObservedMass(connection, observedShipMassKg),
+    ...crossingMassPatch(connection, args),
     observationKey: connection.observationKey ?? args.observationKey,
   };
-  if (
-    patch.observedMassKg === connection.observedMassKg
-    && patch.observationKey === connection.observationKey
-  ) {
-    return { outcome: 'converged', connection };
-  }
   await ctx.db.patch(connection._id, patch);
   return { outcome: 'converged', connection: { ...connection, ...patch } };
 }
@@ -259,13 +321,12 @@ async function resolveCandidateTopology(
   ctx: MutationCtx,
   args: ResolveJumpInput,
   selection: Extract<CandidateSelection, { kind: 'resolve' }>,
-  observedShipMassKg: number | null,
 ): Promise<TopologyResult> {
   const { candidate } = selection;
   const patch = {
+    ...crossingMassPatch(candidate, args),
     toSystemId: args.toSolarSystemId,
     resolution: destinationResolution(selection.provenance),
-    observedMassKg: nextObservedMass(candidate, observedShipMassKg),
     observationKey: candidate.observationKey ?? args.observationKey,
   };
   await ctx.db.patch(candidate._id, patch);
@@ -277,7 +338,6 @@ async function awaitSignatureTopology(
   args: ResolveJumpInput,
   selection: Extract<CandidateSelection, { kind: 'resolve' }>,
   candidates: readonly Doc<'mapConnections'>[],
-  observedShipMassKg: number | null,
 ): Promise<TopologyResult> {
   const connectionId = await ctx.db.insert('mapConnections', {
     ...blankHallway({
@@ -287,14 +347,19 @@ async function awaitSignatureTopology(
     }),
     resolution: {
       kind: 'awaiting-signature',
+      lastOutboundAt: args.transitionObservedAt,
       destinationSystemId: args.toSolarSystemId,
       candidates: candidates
         .filter((row) => selection.survivors.includes(row._id))
-        .map((row) => ({ connectionId: row._id, signatureId: row.from.signatureId })),
+        .map((row) => ({
+          connectionId: row._id,
+          signatureId: row.from.signatureId,
+          // Snapshot even pre-crossing reports before another prompt can link this row.
+          massObservation: reportAfterCrossing(row, args) ?? copyMassObservation(row),
+        })),
       characterId: args.characterId,
     },
-    observationKey: args.observationKey,
-    ...(observedShipMassKg === null ? {} : { observedMassKg: observedShipMassKg }),
+    ...initialTravel(args),
   });
   const connection = await ctx.db.get(connectionId);
   if (connection === null) {
@@ -306,18 +371,15 @@ async function awaitSignatureTopology(
 async function insertJumpTopology(
   ctx: MutationCtx,
   args: ResolveJumpInput,
-  observedShipMassKg: number | null,
 ): Promise<TopologyResult> {
-  const connectionId = await ctx.db.insert(
-    'mapConnections',
-    connectionBase(
-      args.mapId,
-      args.fromSolarSystemId,
-      args.toSolarSystemId,
-      observedShipMassKg,
-      args.observationKey,
-    ),
-  );
+  const connectionId = await ctx.db.insert('mapConnections', {
+    ...blankHallway({
+      mapId: args.mapId,
+      fromSystemId: args.fromSolarSystemId,
+      toSystemId: args.toSolarSystemId,
+    }),
+    ...initialTravel(args),
+  });
   const connection = await ctx.db.get(connectionId);
   if (connection === null) {
     throw new ConvexError({ code: 'INSERTED_CONNECTION_MISSING' });
@@ -353,7 +415,6 @@ export async function supersedeDyingPairsForEndpoints(
 async function authorNewTopology(
   ctx: MutationCtx,
   args: ResolveJumpInput,
-  observedShipMassKg: number | null,
   pairRows: readonly Doc<'mapConnections'>[],
   forward: readonly Doc<'mapConnections'>[],
   now: number,
@@ -368,7 +429,6 @@ async function authorNewTopology(
       args,
       selection,
       candidates,
-      observedShipMassKg,
     );
     await supersedeDyingPairConnections(ctx, pairRows, authored.connection._id, now);
     return authored;
@@ -376,8 +436,8 @@ async function authorNewTopology(
 
   await upsertLiveDestination(ctx, args.mapId, args.toSolarSystemId);
   const authored = selection.kind === 'resolve'
-    ? await resolveCandidateTopology(ctx, args, selection, observedShipMassKg)
-    : await insertJumpTopology(ctx, args, observedShipMassKg);
+    ? await resolveCandidateTopology(ctx, args, selection)
+    : await insertJumpTopology(ctx, args);
   await supersedeDyingPairConnections(ctx, pairRows, authored.connection._id, now);
   return authored;
 }
@@ -411,7 +471,7 @@ export const resolveJumpAuthoring = internalMutation({
   handler: async (ctx, args) => {
     await requireMapAccessForUser(ctx, args.mapId, args.userId, 'edit');
     const validated = validateJumpInput(args);
-    if ('status' in validated) return validated;
+    if (validated !== null) return validated;
     const stamp = await findJumpStamp(ctx, args.mapId, args.characterId);
     if (
       stamp !== null
@@ -437,17 +497,11 @@ export const resolveJumpAuthoring = internalMutation({
       ? await authorNewTopology(
           ctx,
           args,
-          validated.observedShipMassKg,
           pairRows,
           forward,
           now,
         )
-      : await convergeExistingPair(
-          ctx,
-          existingPair,
-          args,
-          validated.observedShipMassKg,
-        );
+      : await convergeExistingPair(ctx, existingPair, args);
     if ('status' in topology) return topology;
 
     await advanceJumpStamp(

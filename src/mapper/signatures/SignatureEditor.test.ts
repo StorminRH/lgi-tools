@@ -10,11 +10,14 @@ import { measureEditorLeader } from './ScannerAnchoredPanel';
 import { SignatureEditor } from './SignatureEditor';
 
 vi.mock('../authoring/use-wormhole-editor-data', () => ({
-  useWormholeEditorData: () => ({
+  useWormholeEditorData: (_systemId: number, code: string | null) => ({
     codex: null,
     codes: ['B274'],
     preferredCodes: ['B274'],
-    entry: null,
+    entry: code === 'B274' ? {
+      code, farSide: false, totalMass: 2_000_000_000, maxJumpMass: 375_000_000,
+      massRegen: 0, lifetimeMinutes: 960, sizeClass: 'L',
+    } : null,
   }),
 }));
 
@@ -67,6 +70,22 @@ function render(overrides: Partial<Parameters<typeof SignatureEditor>[0]> = {}) 
     }),
   );
 }
+
+it('uses the named end of a K162 connection to show the refined range', () => {
+  const markup = render({
+    connection: {
+      ...CONNECTION,
+      toSystemId: 31_000_002,
+      from: { ...CONNECTION.from, typeCode: 'K162' },
+      to: { ...CONNECTION.to, typeCode: 'B274' },
+      massState: 'reduced',
+      observedMassKg: 400_000_000,
+      observedMassAtStateKg: 300_000_000,
+      priorMassReports: [{ state: 'stable', atKg: 0 }],
+    },
+  });
+  expect(markup).toContain('80M kg–1B kg remaining');
+});
 
 it('parks one titled scanner-anchored window', () => {
   const markup = render();

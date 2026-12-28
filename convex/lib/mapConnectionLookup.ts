@@ -2,9 +2,38 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { isTombstoned } from '@/data/maps/chain-contract';
+import { matchesSignatureChoice } from '@/data/maps/connection-hallway';
 import { takeIndexedOrThrow } from './indexedQuery';
 
 export const MAP_CONNECTION_SIGNATURE_SCAN_LIMIT = 128;
+
+export function matchesJumpCandidate(
+  candidate: { connectionId: Id<'mapConnections'>; signatureId: string | null },
+  target: Doc<'mapConnections'>,
+): boolean {
+  return matchesSignatureChoice(candidate, target._id, target.from.signatureId);
+}
+
+export function connectionTravel(row: Doc<'mapConnections'>) {
+  return {
+    observedMassKg: row.observedMassKg,
+    travelId: row.travelId,
+    massCheckpoints: row.massCheckpoints,
+    firstCrossingAt: row.firstCrossingAt,
+    lastCrossingAt: row.lastCrossingAt,
+  };
+}
+
+export async function readPendingJumps(ctx: QueryCtx, mapId: string, fromSystemId: number) {
+  return await takeIndexedOrThrow(
+    ctx.db.query('mapConnections').withIndex('by_origin_resolution_live', (q) =>
+      q.eq('mapId', mapId).eq('fromSystemId', fromSystemId)
+        .eq('resolution.kind', 'awaiting-signature').eq('tombstone.kind', 'live'),
+    ),
+    MAP_CONNECTION_SIGNATURE_SCAN_LIMIT,
+    { code: 'MAP_CONNECTION_SCAN_LIMIT', detail: 'Too many pending jumps at this origin.' },
+  );
+}
 
 // Only live, unlinked origin signatures participate in elimination.
 export function unlinkedSignatureId(connection: Doc<'mapConnections'>): string | null {

@@ -115,6 +115,80 @@ export const CONNECTION_MASS_STATES = ['stable', 'reduced', 'critical'] as const
 
 export type ConnectionMassState = (typeof CONNECTION_MASS_STATES)[number];
 
+export interface MassReport {
+  state: ConnectionMassState;
+  atKg: number;
+  observedAt?: number;
+}
+
+export interface MassObservation {
+  massState: ConnectionMassState | null;
+  observedMassAtStateKg?: number;
+  // Maximum possible counter at a sighting whose exact timing is unknown.
+  massBaselineUpperKg?: number;
+  massObservedAt?: number;
+  priorMassReports?: MassReport[];
+}
+
+export function copyMassObservation(source: MassObservation): MassObservation | undefined {
+  if (source.massState === null) return undefined;
+  return {
+    massState: source.massState,
+    observedMassAtStateKg: source.observedMassAtStateKg,
+    massBaselineUpperKg: source.massBaselineUpperKg,
+    massObservedAt: source.massObservedAt,
+    priorMassReports: source.priorMassReports,
+  };
+}
+
+const RECENT_MASS_REPORTS = 32;
+
+// A report at a new odometer reading can reset an earlier ceiling even in
+// the same band. Only the reader knows the type and can detect that reset.
+function earlierReports(previous: MassObservation, state: ConnectionMassState | null, repeated: boolean) {
+  const last = previous.massState;
+  // A missing anchor is an observation with unknown timing. Display it
+  // conservatively, but never promote it to a lasting zero-counter ceiling.
+  if (state === null || last === null) return undefined;
+  // A correction to a healthier state starts a new series.
+  if (CONNECTION_MASS_STATES.indexOf(state) < CONNECTION_MASS_STATES.indexOf(last)) {
+    return undefined;
+  }
+  if (previous.observedMassAtStateKg === undefined) return previous.priorMassReports;
+  // Several delayed crossings can split reports recorded at one reading.
+  // Retain recent times plus the first observation at each distinct reading.
+  const history = previous.priorMassReports ?? [];
+  const recent = history.length + 1 - RECENT_MASS_REPORTS;
+  const retained = repeated && recent > 0
+    ? history.filter((item, i) => i >= recent || item.state !== history[i - 1]?.state || item.atKg !== history[i - 1]?.atKg)
+    : history;
+  const report = {
+    state: last,
+    atKg: previous.observedMassAtStateKg,
+    observedAt: previous.massObservedAt,
+  };
+  return [...retained, report];
+}
+
+export function massObservationPatch(
+  previous: MassObservation,
+  state: ConnectionMassState | null,
+  trackedKg = 0,
+  observedAt?: number,
+): MassObservation | null {
+  const repeated = previous.massState === state && previous.observedMassAtStateKg === trackedKg;
+  if (repeated && (state === null || observedAt === undefined || previous.massObservedAt === observedAt)) return null;
+  return {
+    massState: state,
+    observedMassAtStateKg: trackedKg,
+    massBaselineUpperKg: undefined,
+    massObservedAt: state === null ? undefined : observedAt,
+    priorMassReports: (previous.observedMassAtStateKg ?? 0) > trackedKg
+      ? undefined
+      : earlierReports(previous, state, repeated),
+  };
+}
+
 const WORMHOLE_MASS_VARIANCE = 0.1;
 
 const WORMHOLE_MASS_STATE_THRESHOLDS = {
@@ -167,42 +241,78 @@ export function remainingMassBounds(
   };
 }
 
+// Compare reports at the same point in travel by adding back tracked mass.
+// Untracked crossings can consume the old minimum even when the bands overlap.
+// Only the old ceiling still applies, unless the new report contradicts it.
+function refineMass(ceiling: number, previous: RemainingMassBounds, band: RemainingMassBounds, atKg: number) {
+  const minKg = band.minKg + atKg;
+  // An impossible sighting cannot restore mass already spent on known jumps.
+  if (minKg > ceiling) return { minKg: 0, maxKg: ceiling };
+  const limit = minKg > previous.maxKg ? ceiling : previous.maxKg;
+  return { minKg, maxKg: Math.min(limit, band.maxKg + atKg) };
+}
+
+function boundsFromReports(
+  entry: WormholeMassFacts | null | undefined,
+  reports: readonly MassReport[],
+): RemainingMassBounds | null {
+  let bounds = remainingMassBounds(entry, null);
+  if (bounds === null) return null;
+  const ceiling = bounds.maxKg;
+  let last = 0;
+  for (const { state, atKg } of reports) {
+    if (!Number.isFinite(atKg) || atKg < last) return null;
+    const band = remainingMassBounds(entry, state);
+    if (band === null) return null;
+    bounds = refineMass(ceiling, bounds, band, atKg);
+    last = atKg;
+  }
+  return bounds;
+}
+
+// At most the travel already recorded when we linked could precede the
+// sighting. Later crossings and compatible earlier ceilings still count.
+function unknownMassBaseline(
+  entry: WormholeMassFacts | null | undefined,
+  state: ConnectionMassState,
+  total: number,
+  reports: readonly MassReport[],
+  upper = total,
+): RemainingMassBounds | null {
+  if (!Number.isFinite(upper) || upper < 0) return null;
+  const band = remainingMassBounds(entry, state);
+  // Replay the latest possible reading for the maximum only. The minimum
+  // must still allow for all tracked travel occurring after the sighting.
+  const bounds = boundsFromReports(entry, [...reports, { state, atKg: Math.min(upper, total) }]);
+  if (!band || !bounds) return null;
+  return {
+    minKg: Math.max(0, Math.round(band.minKg - total)),
+    maxKg: Math.max(0, Math.round(bounds.maxKg - total)),
+  };
+}
+
 export function remainingMassAfterTravel(
   entry: WormholeMassFacts | null | undefined,
   massState: ConnectionMassState | null,
   observedMassKg: number | null | undefined,
   observedMassAtStateKg: number | null | undefined,
+  priorMassReports: readonly MassReport[] = [],
+  massBaselineUpperKg?: number,
 ): RemainingMassBounds | null {
-  const bounds = remainingMassBounds(entry, massState);
+  const anchor = observedMassAtStateKg ?? 0;
+  if (!Number.isFinite(anchor) || anchor < 0) return null;
+  // A scan-linked report can survive without the odometer it was based on.
+  if (observedMassKg == null) return remainingMassBounds(entry, massState);
+  if (!Number.isFinite(observedMassKg) || observedMassKg < anchor) return null;
+  if (massState !== null && observedMassAtStateKg == null) {
+    return unknownMassBaseline(entry, massState, observedMassKg, priorMassReports, massBaselineUpperKg);
+  }
+  const reports = massState === null ? [] : [...priorMassReports, { state: massState, atKg: anchor }];
+  const bounds = boundsFromReports(entry, reports);
   if (bounds === null) return null;
-  if (
-    (observedMassKg !== null &&
-      observedMassKg !== undefined &&
-      (!Number.isFinite(observedMassKg) || observedMassKg < 0)) ||
-    (observedMassAtStateKg !== null &&
-      observedMassAtStateKg !== undefined &&
-      (!Number.isFinite(observedMassAtStateKg) || observedMassAtStateKg < 0))
-  ) {
-    return null;
-  }
-
-  if (
-    observedMassKg !== null &&
-    observedMassKg !== undefined &&
-    observedMassAtStateKg !== null &&
-    observedMassAtStateKg !== undefined &&
-    observedMassKg < observedMassAtStateKg
-  ) {
-    return null;
-  }
-
-  const travelledKg = Math.max(
-    0,
-    (observedMassKg ?? 0) - (observedMassAtStateKg ?? 0),
-  );
   return {
-    minKg: Math.max(0, Math.round(bounds.minKg - travelledKg)),
-    maxKg: Math.max(0, Math.round(bounds.maxKg - travelledKg)),
+    minKg: Math.max(0, Math.round(bounds.minKg - observedMassKg)),
+    maxKg: Math.max(0, Math.round(bounds.maxKg - observedMassKg)),
   };
 }
 
