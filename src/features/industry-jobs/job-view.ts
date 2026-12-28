@@ -4,7 +4,6 @@ import {
   jobImage,
   type EveImageDescriptor,
 } from '@/data/eve-data/type-images';
-import { sortedUniqueIds } from '@/lib/array';
 import { nameOrUnresolved } from '@/lib/format/names';
 import { formatCount } from '@/lib/format/number';
 import { formatRemaining } from '@/lib/format/time';
@@ -88,8 +87,7 @@ export function jobsCardModel(data: CharacterJobsData | null, now: number): Jobs
 }
 
 export function corpEntityIds(
-  corporations: Array<{ corporationId: number; data: CharacterJobsData | null }>,
-  maxIds: number,
+  corporations: ReadonlyArray<{ corporationId: number; data: CharacterJobsData | null }>,
 ): number[] {
   const set = new Set<number>();
   for (const corp of corporations) {
@@ -98,7 +96,7 @@ export function corpEntityIds(
       if (job.installer_id !== undefined) set.add(job.installer_id);
     }
   }
-  return sortedUniqueIds(set).slice(0, maxIds);
+  return [...set];
 }
 
 export type CorpGroupState = 'needs-role' | 'sync-error' | 'empty' | 'rows';

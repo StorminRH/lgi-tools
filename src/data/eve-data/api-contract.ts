@@ -129,6 +129,23 @@ export const systemsEndpoint = defineEndpoint({
   },
 });
 
+const skillCatalogGroupSchema = z.object({
+  groupId: z.number(),
+  name: z.string(),
+  skills: z.array(z.object({ typeId: z.number(), name: z.string(), rank: z.number() })),
+});
+export type SkillCatalogGroup = z.infer<typeof skillCatalogGroupSchema>;
+
+/** Every published skill by group: the same for every account, so served on its own rather than in each board answer. */
+export const skillCatalogEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/api/eve/skill-catalog',
+  request: null,
+  responses: {
+    200: jsonBody(z.object({ groups: z.array(skillCatalogGroupSchema) })),
+  },
+});
+
 const stationSearchEntrySchema = z.object({
   id: z.number(),
   name: z.string(),

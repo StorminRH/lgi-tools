@@ -91,14 +91,14 @@ async function BoardDemo({
 }) {
   const { demo } = await searchParams;
   if (demo === undefined || readEnv('VERCEL_ENV') === 'production') return null;
-  const { buildDemoBoard, demoVariant } = await import('@/composition/board/demo-board');
+  const { buildDemoBoard, DEMO_SKILL_CATALOG, demoVariant } = await import('@/composition/board/demo-board');
   const variant = demoVariant(demo);
   if (variant === null) return null;
   const now = await requestNow();
   const board = buildDemoBoard(now, variant);
   return (
     <BoardFrame demo>
-      {board.characters.length === 0 ? <BoardEmpty /> : <DemoBoardView board={board} now={now} />}
+      {board.characters.length === 0 ? <BoardEmpty /> : <DemoBoardView board={board} catalog={DEMO_SKILL_CATALOG} now={now} />}
     </BoardFrame>
   );
 }

@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { buildDemoBoard, FIXTURE_NOW } from '@/composition/board/demo-board';
+import { buildDemoBoard, DEMO_SKILL_CATALOG, FIXTURE_NOW } from '@/composition/board/demo-board';
 
 vi.mock('next/link', () => ({
   default: ({ href, children, ...props }: React.ComponentProps<'a'>) =>
@@ -37,7 +37,7 @@ import { LiveBoard } from './LiveBoard';
 const render = (variant: 'full' | 'one' | 'reconnect', query = '', mainId?: number) => {
   search.params = new URLSearchParams(query);
   return renderToStaticMarkup(
-    createElement(HomeBoardView, { board: buildDemoBoard(FIXTURE_NOW, variant), now: FIXTURE_NOW, mainId }),
+    createElement(HomeBoardView, { board: buildDemoBoard(FIXTURE_NOW, variant), catalog: DEMO_SKILL_CATALOG, now: FIXTURE_NOW, mainId }),
   );
 };
 
@@ -69,7 +69,7 @@ describe('HomeBoardView', () => {
     search.params = new URLSearchParams();
     const board = buildDemoBoard(FIXTURE_NOW, 'full');
     const noWorth = { ...board, characters: board.characters.map((c) => ({ ...c, netWorth: { state: 'pending' as const } })) };
-    const html = renderToStaticMarkup(createElement(HomeBoardView, { board: noWorth, now: FIXTURE_NOW }));
+    const html = renderToStaticMarkup(createElement(HomeBoardView, { board: noWorth, catalog: DEMO_SKILL_CATALOG, now: FIXTURE_NOW }));
     expect(html).toContain('4.11B');
     expect(html).not.toContain('About estimated net worth');
     expect(html).not.toContain('>0.00<');

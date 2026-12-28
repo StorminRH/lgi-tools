@@ -86,7 +86,6 @@ const NAMES: NameBook = {
   systems: new Map([[30000142, { name: 'Jita', security: 0.945913, secClass: 'high' }]]),
   npcStations: new Map([[60003760, { name: 'Jita IV - Moon 4 - Caldari Navy Assembly Plant', systemId: 30000142 }]]),
   entities: { '1000035': 'Caldari Navy' },
-  skillCatalog: [{ groupId: 257, name: 'Spaceship Command', skills: [{ typeId: 3327, name: 'Spaceship Command', rank: 1 }] }],
 };
 
 const VALUATION: Valuation = {

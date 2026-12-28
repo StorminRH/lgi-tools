@@ -39,7 +39,6 @@ import {
   type BoardSection,
   type BoardSkillsData,
   type PlaceRef,
-  type SkillCatalogGroup,
   type SystemRef,
 } from './api-contract';
 import type { ValuationBook } from './price-book';
@@ -87,7 +86,6 @@ export interface NameBook {
   systems: Map<number, SystemFacts>;
   npcStations: Map<number, PlaceFacts>;
   entities: Record<string, string>;
-  skillCatalog: SkillCatalogGroup[];
 }
 
 export interface NameIdRequest {
@@ -505,7 +503,6 @@ export function assembleBoard(
     characters: raws.map((raw) =>
       assembleBoardCharacter(raw, names, now, stored.get(String(raw.identity.characterId))),
     ),
-    skillCatalog: names.skillCatalog,
     history,
   };
 }

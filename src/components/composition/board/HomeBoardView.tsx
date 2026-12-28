@@ -6,8 +6,8 @@ import type {
   BoardCharacter,
   BoardHistoryDay,
   BoardResponse,
-  SkillCatalogGroup,
 } from '@/composition/board/api-contract';
+import type { SkillCatalogGroup } from '@/data/eve-data/api-contract';
 import { boardViewFrom, railOrder, skillNames, tileModel } from './board-view-model';
 import { OVERVIEW_MOTION } from '@/components/ui/focus-motion';
 import { CharacterDetail } from './CharacterDetail';
@@ -18,21 +18,23 @@ import { useFocusView } from './use-focus-view';
 
 export function HomeBoardView({
   board,
+  catalog,
   now,
   mainId = null,
 }: {
   board: BoardResponse;
+  catalog: readonly SkillCatalogGroup[];
   now: number;
   mainId?: number | null;
 }) {
-  const names = useMemo(() => skillNames(board.skillCatalog), [board.skillCatalog]);
+  const names = useMemo(() => skillNames(catalog), [catalog]);
   const [only] = board.characters;
   if (board.characters.length === 1 && only !== undefined) {
     return (
-      <SinglePilot character={only} history={board.history} catalog={board.skillCatalog} names={names} now={now} />
+      <SinglePilot character={only} history={board.history} catalog={catalog} names={names} now={now} />
     );
   }
-  return <PilotBoard board={board} names={names} now={now} mainId={mainId} />;
+  return <PilotBoard board={board} catalog={catalog} names={names} now={now} mainId={mainId} />;
 }
 
 function SinglePilot({
@@ -64,11 +66,13 @@ function SinglePilot({
 // DOM node above it.
 function PilotBoard({
   board,
+  catalog,
   names,
   now,
   mainId,
 }: {
   board: BoardResponse;
+  catalog: readonly SkillCatalogGroup[];
   names: Readonly<Record<string, string>>;
   now: number;
   mainId: number | null;
@@ -89,7 +93,7 @@ function PilotBoard({
         <CharacterDetail
           character={selected}
           history={board.history}
-          catalog={board.skillCatalog}
+          catalog={catalog}
           names={names}
           now={now}
           onBack={toOverview}

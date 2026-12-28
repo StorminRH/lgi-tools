@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import type { AvailableStructure, StructureModifier } from '../api-contract';
+import type { StructureModifier } from '../api-contract';
+import type { AvailableStructure } from '../types';
 import { MANUFACTURING_ACTIVITY, REACTION_ACTIVITY } from '../structure-bonus';
 import { emptyProfileDocument } from './profile-document';
 import {

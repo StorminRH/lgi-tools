@@ -13,7 +13,7 @@ import { apiResponse } from '@/transport/api-response';
 // input: none
 export async function GET(): Promise<Response> {
   const userId = await getCurrentUserId();
-  if (!userId) return apiResponse(availableStructuresEndpoint, 200, { structures: [], refreshing: false });
+  if (!userId) return apiResponse(availableStructuresEndpoint, 200, { structures: [], targetFilterSets: [], refreshing: false });
 
   const [custom, { structures: corp, refreshing }, structureTypes, capitalHulls] = await Promise.all([
     listCustomStructures(userId),
@@ -22,7 +22,7 @@ export async function GET(): Promise<Response> {
     getCapitalShipyardHullIds(),
   ]);
   if (custom.length === 0 && corp.length === 0) {
-    return apiResponse(availableStructuresEndpoint, 200, { structures: [], refreshing });
+    return apiResponse(availableStructuresEndpoint, 200, { structures: [], targetFilterSets: [], refreshing });
   }
 
   const [modifiers, targetFilterSets] = await Promise.all([
@@ -30,6 +30,6 @@ export async function GET(): Promise<Response> {
     getIndustryTargetFilterSets(),
   ]);
   const hulls = structureTypes.map((t) => ({ ...t, hostsCapitals: capitalHulls.includes(t.typeId) }));
-  const structures = buildAvailableStructures(custom, corp, hulls, modifiers, targetFilterSets);
-  return apiResponse(availableStructuresEndpoint, 200, { structures, refreshing });
+  const structures = buildAvailableStructures(custom, corp, hulls, modifiers);
+  return apiResponse(availableStructuresEndpoint, 200, { structures, targetFilterSets, refreshing });
 }

@@ -40,6 +40,10 @@ const viewerCorpJobsSchema = z.object({
 const corpJobsResponseSchema = z.object({
   corporations: z.array(viewerCorpJobsSchema),
   names: z.record(z.string(), z.string()),
+  /** Corporation and installer names. */
+  entityNames: z.record(z.string(), z.string()),
+  /** The ids ESI could not name this time, for the client to ask about again. */
+  pendingEntityIds: z.array(z.number()),
   refreshing: refreshStateSchema,
 });
 
