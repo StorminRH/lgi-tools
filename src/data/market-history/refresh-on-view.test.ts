@@ -24,7 +24,6 @@ vi.mock('@/data/esi-store', async () => ({
   commit: (...args: unknown[]) => commitMock(...args),
 }));
 vi.mock('next/server', () => ({ after: (cb: () => unknown) => afterMock(cb) }));
-vi.mock('@/db', () => ({ db: {} }));
 
 import { historyKey } from './keys';
 import { getLiveHistory } from './refresh-on-view';
@@ -89,7 +88,7 @@ describe('getLiveHistory — stale gate', () => {
     expect(inputs.get(34)?.expiresAt).toBe(EXPIRES);
     expect(afterMock).toHaveBeenCalledOnce();
     await afterMock.mock.calls[0]![0]();
-    expect(persistHistoryMock).toHaveBeenCalledWith({}, 34, fresh, new Date(EXPIRES), 'esi');
+    expect(persistHistoryMock).toHaveBeenCalledWith([{ typeId: 34, rows: fresh, meta: meta(34), source: 'esi' }]);
     expect(commitMock).toHaveBeenCalledWith([meta(34)], { tag: 'eve:market_history' });
     expect(metrics).toEqual({ requested: 1, freshEsi: 1, warmStored: 0, staleStored: 0, missing: 0 });
     expect(observer).toHaveBeenCalledWith({
@@ -100,7 +99,7 @@ describe('getLiveHistory — stale gate', () => {
     });
   });
 
-  it('fetches a missing type (no stored answer) and, with no Expires, stamps it due at once', async () => {
+  it('fetches a missing type (no stored answer) with no Expires', async () => {
     getStoredHistoryMock.mockResolvedValue(new Map());
     fetchHistoryFromSourceMock.mockResolvedValue({
       results: [{ typeId: 34, rows: series('2026-06-13', 3), meta: meta(34, null), source: 'esi' }],
@@ -111,11 +110,10 @@ describe('getLiveHistory — stale gate', () => {
     expect(storedExpiriesMock).toHaveBeenCalledWith([historyKey(34)]);
     expect(fetchHistoryFromSourceMock).toHaveBeenCalledWith([34]);
     expect(inputs.get(34)?.latestDate).toBe('2026-06-13');
-    await afterMock.mock.calls[0]![0]();
-    expect(persistHistoryMock.mock.calls[0]![3]).toEqual(new Date(meta(34).checkedAt));
+    expect(inputs.get(34)?.expiresAt).toBeNull();
   });
 
-  it('commits only the types whose rows were written', async () => {
+  it('writes every type in one request, then each on its own when that fails, committing only those written', async () => {
     getStoredHistoryMock.mockResolvedValue(new Map());
     fetchHistoryFromSourceMock.mockResolvedValue({
       results: [
@@ -125,14 +123,17 @@ describe('getLiveHistory — stale gate', () => {
       budgetExhausted: false,
     });
     const failure = new Error('neon: connection terminated');
-    persistHistoryMock.mockRejectedValueOnce(failure).mockResolvedValueOnce({ written: 3 });
+    persistHistoryMock
+      .mockRejectedValueOnce(new Error('one bad row fails the whole request'))
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({ written: 3 });
     const errors = silenceConsolePrefixes('error', ['[market-history/refresh-on-view] ']);
     const observer = vi.fn();
 
     await getLiveHistory([34, 35], observer);
     await expect(afterMock.mock.calls[0]![0]()).resolves.toBeUndefined();
 
-    expect(persistHistoryMock.mock.calls.map(([, typeId]) => typeId)).toEqual([34, 35]);
+    expect(persistHistoryMock.mock.calls.map(([batch]) => (batch as { typeId: number }[]).map((r) => r.typeId))).toEqual([[34, 35], [34], [35]]);
     expect(commitMock).toHaveBeenCalledWith([meta(35)], { tag: 'eve:market_history' });
     expect(observer).toHaveBeenCalledWith({ outcome: 'partial', attempted: 2, written: 3, durationMs: expect.any(Number) });
     expect(errors.mock.calls).toEqual([['[market-history/refresh-on-view] write-behind failed', failure]]);
