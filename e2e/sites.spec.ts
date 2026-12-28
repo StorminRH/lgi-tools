@@ -52,14 +52,16 @@ test('a scanner lookup opens a wave and returns from the guide with the same con
   expect(documents).toEqual([]);
 });
 
-test('mobile resource search keeps prices visible while toggling defenders', async ({ page }) => {
+test('mobile resource search keeps prices visible while toggling defenders', { tag: '@touch' }, async ({ page, hasTouch }) => {
   await keepWavesClosed(page);
-  await page.setViewportSize({ width: 390, height: 844 });
+  if (!hasTouch) await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
   await search.fill('C320');
   const card = page.locator('[data-site-card="51"]');
-  await card.getByText('Instrumental Core Reservoir').click();
+  const title = card.getByText('Instrumental Core Reservoir');
+  if (hasTouch) await title.tap();
+  else await title.click();
   const prices = card.getByRole('table', { name: 'Site resources' });
   await expect(prices).toContainText('Fullerite-C320');
   const arrival = card.getByText('~20 min after warp-in');
@@ -204,7 +206,7 @@ test('a card opens every wave with it by default, and the condensed detail mode 
   await expect(openWaves).toHaveCount(0);
 });
 
-test('a card slides open and moves only the cards in its own column', async ({ page }) => {
+test('a card slides open and moves only the cards in its own column', { tag: '@webkit' }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/sites');
   const cards = page.locator('[data-card-grid]').first().locator('> *');
@@ -245,7 +247,7 @@ test('an open wave folds its trigger line away without leaving space for it', as
   await expect(cues).toContainText('Emergent Preserver');
 });
 
-test('search forgives a typo and leaves loose matches out', async ({ page }) => {
+test('search forgives a typo and leaves loose matches out', { tag: '@webkit' }, async ({ page }) => {
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
   const cards = page.locator('[data-site-card]');
@@ -569,7 +571,7 @@ test('a table row hidden just as its resources come into view still asks once it
   await expect(row).toContainText('360.0B');
 });
 
-test('a guide names the tab, and a link back to the list closes it', async ({ page }) => {
+test('a guide names the tab, and a link back to the list closes it', { tag: '@webkit' }, async ({ page }) => {
   await page.goto('/sites');
   const card = page.locator('[data-site-card="21"]');
   const list = 'Wormhole Sites — Live Jita Loot & Resource Values | LGI.tools';

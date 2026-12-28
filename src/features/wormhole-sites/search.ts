@@ -31,10 +31,12 @@ function siteTieBreak(a: SiteSearchEntry, b: SiteSearchEntry): number {
   return classRank(a) - classRank(b) || (primarySiteIsk(b) ?? 0) - (primarySiteIsk(a) ?? 0);
 }
 
+const SITE_LIMIT = 6;
+
 export const sitesSearchSource: SearchSource = {
   id: 'sites',
   name: 'Sites',
-  limit: 6,
+  limit: SITE_LIMIT,
   async search(query) {
     return rankFuzzyResults(
       SITE_INDEX,
@@ -50,7 +52,7 @@ export const sitesSearchSource: SearchSource = {
         iconTone: iconTone(entry),
         matchIndices: match.matchIndices,
       }),
-      { tieBreak: siteTieBreak },
+      { tieBreak: siteTieBreak, limit: SITE_LIMIT },
     );
   },
 };

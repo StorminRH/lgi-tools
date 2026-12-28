@@ -40,6 +40,12 @@ describe('sitesSearchSource', () => {
     expect(results.map((r) => r.id)).toEqual(['site:3', 'site:2', 'site:1']);
   });
 
+  it('ranks all matches before building the six visible results', async () => {
+    setSiteSearchIndex(Array.from({ length: 10 }, (_, id) => entry({ id, name: 'Vault', blueLootIsk: id })));
+    const results = await sitesSearchSource.search('Vault', ctx);
+    expect(results.map(r => r.id)).toEqual(['site:9', 'site:8', 'site:7', 'site:6', 'site:5', 'site:4']);
+  });
+
   it('ranks a class-less site after C6 on an equal score', async () => {
     setSiteSearchIndex([
       entry({ id: 1, name: 'Vault', wormholeClass: null, blueLootIsk: 999 }),

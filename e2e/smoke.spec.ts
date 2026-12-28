@@ -58,9 +58,13 @@ test('/skills permanently redirects home', async ({ request }) => {
   expect(new URL(response.headers().location ?? '', 'http://localhost').pathname).toBe('/');
 });
 
-test('public home shell loads without console or page errors', async ({ page }) => {
+test('public home shell loads without console or page errors', async ({ page, baseURL }) => {
   const diag = attachDiagnostics(page);
-  await page.goto('/');
+  const home = await page.goto('/');
+  if (baseURL === 'https://localhost:3443') {
+    expect(home?.headers()['content-security-policy']).toContain('upgrade-insecure-requests');
+    expect(home?.headers()['strict-transport-security']).toBeUndefined();
+  }
   await expect(page.getByRole('link', { name: /LGI.*\.tools/i }).first()).toBeVisible();
   await expect(page.getByRole('banner').getByRole('button', { name: /Log in with EVE Online/i })).toBeVisible();
   diag.assertClean();

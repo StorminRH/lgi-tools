@@ -21,7 +21,8 @@ import { isHostedVercel, readEnv } from "@/lib/env";
 const barlow = Barlow_Condensed({
   variable: "--font-barlow",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["600", "700"],
+  preload: false,
 });
 
 const jetBrainsMono = JetBrains_Mono({

@@ -131,7 +131,14 @@ describe('synthetic pilot cleanup before remint', () => {
     },
   );
 
-  it('cleans map state before returning a replacement session cookie', async () => {
+  it('refuses a hosted HTTPS origin before changing the local fixture', async () => {
+    vi.stubEnv('BETTER_AUTH_URL', 'https://staging.lgi.tools');
+    await expect(becomeSyntheticPilot()).rejects.toThrow('requires BETTER_AUTH_URL on localhost');
+    expect(h.sessions.has('old-session')).toBe(true);
+  });
+
+  it.each(['http://localhost:3000', 'https://localhost:3443'])('cleans map state before replacing the session on %s', async origin => {
+    vi.stubEnv('BETTER_AUTH_URL', origin);
     const issued = await becomeSyntheticPilot();
     expect([...h.remaining]).toEqual([]);
     expect(h.remainingAtMint).toEqual([]);

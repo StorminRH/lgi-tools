@@ -1,6 +1,6 @@
 import { getRewrittenUrl, isRewrite } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { proxy } from "./proxy";
 
 const CANONICAL_ORIGIN = "https://lgi.tools";
@@ -87,4 +87,20 @@ describe("proxy site detail fallback", () => {
       expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
     },
   );
+});
+
+it.each([
+  ["development", "http://localhost:3000", false],
+  ["development", "https://localhost:3443", true],
+  ["production", "http://localhost:3000", true],
+  ["production", "https://lgi.tools", true],
+] as const)("serves %s on %s with the expected transport policy", (env, url, upgrade) => {
+  vi.stubEnv("NODE_ENV", env);
+  try {
+    const csp = proxy(new NextRequest(url)).headers.get("Content-Security-Policy")!;
+    expect(csp.includes("upgrade-insecure-requests")).toBe(upgrade);
+    expect(csp.includes("wss://localhost:3443")).toBe(env === "development");
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

@@ -271,14 +271,22 @@ test('the sheet shows ESI attribute totals and a flat history for an inactive wa
   await expect(chart).toBeVisible();
   await page.getByLabel('Estimated net worth over time; use the arrow keys to read each day', { exact: true }).focus();
   for (let day = 0; day < 26; day += 1) await page.keyboard.press('ArrowLeft');
-  await expect(page.locator('.sparkline-tooltip').getByText('1 Sept 2026', { exact: true })).toBeVisible();
+  // en-GB short September differs between the browsers' Intl data.
+  await expect(page.locator('.sparkline-tooltip').getByText(/^1 Sept? 2026$/)).toBeVisible();
   await expect(page.getByText('ISK 1.00B', { exact: true })).toBeVisible();
 });
+
+// WebKit can restore a scroll offset one CSS pixel away after a view transition.
+// Keep the exact comparison on Chromium and check focus separately on both.
+async function expectRestoredScroll(page: Page, before: number, browserName: string) {
+  await expect.poll(() => page.evaluate(y => Math.abs(window.scrollY - y), before))
+    .toBeLessThanOrEqual(browserName === 'webkit' ? 1 : 0);
+}
 
 test.describe('a scrolled overview', () => {
   test.use({ storageState: { cookies: [], origins: [] }, viewport: { width: 1280, height: 400 } });
 
-  test('comes back where it was, with the pilot in view, however the sheet closes', async ({ page }) => {
+  test('comes back where it was, with the pilot in view, however the sheet closes', async ({ page, browserName }) => {
     await page.goto('/?demo=full');
     const last = page.locator('[data-pilot-id]').last();
     const back = page.getByRole('button', { name: /All characters/ });
@@ -294,12 +302,12 @@ test.describe('a scrolled overview', () => {
       await expect.poll(top).toBeLessThan(before);
       await close();
       await expect(last).toBeFocused();
-      await expect.poll(top).toBe(before);
+      await expectRestoredScroll(page, before, browserName);
       await expect(last).toBeInViewport({ ratio: 1 });
     }
   });
 
-  test('comes back where it was when the sheet closes the moment it opens', async ({ page }) => {
+  test('comes back where it was when the sheet closes the moment it opens', async ({ page, browserName }) => {
     await page.goto('/?demo=full');
     const last = page.locator('[data-pilot-id]').last();
     await expect(last).toBeVisible({ timeout: 15_000 });
@@ -315,7 +323,8 @@ test.describe('a scrolled overview', () => {
         tile.click();
       }));
       await expect(last).toBeFocused();
-      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
+      await expectRestoredScroll(page, before, browserName);
+      await expect(last).toBeInViewport({ ratio: 1 });
     }
   });
 });
