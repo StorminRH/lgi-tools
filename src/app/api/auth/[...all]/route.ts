@@ -2,8 +2,8 @@ import { after } from 'next/server';
 import { checkUserCharacterAuthorizations } from '@/composition/character-authorization';
 import { toNextJsHandler } from 'better-auth/next-js';
 import { auth } from '@/composition/auth';
+import { expireCachedSession } from '@/composition/cached-session';
 import { runWithMergeTracking } from '@/platform/auth/merge-context';
-import { expireSessionCacheCookies } from '@/platform/auth/session-cache-cookies';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { problemResponse } from '@/transport/api-response';
 
@@ -27,12 +27,7 @@ export async function GET(request: Request): Promise<Response> {
       if (userId) await checkUserCharacterAuthorizations(userId);
     });
   }
-  if (!merged) return response;
-  const headers = new Headers(response.headers);
-  for (const expired of expireSessionCacheCookies(await auth.$context, request.headers.get('cookie'))) {
-    headers.append('set-cookie', expired);
-  }
-  return new Response(response.body, { status: response.status, headers });
+  return merged ? expireCachedSession(request, response) : response;
 }
 
 const OAUTH_ENTRY_LIMITS = new Map<string, { name: string; perMinute: number }>([

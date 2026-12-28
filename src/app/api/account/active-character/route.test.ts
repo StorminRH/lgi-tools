@@ -3,7 +3,7 @@ import {
   capabilityOutcomeMock,
   recordedCapabilityOutcomes,
 } from '@/lib/__tests__/capability-outcomes';
-import { sessionFixture } from '@/composition/__tests__/session-fixture';
+import { authCookieContextFixture, sessionFixture } from '@/composition/__tests__/session-fixture';
 import type { BetterAuthSession } from '@/composition/route-guards';
 
 const SESSION = sessionFixture();
@@ -15,7 +15,7 @@ const emitCostMetricMock = capabilityOutcomeMock();
 const checkRateLimitMock = vi.fn();
 
 vi.mock('@/composition/auth', () => ({
-  auth: { api: { getSession: () => getSessionMock() } },
+  auth: { api: { getSession: () => getSessionMock() }, $context: Promise.resolve(authCookieContextFixture()) },
 }));
 
 vi.mock('@/platform/auth/linked-characters', async (importOriginal) => ({
@@ -86,6 +86,8 @@ test('sets the active character and redirects on a valid switch', async () => {
   expect(res.status).toBe(303);
   expect(res.headers.get('location')).toBe('http://localhost:3000/settings/characters');
   expect(setActiveCharacterMock).toHaveBeenCalledWith('eve-user-1', 200);
+  // The cached session still names the old character, so this browser drops it.
+  expect(res.headers.getSetCookie()).toContain('better-auth.session_data=; Max-Age=0; Path=/');
   expect(emitUsageEventMock).toHaveBeenCalledExactlyOnceWith('account/active-character', {
     action: 'character_switch',
     characterId: SESSION.characterId,

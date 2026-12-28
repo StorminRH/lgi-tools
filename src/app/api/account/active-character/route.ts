@@ -5,6 +5,7 @@ import { rateLimitPreflight } from '@/app/api/rate-limit-preflight';
 import { problemResponse, seeOther } from '@/transport/api-response';
 import { characterIdFormSchema, type CharacterLinkNotice } from '@/platform/auth/api-contract';
 import { notLinkedFailure, setActiveCharacter } from '@/platform/auth/linked-characters';
+import { expireCachedSession } from '@/composition/cached-session';
 import { checkSession } from '@/composition/route-guards';
 import { parseFormBody } from '@/transport/route-body';
 
@@ -37,7 +38,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         metadata: { userId: session.user.id, toCharacterId: characterId },
       });
 
-      return seeOther(request, CHARACTERS_PAGE);
+      return expireCachedSession(request, seeOther(request, CHARACTERS_PAGE));
     },
   });
 }

@@ -21,7 +21,7 @@ describe('Convex website JWT config', () => {
 
     expect(jwtBlock).toContain("expirationTime: '7d'");
     expect(jwtBlock).toContain('getCachedJwks');
-    expect(payloadBlock).not.toContain('resolveActiveCharacter');
+    expect(payloadBlock).not.toContain('activeCharacter');
     expect(payload).toContain('role:');
     expect(payload).toContain('name:u.name');
     expect(payload).not.toMatch(/accessToken|refreshToken|eveToken/i);

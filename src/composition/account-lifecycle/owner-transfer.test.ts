@@ -137,7 +137,7 @@ describe('finishCharacterTransfer', () => {
     expect(hooks.runAfterCharacterUnlink).toHaveBeenCalledWith({
       userId: USER, characterId: CHAR, mapIds: ['map-pre-removal'],
     });
-    expect(state.calls).toMatchObject({ delete: 1, update: 1, execute: 1 });
+    expect(state.calls).toMatchObject({ delete: 1, update: 1, execute: 2 });
     expect(hooks.runAfterCharacterLinkChanged).toHaveBeenCalledWith({
       userId: USER,
       characterId: CHAR,

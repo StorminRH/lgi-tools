@@ -10,6 +10,7 @@ import { characterIdFormSchema, type CharacterLinkNotice } from '@/platform/auth
 import { auth } from '@/composition/auth';
 import { unlinkCharacter } from '@/platform/auth/character-unlink';
 import { linkedAccountRowId, listLinkedCharacters, notLinkedFailure } from '@/platform/auth/linked-characters';
+import { expireCachedSession } from '@/composition/cached-session';
 import { checkSession } from '@/composition/route-guards';
 import { parseFormBody } from '@/transport/route-body';
 
@@ -73,7 +74,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         });
       }
 
-      return seeOther(request, CHARACTERS_PAGE);
+      return expireCachedSession(request, seeOther(request, CHARACTERS_PAGE));
     },
   });
 }

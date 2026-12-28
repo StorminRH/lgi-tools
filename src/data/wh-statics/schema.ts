@@ -1,6 +1,7 @@
 import {
   bigint,
   bigserial,
+  index,
   integer,
   jsonb,
   pgEnum,
@@ -87,6 +88,7 @@ export const whStaticsSnapshots = pgTable(
     uniqueIndex('wh_statics_snapshots_single_pending')
       .on(table.status)
       .where(sql`${table.status} = 'pending'`),
+    index('wh_statics_snapshots_status_created_at_idx').on(table.status, table.createdAt),
   ],
 );
 

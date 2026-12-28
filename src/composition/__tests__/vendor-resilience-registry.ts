@@ -107,17 +107,17 @@ const convexLive = policy({
 const upstashRedis = policy({
   wrapper: { module: 'src/lib/upstash.ts', symbol: 'createUpstashClient' },
   timeout:
-    'Explicit per client: 1500ms for the ESI scoreboard (on the go/no-go path of every ESI call), 2000ms for the rate limiter. Enforced by a portable AbortController signal the SDK invokes once per request.',
+    'Explicit per client: 1500ms for the ESI scoreboard (on the go/no-go path of every ESI call), 2000ms for the rate limiter, 1500ms for cooldowns. Enforced by a portable AbortController signal the SDK invokes once per request.',
   retryableErrors:
     'Transient non-abort network errors only. A timeout abort is rethrown immediately by SDK design, so the bound is never multiplied by the retry count.',
   backoff:
-    "The SDK's exponential backoff, reached only by the rate limiter's single retry; the other three clients declare zero retries.",
+    "The SDK's exponential backoff, reached only by the rate limiter's single retry; the other clients declare zero retries.",
   rateLimit:
     'This integration is itself the rate-limit backend (sliding window via @upstash/ratelimit) and the ESI budget store.',
   idempotency:
-    'The scoreboard writes are idempotent (an eval that only lowers a stored timestamp). Rate-limit counters are intentionally incrementing, so a retried increment would over-count — which is why a timeout is never retried.',
+    'The scoreboard writes are idempotent (an eval that only lowers a stored timestamp), and a cooldown is one SET NX. Rate-limit counters are intentionally incrementing, so a retried increment would over-count — which is why a timeout is never retried.',
   degradation:
-    'Per call site and unchanged by this policy: the scoreboard falls back to its local budget, and the rate limiter bypasses in non-production but fails closed in production.',
+    'Per call site and unchanged by this policy: the scoreboard falls back to its local budget, and the rate limiter bypasses in non-production but fails closed in production. A cooldown runs its task when Redis is absent or does not answer.',
   telemetryFields:
     "None of its own; it appears in consumers' outcomes ('price_source_degraded').",
 });
