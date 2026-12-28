@@ -65,5 +65,5 @@ test.each([false, true])('the pilots render without a catalogue while it loads o
   h.catalog.mockReturnValue({ value: null, failed });
   const ready = LiveBoard({ mainId: 7 });
   expect(ready.type).toBe(HomeBoardView);
-  expect(ready.props).toEqual({ board, catalog: [], now: FIXTURE_NOW, mainId: 7 });
+  expect(ready.props).toEqual({ board, catalog: null, now: FIXTURE_NOW, mainId: 7 });
 });

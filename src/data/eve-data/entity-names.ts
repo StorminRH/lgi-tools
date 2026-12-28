@@ -159,27 +159,36 @@ async function readNameCache(ids: readonly number[]) {
   return { names, unnamed, toAsk, stored };
 }
 
-/** Serve a job board without waiting for ESI. Fresh negative answers need no client retry. */
-export async function readFreshEntityNames(ids: readonly number[]) {
-  const { names, toAsk } = await readNameCache(ids);
-  return { names, pending: toAsk };
+/** ESI has not answered for these: an older stored name (rows are kept 30 days) beats no name. Returns the ids without one. */
+function fillOlderNames(ids: readonly number[], { names, stored }: Awaited<ReturnType<typeof readNameCache>>): number[] {
+  return ids.filter((id) => {
+    const prior = stored.get(id)?.name;
+    if (prior == null) return true;
+    names[String(id)] = prior;
+    return false;
+  });
+}
+
+/**
+ * Serve a job board without waiting for ESI. An aged-out name is shown and is
+ * pending too, so the client asks for a newer one. Fresh negative answers need
+ * no client retry.
+ */
+export async function readCachedEntityNames(ids: readonly number[]) {
+  const cache = await readNameCache(ids);
+  fillOlderNames(cache.toAsk, cache);
+  return { names: cache.names, pending: cache.toAsk };
 }
 
 async function resolve(ids: readonly number[], opts: EsiFetchOptions | undefined, signal?: AbortSignal): Promise<Resolution> {
-  const { names, unnamed, toAsk, stored } = await readNameCache(ids);
+  const cache = await readNameCache(ids);
+  const { names, unnamed, toAsk } = cache;
   if (toAsk.length === 0) return { names, unnamed, pending: [], failure: null };
 
   const answers = await askEsi(toAsk, opts, signal);
   for (const row of answers.found) names[String(row.id)] = row.name;
   unnamed.push(...answers.missing);
-  // ESI could not answer for these this time: an older stored name (rows are
-  // kept 30 days) beats no name, as the per-id cache used to serve stale.
-  const pending: number[] = [];
-  for (const id of answers.unresolved) {
-    const prior = stored.get(id)?.name;
-    if (prior != null) names[String(id)] = prior;
-    else pending.push(id);
-  }
+  const pending = fillOlderNames(answers.unresolved, cache);
   unnamed.push(...pending);
   await remember(answers);
   return { names, unnamed, pending, failure: answers.failure };

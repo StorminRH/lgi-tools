@@ -1,3 +1,4 @@
+import type { OpenEntryState } from '@/components/ui/url-sync';
 import type { SiteDetail } from './types';
 
 /** The history state an in-page guide's own entry carries. */
@@ -37,7 +38,10 @@ export function filteredRowHref(
   return '/sites' + search;
 }
 
-/** A sort pushes a new entry. Back can name a row closed since then. */
+const rowFor = (id: number) => document.querySelector<HTMLDetailsElement>(`[data-sites-row="${id}"]`);
+const restoredRows = () => document.querySelectorAll<HTMLDetailsElement>('[data-sites-row][data-restored]');
+
+/** Opens the row the address names, or gives up the address of a row the list no longer shows. */
 export function syncSiteRow(shown: number[]) {
   const { state } = window.history;
   const href = filteredRowHref(window.location, state, shown);
@@ -47,6 +51,38 @@ export function syncSiteRow(shown: number[]) {
   }
   const id = sitePathId(window.location.pathname);
   if (id === null || state?.lgiSiteGuide) return;
-  const row = document.querySelector<HTMLDetailsElement>(`[data-sites-row="${id}"]`);
-  if (row && !row.open) row.open = true;
+  const row = rowFor(id);
+  if (!row || row.open) return;
+  row.open = true;
+  row.dataset.restored = '';
+}
+
+/**
+ * Follows Back and Forward. A row that history opened closes again on an entry
+ * that does not name it; rows the reader opened stay as they are. Only a marked
+ * entry is a row's: the guide's own page has the same path, and its entry can
+ * be current here before that page shows.
+ */
+export function followSiteRow(shown: number[]) {
+  const id = sitePathId(window.location.pathname);
+  const named = id !== null && window.history.state?.lgiOpenEntry === id;
+  for (const row of restoredRows()) {
+    if (named && row === rowFor(id)) continue;
+    delete row.dataset.restored;
+    row.open = false;
+  }
+  if (named) syncSiteRow(shown);
+}
+
+/** Hands a row its address while it is already open. */
+export function nameSiteRow(id: number) {
+  window.history.replaceState({ lgiOpenEntry: id } satisfies OpenEntryState, '', rowHref(id, window.location.search));
+}
+
+/** Sorts in a new entry. Only the query changes, so an expanded row keeps its address and stays open from here on. */
+export function pushSiteSort(href: string) {
+  for (const row of restoredRows()) delete row.dataset.restored;
+  const id = sitePathId(window.location.pathname);
+  const state: OpenEntryState | null = id === null ? null : { lgiOpenEntry: id };
+  window.history.pushState(state, '', new URL(href, window.location.origin).search);
 }

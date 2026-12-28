@@ -6,7 +6,7 @@ import type { BoardSection, BoardSkillsData } from '@/composition/board/api-cont
 import type { SkillCatalogGroup } from '@/data/eve-data/api-contract';
 import { formatQuantity } from '@/lib/format/number';
 import { effectiveSkills, groupSkills, type SkillGroupModel } from '../board-view-model';
-import { SectionBody } from '../SectionBody';
+import { SectionBody, SectionNote } from '../SectionBody';
 
 const PIPS = [1, 2, 3, 4, 5] as const;
 
@@ -17,7 +17,7 @@ export function SkillsSection({
   className,
 }: {
   section: BoardSection<BoardSkillsData>;
-  catalog: readonly SkillCatalogGroup[];
+  catalog: readonly SkillCatalogGroup[] | null;
   now: number;
   className?: string;
 }) {
@@ -33,7 +33,7 @@ export function SkillsSection({
       className={className}
     >
       <SectionBody section={section}>
-        {(skills) => (
+        {(skills) => catalog === null ? <SectionNote>Loading skills…</SectionNote> : (
           <div className="grid md:grid-cols-2 md:gap-x-px">
             {groupSkills(effectiveSkills(skills, now), catalog).map((group) => (
               <SkillGroup key={group.groupId} group={group} />

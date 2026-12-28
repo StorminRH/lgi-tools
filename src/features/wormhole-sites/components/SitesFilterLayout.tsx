@@ -8,7 +8,7 @@ import { OVERVIEW_MOTION, SHEET_MOTION } from '@/components/ui/focus-motion';
 import { idsKey, parseIdsKey } from '@/lib/array';
 import { sitesView } from '@/lib/preferences';
 import { useRecentSiteIds, visitSite } from '../recent-sites';
-import { rowHref, syncSiteRow } from '../site-guide-url';
+import { followSiteRow, nameSiteRow, syncSiteRow } from '../site-guide-url';
 import { scannerSite, siteCandidates, siteTextMatch, withTotal, type LiveTotals, type TextMatch } from '../site-search';
 import { isWaveDrivenSiteType, SITE_TYPE_DISPLAY_ORDER } from '../site-type';
 import type { SiteDetail } from '../types';
@@ -29,10 +29,10 @@ function useFilteredRowUrl(rows: SiteDetail[], guide: SiteDetail | null) {
   useEffect(() => {
     if (guided) return;
     const ids = parseIdsKey(shown);
-    const syncRow = () => syncSiteRow(ids);
-    syncRow();
-    window.addEventListener('popstate', syncRow);
-    return () => window.removeEventListener('popstate', syncRow);
+    const followRow = () => followSiteRow(ids);
+    syncSiteRow(ids);
+    window.addEventListener('popstate', followRow);
+    return () => window.removeEventListener('popstate', followRow);
   }, [shown, guided]);
 }
 
@@ -81,7 +81,7 @@ function useRevealSite() {
       const summary = item?.querySelector('summary');
       if (!summary?.closest('details')?.open) summary?.click();
       // Opening a row sends its address to the bar; one that is already open has to be sent here.
-      else if (item?.dataset.sitesRow) window.history.replaceState(null, '', rowHref(pending, window.location.search));
+      else if (item?.dataset.sitesRow) nameSiteRow(pending);
       summary?.focus({ preventScroll: true });
       item?.scrollIntoView({ block: 'start' });
       setPending(null);

@@ -100,6 +100,15 @@ test('sorting the loaded table and going back keep the open row without a server
   await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
   await expect(names).toHaveText(ascending);
   await expect(row).toHaveAttribute('open', '');
+
+  // Forward closes the row Back opened, and only that one.
+  const other = page.locator('[data-sites-row="51"]');
+  await other.evaluate((details: HTMLDetailsElement) => { details.open = true; });
+  await expect(page).toHaveURL('/sites/51?sort=name&dir=asc');
+  await page.goForward();
+  await expect(page).toHaveURL('/sites?sort=name&dir=desc');
+  await expect(row).not.toHaveAttribute('open', '');
+  await expect(other).toHaveAttribute('open', '');
   expect(requests).toEqual([]);
 });
 
@@ -241,6 +250,8 @@ test('a card slides open and moves only the cards in its own column', { tag: '@w
   await page.goto('/sites');
   const cards = page.locator('[data-card-grid]').first().locator('> *');
   await expect(page.locator('[data-stacked]').first()).toBeVisible();
+  // A busy runner can paint fewer than four frames a second, so the usual slide could pass between two of them.
+  await page.addStyleTag({ content: '[data-slide] { --slide: 1500ms linear !important; }' });
   const tops = () => cards.evaluateAll(all => all.slice(0, 6).map(card => Math.round(card.getBoundingClientRect().top)));
   const height = () => cards.nth(1).evaluate(card => card.getBoundingClientRect().height);
   const [before, closed] = [await tops(), await height()];
@@ -249,7 +260,7 @@ test('a card slides open and moves only the cards in its own column', { tag: '@w
   const heights = await cards.nth(1).evaluate(async card => {
     const seen: number[] = [];
     card.querySelector('summary')!.click();
-    for (const start = performance.now(); performance.now() - start < 600;) {
+    for (const start = performance.now(); performance.now() - start < 2500;) {
       await new Promise(requestAnimationFrame);
       seen.push(card.getBoundingClientRect().height);
     }

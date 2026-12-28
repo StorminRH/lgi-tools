@@ -44,6 +44,8 @@ export default defineConfig({
     {
       name: 'webkit',
       use: devices['Desktop Safari'],
+      // CI draws WebKit in software, a few frames a second, so a journey with several transitions needs longer.
+      timeout: 60_000,
       grep: /smoke\.spec|home-board\.spec|atlas-reveal\.spec|@webkit/,
     },
     {

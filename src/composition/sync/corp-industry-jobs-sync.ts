@@ -2,7 +2,7 @@ import type { RefreshState } from '@/lib/live-dataset';
 import { resolveUserCorpAccess } from '@/composition/corp-access';
 import { isDue, recordRefusal } from '@/data/esi-store';
 import { openReadSession } from '@/data/esi-store/session';
-import { readFreshEntityNames } from '@/data/eve-data/entity-names';
+import { readCachedEntityNames } from '@/data/eve-data/entity-names';
 import { refreshCorpJobsForUser } from '@/features/industry-jobs/corp-refresh';
 import { jobTypeIds } from '@/features/industry-jobs/esi-projection';
 import { corpEntityIds } from '@/features/industry-jobs/job-view';
@@ -88,6 +88,6 @@ export async function getCorpJobsForUserOnView(userId: string): Promise<ViewerCo
     }),
     nameIds: (viewerCorpJobs) => jobTypeIds(viewerCorpJobs),
   });
-  const { names: entityNames, pending } = await readFreshEntityNames(corpEntityIds(rows));
+  const { names: entityNames, pending } = await readCachedEntityNames(corpEntityIds(rows));
   return { corporations: rows, names, entityNames, pendingEntityIds: pending, refreshing };
 }

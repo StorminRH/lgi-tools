@@ -27,3 +27,15 @@ export function deriveCorpJobs(response: CorpJobsResponse | null, now: number): 
     corp.data === null ? corp : { ...corp, data: reDeriveBoard(corp.data, now) },
   );
 }
+
+/** The board's stored names, with the looked-up name for each id the board asked about. */
+export function mergeEntityNames(
+  response: CorpJobsResponse | null, lateNames: Record<string, string>,
+): Record<string, string> {
+  const names = { ...lateNames, ...response?.entityNames };
+  for (const id of response?.pendingEntityIds ?? []) {
+    const late = lateNames[id];
+    if (late !== undefined) names[id] = late;
+  }
+  return names;
+}

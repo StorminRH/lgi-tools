@@ -94,6 +94,15 @@ describe('HomeBoardView', () => {
     expect(html).not.toContain('aria-label="Pilot overview"');
   });
 
+  it('says the skills are loading until the catalogue arrives', () => {
+    search.params = new URLSearchParams('character=9900000001');
+    const html = renderToStaticMarkup(
+      createElement(HomeBoardView, { board: buildDemoBoard(FIXTURE_NOW, 'full'), catalog: null, now: FIXTURE_NOW }),
+    );
+    expect(html).toContain('Loading skills…');
+    expect(render('full', '?character=9900000001')).not.toContain('Loading skills…');
+  });
+
   it('falls back to the overview for an unknown pilot', () => {
     expect(render('full', '?character=42')).toContain('aria-label="Pilot overview"');
   });

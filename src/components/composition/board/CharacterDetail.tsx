@@ -31,7 +31,7 @@ export function CharacterDetail({
 }: {
   character: BoardCharacter;
   history: readonly BoardHistoryDay[];
-  catalog: readonly SkillCatalogGroup[];
+  catalog: readonly SkillCatalogGroup[] | null;
   names: Readonly<Record<string, string>>;
   now: number;
   onBack?: () => void;

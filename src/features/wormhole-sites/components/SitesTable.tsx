@@ -11,6 +11,7 @@ import { defaultDirFor, parseTableSort, siteScramTotal, sortSitesForTable, type 
 import { displayableResources } from '../resource-display';
 import { siteClassSet } from '../site-filter';
 import { primarySiteIsk } from '../site-type';
+import { pushSiteSort } from '../site-guide-url';
 import type { SiteDetail } from '../types';
 import { visitSite } from '../recent-sites';
 import type { TextMatch } from '../site-search';
@@ -75,11 +76,6 @@ const COLUMNS: SortableColumn<SiteDetail>[] = [
   },
 ];
 
-function sortInPlace(href: string) {
-  // Change only the query so an expanded row keeps its address.
-  window.history.pushState(null, '', new URL(href, window.location.origin).search);
-}
-
 export function SitesTable({ sites, visibleIds, matches }: {
   sites: SiteDetail[];
   visibleIds: ReadonlySet<number>;
@@ -100,7 +96,7 @@ export function SitesTable({ sites, visibleIds, matches }: {
         sortDir={sortDir}
         basePath="/sites"
         currentParams={{}}
-        onSort={sortInPlace}
+        onSort={pushSiteSort}
         defaultDirFor={(k) => defaultDirFor(k as SortableKey)}
         getRowKey={(s) => s.id}
         emptyState="No sites match this filter combination."

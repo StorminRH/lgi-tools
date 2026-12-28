@@ -74,6 +74,8 @@ test('a stalled skill catalogue does not block the pilot overview', async ({ pag
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await requested;
   await expect(overview(page)).toBeVisible();
+  await pilot(page, 9_900_000_002).click();
+  await expect(page.getByText('Loading skills…')).toBeVisible();
 });
 
 test('several pilots open on the wealth overview, with each pilot’s state on the rail', async ({ page }) => {
@@ -319,15 +321,20 @@ async function expectRestoredScroll(page: Page, before: number, browserName: str
     .toBeLessThanOrEqual(browserName === 'webkit' ? 1 : 0);
 }
 
+/** Opens the demo board, which arrives as server HTML. The chart draws only once React runs, so a press before it can go unheard. */
+async function openDemoBoard(page: Page) {
+  await page.goto('/?demo=full');
+  await expect(overview(page).getByRole('img', { name: 'Estimated net worth over time' })).toBeVisible({ timeout: 15_000 });
+}
+
 test.describe('a scrolled overview', () => {
   test.use({ storageState: { cookies: [], origins: [] }, viewport: { width: 1280, height: 400 } });
 
   test('comes back where it was, with the pilot in view, however the sheet closes', async ({ page, browserName }) => {
-    await page.goto('/?demo=full');
+    await openDemoBoard(page);
     const last = page.locator('[data-pilot-id]').last();
     const back = page.getByRole('button', { name: /All characters/ });
     const top = () => page.evaluate(() => window.scrollY);
-    await expect(last).toBeVisible({ timeout: 15_000 });
     for (const close of [() => back.click(), () => page.keyboard.press('Escape'), () => page.goBack()]) {
       await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
       await expect(last).toBeInViewport({ ratio: 1 });
@@ -344,9 +351,8 @@ test.describe('a scrolled overview', () => {
   });
 
   test('comes back where it was when the sheet closes the moment it opens', async ({ page, browserName }) => {
-    await page.goto('/?demo=full');
+    await openDemoBoard(page);
     const last = page.locator('[data-pilot-id]').last();
-    await expect(last).toBeVisible({ timeout: 15_000 });
     for (let round = 0; round < 3; round += 1) {
       await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
       const before = await page.evaluate(() => window.scrollY);

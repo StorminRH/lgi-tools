@@ -1,6 +1,9 @@
 import { expect, onTestFinished, test, vi } from 'vitest';
+import type { OpenEntryState } from '@/components/ui/url-sync';
 import { siteDetail } from './__tests__/site-fixtures';
-import { filteredRowHref, guideAt, rowHref, syncSiteRow, type GuideHistoryState } from './site-guide-url';
+import {
+  filteredRowHref, followSiteRow, guideAt, nameSiteRow, pushSiteSort, rowHref, syncSiteRow, type GuideHistoryState,
+} from './site-guide-url';
 
 const solar = siteDetail({ id: 21 });
 const gas = siteDetail({ id: 51 });
@@ -29,23 +32,110 @@ test('only a row the list no longer shows gives up its address, and the sort sta
   expect(filteredRowHref(at('/sites/21'), { lgiSiteGuide: 21 }, [])).toBeNull();
 });
 
-test('Back restores a closed row but leaves a guide alone and clears a filtered address', () => {
-  const row = { open: false };
-  const querySelector = vi.fn(() => row);
-  const replaceState = vi.fn();
-  const location = { pathname: '/sites/21', search: '?sort=name&dir=asc' };
-  const history = { state: { lgiSiteGuide: 21 } as GuideHistoryState, replaceState };
-  onTestFinished(() => { vi.unstubAllGlobals(); });
-  vi.stubGlobal('window', { location, history });
-  vi.stubGlobal('document', { querySelector });
+type Row = { id: number; open: boolean; dataset: { restored?: string } };
 
+/** A list with rows 21 and 51 over a history that Back and Forward can be sent through. */
+function rowsPage(entries: { path: string; state?: GuideHistoryState & OpenEntryState }[]) {
+  const rows: Row[] = [21, 51].map(id => ({ id, open: false, dataset: {} }));
+  const page = {
+    rows,
+    open: () => rows.filter(row => row.open).map(row => row.id),
+    entries: entries.map(entry => ({ path: entry.path, state: entry.state ?? null })),
+    at: 0,
+    go(at: number, shown = [21, 51]) {
+      page.at = at;
+      followSiteRow(shown);
+    },
+  };
+  const write = (state: OpenEntryState | null, _unused: string, href: string) => {
+    const { pathname, search } = new URL(href, 'http://x' + page.entries[page.at]!.path);
+    page.entries[page.at] = { path: pathname + search, state };
+  };
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  vi.stubGlobal('window', {
+    get location() { return new URL(page.entries[page.at]!.path, 'http://x'); },
+    history: {
+      get state() { return page.entries[page.at]!.state; },
+      replaceState: write,
+      pushState(state: OpenEntryState | null, unused: string, href: string) {
+        page.entries.splice(page.at + 1, Infinity, page.entries[page.at]!);
+        page.at += 1;
+        write(state, unused, href);
+      },
+    },
+  });
+  vi.stubGlobal('document', {
+    querySelector: (selector: string) => rows.find(row => selector === `[data-sites-row="${row.id}"]`) ?? null,
+    querySelectorAll: () => rows.filter(row => row.dataset.restored !== undefined),
+  });
+  return page;
+}
+
+const row = (id: number) => ({ lgiOpenEntry: id });
+
+test('Back opens the row an entry names and Forward closes it again, leaving the reader’s own rows open', () => {
+  const page = rowsPage([
+    { path: '/sites/21?sort=name', state: row(21) },
+    { path: '/sites/51?sort=isk', state: row(51) },
+    { path: '/sites?sort=type' },
+  ]);
+  const written = structuredClone(page.entries);
+  page.go(1);
+  expect(page.open()).toEqual([51]);
+  page.go(0);
+  expect(page.open()).toEqual([21]);
+  page.go(1);
+  expect(page.open()).toEqual([51]);
+  page.rows[0]!.open = true;
+  page.go(2);
+  expect(page.open()).toEqual([21]);
+  page.go(0);
+  page.go(2);
+  expect(page.open()).toEqual([21]);
+  expect(page.entries).toEqual(written);
+});
+
+test('a guide page’s own entry keeps its address, and a filtered row gives its up', () => {
+  const page = rowsPage([
+    { path: '/sites' }, { path: '/sites/21' }, { path: '/sites/21', state: { lgiSiteGuide: 21 } },
+    { path: '/sites/21?sort=isk', state: row(21) },
+  ]);
+  for (const at of [1, 2]) {
+    page.go(at, []);
+    page.go(at);
+  }
+  expect(page.open()).toEqual([]);
+  expect(page.entries[1]).toEqual({ path: '/sites/21', state: null });
+  page.go(3, [51]);
+  expect(page.entries[3]).toEqual({ path: '/sites?sort=isk', state: null });
+  expect(page.open()).toEqual([]);
+});
+
+test('a sort keeps the open row’s address and its place in both entries', () => {
+  const page = rowsPage([{ path: '/sites/21?sort=name', state: row(21) }]);
+  page.go(0);
+  pushSiteSort('/sites?sort=isk&dir=asc');
+  expect(page.entries[1]).toEqual({ path: '/sites/21?sort=isk&dir=asc', state: row(21) });
+  page.rows[1]!.open = true;
+  nameSiteRow(51);
+  expect(page.entries[1]).toEqual({ path: '/sites/51?sort=isk&dir=asc', state: row(51) });
+  page.go(0);
+  page.go(1);
+  expect(page.open()).toEqual([21, 51]);
+
+  page.entries[1] = { path: '/sites', state: null };
+  pushSiteSort('/sites?sort=type&dir=asc');
+  expect(page.entries[2]).toEqual({ path: '/sites?sort=type&dir=asc', state: null });
+});
+
+test('the list opens the row its address names when it first shows', () => {
+  const page = rowsPage([{ path: '/sites/21' }, { path: '/sites/21', state: { lgiSiteGuide: 21 } }]);
+  page.at = 1;
   syncSiteRow([21]);
-  expect(querySelector).not.toHaveBeenCalled();
-  history.state = null;
+  expect(page.open()).toEqual([]);
+  page.at = 0;
+  syncSiteRow([21]);
+  expect(page.open()).toEqual([21]);
   syncSiteRow([51]);
-  expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, '', '/sites?sort=name&dir=asc');
-  expect(row.open).toBe(false);
-  syncSiteRow([21]);
-  expect(querySelector).toHaveBeenCalledExactlyOnceWith('[data-sites-row="21"]');
-  expect(row.open).toBe(true);
+  expect(page.entries[0]!.path).toBe('/sites');
 });

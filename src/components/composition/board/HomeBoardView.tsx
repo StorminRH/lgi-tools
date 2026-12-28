@@ -23,11 +23,12 @@ export function HomeBoardView({
   mainId = null,
 }: {
   board: BoardResponse;
-  catalog: readonly SkillCatalogGroup[];
+  /** Null until the catalogue loads. */
+  catalog: readonly SkillCatalogGroup[] | null;
   now: number;
   mainId?: number | null;
 }) {
-  const names = useMemo(() => skillNames(catalog), [catalog]);
+  const names = useMemo(() => skillNames(catalog ?? []), [catalog]);
   const [only] = board.characters;
   if (board.characters.length === 1 && only !== undefined) {
     return (
@@ -46,7 +47,7 @@ function SinglePilot({
 }: {
   character: BoardCharacter;
   history: readonly BoardHistoryDay[];
-  catalog: readonly SkillCatalogGroup[];
+  catalog: readonly SkillCatalogGroup[] | null;
   names: Readonly<Record<string, string>>;
   now: number;
 }) {
@@ -72,7 +73,7 @@ function PilotBoard({
   mainId,
 }: {
   board: BoardResponse;
-  catalog: readonly SkillCatalogGroup[];
+  catalog: readonly SkillCatalogGroup[] | null;
   names: Readonly<Record<string, string>>;
   now: number;
   mainId: number | null;
