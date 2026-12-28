@@ -11,7 +11,11 @@ const EXPECT_SYNTHETIC_PILOT = usesSyntheticE2ePilot(STORAGE_STATE_PATH);
 const CONSOLE_ALLOW =
   /127\.0\.0\.1:3210|webpack-hmr|Fast Refresh|va\.vercel-scripts|ERR_CONNECTION_REFUSED/i;
 
-function attachDiagnostics(page: Page) {
+// WebKit reports this standard viewport directive as an error. Chromium and
+// Firefox use it to keep the keyboard from resizing the layout.
+const WEBKIT_VIEWPORT_ERROR = 'Viewport argument key "interactive-widget" not recognized and ignored.';
+
+function attachDiagnostics(page: Page, browserName: string) {
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   page.on('console', (message) => {
@@ -19,12 +23,15 @@ function attachDiagnostics(page: Page) {
   });
   page.on('pageerror', (error) => pageErrors.push(error.message));
   return {
-    assertClean() {
+    async assertClean() {
       expect(pageErrors, pageErrors.join('\n')).toEqual([]);
-      expect(
-        consoleErrors.filter((text) => !CONSOLE_ALLOW.test(text)),
-        consoleErrors.join('\n'),
-      ).toEqual([]);
+      const errors = consoleErrors.filter((text) => !CONSOLE_ALLOW.test(text));
+      if (browserName === 'webkit' && errors.length > 0) {
+        await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /interactive-widget=overlays-content/);
+        expect([...new Set(errors)]).toEqual([WEBKIT_VIEWPORT_ERROR]);
+      } else {
+        expect(errors, consoleErrors.join('\n')).toEqual([]);
+      }
     },
   };
 }
@@ -58,8 +65,8 @@ test('/skills permanently redirects home', async ({ request }) => {
   expect(new URL(response.headers().location ?? '', 'http://localhost').pathname).toBe('/');
 });
 
-test('public home shell loads without console or page errors', async ({ page, baseURL }) => {
-  const diag = attachDiagnostics(page);
+test('public home shell loads without console or page errors', async ({ page, baseURL, browserName }) => {
+  const diag = attachDiagnostics(page, browserName);
   const home = await page.goto('/');
   if (baseURL === 'https://localhost:3443') {
     expect(home?.headers()['content-security-policy']).toContain('upgrade-insecure-requests');
@@ -67,14 +74,14 @@ test('public home shell loads without console or page errors', async ({ page, ba
   }
   await expect(page.getByRole('link', { name: /LGI.*\.tools/i }).first()).toBeVisible();
   await expect(page.getByRole('banner').getByRole('button', { name: /Log in with EVE Online/i })).toBeVisible();
-  diag.assertClean();
+  await diag.assertClean();
 });
 
 test.describe('authenticated smoke', () => {
   test.use({ storageState: STORAGE_STATE_PATH });
 
-  test('seeded session is accepted and account shells settle signed-in', async ({ page }) => {
-    const diag = attachDiagnostics(page);
+  test('seeded session is accepted and account shells settle signed-in', async ({ page, browserName }) => {
+    const diag = attachDiagnostics(page, browserName);
 
     await page.goto('/');
     await expectAuthenticatedSession(page);
@@ -102,7 +109,7 @@ test.describe('authenticated smoke', () => {
       await expect(accountMenuLocator(page)).toBeVisible({ timeout: 15_000 });
     }
 
-    diag.assertClean();
+    await diag.assertClean();
   });
 
   test('home hero keeps its DOM while the session resolves', async ({ page }) => {
