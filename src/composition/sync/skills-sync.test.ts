@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
+import { ownerFixture } from '@/platform/owner-sync/__tests__/owner-fixtures';
 
 const h = vi.hoisted(() => ({
   after: vi.fn<(work: () => unknown) => void>(),
@@ -22,6 +23,7 @@ vi.mock('@/features/skill-queue/queries', () => ({
 }));
 vi.mock('@/features/skill-queue/refresh', () => ({ refreshSkillsForUser: vi.fn() }));
 vi.mock('./owner-sync-port', () => ({
+  charactersWithHealth: (linked: unknown[]) => linked,
   listCharactersWithHealth: vi.fn(),
   vendTokenFor: vi.fn(),
 }));
@@ -38,7 +40,8 @@ beforeEach(() => {
 });
 
 test('every linked character\'s levels come back with one write-behind, saying whether it will reach ESI', async () => {
-  h.listLinkedCharacters.mockResolvedValueOnce([{ characterId: 100 }, { characterId: 200 }]);
+  const owners = [100, 200].map((id) => ownerFixture(id));
+  h.listLinkedCharacters.mockResolvedValueOnce(owners);
   h.getSkillLevelsForCharacters.mockResolvedValueOnce(new Map([[100, { '3380': 5 }]]));
   h.refreshDue.mockResolvedValueOnce(true);
   await expect(getSkillLevelsForUserOnView('user-1')).resolves.toEqual({
@@ -48,7 +51,8 @@ test('every linked character\'s levels come back with one write-behind, saying w
     ],
     refreshing: true,
   });
-  expect(h.refreshDue).toHaveBeenCalledExactlyOnceWith('user-1', skillsDueKeys);
+  expect(h.refreshDue).toHaveBeenCalledExactlyOnceWith('user-1', skillsDueKeys(owners));
+  expect(h.listLinkedCharacters).toHaveBeenCalledOnce();
   expect(h.after).toHaveBeenCalledOnce();
 });
 
@@ -68,7 +72,7 @@ test('one character\'s levels come back only for an owned id, checked without re
 });
 
 test('a fresh roster does not schedule another round of owner checks', async () => {
-  h.listLinkedCharacters.mockResolvedValueOnce([{ characterId: 100 }]);
+  h.listLinkedCharacters.mockResolvedValueOnce([ownerFixture(100)]);
   h.getSkillLevelsForCharacters.mockResolvedValueOnce(new Map());
   h.refreshDue.mockResolvedValueOnce(false);
   expect((await getSkillLevelsForUserOnView('user-1')).refreshing).toBe(false);

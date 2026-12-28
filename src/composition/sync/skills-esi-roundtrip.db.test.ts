@@ -10,6 +10,7 @@ const auth = vi.hoisted(() => ({
 vi.mock('next/server', () => ({ after: (fn: () => unknown) => auth.work.push(fn) }));
 vi.mock('next/cache', () => ({ cacheTag: vi.fn(), cacheLife: vi.fn(), revalidateTag: vi.fn() }));
 vi.mock('./owner-sync-port', () => ({
+  charactersWithHealth: () => [ownerFixture(101)],
   listCharactersWithHealth: async () => [ownerFixture(101)],
   vendTokenFor: auth.vendTokenFor,
 }));

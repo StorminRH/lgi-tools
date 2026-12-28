@@ -14,7 +14,7 @@ import { refreshSkillsForUser } from '@/features/skill-queue/refresh';
 import type { SkillsPort } from '@/features/skill-queue/types';
 import { singleFlight } from '@/lib/memoize';
 import { refreshDue } from './live-dataset-view';
-import { listCharactersWithHealth, vendTokenFor } from './owner-sync-port';
+import { charactersWithHealth, listCharactersWithHealth, vendTokenFor } from './owner-sync-port';
 import { refreshUnlessPaused } from './refresh-state';
 
 function makeSkillsPort(): SkillsPort {
@@ -59,7 +59,7 @@ export async function getSkillLevelsForUserOnView(
   const characterIds = linked.map((character) => character.characterId);
   const [levelsMap, refreshing] = await Promise.all([
     getSkillLevelsForCharacters(characterIds),
-    refreshDue(userId, skillsDueKeys),
+    refreshDue(userId, skillsDueKeys(charactersWithHealth(linked))),
   ]);
   if (refreshing === true) after(() => refreshSkillsOnView(userId));
   return {

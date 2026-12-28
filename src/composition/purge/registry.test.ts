@@ -133,8 +133,8 @@ describe('purge registry gate', () => {
       'corp-holdings',
       'industry-jobs',
       'owned-assets',
-      'owned-blueprints',
       'skill-queue',
+      'telemetry',
     ]);
     const undeclared = gated
       .filter((contributor) => contributor.cacheTags === undefined)

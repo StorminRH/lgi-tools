@@ -6,7 +6,13 @@ import { insertInBatches, replaceOwnerSnapshot } from '@/db/snapshot-replace';
 import { ownerKeyWhere } from '@/lib/db-columns';
 import type { AnyPgDb } from '@/lib/db-types';
 import { getOrInsertComputed } from '@/lib/array';
-import { buildHoldingIndex, type CorpAssetEvidence, type HoldingIndex, parseCorpAssetItems } from '@/data/corp-holdings/placement';
+import {
+  buildHoldingIndex,
+  type CorpAssetEvidence,
+  type CorpAssetItem,
+  type HoldingIndex,
+  parseCorpAssetItems,
+} from '@/data/corp-holdings/placement';
 import { replaceHoldingNodes } from '@/data/corp-holdings/queries';
 import { decryptSnapshotBody } from '@/data/esi-snapshots/crypto';
 import { readCorpAssetSnapshots } from '@/data/esi-snapshots/queries';
@@ -25,16 +31,6 @@ import { type OwnerKey, ownedResourcePath, type PagedOwnerSyncState } from '@/pl
 import { OWNED_ASSETS_RESOURCE } from './refresh';
 import { ownedAssets, ownedAssetSyncs } from './schema';
 
-/** One owner's asset rows, cached across instances until the stored paged answer behind them expires. */
-async function getOwnerAssetRows(owner: OwnerKey): Promise<AssetRow[]> {
-  'use cache: remote';
-  const key = ownedAssetsKey(owner);
-  cacheTag(datasetTag(key));
-  const [rows, expiresAt] = await Promise.all([readOwnerAssetRows(owner), storedExpiry([key])]);
-  cacheLife(untilExpires(expiresAt));
-  return rows;
-}
-
 const assetRowColumns = {
   typeId: ownedAssets.typeId,
   quantity: ownedAssets.quantity,
@@ -43,73 +39,108 @@ const assetRowColumns = {
   locationType: ownedAssets.locationType,
 };
 
-async function readOwnerAssetRows(owner: OwnerKey): Promise<AssetRow[]> {
-  return db
-    .select(assetRowColumns)
-    .from(ownedAssets)
-    .where(ownerKeyWhere(ownedAssets, owner));
-}
+const holdsType = (typeIds: readonly number[] | undefined) =>
+  typeIds === undefined ? undefined : inArray(ownedAssets.typeId, [...typeIds]);
 
-async function characterInputs(characterId: number): Promise<AssetMapInput[]> {
-  return characterAssetInputs(await getOwnerAssetRows({ ownerType: 'character', ownerId: characterId }), characterId);
-}
-
-async function getCorpAssetSnapshot(corporationId: number) {
-  'use cache: remote';
-  const owner: OwnerKey = { ownerType: 'corporation', ownerId: corporationId };
-  const key = ownedAssetsKey(owner);
-  cacheTag(datasetTag(key));
-  const [rows, expiresAt] = await Promise.all([
-    db.select().from(ownedAssets).where(ownerKeyWhere(ownedAssets, owner)),
-    storedExpiry([key]),
-  ]);
-  cacheLife(untilExpires(expiresAt));
-  const ids = [...new Set(rows.flatMap((row) => row.snapshotId === null ? [] : [row.snapshotId]))];
-  const snapshots = await readCorpAssetSnapshots(corporationId, ownedResourcePath(OWNED_ASSETS_RESOURCE, owner), ids);
-  return snapshots.flatMap((snapshot) => {
-    const body = decryptSnapshotBody(snapshot.bodyCiphertext);
-    const items = Array.isArray(body) ? parseCorpAssetItems(body) : null;
-    return items === null ? [] : [{
-      rows: rows.filter((row) => row.snapshotId === snapshot.id),
-      complete: rows.every((row) => row.snapshotId === snapshot.id),
-      index: buildHoldingIndex(items),
-      items,
-    }];
-  });
-}
-
-export async function getCorpAssetEvidence(corporationId: number): Promise<CorpAssetEvidence | null> {
-  const snapshots = await getCorpAssetSnapshot(corporationId);
-  if (snapshots.length !== 1 || !snapshots[0]!.complete) return null;
-  const { index, items } = snapshots[0]!;
-  return { corporationId, index, items };
-}
-
-async function corpInputs(grant: CorpGrant): Promise<AssetMapInput[]> {
-  const snapshots = await getCorpAssetSnapshot(grant.corporationId);
-  return snapshots.flatMap(({ rows, index }) => visibleCorpAssetInputs(rows, {
-    ...grant, context: { ...grant.context, index },
-  }));
-}
-
-export async function getOwnedAssetMap(scope: OwnedReadScope, typeIds: number[]): Promise<OwnedAssetMap> {
-  const [characters, corps] = await Promise.all([
-    Promise.all(scope.characterIds.map(characterInputs)),
-    Promise.all(scope.corps.map(corpInputs)),
-  ]);
-  return buildOwnedAssetMap([...characters.flat(), ...corps.flat()], typeIds);
-}
-
-/** Uncached, in one query: every stored asset row per listed character, for valuation; a character with none is absent. */
-export async function listCharacterAssetRows(characterIds: number[]): Promise<Map<number, AssetRow[]>> {
+/**
+ * Uncached, in one query: the stored asset rows of each listed character,
+ * all of them for valuation or only the given types; a character with none is absent.
+ */
+export async function listCharacterAssetRows(
+  characterIds: readonly number[],
+  typeIds?: readonly number[],
+): Promise<Map<number, AssetRow[]>> {
   if (characterIds.length === 0) return new Map();
   const rows = await db
     .select({ ownerId: ownedAssets.ownerId, ...assetRowColumns })
     .from(ownedAssets)
-    .where(and(eq(ownedAssets.ownerType, 'character'), inArray(ownedAssets.ownerId, characterIds)));
+    .where(and(
+      eq(ownedAssets.ownerType, 'character'),
+      inArray(ownedAssets.ownerId, [...characterIds]),
+      holdsType(typeIds),
+    ));
   const byOwner = new Map<number, AssetRow[]>();
   for (const { ownerId, ...row } of rows) getOrInsertComputed(byOwner, ownerId, () => []).push(row);
   return byOwner;
+}
+
+async function characterInputs(characterIds: readonly number[], typeIds: readonly number[]): Promise<AssetMapInput[]> {
+  const byOwner = await listCharacterAssetRows(characterIds, typeIds);
+  return characterIds.flatMap((id) => characterAssetInputs(byOwner.get(id) ?? [], id));
+}
+
+function corpOwner(corporationId: number): OwnerKey {
+  return { ownerType: 'corporation', ownerId: corporationId };
+}
+
+/** The items of one stored source body; null when it is gone, not this corporation's, or does not parse. */
+async function readSnapshotItems(corporationId: number, snapshotId: number): Promise<CorpAssetItem[] | null> {
+  const endpoint = ownedResourcePath(OWNED_ASSETS_RESOURCE, corpOwner(corporationId));
+  const [snapshot] = await readCorpAssetSnapshots(corporationId, endpoint, [snapshotId]);
+  if (snapshot === undefined) return null;
+  const body = decryptSnapshotBody(snapshot.bodyCiphertext);
+  return Array.isArray(body) ? parseCorpAssetItems(body) : null;
+}
+
+/**
+ * Where everything in one source body sits. A body never changes, so its id
+ * keys the entry and rows always meet the index they were published with.
+ */
+async function getSnapshotIndex(corporationId: number, snapshotId: number): Promise<HoldingIndex | null> {
+  'use cache: remote';
+  const key = ownedAssetsKey(corpOwner(corporationId));
+  cacheTag(datasetTag(key));
+  const [items, expiresAt] = await Promise.all([readSnapshotItems(corporationId, snapshotId), storedExpiry([key])]);
+  cacheLife(untilExpires(expiresAt));
+  return items === null ? null : buildHoldingIndex(items);
+}
+
+/**
+ * The corporation's placement evidence for the given types, sorted by the
+ * caller; null unless one complete source body backs every stored row.
+ */
+export async function getCorpAssetEvidence(
+  corporationId: number,
+  typeIds: readonly number[],
+): Promise<CorpAssetEvidence | null> {
+  'use cache: remote';
+  const owner = corpOwner(corporationId);
+  const key = ownedAssetsKey(owner);
+  cacheTag(datasetTag(key));
+  const [sources, expiresAt] = await Promise.all([
+    db.selectDistinct({ snapshotId: ownedAssets.snapshotId }).from(ownedAssets).where(ownerKeyWhere(ownedAssets, owner)),
+    storedExpiry([key]),
+  ]);
+  cacheLife(untilExpires(expiresAt));
+  const snapshotId = sources.length === 1 ? sources[0]!.snapshotId : null;
+  const items = snapshotId === null ? null : await readSnapshotItems(corporationId, snapshotId);
+  if (items === null) return null;
+  const wanted = new Set(typeIds);
+  return { corporationId, index: buildHoldingIndex(items), items: items.filter((item) => wanted.has(item.typeId)) };
+}
+
+async function corpInputs(grant: CorpGrant, typeIds: readonly number[]): Promise<AssetMapInput[]> {
+  const rows = await db
+    .select({ snapshotId: ownedAssets.snapshotId, ...assetRowColumns })
+    .from(ownedAssets)
+    .where(and(ownerKeyWhere(ownedAssets, corpOwner(grant.corporationId)), holdsType(typeIds)));
+  const bySnapshot = new Map<number, AssetRow[]>();
+  for (const { snapshotId, ...row } of rows) {
+    if (snapshotId !== null) getOrInsertComputed(bySnapshot, snapshotId, () => []).push(row);
+  }
+  const inputs = await Promise.all([...bySnapshot].map(async ([snapshotId, held]) => {
+    const index = await getSnapshotIndex(grant.corporationId, snapshotId);
+    return index === null ? [] : visibleCorpAssetInputs(held, { ...grant, context: { ...grant.context, index } });
+  }));
+  return inputs.flat();
+}
+
+export async function getOwnedAssetMap(scope: OwnedReadScope, typeIds: number[]): Promise<OwnedAssetMap> {
+  const [characters, corps] = await Promise.all([
+    characterInputs(scope.characterIds, typeIds),
+    Promise.all(scope.corps.map((grant) => corpInputs(grant, typeIds))),
+  ]);
+  return buildOwnedAssetMap([...characters, ...corps.flat()]);
 }
 
 const syncStateColumns = {

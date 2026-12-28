@@ -15,6 +15,7 @@ import { ownedBlueprintsDueKeys, ownedBlueprintsKey } from '@/features/owned-blu
 import { getOwnedBlueprintMap, saveOwnedBlueprints, stampBlueprintFresh } from '@/features/owned-blueprints/queries';
 import { refreshOwnedBlueprintsForUser } from '@/features/owned-blueprints/refresh';
 import type { OwnedBlueprintsPort } from '@/features/owned-blueprints/types';
+import { sortedUniqueIds } from '@/lib/array';
 import { mapByIdDroppingNulls } from '@/lib/fan-out';
 import { formatStationName } from '@/lib/format/names';
 import { singleFlight } from '@/lib/memoize';
@@ -50,14 +51,16 @@ export async function getOwnedBlueprintDetailOnView(
   requestedTypeIds: number[],
 ): Promise<{ blueprints: OwnedBlueprintDetailEntry[]; refreshing: RefreshState }> {
   const viewer = await resolveCorpViewer(userId);
+  // Sorted, so one set of types is one cached evidence entry whatever order it was asked in.
+  const typeIds = sortedUniqueIds(requestedTypeIds);
   const [evidence, refreshing] = await Promise.all([
     mapByIdDroppingNulls(
       viewer.scope.corps.filter((grant) => grant.blueprints.kind === 'by-location').map((grant) => grant.corporationId),
-      getCorpAssetEvidence,
+      (corporationId) => getCorpAssetEvidence(corporationId, typeIds),
     ),
-    refreshDue(userId, withCorpContextDueKeys(ownedBlueprintsDueKeys)),
+    refreshDue(userId, withCorpContextDueKeys(ownedBlueprintsDueKeys)(viewer.characters)),
   ]);
-  const map = await getOwnedBlueprintMap(viewer.scope, evidence);
+  const map = await getOwnedBlueprintMap(viewer.scope, typeIds, evidence);
   if (refreshing === true) after(() => refreshOwnedBlueprintsOnView(userId));
   const contexts = contextsByCorp(viewer.scope);
   const names = await resolveEntityNames(collectDetailNameIds(map, requestedTypeIds, contexts), { interactive: true });

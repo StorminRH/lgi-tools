@@ -62,7 +62,7 @@ async function read(roles: CorpRole[] = ['Hangar_Query_1']) {
       global: new Set(roles), atHq: new Set(), atBase: new Set(), atOther: new Set(),
     } } }],
   })]);
-  return getOwnedBlueprintMap(scope, new Map([[CORP, await getCorpAssetEvidence(CORP)]]));
+  return getOwnedBlueprintMap(scope, [34], new Map([[CORP, await getCorpAssetEvidence(CORP, [34])]]));
 }
 
 describe.skipIf(!harness.reachable)('blueprint identity and immutable asset placement', () => {
@@ -112,7 +112,7 @@ describe.skipIf(!harness.reachable)('blueprint identity and immutable asset plac
     const [old] = await harness.sql<{ snapshot_id: number }[]>`SELECT snapshot_id FROM owned_assets LIMIT 1`;
     await publishAssets(1);
     await harness.sql`INSERT INTO owned_assets (owner_type, owner_id, type_id, quantity, location_id, location_flag, location_type, snapshot_id) VALUES ('corporation', ${CORP}, 99, 1, ${STATION}, 'CorpSAG1', 'station', ${old!.snapshot_id})`;
-    expect(await getCorpAssetEvidence(CORP)).toBeNull();
+    expect(await getCorpAssetEvidence(CORP, [34])).toBeNull();
     expect(await read()).toEqual(new Map());
   });
 

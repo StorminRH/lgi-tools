@@ -154,7 +154,13 @@ describe.skipIf(!harness.reachable)('corporation asset publication and authoriza
 
   it('reads back the snapshot stored under the endpoint the corporation sync emits', async () => {
     await save(1, 25, await snapshot(1, 25, await syncedEndpoint()));
-    expect(await getCorpAssetEvidence(CORP)).toMatchObject({ corporationId: CORP });
+    expect(await getCorpAssetEvidence(CORP, [34])).toMatchObject({
+      corporationId: CORP,
+      items: [{ itemId: 4001, typeId: 34, locationId: CAN }],
+    });
+    // Evidence covers only the types it was asked for, and so do the rows read.
+    expect((await getCorpAssetEvidence(CORP, [35]))?.items).toEqual([]);
+    expect(await getOwnedAssetMap(scope(1), [35])).toEqual(new Map());
     expect((await getOwnedAssetMap(scope(1), [34])).get(34)?.ownedQty).toBe(25);
   });
 

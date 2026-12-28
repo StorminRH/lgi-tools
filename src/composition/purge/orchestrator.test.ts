@@ -70,7 +70,6 @@ describe('runPurge orchestrator', () => {
       ['eve:character_sheet_daily:character:42', { expire: 0 }],
       ['eve:character_industry_jobs:character:42', { expire: 0 }],
       ['eve:owned_assets:character:42', { expire: 0 }],
-      ['eve:owned_blueprints:character:42', { expire: 0 }],
     ]);
     expect(Object.fromEntries(lastDeleteBefore)).toEqual({
       'eve:skills:character:42': 'character_skill_syncs',
@@ -79,7 +78,6 @@ describe('runPurge orchestrator', () => {
       'eve:character_sheet_daily:character:42': 'character_sheets',
       'eve:character_industry_jobs:character:42': 'character_industry_job_syncs',
       'eve:owned_assets:character:42': 'owned_asset_syncs',
-      'eve:owned_blueprints:character:42': 'owned_blueprint_syncs',
     });
   });
 

@@ -131,13 +131,6 @@ describe('buildOwnedAssetMap', () => {
     ]);
   });
 
-  it('filters to the requested type ids when a filter is given', () => {
-    const rows = [row(34, 100), row(35, 200), row(36, 300)];
-    const map = buildOwnedAssetMap(rows, [34, 36]);
-    expect([...map.keys()].sort((a, b) => a - b)).toEqual([34, 36]);
-    expect(map.has(35)).toBe(false);
-  });
-
   it('keeps every type when no filter is given', () => {
     const map = buildOwnedAssetMap([row(34, 1), row(35, 2)]);
     expect(map.size).toBe(2);
