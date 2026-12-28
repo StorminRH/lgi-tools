@@ -97,6 +97,7 @@ describe.each([
     mocks.isDueFor.mockResolvedValue(false);
 
     await expect(read('u1')).resolves.toMatchObject({ refreshing: false });
+    expect(mocks.after).not.toHaveBeenCalled();
   });
 
   it('asks about no corp context for a member who cannot run the context pass', async () => {
@@ -106,5 +107,6 @@ describe.each([
     mocks.isDueFor.mockImplementation(onlyDivisionsDue);
 
     await expect(read('u1')).resolves.toMatchObject({ refreshing: false });
+    expect(mocks.after).not.toHaveBeenCalled();
   });
 });
