@@ -3,45 +3,36 @@ import { stackCards } from './stack-cards';
 
 afterEach(() => vi.unstubAllGlobals());
 
-test('cards are sized in rows on arrival and as they resize, and a hidden card keeps its size', () => {
+test('only two-column grids observe card sizes and hidden cards retain their spans', () => {
   const columns = Object.assign(new EventTarget(), { matches: false });
   vi.stubGlobal('matchMedia', () => columns);
-  let resize: (target: unknown, blockSize: number) => void = () => {};
+  const observe = vi.fn();
   const disconnect = vi.fn();
+  let resize: (target: unknown, blockSize: number) => void = () => {};
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: (entries: unknown[]) => void) {
       resize = (target, blockSize) => callback([{ target, borderBoxSize: [{ blockSize }] }]);
     }
-    observe() {}
+    observe = observe;
     disconnect = disconnect;
   });
-  const reads = vi.fn();
-  const card = (height: number) => {
-    const setProperty = vi.fn();
-    return {
-      get offsetHeight() { reads(); return height; },
-      style: { setProperty, getPropertyValue: () => setProperty.mock.lastCall?.[1] },
-    };
-  };
-  const [closed, opening] = [card(148), card(147)];
-  const grid = { children: [closed, opening], dataset: {} as DOMStringMap };
-
+  const setProperty = vi.fn();
+  const card = { style: { setProperty, getPropertyValue: () => setProperty.mock.lastCall?.[1] } };
+  const grid = { children: [card], dataset: {} as DOMStringMap };
   const stop = stackCards(grid as unknown as HTMLElement);
-  expect(reads).not.toHaveBeenCalled();
+  expect(observe).not.toHaveBeenCalled();
+
   columns.matches = true;
   columns.dispatchEvent(new Event('change'));
+  expect(observe).toHaveBeenCalledExactlyOnceWith(card, { box: 'border-box' });
+  resize(card, 148);
   expect(grid.dataset.stacked).toBe('');
-  expect(reads).toHaveBeenCalledTimes(2);
-  expect(reads.mock.invocationCallOrder[1]).toBeLessThan(closed.style.setProperty.mock.invocationCallOrder[0]!);
-  expect(closed.style.setProperty).toHaveBeenCalledExactlyOnceWith('--card-rows', '81');
-  expect(opening.style.setProperty).toHaveBeenLastCalledWith('--card-rows', '81');
-
-  resize(opening, 147);
-  resize(opening, 563);
-  expect(opening.style.setProperty).toHaveBeenLastCalledWith('--card-rows', '289');
-  resize(opening, 0);
-  expect(opening.style.setProperty).toHaveBeenCalledTimes(2);
-  expect(closed.style.setProperty).toHaveBeenCalledOnce();
+  expect(setProperty).toHaveBeenCalledExactlyOnceWith('--card-rows', '81');
+  resize(card, 147);
+  resize(card, 563);
+  expect(setProperty).toHaveBeenLastCalledWith('--card-rows', '289');
+  resize(card, 0);
+  expect(setProperty).toHaveBeenCalledTimes(2);
 
   columns.matches = false;
   columns.dispatchEvent(new Event('change'));
@@ -50,5 +41,5 @@ test('cards are sized in rows on arrival and as they resize, and a hidden card k
   stop();
   columns.matches = true;
   columns.dispatchEvent(new Event('change'));
-  expect(reads).toHaveBeenCalledTimes(2);
+  expect(observe).toHaveBeenCalledOnce();
 });
