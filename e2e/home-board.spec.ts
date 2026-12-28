@@ -128,18 +128,55 @@ test('a pilot opens full width without the rail; Back, the back control and Esca
   expect(await page.evaluate(() => (window as Window & { boardProbe?: boolean }).boardProbe)).toBe(true);
 });
 
-test('a long queue shows five rows; Show all opens a drawer that Escape closes before leaving the pilot', async ({ page }) => {
+async function openLongQueue(page: Page) {
   await serveBoard(page, 'full', longQueueBoard());
   await page.goto('/?character=9900000001');
-  await expect(sheet(page, 'Aurel Vantesse')).toBeVisible({ timeout: 15_000 });
+  const character = sheet(page, 'Aurel Vantesse');
+  await expect(character).toBeVisible({ timeout: 15_000 });
   const showAll = page.getByRole('button', { name: 'Show all 39 skills' });
-  await expect(showAll).toBeVisible();
-  await expect(sheet(page, 'Aurel Vantesse').getByText('Done', { exact: true })).toHaveCount(0);
-
+  await expect(character.getByText('Queued', { exact: true })).toHaveCount(4);
+  await expect(character.getByText('Done', { exact: true })).toHaveCount(0);
   await showAll.click();
+  return showAll;
+}
+
+test('a long queue scrolls inside a centered desktop dialog with a fixed title and timeline', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const showAll = await openLongQueue(page);
+  const dialog = page.getByRole('dialog', { name: 'Aurel Vantesse · Skill queue' });
+  const list = dialog.getByRole('region', { name: 'Queued skills' });
+  const last = list.getByText('39', { exact: true });
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => dialog.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    return Math.abs(rect.top - (window.innerHeight - rect.bottom));
+  })).toBeLessThan(2);
+  await expect(last).not.toBeInViewport();
+  await list.press('End');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('heading')).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByText('now', { exact: true })).toBeInViewport({ ratio: 1 });
+
+  await dialog.getByRole('button', { name: 'Close skill queue' }).click();
+  await expect(showAll).toBeFocused();
+  await showAll.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(showAll).toBeFocused();
+  await expect(page).toHaveURL(/character=9900000001/);
+  await page.keyboard.press('Escape');
+  await expect(overview(page)).toBeVisible();
+});
+
+test('a long queue still opens in a scrollable phone drawer that closes before leaving the pilot', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openLongQueue(page);
   const drawer = page.locator('[data-drawer-popup]');
-  await expect(drawer).toBeVisible();
   await expect(drawer.getByRole('heading', { name: 'Aurel Vantesse · Skill queue' })).toBeVisible();
+  const last = drawer.getByText('39', { exact: true });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
 
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
