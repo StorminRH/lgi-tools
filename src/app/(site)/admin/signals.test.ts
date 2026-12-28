@@ -9,7 +9,6 @@ import {
   deriveBudgetStatus,
   deriveSliSignals,
   deriveStatusGroups,
-  mapLoaded,
   sliLevel,
   type AdminSignals,
   type CronSignals,
@@ -81,7 +80,6 @@ test('deriveSliSignals derives every headline from the two capability reads, mar
     latencyP95: SECTION_LOAD_FAILED,
     esiSuccess: null,
   });
-  expect(mapLoaded(2, (value) => value * 2)).toBe(4);
 });
 
 test('sliLevel grades each signal against its own target, latency as a ceiling, and is neutral without data', () => {
