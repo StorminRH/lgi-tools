@@ -1,6 +1,7 @@
 import { isAppFailure, type AppFailure } from '@/lib/failure';
 import { problemBody, problemStatus, serializeProblem } from '@/lib/problem';
 import { currentCorrelationId, stashFailure } from './correlation';
+import { COMPACT_RESPONSE_HEADER } from './endpoint';
 import type {
   DeclaredStatus,
   EmptyCodec,
@@ -54,7 +55,12 @@ export function apiResponse(
   }
 
   if (codec.kind === 'json') {
-    return Response.json(value, { status });
+    const response = Response.json(value, { status });
+    if (endpoint.compactResponse) {
+      response.headers.append('Vary', COMPACT_RESPONSE_HEADER);
+      response.headers.set('Cache-Control', 'private, no-store');
+    }
+    return response;
   }
 
   return declaredProblem(codec, status, value);

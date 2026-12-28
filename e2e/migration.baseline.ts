@@ -123,7 +123,7 @@ test('guest isolation and empty inventory for the tokenless pilot', async ({ pag
   try {
     const response = await guest.get('/api/account/board');
     expect(response.status()).toBe(200);
-    expect(await response.json()).toEqual({ characters: [], history: [], refreshing: false });
+    expect(await response.json()).toEqual({ characters: [], history: [], skillCatalog: [], refreshing: false });
   } finally {
     await guest.dispose();
   }

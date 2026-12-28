@@ -177,6 +177,7 @@ export type BoardResponse = z.infer<typeof boardResponseSchema>;
 export const boardEndpoint = defineEndpoint({
   method: 'GET',
   path: '/api/account/board',
+  compactResponse: true,
   request: null,
   responses: {
     200: jsonBody(boardResponseSchema),

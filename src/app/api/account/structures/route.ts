@@ -8,10 +8,11 @@ import {
 } from '@/features/industry-planner/available-structures';
 import { getCurrentUserId } from '@/composition/session';
 import { apiResponse } from '@/transport/api-response';
+import { COMPACT_RESPONSE_HEADER } from '@/transport/endpoint';
 
 // authz: auth
 // input: none
-export async function GET(): Promise<Response> {
+export async function GET(request: Request): Promise<Response> {
   const userId = await getCurrentUserId();
   if (!userId) return apiResponse(availableStructuresEndpoint, 200, { structures: [], targetFilterSets: [], refreshing: false });
 
@@ -30,6 +31,9 @@ export async function GET(): Promise<Response> {
     getIndustryTargetFilterSets(),
   ]);
   const hulls = structureTypes.map((t) => ({ ...t, hostsCapitals: capitalHulls.includes(t.typeId) }));
-  const structures = buildAvailableStructures(custom, corp, hulls, modifiers);
+  const rows = buildAvailableStructures(custom, corp, hulls, modifiers);
+  const structures = request.headers.get(COMPACT_RESPONSE_HEADER) === '1'
+    ? rows
+    : rows.map((row) => ({ ...row, targetFilterSets }));
   return apiResponse(availableStructuresEndpoint, 200, { structures, targetFilterSets, refreshing });
 }

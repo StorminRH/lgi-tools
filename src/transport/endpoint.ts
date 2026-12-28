@@ -28,6 +28,9 @@ export type ResponseCodec =
 
 export type EndpointResponseMap = Record<number, ResponseCodec>;
 
+/** Tabs opened before the catalogue split still require the inline data. */
+export const COMPACT_RESPONSE_HEADER = 'X-LGI-Compact';
+
 export interface EndpointContract<
   TRequest extends z.ZodTypeAny | null = z.ZodTypeAny | null,
   TResponses extends EndpointResponseMap = EndpointResponseMap,
@@ -36,6 +39,7 @@ export interface EndpointContract<
   path: string;
   request: TRequest;
   responses: TResponses;
+  compactResponse?: true;
   query?: z.ZodObject;
   params?: z.ZodObject;
 }

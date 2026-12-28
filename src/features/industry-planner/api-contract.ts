@@ -203,6 +203,7 @@ export type AvailableStructuresResponse = z.infer<typeof availableStructuresResp
 export const availableStructuresEndpoint = defineEndpoint({
   method: 'GET',
   path: '/api/account/structures',
+  compactResponse: true,
   request: null,
   responses: {
     200: jsonBody(availableStructuresResponseSchema),

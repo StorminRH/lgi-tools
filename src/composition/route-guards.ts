@@ -7,6 +7,7 @@ import {
 import type { auth } from '@/composition/auth';
 import { authErrorHref } from '@/composition/auth-error';
 import { getCurrentUserId, getFullSession, getStoredSession } from '@/composition/session';
+import { accountBelongsToUser } from '@/platform/auth/linked-characters';
 
 export type BetterAuthSession = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
 
@@ -27,7 +28,11 @@ export async function checkSession(): Promise<SessionCheckResult> {
 async function adminSession(): Promise<BetterAuthSession | null> {
   if (!(await getFullSession())?.isAdmin) return null;
   const stored = await getStoredSession();
-  return stored?.isAdmin ? stored : null;
+  if (!stored?.isAdmin) return null;
+  if (stored.role === 'ADMIN') return stored;
+  // A character can be unlinked before the active identity on the user row is repaired.
+  if (stored.characterId === null || !(await accountBelongsToUser(stored.user.id, stored.characterId))) return null;
+  return stored;
 }
 
 export async function checkAdmin(): Promise<SessionCheckResult> {
