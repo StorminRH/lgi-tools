@@ -28,10 +28,7 @@ function createNamesClient(
   const namesById = new Map<number, Promise<string | undefined>>();
   // The endpoint's own id schema, so an id its server would refuse never sinks the rest of a batch.
   const idSchema = endpoint.request.shape.ids.element;
-  const normalize = (ids: readonly number[]) => {
-    const unique = sortedUniqueIds(ids).filter((id) => idSchema.safeParse(id).success);
-    return policy.cache ? unique : unique.slice(0, policy.maxIds);
-  };
+  const normalize = (ids: readonly number[]) => sortedUniqueIds(ids).filter((id) => idSchema.safeParse(id).success);
   async function requestOutcome(ids: number[]): Promise<NamesOutcome> {
     const data = await apiFetchData(endpoint, `${policy.label} names`, { body: { ids } });
     return { names: data.names, pending: data.pending ?? [] };
@@ -41,7 +38,7 @@ function createNamesClient(
   async function loadOutcome(ids: readonly number[]): Promise<NamesOutcome> {
     const unique = normalize(ids);
     if (unique.length === 0) return { names: {}, pending: [] };
-    if (!policy.cache) return requestOutcome(unique);
+    if (!policy.cache) return requestOutcome(unique.slice(0, policy.maxIds));
     return { names: await loadCached(unique), pending: [] };
   }
   async function load(ids: readonly number[]): Promise<Record<string, string>> {
@@ -65,7 +62,7 @@ function createNamesClient(
     }));
     return names;
   }
-  return { normalize, load, loadOutcome, retryMs: policy.retryMs };
+  return { normalize, load, loadOutcome, maxIds: policy.maxIds, retryMs: policy.retryMs };
 }
 
 /** Type names come from the SDE and never change, so each id is asked for once, in batches of the request cap. */

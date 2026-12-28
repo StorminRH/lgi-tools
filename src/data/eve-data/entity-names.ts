@@ -54,7 +54,7 @@ async function readStored(ids: readonly number[]): Promise<Map<number, StoredEnt
   try {
     return await readStoredEntityNames(ids);
   } catch (err) {
-    console.warn('[entity-names] stored names unavailable; asking ESI', err);
+    console.warn('[entity-names] stored names unavailable', err);
     return new Map();
   }
 }
@@ -141,7 +141,7 @@ function remember(answers: EsiNames): Promise<void> {
   });
 }
 
-async function resolve(ids: readonly number[], opts: EsiFetchOptions | undefined, signal?: AbortSignal): Promise<Resolution> {
+async function readNameCache(ids: readonly number[]) {
   const unique = [...new Set(ids)];
   const resolvable = unique.filter(isResolvableId);
   const names: Record<string, string> = {};
@@ -156,6 +156,17 @@ async function resolve(ids: readonly number[], opts: EsiFetchOptions | undefined
     else if (hit.name === null) unnamed.push(id);
     else names[String(id)] = hit.name;
   }
+  return { names, unnamed, toAsk, stored };
+}
+
+/** Serve a job board without waiting for ESI. Fresh negative answers need no client retry. */
+export async function readFreshEntityNames(ids: readonly number[]) {
+  const { names, toAsk } = await readNameCache(ids);
+  return { names, pending: toAsk };
+}
+
+async function resolve(ids: readonly number[], opts: EsiFetchOptions | undefined, signal?: AbortSignal): Promise<Resolution> {
+  const { names, unnamed, toAsk, stored } = await readNameCache(ids);
   if (toAsk.length === 0) return { names, unnamed, pending: [], failure: null };
 
   const answers = await askEsi(toAsk, opts, signal);

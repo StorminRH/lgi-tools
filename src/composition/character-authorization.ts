@@ -68,8 +68,12 @@ const CHECK_COOLDOWN_SECONDS = 5 * 60;
 export const checkUserCharacterAuthorizations = cache((userId: string): Promise<void> =>
   bestEffort('character-authorization', 'background check', userId, () =>
     oncePerCooldown(`lgi:authz-checked:${userId}`, CHECK_COOLDOWN_SECONDS, async () => {
-      await settleActiveCharacter(userId);
-      await checkCharacterAuthorizations(userId);
+      try {
+        await settleActiveCharacter(userId);
+      } finally {
+        // Revocations must run even if repairing the display identity fails.
+        await checkCharacterAuthorizations(userId);
+      }
     }),
   ),
 );

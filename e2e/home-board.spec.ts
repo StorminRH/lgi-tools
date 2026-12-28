@@ -67,6 +67,15 @@ test('the board takes the folded hero’s place, and the hero keeps its DOM node
   expect(tokens).toEqual([]);
 });
 
+test('a stalled skill catalogue does not block the pilot overview', async ({ page }) => {
+  await serveBoard(page);
+  await page.route('**/api/eve/skill-catalog', () => {});
+  const requested = page.waitForRequest('**/api/eve/skill-catalog');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await requested;
+  await expect(overview(page)).toBeVisible();
+});
+
 test('several pilots open on the wealth overview, with each pilot’s state on the rail', async ({ page }) => {
   await serveBoard(page);
   await page.goto('/');
@@ -193,6 +202,26 @@ test('a long queue still opens in a scrollable phone drawer that closes before l
 
   await page.keyboard.press('Escape');
   await expect(overview(page)).toBeVisible();
+});
+
+test('closing a long queue after a resize focuses the visible trigger in both layouts', async ({ page }) => {
+  const desktop = { width: 1280, height: 720 };
+  await page.setViewportSize(desktop);
+  const showAll = await openLongQueue(page);
+  const dialog = page.getByRole('dialog', { name: 'Aurel Vantesse · Skill queue' });
+  await expect(dialog).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(showAll).toBeFocused();
+
+  await showAll.click();
+  const drawer = page.locator('[data-drawer-popup]');
+  await expect(drawer).toBeVisible();
+  await page.setViewportSize(desktop);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await expect(showAll).toBeFocused();
 });
 
 test('a single-pilot account lands on that pilot’s sheet with no rail', async ({ page }) => {

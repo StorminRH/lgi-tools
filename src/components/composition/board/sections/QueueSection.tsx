@@ -88,11 +88,23 @@ function FullQueue({ title, trigger, timeline, children }: {
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const drawerTrigger = useRef<HTMLButtonElement>(null);
+  const dialogTrigger = useRef<HTMLButtonElement>(null);
   const titleId = useId();
+  // The viewport can cross the breakpoint while either overlay is open.
+  function visibleTrigger() {
+    return [dialogTrigger.current, drawerTrigger.current].find((button) => button?.getClientRects().length) ?? true;
+  }
   return (
     <>
-      <Drawer title={title} trigger={trigger} triggerClassName={cn(queueTrigger, 'md:hidden')} className="mx-auto max-w-3xl">
+      <Drawer
+        title={title}
+        trigger={trigger}
+        triggerRef={drawerTrigger}
+        finalFocus={visibleTrigger}
+        triggerClassName={cn(queueTrigger, 'md:hidden')}
+        className="mx-auto max-w-3xl"
+      >
         <div className={queueFrame}>
           {timeline}
           {children}
@@ -100,7 +112,7 @@ function FullQueue({ title, trigger, timeline, children }: {
       </Drawer>
       <Button
         variant="bare"
-        ref={triggerRef}
+        ref={dialogTrigger}
         className={cn(queueTrigger, 'max-md:hidden')}
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
@@ -111,7 +123,7 @@ function FullQueue({ title, trigger, timeline, children }: {
         open={open}
         onOpenChange={setOpen}
         labelledBy={titleId}
-        finalFocus={triggerRef}
+        finalFocus={visibleTrigger}
         className="flex max-h-[85dvh] w-[calc(100vw-2rem)] max-w-3xl flex-col"
       >
         <DialogHeader titleId={titleId} title={title} size="h3" closeLabel="Close skill queue" />

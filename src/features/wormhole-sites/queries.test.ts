@@ -208,13 +208,22 @@ test('prices a resource live only when its type has a volume and it has units', 
 
 test('a price write marks the catalogue stale only when it is built from one of the types written', async () => {
   fresh();
-  const catalogue = () => [[siteRow(1)], [], [gasRow(1)], []];
+  const catalogue = () => [[gasRow(1), gasRow(2, { typeId: 34, units: 0 })]];
   state.results = catalogue();
   await noteSitePricesWritten([34, 35]);
   expect(h.revalidateTag).not.toHaveBeenCalled();
 
   state.results = catalogue();
   await noteSitePricesWritten([34, GAS_TYPE]);
+  expect(h.getEncounterStatsBatch).not.toHaveBeenCalled();
+  expect(h.revalidateTag).toHaveBeenCalledExactlyOnceWith('eve:market_prices_wh_sites', 'max');
+});
+
+test('a failed type lookup still invalidates the catalogue after a successful price write', async () => {
+  fresh();
+  const failure = new Error('lookup unavailable');
+  h.withColdStartRetry.mockRejectedValueOnce(failure);
+  await expect(noteSitePricesWritten([GAS_TYPE])).rejects.toBe(failure);
   expect(h.revalidateTag).toHaveBeenCalledExactlyOnceWith('eve:market_prices_wh_sites', 'max');
 });
 

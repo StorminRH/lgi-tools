@@ -13,13 +13,12 @@ const NO_CATALOG: readonly SkillCatalogGroup[] = [];
 
 export function LiveBoard({ mainId }: { mainId: number }) {
   const { response, now, loading, retry } = useBoardLive();
-  // Read beside the board; without it skills would first draw unnamed and then change.
+  // Skill names can arrive later without holding up the rest of the dashboard.
   const catalog = useClientResource(skillCatalogResource);
   if (loading) return <BoardSkeleton />;
   if (response === null) {
     return <LoadFailed title="Your characters didn't load" retryLabel="Retry loading your characters" onRetry={retry} />;
   }
   if (response.characters.length === 0) return <BoardEmpty />;
-  if (catalog.value === null && !catalog.failed) return <BoardSkeleton />;
   return <HomeBoardView board={response} catalog={catalog.value ?? NO_CATALOG} now={now} mainId={mainId} />;
 }

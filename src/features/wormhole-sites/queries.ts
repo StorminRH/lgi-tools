@@ -294,12 +294,28 @@ export async function getPricedSiteDetail(id: number): Promise<SiteDetail | null
   return (await listPricedSiteDetails()).find((site) => site.id === id) ?? null;
 }
 
+/** Price writes need only the eligible types, independent of waves and NPCs. */
+async function sitePriceTypeIds(): Promise<number[]> {
+  'use cache: remote';
+  cacheLife('max');
+  cacheTag(SDE_CACHE_TAG);
+  return withColdStartRetry(async () => {
+    const rows = await db.select({ typeId: siteResources.typeId, units: siteResources.units }).from(siteResources);
+    return [...await readTypesWithVolume(rows.filter(row => (row.units ?? 0) > 0))];
+  });
+}
+
 /**
  * Marks the priced catalogue stale when a view's refresh wrote a price it is
  * built from. The old copy is served while it rebuilds: the page refreshes
  * its own figures in the browser, so no viewer waits on this one.
  */
 export async function noteSitePricesWritten(typeIds: readonly number[]): Promise<void> {
-  const priced = new Set(livePricedTypeIds(await listSiteDetails()));
+  if (!typeIds.length) return;
+  const priced = new Set(await sitePriceTypeIds().catch((error: unknown) => {
+    // The write already succeeded. Invalidate conservatively and let the observer log the error.
+    revalidateTag(WH_SITE_PRICES_TAG, 'max');
+    throw error;
+  }));
   if (typeIds.some((typeId) => priced.has(typeId))) revalidateTag(WH_SITE_PRICES_TAG, 'max');
 }

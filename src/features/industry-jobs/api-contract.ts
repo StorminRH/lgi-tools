@@ -42,7 +42,7 @@ const corpJobsResponseSchema = z.object({
   names: z.record(z.string(), z.string()),
   /** Corporation and installer names. */
   entityNames: z.record(z.string(), z.string()),
-  /** The ids ESI could not name this time, for the client to ask about again. */
+  /** The ids without a fresh stored answer, for the client to resolve independently of jobs. */
   pendingEntityIds: z.array(z.number()),
   refreshing: refreshStateSchema,
 });

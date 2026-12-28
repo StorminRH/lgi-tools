@@ -42,6 +42,32 @@ test('a failed type lookup asks again after 15 seconds, and a wider view fetches
   expect(h.apiFetch).toHaveBeenCalledTimes(3);
 });
 
+test('a large board loads beyond the first 200 names and retries only the failed batch', async () => {
+  const { useEntityNames } = await freshHooks();
+  const ids = Array.from({ length: 201 }, (_, index) => index + 1);
+  h.apiFetch
+    .mockResolvedValueOnce({ ok: false, kind: 'api', status: 429 })
+    .mockResolvedValueOnce({ ok: true, data: { names: { 201: 'Last pilot' } } })
+    .mockResolvedValueOnce({ ok: true, data: { names: { 1: 'First pilot' } } });
+  rt.render(useEntityNames, [...ids, 201, -1]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.apiFetch.mock.calls.map(([, options]) => options.body.ids)).toEqual([ids.slice(0, 200), [201]]);
+  expect(rt.render(useEntityNames, ids)).toEqual({ 201: 'Last pilot' });
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(h.apiFetch).toHaveBeenCalledTimes(3);
+  expect(h.apiFetch.mock.calls[2]?.[1].body.ids).toEqual(ids.slice(0, 200));
+  expect(rt.render(useEntityNames, ids)).toEqual({ 1: 'First pilot', 201: 'Last pilot' });
+});
+
+test('unmounting a large view stops queued batches and retries', async () => {
+  const { useEntityNames } = await freshHooks();
+  h.apiFetch.mockResolvedValue({ ok: false, kind: 'network' });
+  rt.render(useEntityNames, Array.from({ length: 801 }, (_, index) => index + 1));
+  rt.unmount();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(h.apiFetch).toHaveBeenCalledTimes(3);
+});
+
 test('entity names ask again for every id after 30 seconds when the server left some pending', async () => {
   const { useEntityNames } = await freshHooks();
   h.apiFetch

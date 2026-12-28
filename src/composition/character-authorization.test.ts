@@ -182,6 +182,16 @@ it('runs the background check once per user in five minutes, settling the active
   expect(mocks.hasAuthorizationWork).not.toHaveBeenCalled();
 });
 
+it('publishes queued access changes even when the active character repair fails', async () => {
+  const errors = silenceConsolePrefixes('error', ['[character-authorization] background check failed']);
+  const failure = new Error('repair failed');
+  mocks.settleActiveCharacter.mockRejectedValueOnce(failure);
+  mocks.listAuthorizationAccessChanges.mockResolvedValueOnce([change]);
+  await checkUserCharacterAuthorizations('alice');
+  expect(mocks.acknowledgeAuthorizationAccessChange).toHaveBeenCalledWith(change.id, change.changedAt);
+  expect(errors).toHaveBeenCalledWith('[character-authorization] background check failed for alice', failure);
+});
+
 it('logs and absorbs a failed background run so the request that started it is unaffected', async () => {
   const errors = silenceConsolePrefixes('error', ['[character-authorization] background check failed']);
   const down = new Error('database unavailable');

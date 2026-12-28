@@ -1,19 +1,23 @@
 'use client';
 
 import { Drawer as Base } from '@base-ui/react/drawer';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode, Ref } from 'react';
 import { cn } from './cn';
 import { scrollArea } from './scroll-area';
 
 export function Drawer({
   title,
   trigger,
+  triggerRef,
+  finalFocus,
   triggerClassName,
   className,
   children,
 }: {
   title: string;
   trigger: ReactNode;
+  triggerRef?: Ref<HTMLButtonElement>;
+  finalFocus?: ComponentProps<typeof Base.Popup>['finalFocus'];
   triggerClassName?: string;
   className?: string;
   children: ReactNode;
@@ -21,6 +25,7 @@ export function Drawer({
   return (
     <Base.Root swipeDirection="down">
       <Base.Trigger
+        ref={triggerRef}
         type="button"
         data-drawer-trigger
         className={triggerClassName}
@@ -34,6 +39,7 @@ export function Drawer({
         />
         <Base.Viewport className="fixed inset-0 z-overlay flex items-end justify-center">
           <Base.Popup
+            finalFocus={finalFocus}
             data-drawer-popup
             className={cn(
               scrollArea,

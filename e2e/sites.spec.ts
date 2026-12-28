@@ -93,6 +93,9 @@ test('sorting the loaded table and going back keep the open row without a server
   await expect(page).toHaveURL('/sites/21?sort=name&dir=desc');
   await expect(names).toHaveText([...ascending].reverse());
   await expect(row).toHaveAttribute('open', '');
+  await row.locator('summary').first().click();
+  await expect(page).toHaveURL('/sites?sort=name&dir=desc');
+  await expect(row).not.toHaveAttribute('open', '');
   await page.goBack();
   await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
   await expect(names).toHaveText(ascending);

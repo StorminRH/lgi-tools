@@ -59,13 +59,10 @@ test('a failed board read offers an in-place retry, then the board shows the emp
   expect(ready.props).toEqual({ board, catalog: DEMO_SKILL_CATALOG, now: FIXTURE_NOW, mainId: 7 });
 });
 
-test('the pilots wait for the skill catalogue, but not for one that fails to load', () => {
+test.each([false, true])('the pilots render without a catalogue while it loads or retries (failed: %s)', (failed) => {
   const board = buildDemoBoard(FIXTURE_NOW, 'full');
   live({ response: board });
-  h.catalog.mockReturnValue({ value: null, failed: false });
-  expect(renderToStaticMarkup(LiveBoard({ mainId: 7 }))).toContain('Loading your characters');
-
-  h.catalog.mockReturnValue({ value: null, failed: true });
+  h.catalog.mockReturnValue({ value: null, failed });
   const ready = LiveBoard({ mainId: 7 });
   expect(ready.type).toBe(HomeBoardView);
   expect(ready.props).toEqual({ board, catalog: [], now: FIXTURE_NOW, mainId: 7 });

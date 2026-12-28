@@ -2,7 +2,7 @@
 # One-time provisioning for the Claude Code cloud environment. The
 # environment's setup script runs this; the snapshot taken afterwards keeps
 # everything outside the checkout (Postgres cluster with SDE, Convex local
-# backend, CLIs, Playwright Chromium, generated .env.local). Idempotent: the
+# backend, CLIs, Playwright Chromium and WebKit, generated .env.local). Idempotent: the
 # SessionStart hook reruns it when a session starts without that state.
 #
 # Runs from any working directory. The snapshot is only kept when this
@@ -62,15 +62,13 @@ lgi_pin_local_db_env
 lgi_pin_anonymous_convex_env
 lgi_install_deps
 
-# The image ships an older Playwright Chromium and skips browser downloads by
-# default; install the revision this repo's Playwright pins while the
-# database provisions.
-PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0 pnpm exec playwright install chromium \
+# Let Postgres finish using apt before Playwright installs WebKit's libraries.
+wait_step "$apt_pid" apt
+PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0 pnpm exec playwright install --with-deps chromium webkit \
   >"$LGI_STATE_DIR/playwright.log" 2>&1 &
 playwright_pid=$!
 bg_pids+=("$playwright_pid")
 
-wait_step "$apt_pid" apt
 PGBIN="$(lgi_pg16_bin)"
 
 phase "postgres: cluster and database"

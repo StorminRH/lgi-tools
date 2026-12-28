@@ -8,7 +8,7 @@ import { OVERVIEW_MOTION, SHEET_MOTION } from '@/components/ui/focus-motion';
 import { idsKey, parseIdsKey } from '@/lib/array';
 import { sitesView } from '@/lib/preferences';
 import { useRecentSiteIds, visitSite } from '../recent-sites';
-import { filteredRowHref, rowHref } from '../site-guide-url';
+import { rowHref, syncSiteRow } from '../site-guide-url';
 import { scannerSite, siteCandidates, siteTextMatch, withTotal, type LiveTotals, type TextMatch } from '../site-search';
 import { isWaveDrivenSiteType, SITE_TYPE_DISPLAY_ORDER } from '../site-type';
 import type { SiteDetail } from '../types';
@@ -28,8 +28,11 @@ function useFilteredRowUrl(rows: SiteDetail[], guide: SiteDetail | null) {
   const guided = guide !== null;
   useEffect(() => {
     if (guided) return;
-    const href = filteredRowHref(window.location, window.history.state, parseIdsKey(shown));
-    if (href) window.history.replaceState(null, '', href);
+    const ids = parseIdsKey(shown);
+    const syncRow = () => syncSiteRow(ids);
+    syncRow();
+    window.addEventListener('popstate', syncRow);
+    return () => window.removeEventListener('popstate', syncRow);
   }, [shown, guided]);
 }
 
