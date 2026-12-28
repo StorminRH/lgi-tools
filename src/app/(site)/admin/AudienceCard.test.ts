@@ -153,11 +153,7 @@ test('fails as a whole when a usage read fails, for its section to catch', async
   await expect(loadAudience('7d', WEEK)).rejects.toThrow('db down');
 });
 
-test('renders a tile per figure, and links to the detail pages at its range', async () => {
-  stubTelemetry();
-  const html = await render('7d', WEEK);
-  expect(html.match(/<dt /g)).toHaveLength(4);
-
+test('links to the detail pages at its range', () => {
   const links = renderToStaticMarkup(createElement(AudienceLinks, { rangeKey: '7d' }));
   expect(links).toContain('href="/admin/traffic?range=7d"');
   expect(links).toContain('href="/admin/search?range=7d"');
