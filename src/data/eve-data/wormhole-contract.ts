@@ -279,13 +279,15 @@ function unknownMassBaseline(
   reports: readonly MassReport[],
   upper = total,
 ): RemainingMassBounds | null {
+  if (!Number.isFinite(upper) || upper < 0) return null;
   const band = remainingMassBounds(entry, state);
-  const previous = boundsFromReports(entry, reports);
-  if (!band || !previous) return null;
-  const limit = Math.min(previous.maxKg, band.maxKg + Math.min(upper, total));
+  // Replay the latest possible reading for the maximum only. The minimum
+  // must still allow for all tracked travel occurring after the sighting.
+  const bounds = boundsFromReports(entry, [...reports, { state, atKg: Math.min(upper, total) }]);
+  if (!band || !bounds) return null;
   return {
     minKg: Math.max(0, Math.round(band.minKg - total)),
-    maxKg: Math.max(0, Math.round(limit - total)),
+    maxKg: Math.max(0, Math.round(bounds.maxKg - total)),
   };
 }
 

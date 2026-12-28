@@ -75,6 +75,29 @@ describe('wormhole-contract mass and destination math', () => {
     expect(remainingMassAfterTravel(entry, 'critical', 2_300, undefined)).toEqual({ minKg: 0, maxKg: 0 });
   });
 
+  it.each([
+    ['critical', 300_000_000, 300_000_000, 220_000_000],
+    ['critical', 310_000_000, 300_000_000, 210_000_000],
+    ['critical', 129_000_000, 129_000_000, 91_000_000],
+    ['reduced', 1_500_000_000, 1_500_000_000, 700_000_000],
+  ] as const)('refines a repeated %s report with %i kg tracked and at most %i kg before it', (state, total, upper, maxKg) => {
+    const entry = { totalMass: 2_000_000_000, massRegen: 0 };
+    expect(remainingMassAfterTravel(entry, state, total, undefined, [{ state, atKg: 0 }], upper))
+      .toEqual({ minKg: 0, maxKg });
+  });
+
+  it.each([
+    [Number.NaN, 0],
+    [Number.POSITIVE_INFINITY, 0],
+    [-1, 0],
+    [300, 301],
+    [200, 201],
+  ])('rejects an impossible unknown baseline with upper %s and earlier reading %s', (upper, atKg) => {
+    const entry = { totalMass: 2_000, massRegen: 0 };
+    expect(remainingMassAfterTravel(entry, 'critical', 300, undefined, [{ state: 'critical', atKg }], upper))
+      .toBeNull();
+  });
+
   it('uses the latest reported minimum and keeps the tighter ceiling after travel', () => {
     const entry = { totalMass: 2_000, massRegen: 0 };
     let observation: MassObservation = { massState: 'stable', observedMassAtStateKg: 0 };
