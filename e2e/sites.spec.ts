@@ -71,6 +71,33 @@ test('mobile resource search keeps prices visible while toggling defenders', asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('sorting the loaded table and going back keep the open row without a server navigation', async ({ page }) => {
+  await openTable(page, '/sites?sort=name&dir=asc');
+  const names = page.locator('[data-sites-row] [data-site-name]');
+  const ascending = await names.allTextContents();
+  expect(ascending).toEqual([...ascending].sort((a, b) => a.localeCompare(b, 'en')));
+  const row = page.locator('[data-sites-row="21"]');
+  await row.locator('summary').first().click();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+
+  const requests: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.resourceType() === 'document' || (url.pathname.startsWith('/sites') && request.headers().rsc === '1')) {
+      requests.push(url.pathname);
+    }
+  });
+  await page.locator('.sortable-table-header').getByRole('link', { name: /Name/ }).click();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=desc');
+  await expect(names).toHaveText([...ascending].reverse());
+  await expect(row).toHaveAttribute('open', '');
+  await page.goBack();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await expect(names).toHaveText(ascending);
+  await expect(row).toHaveAttribute('open', '');
+  expect(requests).toEqual([]);
+});
+
 test('an opened table row joins Recent and gives up its address when a filter hides it', async ({ page }) => {
   await openTable(page, '/sites?sort=name&dir=asc');
   const row = page.locator('[data-sites-row="21"]');

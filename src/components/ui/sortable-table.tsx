@@ -31,6 +31,8 @@ export interface Props<Row> {
   sortDir: 'asc' | 'desc';
   basePath: string;
   currentParams: Record<string, string | undefined>;
+  /** For client-sorted rows, handle a normal click without fetching the route. */
+  onSort?: (href: string) => void;
   sortParam?: string;
   dirParam?: string;
   defaultDirFor?: (columnKey: string) => 'asc' | 'desc';
@@ -39,8 +41,9 @@ export interface Props<Row> {
   emptyState?: ReactNode;
 }
 
-function SortHeaderCell({ cell }: { cell: SortHeaderCellModel }) {
-  if (cell.href === null) {
+function SortHeaderCell({ cell, onSort }: { cell: SortHeaderCellModel; onSort?: (href: string) => void }) {
+  const { href } = cell;
+  if (href === null) {
     return (
       <span className={cn(headerText, 'text-muted', cell.alignClass)}>
         {cell.label}
@@ -50,7 +53,12 @@ function SortHeaderCell({ cell }: { cell: SortHeaderCellModel }) {
 
   return (
     <Link
-      href={cell.href}
+      href={href}
+      prefetch={onSort ? false : undefined}
+      onNavigate={onSort && ((event) => {
+        event.preventDefault();
+        onSort(href);
+      })}
       scroll={false}
       className={cn(
         headerText,
@@ -73,6 +81,7 @@ export function SortableTable<Row>({
   sortDir,
   basePath,
   currentParams,
+  onSort,
   sortParam = 'sort',
   dirParam = 'dir',
   defaultDirFor,
@@ -99,7 +108,7 @@ export function SortableTable<Row>({
       )}
     >
       {headerCells.map((cell) => (
-        <SortHeaderCell key={cell.key} cell={cell} />
+        <SortHeaderCell key={cell.key} cell={cell} onSort={onSort} />
       ))}
     </div>
   );
