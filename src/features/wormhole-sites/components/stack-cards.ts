@@ -2,19 +2,35 @@
 const ROW = 2;
 const GAP = 14;
 
-/**
- * Sizes every card in rows, which lets SitesFilterLayout.css stack each
- * column on its own, and keeps the sizes current while cards open and close.
- */
+/** Only the two-column layout in SitesFilterLayout.css needs measured row spans. */
 export function stackCards(grid: HTMLElement): () => void {
-  const cards = [...grid.children] as HTMLElement[];
-  const measure = (card: HTMLElement) => {
-    // A hidden list measures nothing, and keeps the sizes it had.
-    if (card.offsetHeight) card.style.setProperty('--card-rows', String(Math.ceil((card.offsetHeight + GAP) / ROW)));
+  const columns = matchMedia('(width >= 52rem)');
+  // ResizeObserver delivers initial sizes before paint and follows card animations.
+  // Using its measurements avoids forcing layout between writes to different cards.
+  const observer = new ResizeObserver(entries => {
+    for (const entry of entries) {
+      const height = Math.round(entry.borderBoxSize[0]!.blockSize);
+      if (!height) continue; // A hidden list keeps the sizes it had.
+      const card = entry.target as HTMLElement;
+      const rows = String(Math.ceil((height + GAP) / ROW));
+      if (card.style.getPropertyValue('--card-rows') !== rows) card.style.setProperty('--card-rows', rows);
+    }
+    grid.dataset.stacked = '';
+  });
+
+  function layout() {
+    if (columns.matches) {
+      for (const card of grid.children) observer.observe(card, { box: 'border-box' });
+    } else {
+      observer.disconnect();
+      delete grid.dataset.stacked;
+    }
+  }
+
+  layout();
+  columns.addEventListener('change', layout);
+  return () => {
+    columns.removeEventListener('change', layout);
+    observer.disconnect();
   };
-  cards.forEach(measure);
-  grid.dataset.stacked = '';
-  const observer = new ResizeObserver(entries => entries.forEach(entry => measure(entry.target as HTMLElement)));
-  cards.forEach(card => observer.observe(card));
-  return () => observer.disconnect();
 }

@@ -95,8 +95,8 @@ describe('createUpstashClient', () => {
     expect(lastConfig().automaticDeserialization).toBe(false);
   });
 
-  it('returns a fresh signal per request that aborts with TimeoutError at the bound', async () => {
-    vi.useFakeTimers();
+  it('requests a fresh native timeout signal per request at the configured bound', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
     const { createUpstashClient } = await importUpstash();
 
     createUpstashClient({
@@ -112,14 +112,7 @@ describe('createUpstashClient', () => {
     expect(first).not.toBe(second);
     expect(first.aborted).toBe(false);
 
-    vi.advanceTimersByTime(1999);
-    expect(first.aborted).toBe(false);
-
-    vi.advanceTimersByTime(1);
-    expect(first.aborted).toBe(true);
-    expect((first.reason as DOMException).name).toBe('TimeoutError');
-
-    vi.useRealTimers();
+    expect(timeout.mock.calls).toEqual([[2000], [2000]]);
   });
 });
 

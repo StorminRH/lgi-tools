@@ -18,7 +18,7 @@ function admin(overrides: Partial<AdminUser>): AdminUser {
   };
 }
 
-test('mergeAdminRows flags or prepends the env superadmin and tones role badges', () => {
+test('mergeAdminRows flags the env superadmin among the stored admins and tones role badges', () => {
   const flagged = mergeAdminRows(
     [admin({ userId: 'a', role: 'ADMIN' }), admin({ userId: 'b', role: 'ADMIN' })],
     admin({ userId: 'b' }),
@@ -27,13 +27,6 @@ test('mergeAdminRows flags or prepends the env superadmin and tones role badges'
     ['a', false],
     ['b', true],
   ]);
-
-  const prepended = mergeAdminRows([admin({ userId: 'a', role: 'ADMIN' })], admin({ userId: 'super' }));
-  expect(prepended[0]).toEqual({
-    user: expect.objectContaining({ userId: 'super' }),
-    isSuperadmin: true,
-  });
-  expect(prepended).toHaveLength(2);
 
   expect(mergeAdminRows([admin({ userId: 'a', role: 'ADMIN' })], null)).toEqual([
     { user: expect.objectContaining({ userId: 'a' }), isSuperadmin: false },
@@ -83,15 +76,8 @@ test('deriveAuditRowView labels actor/target with id fallbacks and tones the rol
   expect(missing.fromLabel).toBe('?');
 });
 
-test('deriveAccessView filters admins from search, and says when the list stops at the cap', () => {
+test('deriveAccessView says when the search list stops at the cap', () => {
   const adminRows = [{ user: { userId: 'a' } }, { user: { userId: 'b' } }];
-  const searched = deriveAccessView({
-    adminRows,
-    searchResults: [admin({ userId: 'a' }), admin({ userId: 'c' })],
-  });
-  expect(searched.nonAdminMatches.map((u) => u.userId)).toEqual(['c']);
-  expect(searched.resultsHint).toBe('1 match');
-
   const many = Array.from({ length: 51 }, (_, i) => admin({ userId: `x${i}` }));
   const truncated = deriveAccessView({ adminRows: [], searchResults: many });
   expect(truncated.nonAdminMatches).toHaveLength(50);

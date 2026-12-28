@@ -38,6 +38,10 @@ const sheet = (page: Page, name: string) => page.getByRole('article', { name: `$
 
 test('the board takes the folded hero’s place, and the hero keeps its DOM node', async ({ page }) => {
   await serveBoard(page);
+  const tokens: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/auth/token') tokens.push(request.url());
+  });
   type HeroProbe = Window & { heroAtParse?: Element | null };
   await page.addInitScript(() => {
     document.addEventListener('DOMContentLoaded', () => {
@@ -57,6 +61,9 @@ test('the board takes the folded hero’s place, and the hero keeps its DOM node
   await expect
     .poll(() => page.locator('.signed-in-fold').evaluate((fold) => fold.getBoundingClientRect().height))
     .toBe(0);
+  await expect(page.locator('.home-orbit').first()).toHaveCSS('animation-play-state', 'paused');
+  await expect(page.locator('.hero-bracket').first()).toHaveCSS('animation-play-state', 'paused');
+  expect(tokens).toEqual([]);
 });
 
 test('several pilots open on the wealth overview, with each pilot’s state on the rail', async ({ page }) => {
@@ -128,18 +135,55 @@ test('a pilot opens full width without the rail; Back, the back control and Esca
   expect(await page.evaluate(() => (window as Window & { boardProbe?: boolean }).boardProbe)).toBe(true);
 });
 
-test('a long queue shows five rows; Show all opens a drawer that Escape closes before leaving the pilot', async ({ page }) => {
+async function openLongQueue(page: Page) {
   await serveBoard(page, 'full', longQueueBoard());
   await page.goto('/?character=9900000001');
-  await expect(sheet(page, 'Aurel Vantesse')).toBeVisible({ timeout: 15_000 });
+  const character = sheet(page, 'Aurel Vantesse');
+  await expect(character).toBeVisible({ timeout: 15_000 });
   const showAll = page.getByRole('button', { name: 'Show all 39 skills' });
-  await expect(showAll).toBeVisible();
-  await expect(sheet(page, 'Aurel Vantesse').getByText('Done', { exact: true })).toHaveCount(0);
-
+  await expect(character.getByText('Queued', { exact: true })).toHaveCount(4);
+  await expect(character.getByText('Done', { exact: true })).toHaveCount(0);
   await showAll.click();
+  return showAll;
+}
+
+test('a long queue scrolls inside a centered desktop dialog with a fixed title and timeline', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const showAll = await openLongQueue(page);
+  const dialog = page.getByRole('dialog', { name: 'Aurel Vantesse · Skill queue' });
+  const list = dialog.getByRole('region', { name: 'Queued skills' });
+  const last = list.getByText('39', { exact: true });
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => dialog.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    return Math.abs(rect.top - (window.innerHeight - rect.bottom));
+  })).toBeLessThan(2);
+  await expect(last).not.toBeInViewport();
+  await list.press('End');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('heading')).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByText('now', { exact: true })).toBeInViewport({ ratio: 1 });
+
+  await dialog.getByRole('button', { name: 'Close skill queue' }).click();
+  await expect(showAll).toBeFocused();
+  await showAll.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(showAll).toBeFocused();
+  await expect(page).toHaveURL(/character=9900000001/);
+  await page.keyboard.press('Escape');
+  await expect(overview(page)).toBeVisible();
+});
+
+test('a long queue still opens in a scrollable phone drawer that closes before leaving the pilot', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openLongQueue(page);
   const drawer = page.locator('[data-drawer-popup]');
-  await expect(drawer).toBeVisible();
   await expect(drawer.getByRole('heading', { name: 'Aurel Vantesse · Skill queue' })).toBeVisible();
+  const last = drawer.getByText('39', { exact: true });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
 
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
@@ -214,7 +258,6 @@ test('the sheet shows ESI attribute totals and a flat history for an inactive wa
     },
     skills: { data: null, levels: null, refreshedAt: null },
     jobs: { data: null, refreshedAt: null },
-    assets: { rows: null, refreshedAt: null },
   }, {
     types: new Map([[10222, { name: 'Cybernetic Subprocessor', implantSlot: 4, attributeBonus: { intelligence: 4 } }]]),
     systems: new Map(), npcStations: new Map(), entities: {}, skillCatalog: [],
@@ -234,14 +277,22 @@ test('the sheet shows ESI attribute totals and a flat history for an inactive wa
   await expect(chart).toBeVisible();
   await page.getByLabel('Estimated net worth over time; use the arrow keys to read each day', { exact: true }).focus();
   for (let day = 0; day < 26; day += 1) await page.keyboard.press('ArrowLeft');
-  await expect(page.locator('.sparkline-tooltip').getByText('1 Sept 2026', { exact: true })).toBeVisible();
+  // en-GB short September differs between the browsers' Intl data.
+  await expect(page.locator('.sparkline-tooltip').getByText(/^1 Sept? 2026$/)).toBeVisible();
   await expect(page.getByText('ISK 1.00B', { exact: true })).toBeVisible();
 });
+
+// WebKit can restore a scroll offset one CSS pixel away after a view transition.
+// Keep the exact comparison on Chromium and check focus separately on both.
+async function expectRestoredScroll(page: Page, before: number, browserName: string) {
+  await expect.poll(() => page.evaluate(y => Math.abs(window.scrollY - y), before))
+    .toBeLessThanOrEqual(browserName === 'webkit' ? 1 : 0);
+}
 
 test.describe('a scrolled overview', () => {
   test.use({ storageState: { cookies: [], origins: [] }, viewport: { width: 1280, height: 400 } });
 
-  test('comes back where it was, with the pilot in view, however the sheet closes', async ({ page }) => {
+  test('comes back where it was, with the pilot in view, however the sheet closes', async ({ page, browserName }) => {
     await page.goto('/?demo=full');
     const last = page.locator('[data-pilot-id]').last();
     const back = page.getByRole('button', { name: /All characters/ });
@@ -257,12 +308,12 @@ test.describe('a scrolled overview', () => {
       await expect.poll(top).toBeLessThan(before);
       await close();
       await expect(last).toBeFocused();
-      await expect.poll(top).toBe(before);
+      await expectRestoredScroll(page, before, browserName);
       await expect(last).toBeInViewport({ ratio: 1 });
     }
   });
 
-  test('comes back where it was when the sheet closes the moment it opens', async ({ page }) => {
+  test('comes back where it was when the sheet closes the moment it opens', async ({ page, browserName }) => {
     await page.goto('/?demo=full');
     const last = page.locator('[data-pilot-id]').last();
     await expect(last).toBeVisible({ timeout: 15_000 });
@@ -278,7 +329,8 @@ test.describe('a scrolled overview', () => {
         tile.click();
       }));
       await expect(last).toBeFocused();
-      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
+      await expectRestoredScroll(page, before, browserName);
+      await expect(last).toBeInViewport({ ratio: 1 });
     }
   });
 });

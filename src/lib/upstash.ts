@@ -32,15 +32,6 @@ export interface UpstashClientConfig {
   automaticDeserialization?: boolean;
 }
 
-function timeoutSignal(timeoutMs: number): AbortSignal {
-  const controller = new AbortController();
-  setTimeout(
-    () => controller.abort(new DOMException('signal timed out', 'TimeoutError')),
-    timeoutMs,
-  );
-  return controller.signal;
-}
-
 function withCommandTiming<T extends object>(client: T): T {
   return new Proxy(client, {
     get(target, prop, receiver) {
@@ -67,7 +58,7 @@ export function createUpstashClient(config: UpstashClientConfig): UpstashRedis {
       url: config.url,
       token: config.token,
       automaticDeserialization: config.automaticDeserialization,
-      signal: () => timeoutSignal(config.timeoutMs),
+      signal: () => AbortSignal.timeout(config.timeoutMs),
       retry: { retries: config.retries },
     }),
   );

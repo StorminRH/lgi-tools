@@ -117,6 +117,12 @@ describe('clampTe', () => {
 });
 
 describe('setOverride / resetOverride', () => {
+  it('keeps the same map for unchanged research but records an explicit zero', () => {
+    const current = new Map([[100, MAX_ME]]);
+    expect(setOverride(current, 100, 99, clampMe)).toBe(current);
+    expect(setOverride(current, 200, 0, clampMe).get(200)).toBe(0);
+  });
+
   it('clamps into a fresh map and drops or no-ops a reset', () => {
     const current = new Map([
       [100, 4],

@@ -14,14 +14,12 @@ import {
   RECONCILE_SCHEDULE,
   reconcileDelay,
 } from '@/lib/live-dataset';
-import { useNow } from '@/lib/use-now';
 import { isCurrentReadIdentity, type ReadIdentity, useReadIdentity } from '@/platform/auth/read-identity';
 import { createRememberedRead, type RememberedRead, useRememberedRead } from './remembered-read';
 
-const TICK_MS = 30_000;
 const RETRY_DELAY_MS = 4_000;
 
-/** What every live-dataset hook hands its consumers besides the derived rows. */
+/** Shared state for named datasets that display time-sensitive rows. */
 export interface LiveDatasetState {
   names: Record<string, string>;
   now: number;
@@ -103,13 +101,13 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
   coldKey?: TKey,
   isCold?: (response: TResponse, key: TKey) => boolean,
   reconcileSchedule?: readonly number[],
-): { response: TResponse | null } & Omit<LiveDatasetState, 'names'>;
+): { response: TResponse | null } & Omit<LiveDatasetState, 'names' | 'now'>;
 export function useLiveDataset<TResponse extends LiveResponse, TRequest extends z.ZodTypeAny, TKey extends ColdKey = true>(
   read: LivePost<TRequest, TResponse>,
   coldKey?: TKey,
   isCold?: (response: TResponse, key: TKey) => boolean,
   reconcileSchedule?: readonly number[],
-): { response: TResponse | null } & Omit<LiveDatasetState, 'names'>;
+): { response: TResponse | null } & Omit<LiveDatasetState, 'names' | 'now'>;
 export function useLiveDataset<TResponse extends LiveResponse, TKey extends ColdKey>(
   read: LiveRead<TResponse>,
   // Besides a refresh under way, what else keeps the data cold: a dataset
@@ -119,7 +117,7 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
   // Refetch delays while the data is still cold. Pass a module-level array:
   // it is an effect dependency.
   reconcileSchedule: readonly number[] = RECONCILE_SCHEDULE,
-): { response: TResponse | null } & Omit<LiveDatasetState, 'names'> {
+): { response: TResponse | null } & Omit<LiveDatasetState, 'names' | 'now'> {
   // The last response outlives this component, so a page that mounts again
   // draws it at once and refreshes quietly. Once data is on screen, a later
   // failure keeps it instead of replacing it with the failure line.
@@ -198,7 +196,5 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
     setAttempts((n) => n + 1);
   }, []);
 
-  const now = useNow(TICK_MS);
-
-  return { response, now, loading: response === null && !failed, failed, retry };
+  return { response, loading: response === null && !failed, failed, retry };
 }

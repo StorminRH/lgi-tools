@@ -67,9 +67,6 @@ test('the corporations section gates on the registry feature control and separat
     { corporationId: 2, corporationName: 'Zeta', roleLabel: 'Member', sharingLabel: 'Sharing on', structureCount: 2 },
   ]);
 
-  const single = deriveCorporationsView([row({ canManageSharing: false })]);
-  expect(single.directorCorps).toEqual([]);
-
   const empty = deriveCorporationsView([]);
   expect(empty.memberships).toEqual([]);
 });

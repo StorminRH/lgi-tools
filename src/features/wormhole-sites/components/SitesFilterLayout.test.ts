@@ -2,6 +2,11 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/sites',
+  useSearchParams: () => new URLSearchParams('sort=name&dir=asc'),
+}));
+
 // The view is an account preference; the test picks it the way the store would.
 const prefs = vi.hoisted(() => ({ view: 'cards' as 'cards' | 'table' }));
 vi.mock('@/components/PreferencesProvider', () => ({
@@ -19,7 +24,6 @@ function markup(view: 'cards' | 'table' = 'cards') {
   return renderToStaticMarkup(
     createElement(SitesFilterLayout, {
       sites: [siteDetail()],
-      table: createElement('div', { 'data-sites-table': true }),
     }),
   );
 }
@@ -34,9 +38,10 @@ test('catalogue labels its search, class and type groups and sort and respects t
   expect(html).toContain('aria-pressed="true"');
   expect(html).toContain('aria-pressed="false"');
   expect(html).toContain('data-site-card="1"');
-  expect(html).not.toContain('data-sites-table="true"');
+  expect(html).not.toContain('data-sites-row="1"');
   const table = markup('table');
-  expect(table).toContain('data-sites-table="true"');
+  expect(table).toContain('data-sites-row="1"');
+  expect(table).toContain('href="/sites?sort=name&amp;dir=desc"');
   expect(table).not.toContain('data-site-card=');
   expect(table).not.toContain('aria-label="Sort sites"');
   for (const view of [html, table]) {

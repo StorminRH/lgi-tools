@@ -20,6 +20,10 @@
   overflow: hidden;
 }
 
+.signed-in-fold:is([data-folded], [data-signed-in-hint]:not([data-settled])) :is(.home-orbit, .hero-bracket) {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .signed-in-fold { transition: none; }
 }

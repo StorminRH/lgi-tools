@@ -52,14 +52,16 @@ test('a scanner lookup opens a wave and returns from the guide with the same con
   expect(documents).toEqual([]);
 });
 
-test('mobile resource search keeps prices visible while toggling defenders', async ({ page }) => {
+test('mobile resource search keeps prices visible while toggling defenders', { tag: '@touch' }, async ({ page, hasTouch }) => {
   await keepWavesClosed(page);
-  await page.setViewportSize({ width: 390, height: 844 });
+  if (!hasTouch) await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
   await search.fill('C320');
   const card = page.locator('[data-site-card="51"]');
-  await card.getByText('Instrumental Core Reservoir').click();
+  const title = card.getByText('Instrumental Core Reservoir');
+  if (hasTouch) await title.tap();
+  else await title.click();
   const prices = card.getByRole('table', { name: 'Site resources' });
   await expect(prices).toContainText('Fullerite-C320');
   const arrival = card.getByText('~20 min after warp-in');
@@ -69,6 +71,33 @@ test('mobile resource search keeps prices visible while toggling defenders', asy
   await expect(arrival).toBeVisible();
   await expect(prices).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('sorting the loaded table and going back keep the open row without a server navigation', async ({ page }) => {
+  await openTable(page, '/sites?sort=name&dir=asc');
+  const names = page.locator('[data-sites-row] [data-site-name]');
+  const ascending = await names.allTextContents();
+  expect(ascending).toEqual([...ascending].sort((a, b) => a.localeCompare(b, 'en')));
+  const row = page.locator('[data-sites-row="21"]');
+  await row.locator('summary').first().click();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+
+  const requests: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.resourceType() === 'document' || (url.pathname.startsWith('/sites') && request.headers().rsc === '1')) {
+      requests.push(url.pathname);
+    }
+  });
+  await page.locator('.sortable-table-header').getByRole('link', { name: /Name/ }).click();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=desc');
+  await expect(names).toHaveText([...ascending].reverse());
+  await expect(row).toHaveAttribute('open', '');
+  await page.goBack();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await expect(names).toHaveText(ascending);
+  await expect(row).toHaveAttribute('open', '');
+  expect(requests).toEqual([]);
 });
 
 test('an opened table row joins Recent and gives up its address when a filter hides it', async ({ page }) => {
@@ -204,7 +233,7 @@ test('a card opens every wave with it by default, and the condensed detail mode 
   await expect(openWaves).toHaveCount(0);
 });
 
-test('a card slides open and moves only the cards in its own column', async ({ page }) => {
+test('a card slides open and moves only the cards in its own column', { tag: '@webkit' }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/sites');
   const cards = page.locator('[data-card-grid]').first().locator('> *');
@@ -245,7 +274,7 @@ test('an open wave folds its trigger line away without leaving space for it', as
   await expect(cues).toContainText('Emergent Preserver');
 });
 
-test('search forgives a typo and leaves loose matches out', async ({ page }) => {
+test('search forgives a typo and leaves loose matches out', { tag: '@webkit' }, async ({ page }) => {
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
   const cards = page.locator('[data-site-card]');
@@ -569,7 +598,7 @@ test('a table row hidden just as its resources come into view still asks once it
   await expect(row).toContainText('360.0B');
 });
 
-test('a guide names the tab, and a link back to the list closes it', async ({ page }) => {
+test('a guide names the tab, and a link back to the list closes it', { tag: '@webkit' }, async ({ page }) => {
   await page.goto('/sites');
   const card = page.locator('[data-site-card="21"]');
   const list = 'Wormhole Sites — Live Jita Loot & Resource Values | LGI.tools';
