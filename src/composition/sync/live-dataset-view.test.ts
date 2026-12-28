@@ -153,6 +153,7 @@ describe('getLiveDatasetOnView', () => {
     });
     expect(result.names).toEqual({});
     expect(result.refreshing).toBe(false);
+    expect(afterCalls).toHaveLength(0);
     expect(nameRecordArgs).toEqual([[]]);
   });
 });

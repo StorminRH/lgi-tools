@@ -64,7 +64,7 @@ export async function getLiveDatasetOnView<TData, TRow>(
     view.read(userId),
     refreshDue(userId, (characters) => view.dueKeys(userId, characters)),
   ]);
-  if (refreshing !== 'paused') after(() => view.refresh(userId));
+  if (refreshing === true) after(() => view.refresh(userId));
 
   const rows = owners.map((owner) => view.makeRow(owner, data.get(owner.id) ?? null));
 

@@ -64,7 +64,7 @@ export async function getOwnedAssetDetailOnView(
     getOwnedAssetMap(viewer.scope, requestedTypeIds),
     refreshDue(userId, withCorpContextDueKeys(ownedAssetsDueKeys)),
   ]);
-  if (refreshing !== 'paused') after(() => refreshOwnedAssetsOnView(userId));
+  if (refreshing === true) after(() => refreshOwnedAssetsOnView(userId));
   const contexts = contextsByCorp(viewer.scope);
   const names = await resolveEntityNames(collectAssetNameIds(map, contexts), { interactive: true });
   return { assets: buildOwnedAssetDetail(map, names, formatStationName, contexts), refreshing };

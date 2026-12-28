@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createClientStore, useClientStore } from '@/lib/client-store';
 import { useClientCommitted } from '@/lib/use-client-committed';
-import { authClient } from '../auth-client';
+import { authClient, clearCachedConvexAccessToken } from '../auth-client';
 import { writeSignedInHint } from '../signed-in-hint';
 import { publishReadIdentity } from '../read-identity';
 import { HELD_AUTH_STATE, resolveAuthState, type AuthState } from './auth-state';
@@ -35,7 +35,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signedIn = state.session !== null;
   useEffect(() => {
-    if (!state.loading) writeSignedInHint(signedIn);
+    if (state.loading) return;
+    writeSignedInHint(signedIn);
+    if (!signedIn) clearCachedConvexAccessToken();
   }, [state.loading, signedIn]);
 
   return children;

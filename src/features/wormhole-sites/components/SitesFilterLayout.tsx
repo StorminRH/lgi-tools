@@ -1,6 +1,6 @@
 'use client';
 
-import { Activity, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, ViewTransition, type ReactNode } from 'react';
+import { Activity, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, ViewTransition, type ReactNode } from 'react';
 import { usePreference } from '@/components/PreferencesProvider';
 import { backAction, Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -15,25 +15,12 @@ import type { SiteDetail } from '../types';
 import { IconKey } from './EwarRow';
 import { SiteCard } from './SiteCard';
 import { SiteFinder, type Filters } from './SiteFinder';
+import { SitesTable } from './SitesTable';
 import { stackCards } from './stack-cards';
 import { useSiteGuide } from './use-site-guide';
 import { SITE_TYPE_LABEL } from './wormhole-styles';
 
 const INITIAL: Filters = { classes: [], types: [], query: '', sort: 'class' };
-const TableView = createContext<{ ids: Set<number>; matches?: TextMatch; visit: (id: number) => void } | null>(null);
-
-/**
- * Which rows the current filters hide, what the search found, and how a row
- * reports being opened. A hidden row stays mounted to keep its open waves.
- */
-export function useTableView() {
-  const view = useContext(TableView);
-  return {
-    hides: (id: number) => view !== null && !view.ids.has(id),
-    matches: view?.matches,
-    visit: (id: number) => view?.visit(id),
-  };
-}
 
 /** An open table row puts its own address in the bar. Filtering that row away takes the address with it. */
 function useFilteredRowUrl(rows: SiteDetail[], guide: SiteDetail | null) {
@@ -119,7 +106,7 @@ function NoMatches({ filters, reset }: { filters: Filters; reset: () => void }) 
   );
 }
 
-export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table: ReactNode }) {
+export function SitesFilterLayout({ sites }: { sites: SiteDetail[] }) {
   const [view] = usePreference(sitesView);
   const [filters, setFilters] = useState(INITIAL);
   const recent = useRecentSiteIds().flatMap(id => sites.filter(s => s.id === id));
@@ -155,9 +142,11 @@ export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table
               table={view === 'table'} reset={() => change(INITIAL)} recent={recent} reveal={reveal} paste={paste} />
             {!results.length && <NoMatches filters={filters} reset={() => change(INITIAL)} />}
             {view === 'table' ? (
-              <TableView.Provider value={{ ids: new Set(results.map(s => s.id)), matches, visit: visitSite }}>
-                <div hidden={!results.length}>{table}</div>
-              </TableView.Provider>
+              <div hidden={!results.length}>
+                <Suspense fallback={null}>
+                  <SitesTable sites={sites} visibleIds={new Set(results.map(s => s.id))} matches={matches} />
+                </Suspense>
+              </div>
             ) : (
               <CardGroups results={results} matches={matches} visit={visitSite} open={open} onTotal={reportTotal} />
             )}

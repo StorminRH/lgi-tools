@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { CharacterPortrait } from '@/components/character-portrait';
 import { syncEligibleIds } from '@/components/character-strip-model';
 import { CharacterStripSection } from '@/components/character-strip-section';
@@ -69,9 +70,9 @@ function ReconnectNotice() {
   return (
     <Callout className="mx-3.5 my-2" label="Reconnect">
       This character is missing the industry scope —{' '}
-      <a href="/settings/characters" className="underline text-name">
+      <Link href="/settings/characters" className="underline text-name">
         reconnect it on the Characters page
-      </a>{' '}
+      </Link>{' '}
       to sync its jobs.
     </Callout>
   );

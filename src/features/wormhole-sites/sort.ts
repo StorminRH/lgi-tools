@@ -15,13 +15,15 @@ const SORTABLE_KEYS = [
 export type SortableKey = (typeof SORTABLE_KEYS)[number];
 export type SortDir = 'asc' | 'desc';
 
-export function parseSortKey(raw: string | undefined): SortableKey | null {
-  if (!raw) return null;
-  return (SORTABLE_KEYS as readonly string[]).includes(raw) ? (raw as SortableKey) : null;
-}
-
-export function parseSortDir(raw: string | undefined): SortDir {
-  return raw === 'asc' ? 'asc' : 'desc';
+export function parseTableSort(params: Pick<URLSearchParams, 'getAll'>): {
+  sortKey: SortableKey | null;
+  sortDir: SortDir;
+} {
+  const keys = params.getAll('sort');
+  const dirs = params.getAll('dir');
+  const sortKey = keys.length === 1 ? SORTABLE_KEYS.find(key => key === keys[0]) ?? null : null;
+  const sortDir = dirs.length === 1 && dirs[0] === 'asc' ? 'asc' : 'desc';
+  return { sortKey, sortDir };
 }
 
 export function defaultDirFor(key: SortableKey): SortDir {

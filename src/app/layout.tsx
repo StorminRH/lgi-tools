@@ -6,7 +6,6 @@ import "./globals.css";
 import { EntranceOnce } from "@/components/composition/EntranceOnce";
 import { TelemetryReporter } from "@/components/composition/TelemetryReporter";
 import { AuthProvider } from "@/platform/auth/components/AuthProvider";
-import { ConvexClientProvider } from "@/platform/auth/components/ConvexClientProvider";
 import { LoadingToastProvider } from "@/components/ui/loading-toast";
 import { readOr } from "./(site)/read-or";
 import { cachedAnnouncement } from "@/data/announcements/queries";
@@ -28,7 +27,6 @@ const barlow = Barlow_Condensed({
 const jetBrainsMono = JetBrains_Mono({
   variable: "--font-jetbrains",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
 });
 
 const geist = Geist({
@@ -98,13 +96,11 @@ export default function RootLayout({
             <AnnouncementSlot />
           </Suspense>
           <PreferencesProvider>
-            <ConvexClientProvider>
-              <LoadingToastProvider>
-                <PageMenuProvider>
-                  {children}
-                </PageMenuProvider>
-              </LoadingToastProvider>
-            </ConvexClientProvider>
+            <LoadingToastProvider>
+              <PageMenuProvider>
+                {children}
+              </PageMenuProvider>
+            </LoadingToastProvider>
           </PreferencesProvider>
         </AuthProvider>
         <Toaster />
