@@ -342,7 +342,8 @@ Implemented on top of [PR #801](https://github.com/StorminRH/lgi-tools/pull/801)
 #### Local results
 
 - The skill catalogue is 54,147 bytes of JSON (5,703 gzipped) for 513 skills. It was part of every board answer and poll. It is now a separate request that revalidates by ETag.
-- LOCAL_CHECKS
+- One query now reads the requested blueprint types for all of a viewer's characters. Before, every character's full list was read separately.
+- The migration applied to the local database, and `drizzle-kit generate` finds no schema drift. These changes have not been measured against production-sized data.
 
 ### Wave 3 — Leaning Into Next.js `16.5.1` & Eliminating Waterfalls (2–3 PRs)
 - [ ] **Remove both layout-wide PPR holes (Approved)**: Move `NavServerStatus` + closed `NavEveStatusPanel` to a short-TTL edge-cached client fetch (fetching SDE/ESI panel details lazily on popover open) and remove `requestNow()` from `AnnouncementSlot`, promoting `/contact`, `/legal`, `/changelog`, `/changelog/[slug]`, and `/preview/cards` to true `static (○)` in [scripts/route-classification.json](../scripts/route-classification.json).
