@@ -85,6 +85,7 @@ function getDirectClient(): Sql {
   _directClient = timedPostgres(resolveLockConnectionUrl(), {
     max: 3,
     connect_timeout: PG_CONNECT_TIMEOUT_SECONDS,
+    idle_timeout: 20,
   });
   return _directClient;
 }
@@ -94,6 +95,7 @@ export function getDeletionClient(): Sql {
   _deletionClient ??= timedPostgres(resolveLockConnectionUrl(), {
     max: 1,
     connect_timeout: PG_CONNECT_TIMEOUT_SECONDS,
+    idle_timeout: 20,
   });
   return _deletionClient;
 }
