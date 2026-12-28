@@ -1,4 +1,4 @@
-import { getTypeAttributesBatch, withSdeSnapshot } from '@/data/eve-data/queries';
+import { readTypeAttributes, withSdeSnapshot } from '@/data/eve-data/queries';
 import type { AttrMap } from '@/data/eve-data/types';
 import { composeCombatStats, missileTypeIdFor, neutralizationRate } from './math';
 import type { CombatStats, EncounterStats } from './types';
@@ -21,13 +21,13 @@ async function loadStats<T>(
   const result = new Map<number, T>();
   if (typeIds.length === 0) return result;
   const { sleeperAttrs, missileAttrs } = await withSdeSnapshot(async database => {
-    const sleeperAttrs = await getTypeAttributesBatch(typeIds, database);
+    const sleeperAttrs = await readTypeAttributes(typeIds, database);
     const missileIds = new Set<number>();
     for (const attrs of sleeperAttrs.values()) {
       const id = missileTypeIdFor(attrs);
       if (id != null) missileIds.add(id);
     }
-    const missileAttrs = await getTypeAttributesBatch([...missileIds], database);
+    const missileAttrs = await readTypeAttributes([...missileIds], database);
     return { sleeperAttrs, missileAttrs };
   });
 

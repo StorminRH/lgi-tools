@@ -13,6 +13,7 @@ import {
   sum,
   type SQL,
 } from 'drizzle-orm';
+import { cacheLife } from 'next/cache';
 import { EVE_PROVIDER_ID, EVE_SSO_HOST } from '@/lib/eve-provider';
 import { db } from '@/db';
 import { account, user } from '@/db/auth-schema';
@@ -31,6 +32,7 @@ import {
 import { priceSourceDegradation, type PriceSourceDegradation } from './price-source-stats';
 import { usageLogs } from './schema';
 import {
+  ADMIN_STATS_LIFE,
   inRange,
   jsonNumber,
   metadataOutcome,
@@ -82,6 +84,8 @@ export async function getPageViewStats(range: DateRange, previous: DateRange | n
  * grouping set per list, ranked within its set.
  */
 export async function getPageViewRankings(range: DateRange, limit = 10): Promise<PageViewRankings> {
+  'use cache: remote';
+  cacheLife(ADMIN_STATS_LIFE);
   // Project first, so the grouping sets reference plain columns rather than
   // expressions carrying the bound SSO host.
   const views = db

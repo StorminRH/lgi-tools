@@ -9,7 +9,6 @@ const m = vi.hoisted(() => ({
   outcomeStats: vi.fn(),
   priceRefreshDays: vi.fn(),
   degradation: vi.fn(),
-  clientErrors: vi.fn(),
   priceSplit: vi.fn(),
   historySplit: vi.fn(),
   writeBehind: vi.fn(),
@@ -29,7 +28,6 @@ vi.mock('../shared-reads', () => ({
   getCapabilityOutcomeStatsShared: m.outcomeStats,
   getPriceRefreshDaysShared: m.priceRefreshDays,
   getPriceSourceDegradationShared: m.degradation,
-  getEsiClientErrorsShared: m.clientErrors,
 }));
 vi.mock('@/data/telemetry/queries', () => ({
   getPriceSourceSplit: m.priceSplit,
@@ -51,12 +49,12 @@ function page(): Promise<string> {
 
 function stubReads() {
   m.budget.mockResolvedValue({ effectiveRemaining: 12, selfCount: 88, echo: 14, source: 'shared' });
-  m.outcomeStats.mockResolvedValue([]);
+  m.outcomeStats.mockResolvedValue([{
+    operation: 'search-characters', outcome: 'succeeded', esi: true, feature: 'maps', code: null, errorClass: null, day: null,
+    count: 60, lastSeen: new Date('2026-09-20T00:00:00Z'), esiCalls: 60, esiErrors: 3, lastEsiError: new Date('2026-09-20T00:00:00Z'),
+  }]);
   m.priceRefreshDays.mockResolvedValue([]);
   m.degradation.mockResolvedValue({ budgetExhaustions: 1, byCaller: [] });
-  m.clientErrors.mockResolvedValue([
-    { feature: 'maps', operation: 'search-characters', errors: 3, calls: 60, lastSeen: new Date('2026-09-20T00:00:00Z') },
-  ]);
   m.priceSplit.mockResolvedValue({ requested: 1_200, returned: 9, esiCount: 6, fuzzworkFallbackCount: 1 });
   m.historySplit.mockResolvedValue({ freshEsi: 2, warmStored: 5, staleStored: 1, missing: 1 });
   m.writeBehind.mockResolvedValue([]);

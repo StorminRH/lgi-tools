@@ -15,9 +15,9 @@ import {
   getBlueprintTree,
   readIndustryTargetFilters,
   type BlueprintOutput,
-  getTypeAttributesBatch,
+  readTypeAttributes,
   getTypeLabels,
-  getTypeNames,
+  readTypeNames,
   type TypeLabel,
 } from '@/data/eve-data/queries';
 import { matchingFilterIds, type TargetFilter } from '@/data/eve-data/structures';
@@ -71,8 +71,8 @@ async function nodeTimeSkillsFor(
     for (const skill of manufacturing.skills) skillIds.add(skill.typeId);
   }
   const [skillAttrs, skillNames] = await Promise.all([
-    getTypeAttributesBatch([...skillIds], database),
-    getTypeNames([...skillIds], database),
+    readTypeAttributes([...skillIds], database),
+    readTypeNames([...skillIds], database),
   ]);
   const nodeTimeSkills: BlueprintStructure['nodeTimeSkills'] = {};
   for (const [bp, skills] of requiredByBlueprint) {

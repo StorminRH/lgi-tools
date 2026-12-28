@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import { DEPENDENCY_KINDS, type DependencyKind } from '@/lib/dependency-timing';
 import { operationsOfKind, USER_FACING_CAPABILITY_KINDS } from './capability';
@@ -6,11 +6,14 @@ import {
   capabilityFailureDetail,
   capabilitySuccessRate,
   esiAvailability,
+  esiClientErrors,
   esiFailureGroups,
 } from './capability-stats';
 import { usageLogs } from './schema';
-import { getCapabilityLatency, getCapabilityOutcomeStats, getEsiClientErrors } from './sli-breakdown';
+import { getCapabilityLatency, getCapabilityOutcomeStats } from './sli-breakdown';
 import { ESI_FAILURE_OUTCOMES } from './sql';
+
+vi.mock('next/cache', () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
 
 const harness = await createDbTestHarness({
   schema: 'test_telemetry_sli_breakdown',
@@ -106,6 +109,9 @@ describe.skipIf(!harness.reachable)('service level breakdown queries', () => {
       day: null,
       count: 1,
       lastSeen: DAY_ONE,
+      esiCalls: 0,
+      esiErrors: 0,
+      lastEsiError: null,
     });
     expect(esiFailureGroups(stats, RANGE)).toEqual([
       {
@@ -264,9 +270,12 @@ describe.skipIf(!harness.reachable)('service level breakdown queries', () => {
       }),
     ]);
 
-    await expect(getEsiClientErrors(range)).resolves.toEqual([
-      { feature: 'maps', operation: 'search-characters', errors: 2, calls: 26, lastSeen: timestamp },
-    ]);
+    expect(esiClientErrors(await getCapabilityOutcomeStats(range))).toEqual({
+      errors: 2,
+      calls: 26,
+      rate: 2 / 26,
+      groups: [{ feature: 'maps', operation: 'search-characters', errors: 2, calls: 26, lastSeen: timestamp }],
+    });
   });
 });
 

@@ -55,6 +55,7 @@ const line = (s: AdminSignals, id: string) =>
 test('deriveSliSignals derives every headline from the two capability reads, marking only the lines whose read failed', () => {
   const outcome = (operation: string, outcome: string, count: number, esi = false) => ({
     operation, outcome, esi, feature: null, code: null, errorClass: null, day: null, count, lastSeen: NOW,
+    esiCalls: 0, esiErrors: 0, lastEsiError: null,
   });
   const outcomes = [
     outcome('read-owned-assets', 'succeeded', 3, true),

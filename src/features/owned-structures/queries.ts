@@ -62,7 +62,7 @@ export async function saveCorpStructures(
   database?: AnyPgDb,
 ): Promise<'saved' | 'superseded'> {
   const now = new Date();
-  const systems = await getSystemFacts([...new Set(rows.map((r) => r.system_id))]);
+  const systems = await getSystemFacts(rows.map((r) => r.system_id));
   const records = rows.map((r) => ({
     corporationId,
     structureId: r.structure_id,

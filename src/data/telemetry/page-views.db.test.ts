@@ -1,9 +1,11 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import { account, user } from '@/db/auth-schema';
 import { pageViewSources, pageViewTotals } from './page-view-stats';
 import { getPageViewRankings, getPageViewStats, getReturningVsNew } from './queries';
 import { usageLogs } from './schema';
+
+vi.mock('next/cache', () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
 
 const harness = await createDbTestHarness({
   schema: 'test_telemetry_page_views',
