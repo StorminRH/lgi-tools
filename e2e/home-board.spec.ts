@@ -38,6 +38,10 @@ const sheet = (page: Page, name: string) => page.getByRole('article', { name: `$
 
 test('the board takes the folded hero’s place, and the hero keeps its DOM node', async ({ page }) => {
   await serveBoard(page);
+  const tokens: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/auth/token') tokens.push(request.url());
+  });
   type HeroProbe = Window & { heroAtParse?: Element | null };
   await page.addInitScript(() => {
     document.addEventListener('DOMContentLoaded', () => {
@@ -57,6 +61,9 @@ test('the board takes the folded hero’s place, and the hero keeps its DOM node
   await expect
     .poll(() => page.locator('.signed-in-fold').evaluate((fold) => fold.getBoundingClientRect().height))
     .toBe(0);
+  await expect(page.locator('.home-orbit').first()).toHaveCSS('animation-play-state', 'paused');
+  await expect(page.locator('.hero-bracket').first()).toHaveCSS('animation-play-state', 'paused');
+  expect(tokens).toEqual([]);
 });
 
 test('several pilots open on the wealth overview, with each pilot’s state on the rail', async ({ page }) => {
@@ -214,7 +221,6 @@ test('the sheet shows ESI attribute totals and a flat history for an inactive wa
     },
     skills: { data: null, levels: null, refreshedAt: null },
     jobs: { data: null, refreshedAt: null },
-    assets: { rows: null, refreshedAt: null },
   }, {
     types: new Map([[10222, { name: 'Cybernetic Subprocessor', implantSlot: 4, attributeBonus: { intelligence: 4 } }]]),
     systems: new Map(), npcStations: new Map(), entities: {}, skillCatalog: [],
