@@ -6,6 +6,7 @@ import { problemBodySchema } from '@/lib/problem';
 const getLivePricesMock = vi.fn();
 const checkRateLimitMock = vi.fn();
 const emitCostMetricMock = vi.fn();
+const noteSitePricesWrittenMock = vi.fn();
 
 vi.mock('@/data/market-prices/refresh-on-view', () => ({
   getLivePrices: (...args: unknown[]) => getLivePricesMock(...args),
@@ -13,6 +14,10 @@ vi.mock('@/data/market-prices/refresh-on-view', () => ({
 
 vi.mock('@/data/telemetry/cost-metrics', () => ({
   emitCostMetric: (...args: unknown[]) => emitCostMetricMock(...args),
+}));
+
+vi.mock('@/features/wormhole-sites/queries', () => ({
+  noteSitePricesWritten: (...args: unknown[]) => noteSitePricesWrittenMock(...args),
 }));
 
 vi.mock('@/lib/rate-limit', () => ({
@@ -72,6 +77,11 @@ test('POST /api/market-prices/refresh reads distinct typeIds live, spends one al
 
   expect(res.status).toBe(200);
   expect(getLivePricesMock).toHaveBeenCalledWith([34, 99], expect.any(Function));
+  const onWriteBehind = getLivePricesMock.mock.calls[0]![1] as (result: { written: number }) => Promise<void>;
+  await onWriteBehind({ written: 0 });
+  expect(noteSitePricesWrittenMock).not.toHaveBeenCalled();
+  await onWriteBehind({ written: 1 });
+  expect(noteSitePricesWrittenMock).toHaveBeenCalledExactlyOnceWith([34, 99]);
   // The per-client limit counts distinct type ids, 2000 a minute.
   const [guardedRequest, options, cost] = checkRateLimitMock.mock.calls[0] ?? [];
   expect(guardedRequest.headers.get('x-forwarded-for')).toBe('203.0.113.99');

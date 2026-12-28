@@ -103,6 +103,12 @@ export type Wave = z.infer<typeof waveSchema>;
 export type SiteResource = z.infer<typeof siteResourceSchema>;
 export type SiteDetail = z.infer<typeof siteDetailSchema>;
 
+/** The list is sheet data, which moves only when it is imported. */
+export const SITE_LIST_CACHE_CONTROL = 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';
+
+/** A site can carry stored prices, which a refresh rewrites every few minutes at most. */
+export const SITE_DETAIL_CACHE_CONTROL = 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600';
+
 const siteIdParamSchema = z.object({ id: pathIdParamSchema });
 
 export const siteDetailEndpoint = defineEndpoint({

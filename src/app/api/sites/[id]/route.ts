@@ -1,7 +1,7 @@
-import { siteDetailEndpoint } from '@/features/wormhole-sites/api-contract';
+import { SITE_DETAIL_CACHE_CONTROL, siteDetailEndpoint } from '@/features/wormhole-sites/api-contract';
 import { getPricedSiteDetail } from '@/features/wormhole-sites/queries';
 import { notFoundFailure, validationFailure } from '@/lib/failure';
-import { apiResponse } from '@/transport/api-response';
+import { apiResponse, withCacheControl } from '@/transport/api-response';
 
 // authz: public
 // input: path
@@ -28,5 +28,5 @@ export async function GET(
     );
   }
 
-  return apiResponse(siteDetailEndpoint, 200, site);
+  return withCacheControl(apiResponse(siteDetailEndpoint, 200, site), SITE_DETAIL_CACHE_CONTROL);
 }

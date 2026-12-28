@@ -11,6 +11,8 @@ const { chain, state, reset } = await vi.hoisted(async () => {
 const h = vi.hoisted(() => ({
   cacheLife: vi.fn(),
   cacheTag: vi.fn(),
+  revalidateTag: vi.fn(),
+  getTypesByIds: vi.fn(),
   getEncounterStatsBatch: vi.fn(),
   overlayLivePrices: vi.fn(),
   withColdStartRetry: vi.fn(),
@@ -19,9 +21,12 @@ const h = vi.hoisted(() => ({
 vi.mock('next/cache', () => ({
   cacheLife: h.cacheLife,
   cacheTag: h.cacheTag,
+  revalidateTag: h.revalidateTag,
 }));
 
 vi.mock('@/db', () => ({ db: chain }));
+
+vi.mock('@/data/eve-data/queries', () => ({ getTypesByIds: h.getTypesByIds }));
 
 vi.mock('@/data/npc-stats/queries', () => ({
   getEncounterStatsBatch: h.getEncounterStatsBatch,
@@ -41,6 +46,7 @@ import {
   getScannerSiteIndex,
   listPricedSiteDetails,
   listSiteDetails,
+  noteSitePricesWritten,
 } from './queries';
 
 function siteRow(
@@ -111,6 +117,16 @@ function combatStats(values: {
   };
 }
 
+const GAS_TYPE = 1_001;
+
+/** A gas site with one resource, over the values given. */
+function gasRow(siteId: number, values: { typeId?: number | null; units?: number | null } = {}) {
+  return {
+    id: 500 + siteId, siteId, orderInSite: 1, resourceKind: 'gas', resourceName: 'A',
+    units: 1, volumeM3: 1, iskPerM3: 1, totalIsk: 1, typeId: GAS_TYPE, ...values,
+  };
+}
+
 const NOW = Date.parse('2026-10-12T12:00:00Z');
 
 function fresh(): void {
@@ -119,7 +135,9 @@ function fresh(): void {
   vi.setSystemTime(NOW);
   h.cacheLife.mockReset();
   h.cacheTag.mockReset();
-  h.getEncounterStatsBatch.mockReset();
+  h.revalidateTag.mockReset();
+  h.getTypesByIds.mockReset().mockResolvedValue([{ id: GAS_TYPE, volume: 1 }]);
+  h.getEncounterStatsBatch.mockReset().mockResolvedValue(new Map());
   h.overlayLivePrices.mockReset();
   h.overlayLivePrices.mockImplementation(async (sites: unknown[]) => sites);
   h.withColdStartRetry.mockReset();
@@ -131,16 +149,14 @@ function fresh(): void {
 test('tags the price-overlaid catalogue for both price writes and SDE publication', async () => {
   fresh();
   const site = siteRow(1);
-  const resource = { id: 501, siteId: 1, orderInSite: 1, resourceKind: 'gas', resourceName: 'A', units: 1, volumeM3: 1, iskPerM3: 1, totalIsk: 1, typeId: 1_001 };
-  state.results = [[site], [], [resource]];
-  h.getEncounterStatsBatch.mockResolvedValue(new Map());
+  state.results = [[site], [], [gasRow(1)]];
 
   const priced = await listPricedSiteDetails();
 
   expect(priced).toHaveLength(1);
   expect(h.overlayLivePrices).toHaveBeenCalledWith(priced);
   expect(h.cacheTag.mock.calls).toEqual([
-    ['eve:market_prices', SDE_CACHE_TAG],
+    ['eve:market_prices_wh_sites', SDE_CACHE_TAG],
     [SDE_CACHE_TAG],
   ]);
   expect(h.cacheLife.mock.calls).toEqual([['max'], ['max']]);
@@ -150,37 +166,56 @@ test('tags the scanner index for both price writes and SDE publication', async (
   fresh();
   state.results = [[]];
   await expect(getScannerSiteIndex()).resolves.toEqual([]);
-  expect(h.cacheTag.mock.calls[0]).toEqual(['eve:market_prices', SDE_CACHE_TAG]);
+  expect(h.cacheTag.mock.calls[0]).toEqual(['eve:market_prices_wh_sites', SDE_CACHE_TAG]);
 });
 
-test('overlays prices on a site detail cached under the SDE tag, and returns null for a missing site', async () => {
+test('takes a site from the shared catalogue, reading prices only for one that has something to price', async () => {
   fresh();
-  const site = siteRow(9);
-  state.results = [[site], [], [], []];
-  h.getEncounterStatsBatch.mockResolvedValue(new Map());
+  const catalogue = () => [[siteRow(8), siteRow(9)], [], [gasRow(8)], []];
+  state.results = catalogue();
+  await expect(getPricedSiteDetail(9)).resolves.toEqual({ ...siteRow(9), waves: [], resources: [] });
+  expect(h.overlayLivePrices).not.toHaveBeenCalled();
+  // Nothing carries the price tag into this site's page.
+  expect(h.cacheTag.mock.calls).toEqual([[SDE_CACHE_TAG]]);
 
-  await expect(getPricedSiteDetail(9)).resolves.toEqual({
-    ...site,
-    waves: [],
-    resources: [],
-  });
+  state.results = [...catalogue(), ...catalogue()];
+  h.overlayLivePrices.mockImplementationOnce(async (sites: SiteListItem[]) =>
+    sites.map((site) => ({ ...site, resourceValueIsk: 42 })));
+  await expect(getPricedSiteDetail(8)).resolves.toMatchObject({ id: 8, resourceValueIsk: 42 });
 
-  expect(h.overlayLivePrices).toHaveBeenCalledWith([
-    { ...site, waves: [], resources: [] },
-  ]);
-  expect(h.cacheTag.mock.calls).toEqual([
-    ['eve:market_prices', SDE_CACHE_TAG],
-    [SDE_CACHE_TAG],
-  ]);
-  expect(h.cacheLife.mock.calls).toEqual([['max'], ['max']]);
-
-  reset();
-  h.cacheLife.mockClear();
-  state.results = [[]];
-
+  state.results = catalogue();
   await expect(getPricedSiteDetail(10)).resolves.toBeNull();
+});
 
-  expect(h.cacheLife.mock.calls).toEqual([['max'], ['max']]);
+test('prices a resource live only when its type has a volume and it has units', async () => {
+  fresh();
+  const sites = [1, 2, 3, 4, 5, 6].map((id) => siteRow(id));
+  state.results = [sites, [], [
+    gasRow(1),
+    gasRow(2, { typeId: null }),
+    gasRow(3, { units: null }),
+    gasRow(4, { units: 0 }),
+    gasRow(5, { typeId: 40 }),
+    gasRow(6, { typeId: 50 }),
+  ], []];
+  h.getTypesByIds.mockResolvedValue([{ id: GAS_TYPE, volume: 1 }, { id: 40, volume: 0 }]);
+
+  const details = await listSiteDetails();
+
+  expect(h.getTypesByIds).toHaveBeenCalledExactlyOnceWith([GAS_TYPE, 40, 50]);
+  expect(details.map((site) => site.resources[0]?.liveEligible)).toEqual([true, false, false, false, false, false]);
+});
+
+test('a price write marks the catalogue stale only when it is built from one of the types written', async () => {
+  fresh();
+  const catalogue = () => [[siteRow(1)], [], [gasRow(1)], []];
+  state.results = catalogue();
+  await noteSitePricesWritten([34, 35]);
+  expect(h.revalidateTag).not.toHaveBeenCalled();
+
+  state.results = catalogue();
+  await noteSitePricesWritten([34, GAS_TYPE]);
+  expect(h.revalidateTag).toHaveBeenCalledExactlyOnceWith('eve:market_prices_wh_sites', 'max');
 });
 
 test('caches an empty catalogue under the SDE tag, then assembles every site with weighted combat, per-type EWAR, and raw resources', async () => {
@@ -393,7 +428,7 @@ test('caches an empty catalogue under the SDE tag, then assembles every site wit
       typeId: 1_001,
       liveIsk: null,
       effectiveIsk: 5_000,
-      liveEligible: false,
+      liveEligible: true,
     },
     {
       id: 502,

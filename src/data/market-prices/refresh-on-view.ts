@@ -76,7 +76,7 @@ async function readRenewed(
 function writeBehind(
   live: SourcePrices,
   stamps: { fetchedAtByType: Map<number, Date>; staleAfterByType: Map<number, Date> },
-  onWriteBehind: ((result: WriteBehindResult) => void) | undefined,
+  onWriteBehind: ((result: WriteBehindResult) => void | Promise<void>) | undefined,
 ): void {
   after(() =>
     runWriteBehind(
@@ -102,7 +102,7 @@ function writeBehind(
  */
 export async function getLivePrices(
   typeIds: number[],
-  onWriteBehind?: (result: WriteBehindResult) => void,
+  onWriteBehind?: (result: WriteBehindResult) => void | Promise<void>,
 ): Promise<LivePricesResult> {
   const ids = dedupe(typeIds);
   const degraded: PriceSourceCounts = {

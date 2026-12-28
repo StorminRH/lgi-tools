@@ -67,6 +67,7 @@ test.skipIf(!harness.reachable)(
       params: Promise.resolve({ id: '51' }),
     });
     expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toContain('s-maxage=300');
     expect(siteDetailSchema.parse(await response.json())).toMatchObject({
       resourceValueIsk: 917_760_000,
       resources: [{ liveEligible: true, liveIsk: 917_760_000, effectiveIsk: 917_760_000 }],
