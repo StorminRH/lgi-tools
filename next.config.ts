@@ -14,6 +14,11 @@ const SECURITY_HEADERS = [
   },
 ];
 
+// Public filenames are stable across releases, so bound browser and CDN staleness.
+const ASSET_HEADERS = [
+  { key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" },
+];
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
@@ -38,6 +43,8 @@ const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: SECURITY_HEADERS,
       },
+      { source: "/backdrops/:path*", headers: ASSET_HEADERS },
+      { source: "/icons/ccp/:path*", headers: ASSET_HEADERS },
     ];
   },
   async redirects() {

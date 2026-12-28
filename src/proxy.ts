@@ -59,7 +59,8 @@ export function proxy(request: NextRequest): NextResponse {
 export const config = {
   matcher: [
     {
-      source: "/((?!api|_next/static|_next/image|favicon.ico|icon.svg).*)",
+      // Keep dotted paths under /sites subject to the published-ID check.
+      source: "/((?!api/|_next/static/|_next/image|backdrops/|icons/ccp/|(?:favicon\\.ico|robots\\.txt|sitemap\\.xml|[^/]+\\.(?:svg|png))$).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },
