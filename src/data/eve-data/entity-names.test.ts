@@ -16,7 +16,7 @@ vi.mock('./entity-names-store', () => ({
   storeEntityNames: (...args: unknown[]) => h.store(...args),
 }));
 
-import { readFreshEntityNames, resolveEntityNames, resolveEntityNamesStrict, resolveEntityNamesWithPending } from './entity-names';
+import { readCachedEntityNames, resolveEntityNames, resolveEntityNamesStrict, resolveEntityNamesWithPending } from './entity-names';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -45,18 +45,18 @@ function fresh(): void {
   silenceConsolePrefixes('warn', ['[entity-names]']);
 }
 
-test('a cache-only read leaves stale and unknown names for the client without waiting for ESI', async () => {
+test('a cache-only read shows an aged-out name and leaves it and unknown names for the client without waiting for ESI', async () => {
   fresh();
   h.readStored.mockResolvedValue(new Map([
     [1, { name: 'Pilot', resolvedAt: new Date() }],
     [2, { name: null, resolvedAt: new Date() }],
-    [3, { name: 'Renamed', resolvedAt: new Date(Date.now() - 8 * DAY) }],
+    [3, { name: 'Old name', resolvedAt: new Date(Date.now() - 8 * DAY) }],
   ]));
-  await expect(readFreshEntityNames([1, 2, 3, 4, 4, -1])).resolves.toEqual({
-    names: { '1': 'Pilot' }, pending: [3, 4],
+  await expect(readCachedEntityNames([1, 2, 3, 4, 4, -1])).resolves.toEqual({
+    names: { '1': 'Pilot', '3': 'Old name' }, pending: [3, 4],
   });
   h.readStored.mockRejectedValueOnce(new Error('unavailable'));
-  await expect(readFreshEntityNames([1])).resolves.toEqual({ names: {}, pending: [1] });
+  await expect(readCachedEntityNames([1])).resolves.toEqual({ names: {}, pending: [1] });
   expect(h.esiFetch).not.toHaveBeenCalled();
 });
 

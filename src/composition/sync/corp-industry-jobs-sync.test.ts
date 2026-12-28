@@ -16,7 +16,7 @@ vi.mock('@/features/industry-jobs/queries', () => ({
 }));
 vi.mock('@/features/industry-jobs/corp-refresh', () => ({ refreshCorpJobsForUser: vi.fn() }));
 vi.mock('@/data/eve-data/queries', () => ({ getTypeNameRecord: vi.fn().mockResolvedValue({}) }));
-vi.mock('@/data/eve-data/entity-names', () => ({ readFreshEntityNames: mocks.entityNames }));
+vi.mock('@/data/eve-data/entity-names', () => ({ readCachedEntityNames: mocks.entityNames }));
 vi.mock('./owner-sync-port', () => ({
   listCharactersWithHealth: vi.fn(async () => []),
   readRolesForSync: vi.fn(),

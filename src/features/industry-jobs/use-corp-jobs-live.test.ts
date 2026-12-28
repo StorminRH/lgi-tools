@@ -33,29 +33,29 @@ test('an empty board stops polling when no pilot can sync corporation jobs', asy
   expect(apiFetch).toHaveBeenCalledOnce();
 });
 
-test('rechecks an eligible empty board, resolves only missing names and updates job status locally', async () => {
+test('rechecks an eligible empty board, resolves only missing and aged-out names and updates job status locally', async () => {
   vi.setSystemTime(new Date('2026-06-12T23:59:40Z'));
   const board: CorpJobsResponse = {
     corporations: [{
       corporationId: 5000, data: { jobs: [industryJob()] }, lastRefreshedAt: null, syncError: null,
     }],
     names: { 587: 'Rifter' },
-    entityNames: { 5000: 'Foundry' },
-    pendingEntityIds: [7],
+    entityNames: { 5000: 'Foundry', 8: 'Old name' },
+    pendingEntityIds: [7, 8],
     refreshing: false,
   };
   apiFetch
     .mockResolvedValueOnce({ ok: true, data: empty })
     .mockResolvedValueOnce({ ok: true, data: board })
-    .mockResolvedValueOnce({ ok: true, data: { names: { 7: 'Pilot' } } });
+    .mockResolvedValueOnce({ ok: true, data: { names: { 7: 'Pilot', 8: 'New name' } } });
 
   const jobs = () => rt.render(useCorpJobsLive, [7]);
   expect(jobs()).toMatchObject({ loading: true, corporations: [], names: {}, entityNames: {} });
   await vi.advanceTimersByTimeAsync(4_000);
   expect(jobs()).toMatchObject({ loading: false, names: board.names, entityNames: board.entityNames });
-  expect(apiFetch).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/api/eve/names' }), { body: { ids: [7] } });
+  expect(apiFetch).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/api/eve/names' }), { body: { ids: [7, 8] } });
   await vi.advanceTimersByTimeAsync(0);
-  expect(jobs().entityNames).toEqual({ 7: 'Pilot', 5000: 'Foundry' });
+  expect(jobs().entityNames).toEqual({ 7: 'Pilot', 8: 'New name', 5000: 'Foundry' });
   expect(jobs().corporations[0]?.data?.jobs[0]?.status).toBe('active');
   await vi.advanceTimersByTimeAsync(26_000);
   expect(jobs().corporations[0]?.data?.jobs[0]?.status).toBe('ready');
