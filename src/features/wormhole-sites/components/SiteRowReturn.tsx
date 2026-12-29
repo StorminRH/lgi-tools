@@ -2,33 +2,36 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
-import { rowReturnHref } from '../site-guide-url';
+import { rowReturnHref, type GuideHistoryState } from '../site-guide-url';
 
-/** After a full reload the standalone document has no table to follow Back. */
+/** Diagnostic only: runs the pushed code or the candidate fix, by a stored switch. */
 export function SiteRowReturn() {
   const router = useRouter();
   useEffect(() => {
-    // An uncached return may start a new document already on the row entry,
-    // before this component can hear popstate.
-    const initial = rowReturnHref(window.location, window.history.state);
-    if (initial) {
-      window.location.replace(initial);
-      return;
-    }
-    const follow = (event: PopStateEvent) => {
-      const href = rowReturnHref(window.location, event.state);
-      if (!href) return;
-      // Let Next restore an existing open row with its original scroll.
-      const row = document.querySelector(`[data-sites-row="${event.state.lgiOpenEntry}"]`);
-      if (row?.hasAttribute('open')) return;
-      // A newer catalogue may still hold filters, but not the row or sort.
-      // Route through the catalogue so Next cannot fetch the standalone guide.
-      event.stopImmediatePropagation();
-      if (document.querySelector('[data-site-finder]')) router.replace(href, { scroll: false });
+    const old = localStorage.getItem('diag:old') === '1';
+    const say = (what: string) => console.log(`P ${Math.round(performance.now())} ${what} ${location.pathname}${location.search}${location.hash} open=${window.history.state?.lgiOpenEntry} finder=${document.querySelectorAll('[data-site-finder]').length}`);
+    say('row-return effect');
+    const recover = (state: GuideHistoryState, mount: boolean) => {
+      const href = rowReturnHref(window.location, state);
+      if (!href) return false;
+      if (old && mount) {
+        say('MOUNT document replace');
+        window.location.replace(href);
+        return true;
+      }
+      if (document.querySelector(`[data-sites-row="${state?.lgiOpenEntry}"]`)?.hasAttribute('open')) return false;
+      const kept = document.querySelector('[data-site-finder]');
+      say(`${mount ? 'MOUNT' : 'POPSTATE'} ${kept ? 'router' : 'document'} replace`);
+      if (kept) router.replace(href, { scroll: false });
       else window.location.replace(href);
+      return true;
+    };
+    recover(window.history.state, true);
+    const follow = (event: PopStateEvent) => {
+      if (recover(event.state, false)) event.stopImmediatePropagation();
     };
     window.addEventListener('popstate', follow, true);
-    return () => window.removeEventListener('popstate', follow, true);
+    return () => { say('row-return cleanup'); window.removeEventListener('popstate', follow, true); };
   }, [router]);
   return null;
 }

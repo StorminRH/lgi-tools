@@ -1,128 +1,84 @@
 import { type Page, test } from '@playwright/test';
-import { buildDemoBoard, DEMO_SKILL_CATALOG, FIXTURE_NOW } from '@/composition/board/demo-board';
-import { resolveE2eStorageStatePath } from './identity';
 
 const say = (...parts: unknown[]) => console.log('DIAG', ...parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))));
+type Pace = 'plain' | 'throttled' | 'instant' | 'held';
 
-async function sitesProbe(page: Page) {
-  await page.addInitScript(() => {
+async function journey(page: Page, old: boolean, pace: Pace, log: string[]) {
+  page.on('console', (m) => { if (m.text().startsWith('P ')) log.push(m.text()); });
+  page.on('request', (r) => { if (r.resourceType() === 'document' && r.frame() === page.mainFrame()) log.push('DOCUMENT ' + r.url().slice(22)); });
+  await page.addInitScript((old) => {
     localStorage.setItem('lgi:pref:sites.view', JSON.stringify('table'));
-    const nav = () => (window as unknown as { navigation?: { currentEntry?: { key: string }; activation?: { entry?: { key: string }; navigationType?: string } } }).navigation;
-    const at = () => {
-      const row = document.querySelector('[data-sites-row="21"]');
-      return `${location.pathname}${location.search}${location.hash} y=${Math.round(scrollY)} finder=${document.querySelectorAll('[data-site-finder]').length} row=${row ? Math.round(row.getBoundingClientRect().top) + (row.hasAttribute('open') ? 'open' : '') : '-'}`;
-    };
-    const log = (what: string, more = '') => console.log(`P ${Math.round(performance.now())} ${what} | ${at()} ${more}`);
-    log('document', `act=${nav()?.activation?.navigationType} key=${nav()?.activation?.entry?.key === nav()?.currentEntry?.key} state=${JSON.stringify(history.state)?.slice(0, 80)}`);
-    window.addEventListener('popstate', (e) => log('popstate', `open=${e.state?.lgiOpenEntry} NA=${e.state?.__NA}`), true);
-    window.addEventListener('pageshow', (e) => log('pageshow', `persisted=${e.persisted}`));
-    window.addEventListener('pagehide', () => log('pagehide'));
-    document.addEventListener('scroll', () => log('scroll'), true);
-    const add = window.addEventListener.bind(window);
-    window.addEventListener = ((t: string, f: EventListener, o: unknown) => {
-      if (t === 'popstate') log('listen popstate', String(f).slice(0, 90).replace(/\s+/g, ' '));
-      return add(t, f, o as AddEventListenerOptions);
-    }) as typeof window.addEventListener;
-    const stack = () => (new Error().stack ?? '').split('\n').slice(2, 7).map((l) => l.trim().replace(/https?:\/\/[^/]+/, '').slice(0, 90)).join(' < ');
-    const wrap = (o: object, name: string, detail: (self: unknown, a: unknown[]) => string) => {
-      const target = o as Record<string, (...a: unknown[]) => unknown>;
-      const original = target[name]!;
-      target[name] = function (this: unknown, ...a: unknown[]) {
-        log(name, `${detail(this, a)} ${stack()}`);
-        return original.apply(this, a);
-      };
-    };
-    const el = (e: unknown) => (e as Element).tagName + ((e as Element).closest('[data-sites-row]')?.getAttribute('data-sites-row') ?? '');
-    wrap(HTMLElement.prototype, 'focus', el);
-    wrap(Element.prototype, 'scrollIntoView', el);
-    wrap(window, 'scrollTo', (_, a) => JSON.stringify(a));
-    wrap(History.prototype, 'replaceState', (_, a) => `${a[2]} open=${(a[0] as { lgiOpenEntry?: number })?.lgiOpenEntry} NA=${(a[0] as { __NA?: boolean })?.__NA}`);
-    wrap(History.prototype, 'pushState', (_, a) => `${a[2]}`);
-    const realFetch = window.fetch;
-    window.fetch = (...a: Parameters<typeof fetch>) => { if (/_rsc/.test(String(a[0]))) { Error.stackTraceLimit = 40; log('fetch', `${String(a[0]).replace(location.origin, '')} ${(new Error().stack ?? '').split('\n').slice(2, 30).map((l) => l.trim().replace(/https?:\/\/[^/]+.*\/([^/]+)$/, '$1').slice(0, 70)).join(' < ')}`); } return realFetch(...a); };
-    const realStop = Event.prototype.stopImmediatePropagation;
-    Event.prototype.stopImmediatePropagation = function () { if (this.type === 'popstate') log('stopImmediatePropagation'); realStop.call(this); };
-    const top = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!;
-    Object.defineProperty(Element.prototype, 'scrollTop', { ...top, set(v) { if (this === document.documentElement) log('scrollTop=', `${v} ${stack()}`); top.set!.call(this, v); } });
-  });
-}
-
-for (let i = 0; i < 3; i++) {
-  test(`sites back ${i}`, { tag: '@webkit' }, async ({ page }, info) => {
-    test.setTimeout(90_000);
-    const lines: string[] = [];
-    page.on('console', (m) => { if (m.text().startsWith('P ')) lines.push(m.text()); });
-    page.on('request', (r) => { if (r.resourceType() === 'document' || r.headers().rsc) lines.push(`REQ ${r.resourceType()} ${r.url()} prefetch=${r.headers()['next-router-prefetch'] ?? r.headers()['next-router-segment-prefetch'] ?? ''}`); });
-    await sitesProbe(page);
-    await page.goto('/sites');
-    const row = page.locator('[data-sites-row="21"]');
-    await row.waitFor();
-    await page.getByRole('searchbox', { name: 'Search sites' }).fill('Solar Cell');
-    await row.locator('summary').first().click();
-    await page.waitForURL('**/sites/21');
-    await page.locator('[data-search-input]').filter({ visible: true }).fill('Instrumental Core Reservoir');
-    await page.getByRole('option', { name: /Instrumental Core Reservoir/ }).click();
-    await page.waitForURL('**/sites/51');
-    await page.getByRole('link', { name: /Back to sites/ }).waitFor();
-    await page.waitForFunction(() => (sessionStorage.getItem('lgi.sites.recent') ?? '').includes('51'));
-    await page.evaluate(() => sessionStorage.removeItem('lgi.sites.recent'));
-    lines.length = 0;
-    await page.reload();
-    await page.waitForFunction(() => sessionStorage.getItem('lgi.sites.recent') === '[51]');
-    await page.waitForTimeout(2500);
-    lines.push('--- goBack');
+    localStorage.setItem('diag:old', old ? '1' : '0');
+    window.addEventListener('popstate', (e) => console.log(`P ${Math.round(performance.now())} popstate ${location.pathname} open=${e.state?.lgiOpenEntry} guide=${e.state?.lgiSiteGuide}`), true);
+    const post = MessagePort.prototype.postMessage;
+    const w = window as unknown as { hold?: boolean };
+    MessagePort.prototype.postMessage = function (this: MessagePort, ...a: unknown[]) {
+      const send = () => (post as (...x: unknown[]) => void).apply(this, a);
+      if (w.hold) setTimeout(send, 600); else send();
+    } as typeof post;
+  }, old);
+  await page.goto('/sites?sort=name&dir=asc');
+  const row = page.locator('[data-sites-row="21"]');
+  await row.locator('summary').first().click();
+  await page.waitForURL('**/sites/21?sort=name&dir=asc');
+  await page.waitForTimeout(300);
+  await page.evaluate(() => history.pushState({ lgiSiteGuide: 21 }, '', location.href));
+  await page.reload();
+  const back = page.getByRole('link', { name: /Back to sites/ });
+  await back.waitFor();
+  await page.waitForTimeout(300);
+  await back.click();
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  await search.fill('C320');
+  await row.waitFor({ state: 'hidden' });
+  await page.locator('[data-sites-row="51"]').waitFor();
+  log.length = 0;
+  if (pace === 'throttled') await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  if (pace === 'plain' || pace === 'throttled') {
     await page.goBack();
-    await page.locator('[data-sites-row="21"][open]').waitFor({ timeout: 15_000 });
-    await page.waitForTimeout(3000);
-    const end = await page.evaluate(() => {
-      const s = document.querySelector('[data-sites-row="21"] summary')!.getBoundingClientRect();
-      const f = document.querySelector('[data-site-finder]')!.getBoundingClientRect();
-      return { url: location.href, y: scrollY, top: s.top, bottom: s.bottom, finder: f.bottom, inner: innerHeight, height: document.documentElement.scrollHeight, focus: document.activeElement?.tagName, visible: s.top >= f.bottom - 1 && s.bottom <= innerHeight + 1 };
-    });
-    say(info.project.name, `sites ${i}`, end);
-    for (const line of lines) say(info.project.name, i, line.slice(0, 1500));
-  });
+    await back.waitFor();
+    await page.goBack();
+  } else {
+    await page.evaluate((hold) => {
+      const w = window as unknown as { hold?: boolean };
+      w.hold = hold;
+      let done = false;
+      new MutationObserver(() => {
+        if (done || ![...document.querySelectorAll('a')].some((a) => /Back to sites/.test(a.textContent) && a.checkVisibility())) return;
+        done = true;
+        console.log(`P ${Math.round(performance.now())} guide shown`);
+        setTimeout(() => { w.hold = false; }, 200);
+        history.back();
+      }).observe(document, { subtree: true, childList: true, attributes: true });
+      history.back();
+    }, pace === 'held');
+  }
+  await page.waitForTimeout(pace === 'throttled' ? 4000 : 2000);
+  const value = await search.inputValue({ timeout: 3000 }).catch(() => 'none');
+  const rest = { value, row51: await page.locator('[data-sites-row="51"]').isVisible(), row21: await row.isVisible(), url: page.url().slice(22) };
+  return { good: value === 'C320' && rest.row51 && !rest.row21 && rest.url === '/sites?sort=name&dir=asc', rest };
 }
 
-test.describe('board', () => {
-  test.use({ storageState: resolveE2eStorageStatePath() });
-  test('board loads', { tag: '@webkit' }, async ({ browser, contextOptions, storageState, baseURL }, info) => {
-    test.setTimeout(420_000);
-    const until = Date.now() + 150_000;
-    let loads = 0;
-    let stuck = 0;
-    while (Date.now() < until && stuck < 2) {
-      const context = await browser.newContext({ ...contextOptions, storageState, baseURL, ignoreHTTPSErrors: true });
-      const page = await context.newPage();
-      const lines: string[] = [];
-      const t0 = Date.now();
-      const add = (s: string) => lines.push(`${Date.now() - t0} ${s}`);
-      page.on('console', (m) => add(`console ${m.type()} ${m.text().slice(0, 300)}`));
-      page.on('pageerror', (e) => add(`pageerror ${String(e.stack ?? e).slice(0, 500)}`));
-      page.on('request', (r) => { if (/\/api\/|document/.test(r.url() + r.resourceType())) add(`> ${r.method()} ${new URL(r.url()).pathname}`); });
-      page.on('response', (r) => { if (/\/api\//.test(r.url())) void r.text().then((t) => add(`< ${r.status()} ${new URL(r.url()).pathname} ${t.length} ${/get-session/.test(r.url()) ? t.slice(0, 60).replace(/"token":"[^"]*/, '') : ''}`), () => add(`< ${r.status()} ${r.url()} body lost`)); });
-      page.on('requestfailed', (r) => add(`x ${r.url().slice(0, 140)} ${r.failure()?.errorText}`));
-      await page.clock.install({ time: FIXTURE_NOW });
-      await page.route('**/api/account/board', (route) => route.fulfill({ json: buildDemoBoard(FIXTURE_NOW, 'full') }));
-      await page.route('**/api/eve/skill-catalog', (route) => route.fulfill({ json: { groups: DEMO_SKILL_CATALOG } }));
-      await page.goto('/');
-      loads++;
-      const ok = await page.getByRole('region', { name: 'Pilot overview' }).waitFor({ timeout: 12_000 }).then(() => true, () => false);
-      if (!ok) {
-        stuck++;
-        const state = await page.evaluate(() => ({
-          fold: document.querySelector('.signed-in-fold')?.outerHTML.slice(0, 220),
-          main: document.querySelector('main')?.innerText.slice(0, 500),
-          overview: document.querySelector('[aria-label="Pilot overview"]')?.outerHTML.slice(0, 200) ?? null,
-          hiddenBy: (() => { let e = document.querySelector('[aria-label="Pilot overview"]'); while (e) { const c = getComputedStyle(e); if (c.display === 'none' || c.visibility === 'hidden' || (e as HTMLElement).inert || e.getAttribute('aria-hidden')) return e.outerHTML.slice(0, 200); e = e.parentElement; } return null; })(),
-          transition: String((document as unknown as { activeViewTransition?: unknown }).activeViewTransition),
-          ready: document.readyState, visibility: document.visibilityState,
-        })).catch((e: unknown) => String(e));
-        say(info.project.name, `STUCK load ${loads}`, state);
-        for (const line of lines) say(info.project.name, line);
+for (const pace of ['held', 'instant', 'throttled', 'plain'] as Pace[]) {
+  for (const old of [true, false]) {
+    test(`double back ${pace} ${old ? 'old' : 'new'}`, { tag: '@webkit' }, async ({ browser }, info) => {
+      const engine = info.project.name;
+      test.skip(pace === 'throttled' && engine !== 'chromium');
+      test.setTimeout(200_000);
+      const until = Date.now() + (pace === 'plain' ? 110_000 : 50_000);
+      let n = 0, bad = 0, errors = 0;
+      while (Date.now() < until) {
+        const context = await browser.newContext({ ...info.project.use, storageState: undefined, baseURL: info.project.use.baseURL });
+        const log: string[] = [];
+        try {
+          const { good, rest } = await journey(await context.newPage(), old, pace, log);
+          n++;
+          if (!good) bad++;
+          if ((!good && bad <= 3) || n === 1) { say(engine, pace, old ? 'old' : 'new', good ? 'ok' : 'LOST', rest); for (const line of log) say('   ', line); }
+        } catch (error) { errors++; say(engine, pace, old ? 'old' : 'new', 'error', String(error).split('\n')[0]!); }
+        await context.close();
       }
-      await context.close();
-    }
-    say(info.project.name, `board: ${stuck} stuck of ${loads}`);
-  });
-});
+      say(`RESULT ${engine} ${pace} ${old ? 'old' : 'new'}: ${bad} lost of ${n}, ${errors} errors`);
+    });
+  }
+}
