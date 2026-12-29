@@ -208,7 +208,9 @@ export async function resolveEntityNamesWithPending(
   ids: number[],
   opts?: EsiFetchOptions,
 ): Promise<{ names: Record<string, string>; pending: number[] }> {
-  const { names, pending } = await resolve(ids, opts);
+  // One deadline across all 404 splits. A slow branch becomes pending while
+  // completed siblings can still reach the browser before its own timeout.
+  const { names, pending } = await resolve(ids, opts, AbortSignal.timeout(15_000));
   return { names, pending };
 }
 

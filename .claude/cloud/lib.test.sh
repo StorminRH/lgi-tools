@@ -9,14 +9,56 @@ source "$ROOT/.claude/cloud/lib.sh"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "PASS: $*"; }
 
-# A restarted setup can already have pg_ctl and still need dpkg recovery.
+# Exercise direct bootstrap without the environment cap's process-group kill.
 (
-  id() { echo 1000; }
-  sudo() { printf 'sudo %s\n' "$*"; }
-  pnpm() { printf '%s %s %s\n' "$DEBIAN_FRONTEND" "$PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" "$*"; }
-  expected='sudo env DEBIAN_FRONTEND=noninteractive dpkg --configure -a
-noninteractive 0 exec playwright install --with-deps chromium webkit'
-  [ "$(lgi_install_browsers)" = "$expected" ] || fail "recover dpkg before installing browsers"
+  root="$(mktemp -d)"
+  trap 'rm -rf "$root"' EXIT
+  export LGI_STATE_DIR="$root/state" PATH="$root/bin:$PATH"
+  mkdir -p "$root/.claude/cloud" "$root/bin"
+  cp "$ROOT/.claude/cloud/"{setup.sh,lib.sh} "$root/.claude/cloud/"
+  cat >"$root/.claude/cloud/clis.sh" <<'EOF'
+id() { echo 0; }
+lgi_install_clis() { :; }
+lgi_ensure_pg16() { echo pg >>"$LGI_STATE_DIR/events"; }
+lgi_pin_local_db_env() { :; }
+lgi_pin_anonymous_convex_env() { :; }
+lgi_install_deps() { :; }
+lgi_stop_orphan_convex_backend() { :; }
+pnpm() { echo "$DEBIAN_FRONTEND $PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD $*" >>"$LGI_STATE_DIR/events"; }
+# Stop before touching a real cluster.
+lgi_pg16_bin() {
+  for _ in {1..100}; do grep -q playwright "$LGI_STATE_DIR/events" && break; sleep 0.05; done
+  return 17
+}
+EOF
+  cat >"$root/bin/dpkg" <<'EOF'
+#!/usr/bin/env bash
+echo "$DEBIAN_FRONTEND $*" >>"$LGI_STATE_DIR/events"
+if [ -n "${BLOCK_RECOVERY:-}" ]; then
+  for _ in {1..100}; do [ -f "$LGI_STATE_DIR/release" ] && break; sleep 0.05; done
+fi
+echo recovered >>"$LGI_STATE_DIR/events"
+EOF
+  chmod +x "$root/bin/dpkg"
+  setup="$root/.claude/cloud/setup.sh"
+  BLOCK_RECOVERY=1 bash "$setup" >/dev/null &
+  setup_pid=$!
+  for _ in {1..100}; do [ -s "$LGI_STATE_DIR/events" ] && break; sleep 0.05; done
+  kill -TERM "$setup_pid"
+  touch "$LGI_STATE_DIR/release"
+  rc=0
+  wait "$setup_pid" || rc=$?
+  [ "$rc" = 143 ] || fail "interrupted setup exit"
+  expected='noninteractive --configure -a
+recovered'
+  [ "$(cat "$LGI_STATE_DIR/events")" = "$expected" ] || fail "setup must wait for recovery before exiting"
+  : >"$LGI_STATE_DIR/events"
+  rc=0
+  bash "$setup" >/dev/null || rc=$?
+  [ "$rc" = 17 ] || fail "stub setup exit"
+  [ "$(cat "$LGI_STATE_DIR/events")" = "$expected
+pg
+noninteractive 0 exec playwright install --with-deps chromium webkit" ] || fail "recover once before either package install"
 )
 pass "noninteractive browser install after an interrupted setup"
 

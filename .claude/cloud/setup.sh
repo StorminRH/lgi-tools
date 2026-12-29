@@ -52,6 +52,11 @@ wait_step() {
   fi
 }
 
+# Run once even when pg_ctl exists. A direct bootstrap can stop just this
+# shell, so finish recovery in the foreground before starting any workers.
+phase "install: recover interrupted packages"
+lgi_recover_dpkg
+
 phase "install: postgres 16, pinned CLIs, pnpm dependencies"
 lgi_ensure_pg16 >"$LGI_STATE_DIR/apt.log" 2>&1 &
 apt_pid=$!
@@ -64,7 +69,8 @@ lgi_install_deps
 
 # Let Postgres finish using apt before Playwright installs WebKit's libraries.
 wait_step "$apt_pid" apt
-lgi_install_browsers >"$LGI_STATE_DIR/playwright.log" 2>&1 &
+DEBIAN_FRONTEND=noninteractive PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0 \
+  pnpm exec playwright install --with-deps chromium webkit >"$LGI_STATE_DIR/playwright.log" 2>&1 &
 playwright_pid=$!
 bg_pids+=("$playwright_pid")
 

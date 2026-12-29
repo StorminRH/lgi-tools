@@ -11,6 +11,19 @@ async function freshClients() {
 const entityEndpoint = expect.objectContaining({ path: '/api/eve/names' });
 const typeEndpoint = expect.objectContaining({ path: '/api/eve/type-names' });
 
+test('entity lookups allow time for the server to return partial results while type lookups stay short', async () => {
+  const { entityNamesClient, typeNamesClient } = await freshClients();
+  apiFetchMock.mockReset().mockResolvedValue({ ok: true, data: { names: {} } });
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
+  try {
+    await entityNamesClient.load([7]);
+    await typeNamesClient.load([7]);
+    expect(timeout.mock.calls).toEqual([[30_000], [10_000]]);
+  } finally {
+    timeout.mockRestore();
+  }
+});
+
 test('entity requests drop invalid ids before the request cap and refresh mutable names on each load', async () => {
   const { entityNamesClient } = await freshClients();
   apiFetchMock.mockReset()

@@ -17,6 +17,7 @@ interface NamesPolicy {
   label: 'type' | 'entity';
   maxIds: number;
   cache: boolean;
+  timeoutMs: number;
   retryMs: number;
 }
 
@@ -32,7 +33,7 @@ function createNamesClient(
   async function requestOutcome(ids: number[]): Promise<NamesOutcome> {
     const data = await apiFetchData(endpoint, `${policy.label} names`, {
       body: { ids },
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(policy.timeoutMs),
     });
     return { names: data.names, pending: data.pending ?? [] };
   }
@@ -73,6 +74,7 @@ export const typeNamesClient = createNamesClient(typeNamesEndpoint, {
   label: 'type',
   maxIds: TYPE_NAMES_MAX_IDS,
   cache: true,
+  timeoutMs: 10_000,
   retryMs: 15_000,
 });
 
@@ -81,6 +83,8 @@ export const entityNamesClient = createNamesClient(entityNamesEndpoint, {
   label: 'entity',
   maxIds: ENTITY_NAMES_MAX_IDS,
   cache: false,
+  // Leave room for the server's 15s ESI budget, database reads and response delivery.
+  timeoutMs: 30_000,
   // A rate-limited or failed lookup tries again rather than leaving names blank.
   retryMs: 30_000,
 });

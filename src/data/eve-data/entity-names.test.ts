@@ -205,6 +205,29 @@ test('reports which ids ESI could not answer this time, apart from ids it does n
   expect(storedRows()).toEqual([{ id: 1, name: null, category: null }]);
 });
 
+test('a shared deadline on a split lookup preserves completed names and leaves a slow branch pending', async () => {
+  fresh();
+  const controller = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+  try {
+    h.esiFetch.mockImplementation(async (_url: string, init: RequestInit) => {
+      const ids = posted(init);
+      if (ids.length > 1) return new Response(null, { status: 404 });
+      if (ids[0] === 1) return Response.json([{ id: 1, name: 'Pilot' }]);
+      controller.abort();
+      init.signal?.throwIfAborted();
+      return Response.json([{ id: 2, name: 'Late' }]);
+    });
+    const result = await resolveEntityNamesWithPending([1, 2], { interactive: true });
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(15_000);
+    expect(h.esiFetch.mock.calls.map(([, init]) => init.signal)).toEqual(Array(3).fill(controller.signal));
+    expect(result).toEqual({ names: { 1: 'Pilot' }, pending: [2] });
+    expect(storedRows()).toEqual([{ id: 1, name: 'Pilot', category: null }]);
+  } finally {
+    timeout.mockRestore();
+  }
+});
+
 test('strict resolution throws for a malformed body, an empty answer, any unnamed id, and an outage, then recovers', async () => {
   fresh();
   h.esiFetch.mockImplementation(async () => Response.json({ names: [] }));
