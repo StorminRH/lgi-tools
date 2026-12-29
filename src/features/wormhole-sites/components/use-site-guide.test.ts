@@ -99,11 +99,25 @@ test('a standalone guide recovers a marked row when the original table is gone',
   expect(location.replace).toHaveBeenCalledWith('/sites?sort=name#lgi-sites-row-51');
 });
 
-test('an uncached document can already be on the marked row when the guide mounts', () => {
+test('a guide shown after Back already reached the marked row still returns to the list', () => {
   const location = { pathname: '/sites/21', search: '', hash: '', replace: vi.fn() };
-  vi.stubGlobal('window', { location, history: { state: { lgiOpenEntry: 21 } } });
+  const history = { state: { lgiOpenEntry: 21 } };
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { location, history }));
+  let finder: object | null = null;
+  vi.stubGlobal('document', { querySelector: (selector: string) => (selector === '[data-site-finder]' ? finder : null) });
+
+  // A new document has no list to go back to.
   rt.render(SiteRowReturn);
   expect(location.replace).toHaveBeenCalledWith('/sites#lgi-sites-row-21');
+  expect(router.replace).not.toHaveBeenCalled();
+
+  // A list still on hand keeps its filters, so the document must survive.
+  rt.unmount();
+  location.replace.mockClear();
+  finder = { hidden: true };
+  rt.render(SiteRowReturn);
+  expect(router.replace).toHaveBeenCalledWith('/sites#lgi-sites-row-21', { scroll: false });
+  expect(location.replace).not.toHaveBeenCalled();
 });
 
 test('closing a guide goes back to the list, with its title, scroll and focus', () => {

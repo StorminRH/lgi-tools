@@ -4,34 +4,30 @@ import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { rowReturnHref, type GuideHistoryState } from '../site-guide-url';
 
-/** Diagnostic only: runs the pushed code or the candidate fix, by a stored switch. */
+/** After a full reload the standalone document has no table to follow Back. */
 export function SiteRowReturn() {
   const router = useRouter();
   useEffect(() => {
-    const old = localStorage.getItem('diag:old') === '1';
-    const say = (what: string) => console.log(`P ${Math.round(performance.now())} ${what} ${location.pathname}${location.search}${location.hash} open=${window.history.state?.lgiOpenEntry} finder=${document.querySelectorAll('[data-site-finder]').length}`);
-    say('row-return effect');
-    const recover = (state: GuideHistoryState, mount: boolean) => {
+    /** Heads for the row a history entry names, unless the list on hand already shows it open. */
+    const recover = (state: GuideHistoryState) => {
       const href = rowReturnHref(window.location, state);
       if (!href) return false;
-      if (old && mount) {
-        say('MOUNT document replace');
-        window.location.replace(href);
-        return true;
-      }
+      // Let Next restore an existing open row with its original scroll.
       if (document.querySelector(`[data-sites-row="${state?.lgiOpenEntry}"]`)?.hasAttribute('open')) return false;
-      const kept = document.querySelector('[data-site-finder]');
-      say(`${mount ? 'MOUNT' : 'POPSTATE'} ${kept ? 'router' : 'document'} replace`);
-      if (kept) router.replace(href, { scroll: false });
+      // A newer catalogue may still hold filters, but not the row or sort.
+      // Route through the catalogue so Next cannot fetch the standalone guide.
+      if (document.querySelector('[data-site-finder]')) router.replace(href, { scroll: false });
       else window.location.replace(href);
       return true;
     };
-    recover(window.history.state, true);
+    // Back can reach the row entry before this component hears popstate: in a
+    // new document, or when Next has only just shown this page again.
+    recover(window.history.state);
     const follow = (event: PopStateEvent) => {
-      if (recover(event.state, false)) event.stopImmediatePropagation();
+      if (recover(event.state)) event.stopImmediatePropagation();
     };
     window.addEventListener('popstate', follow, true);
-    return () => { say('row-return cleanup'); window.removeEventListener('popstate', follow, true); };
+    return () => window.removeEventListener('popstate', follow, true);
   }, [router]);
   return null;
 }
