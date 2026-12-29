@@ -47,7 +47,7 @@
     "profile:sites-dev": "node scripts/profile-sites-dev.mjs",
     "profile:sites-suite": "node scripts/profile-sites-suite.mjs",
     "e2e:seed": "tsx --conditions=react-server e2e/seed-storage-state.ts",
-    "test:e2e": "node scripts/run-e2e.mjs e2e/zz-diag.spec.ts --trace off && node scripts/run-e2e.mjs e2e/sites.spec.ts -g \"Back through a reloaded\" --repeat-each 2 --trace off",
+    "test:e2e": "node scripts/run-e2e.mjs --repeat-each 2 --trace off",
     "map:replay": "tsx --conditions=react-server src/scripts/map-replay.ts",
     "map:project-access": "tsx --conditions=react-server src/scripts/project-map-access.ts",
     "verify:site-routes": "node scripts/verify-site-detail-routes.mjs",
