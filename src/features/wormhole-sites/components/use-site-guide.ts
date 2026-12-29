@@ -42,16 +42,17 @@ function subscribeHistory(notify: () => void) {
   return () => window.removeEventListener('popstate', notify);
 }
 
-function guideEntry() {
-  return (window.history.state as GuideHistoryState)?.lgiSiteGuide ?? null;
+function historyMark() {
+  const state = window.history.state as GuideHistoryState;
+  return `${state?.lgiSiteGuide ?? ''}:${state?.lgiOpenEntry ?? ''}`;
 }
 
 export function useSiteGuide(sites: SiteDetail[]) {
   const [guide, setGuide] = useState<SiteDetail | null>(null);
   const { originRef, back } = useGuideFocus(guide);
   const pathname = usePathname();
-  // Forward can go from a row to its guide without changing the pathname.
-  const entry = useSyncExternalStore(subscribeHistory, guideEntry, () => null);
+  // A row, its guide and a guide that lost its mark on refresh can all share a path.
+  const entry = useSyncExternalStore(subscribeHistory, historyMark, () => ':');
   useGuideTitle(guide);
   const show = useCallback((site: SiteDetail | null) => {
     if (site) originRef.current = { site: site.id, y: window.scrollY };

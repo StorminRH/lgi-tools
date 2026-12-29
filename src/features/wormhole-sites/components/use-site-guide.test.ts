@@ -79,7 +79,7 @@ test('closing a guide goes back to the list, with its title, scroll and focus', 
   expect(show().guide).toBe(solar);
 });
 
-test('Back and Forward switch between a table row and its guide at the same path', () => {
+test.each(['marked', 'refreshed'])('Back and Forward switch between a table row and its %s guide at the same path', (entry) => {
   show().open(solar);
   expect(show().guide).toBe(solar);
   window.history.back();
@@ -88,6 +88,10 @@ test('Back and Forward switch between a table row and its guide at the same path
   expect(show().guide).toBeNull();
   window.history.forward();
   expect(show().guide).toBe(solar);
+  if (entry === 'refreshed') {
+    window.history.replaceState(null, '', '/sites/21');
+    expect(show().guide).toBe(solar);
+  }
   window.history.back();
   expect(show().guide).toBeNull();
   expect(window.history.state).toEqual({ lgiOpenEntry: 21 });
