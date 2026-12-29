@@ -142,3 +142,18 @@ test('falls back to the production origin when the auth and site URLs are unusab
     failure: { category: 'forbidden', code: 'cross_origin' },
   });
 });
+
+test('allows the HTTPS listener only for the local development backend and HTTP callback', () => {
+  vi.stubEnv('NODE_ENV', 'development');
+  vi.stubEnv('BETTER_AUTH_URL', 'http://localhost:3000');
+  const backend = 'https://localhost:3000/api/preferences';
+  const listener = { origin: 'https://localhost:3443' };
+  expect(requireSameOrigin(mutationRequest(listener, backend))).toEqual({ ok: true });
+  expect(requireSameOrigin(mutationRequest({ origin: 'https://foreign.example' }, backend)).ok).toBe(false);
+  expect(requireSameOrigin(mutationRequest(listener)).ok).toBe(false);
+  vi.stubEnv('BETTER_AUTH_URL', 'https://lgi.tools');
+  expect(requireSameOrigin(mutationRequest(listener, backend)).ok).toBe(false);
+  vi.stubEnv('BETTER_AUTH_URL', 'http://localhost:3000');
+  vi.stubEnv('NODE_ENV', 'production');
+  expect(requireSameOrigin(mutationRequest(listener, backend)).ok).toBe(false);
+});

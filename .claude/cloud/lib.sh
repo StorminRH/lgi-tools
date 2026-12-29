@@ -52,6 +52,19 @@ lgi_pg16_bin() {
   printf '%s' "$LGI_PG16_BIN"
 }
 
+lgi_recover_dpkg() {
+  # A capped setup can interrupt either Postgres or Playwright's apt install.
+  local sudo=()
+  [ "$(id -u)" = 0 ] || sudo=(sudo)
+  "${sudo[@]}" env DEBIAN_FRONTEND=noninteractive dpkg --configure -a || true
+}
+
+lgi_install_browsers() {
+  lgi_recover_dpkg
+  DEBIAN_FRONTEND=noninteractive PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0 \
+    pnpm exec playwright install --with-deps chromium webkit
+}
+
 lgi_ensure_pg16() {
   if [ -x "${LGI_PG16_BIN}/pg_ctl" ]; then
     return 0
@@ -59,8 +72,7 @@ lgi_ensure_pg16() {
   # The setup script runs as root, where sudo may not exist.
   local sudo=()
   [ "$(id -u)" = 0 ] || sudo=(sudo)
-  # A capped setup run can interrupt dpkg; finish any half-done install.
-  "${sudo[@]}" env DEBIAN_FRONTEND=noninteractive dpkg --configure -a || true
+  lgi_recover_dpkg
   "${sudo[@]}" apt-get update -q
   "${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y -q postgresql-16 postgresql-client-16
   lgi_pg16_bin >/dev/null

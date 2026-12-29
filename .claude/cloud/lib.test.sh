@@ -9,6 +9,17 @@ source "$ROOT/.claude/cloud/lib.sh"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "PASS: $*"; }
 
+# A restarted setup can already have pg_ctl and still need dpkg recovery.
+(
+  id() { echo 1000; }
+  sudo() { printf 'sudo %s\n' "$*"; }
+  pnpm() { printf '%s %s %s\n' "$DEBIAN_FRONTEND" "$PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" "$*"; }
+  expected='sudo env DEBIAN_FRONTEND=noninteractive dpkg --configure -a
+noninteractive 0 exec playwright install --with-deps chromium webkit'
+  [ "$(lgi_install_browsers)" = "$expected" ] || fail "recover dpkg before installing browsers"
+)
+pass "noninteractive browser install after an interrupted setup"
+
 lgi_is_anonymous_deployment "anonymous:anonymous-agent" || fail "exact anonymous"
 lgi_is_anonymous_deployment "anonymous:other" && fail "other anonymous name"
 lgi_is_anonymous_deployment "local:cli" && fail "local selector"

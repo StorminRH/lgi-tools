@@ -1,21 +1,11 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import { cacheLife, cacheTag } from 'next/cache';
-import { datasetTag, storedExpiry, untilExpires } from '@/data/esi-store';
 import { db } from '@/db';
 import { insertInBatches, replaceOwnerSnapshot } from '@/db/snapshot-replace';
 import { ownerKeyWhere } from '@/lib/db-columns';
 import type { AnyPgDb } from '@/lib/db-types';
 import { getOrInsertComputed } from '@/lib/array';
-import {
-  buildHoldingIndex,
-  type CorpAssetEvidence,
-  type CorpAssetItem,
-  type HoldingIndex,
-  parseCorpAssetItems,
-} from '@/data/corp-holdings/placement';
+import type { CorpAssetEvidence, HoldingIndex } from '@/data/corp-holdings/placement';
 import { replaceHoldingNodes } from '@/data/corp-holdings/queries';
-import { decryptSnapshotBody } from '@/data/esi-snapshots/crypto';
-import { readCorpAssetSnapshots } from '@/data/esi-snapshots/queries';
 import { type CorpGrant, type OwnedReadScope } from '@/platform/auth/corp-visibility';
 import {
   type AssetMapInput,
@@ -26,9 +16,8 @@ import {
   visibleCorpAssetInputs,
 } from './asset-map';
 import type { OwnedAsset } from './esi-projection';
-import { ownedAssetsKey } from './keys';
-import { type OwnerKey, ownedResourcePath, type PagedOwnerSyncState } from '@/platform/owner-sync';
-import { OWNED_ASSETS_RESOURCE } from './refresh';
+import type { OwnerKey, PagedOwnerSyncState } from '@/platform/owner-sync';
+import { getSnapshotEvidence } from './snapshot-evidence';
 import { ownedAssets, ownedAssetSyncs } from './schema';
 
 const assetRowColumns = {
@@ -73,50 +62,22 @@ function corpOwner(corporationId: number): OwnerKey {
   return { ownerType: 'corporation', ownerId: corporationId };
 }
 
-/** The items of one stored source body; null when it is gone, not this corporation's, or does not parse. */
-async function readSnapshotItems(corporationId: number, snapshotId: number): Promise<CorpAssetItem[] | null> {
-  const endpoint = ownedResourcePath(OWNED_ASSETS_RESOURCE, corpOwner(corporationId));
-  const [snapshot] = await readCorpAssetSnapshots(corporationId, endpoint, [snapshotId]);
-  if (snapshot === undefined) return null;
-  const body = decryptSnapshotBody(snapshot.bodyCiphertext);
-  return Array.isArray(body) ? parseCorpAssetItems(body) : null;
-}
-
-/**
- * Where everything in one source body sits. A body never changes, so its id
- * keys the entry and rows always meet the index they were published with.
- */
-async function getSnapshotIndex(corporationId: number, snapshotId: number): Promise<HoldingIndex | null> {
-  'use cache: remote';
-  const key = ownedAssetsKey(corpOwner(corporationId));
-  cacheTag(datasetTag(key));
-  const [items, expiresAt] = await Promise.all([readSnapshotItems(corporationId, snapshotId), storedExpiry([key])]);
-  cacheLife(untilExpires(expiresAt));
-  return items === null ? null : buildHoldingIndex(items);
-}
-
-/**
- * The corporation's placement evidence for the given types, sorted by the
- * caller; null unless one complete source body backs every stored row.
- */
+/** Check the entire publication before selecting blueprint types from its immutable source. */
 export async function getCorpAssetEvidence(
   corporationId: number,
   typeIds: readonly number[],
 ): Promise<CorpAssetEvidence | null> {
-  'use cache: remote';
-  const owner = corpOwner(corporationId);
-  const key = ownedAssetsKey(owner);
-  cacheTag(datasetTag(key));
-  const [sources, expiresAt] = await Promise.all([
-    db.selectDistinct({ snapshotId: ownedAssets.snapshotId }).from(ownedAssets).where(ownerKeyWhere(ownedAssets, owner)),
-    storedExpiry([key]),
-  ]);
-  cacheLife(untilExpires(expiresAt));
+  const sources = await db
+    .selectDistinct({ snapshotId: ownedAssets.snapshotId })
+    .from(ownedAssets)
+    .where(ownerKeyWhere(ownedAssets, corpOwner(corporationId)))
+    .limit(2);
   const snapshotId = sources.length === 1 ? sources[0]!.snapshotId : null;
-  const items = snapshotId === null ? null : await readSnapshotItems(corporationId, snapshotId);
-  if (items === null) return null;
+  if (snapshotId === null) return null;
+  const evidence = await getSnapshotEvidence(corporationId, snapshotId);
+  if (evidence === null) return null;
   const wanted = new Set(typeIds);
-  return { corporationId, index: buildHoldingIndex(items), items: items.filter((item) => wanted.has(item.typeId)) };
+  return { ...evidence, items: evidence.items.filter((item) => wanted.has(item.typeId)) };
 }
 
 async function corpInputs(grant: CorpGrant, typeIds: readonly number[]): Promise<AssetMapInput[]> {
@@ -129,8 +90,9 @@ async function corpInputs(grant: CorpGrant, typeIds: readonly number[]): Promise
     if (snapshotId !== null) getOrInsertComputed(bySnapshot, snapshotId, () => []).push(row);
   }
   const inputs = await Promise.all([...bySnapshot].map(async ([snapshotId, held]) => {
-    const index = await getSnapshotIndex(grant.corporationId, snapshotId);
-    return index === null ? [] : visibleCorpAssetInputs(held, { ...grant, context: { ...grant.context, index } });
+    const evidence = await getSnapshotEvidence(grant.corporationId, snapshotId);
+    if (evidence === null) return [];
+    return visibleCorpAssetInputs(held, { ...grant, context: { ...grant.context, index: evidence.index } });
   }));
   return inputs.flat();
 }

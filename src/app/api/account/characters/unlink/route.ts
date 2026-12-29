@@ -19,6 +19,7 @@ const CHARACTERS_PAGE = '/settings/characters';
 const UNLINK_FAILURE_LOGS = {
   'revocation-failed': '[account/unlink] map access revocation failed',
   'remove-failed': '[account/unlink] unlinkAccount failed',
+  'cleanup-failed': '[account/unlink] cleanup failed',
 } as const;
 
 /** Back to the characters page with the notice for `error`, recording `failure`. */
@@ -47,6 +48,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         return notice(request, 'last_character', validationFailure('last_character'));
       }
 
+      let removed = false;
       const outcome = await unlinkCharacter({
         userId: session.user.id,
         characterId,
@@ -58,11 +60,20 @@ export async function POST(request: NextRequest): Promise<Response> {
             body: { accountId: accountRowId },
             headers: await headers(),
           });
+          removed = true;
           return true;
         },
+      }).catch((error: unknown) => {
+        // Cleanup can throw after the unlink committed and the active character changed.
+        if (!removed) throw error;
+        return { reason: 'cleanup-failed', error } as const;
       });
       if ('error' in outcome) {
         console.error(UNLINK_FAILURE_LOGS[outcome.reason], outcome.error);
+        if (outcome.reason === 'cleanup-failed') {
+          const failure = unexpectedFailure('unlink_cleanup_failed', outcome.error);
+          return expireCachedSession(request, problemResponse(failure));
+        }
         return notice(request, 'unlink_failed', unexpectedFailure('unlink_failed', outcome.error));
       }
 

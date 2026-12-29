@@ -1,8 +1,8 @@
 import { usePathname } from 'next/navigation';
-import { addTransitionType, startTransition, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { addTransitionType, startTransition, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useEscapeDismiss } from '@/components/ui/popup-open';
 import { useFollowAddress } from '@/lib/use-follow-address';
-import { guideAt } from '../site-guide-url';
+import { guideAt, type GuideHistoryState } from '../site-guide-url';
 import { deriveSiteMeta } from '../site-meta';
 import type { SiteDetail } from '../types';
 
@@ -37,10 +37,21 @@ function useGuideTitle(site: SiteDetail | null) {
   }, [site]);
 }
 
+function subscribeHistory(notify: () => void) {
+  window.addEventListener('popstate', notify);
+  return () => window.removeEventListener('popstate', notify);
+}
+
+function guideEntry() {
+  return (window.history.state as GuideHistoryState)?.lgiSiteGuide ?? null;
+}
+
 export function useSiteGuide(sites: SiteDetail[]) {
   const [guide, setGuide] = useState<SiteDetail | null>(null);
   const { originRef, back } = useGuideFocus(guide);
   const pathname = usePathname();
+  // Forward can go from a row to its guide without changing the pathname.
+  const entry = useSyncExternalStore(subscribeHistory, guideEntry, () => null);
   useGuideTitle(guide);
   const show = useCallback((site: SiteDetail | null) => {
     if (site) originRef.current = { site: site.id, y: window.scrollY };
@@ -52,7 +63,7 @@ export function useSiteGuide(sites: SiteDetail[]) {
 
   // The address decides which guide shows, whether Back, Forward or a link
   // changed it, and again when this page returns after another one was showing.
-  useFollowAddress(pathname, () => {
+  useFollowAddress(`${pathname}:${entry}`, () => {
     const next = guideAt(window.location.pathname, window.history.state, guide, sites);
     return next === guide ? null : () => show(next);
   });

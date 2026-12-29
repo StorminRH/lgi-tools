@@ -30,9 +30,9 @@ export const POST = marketRefreshRoute(
   refreshPricesEndpoint,
   { name: 'market-prices-refresh', perMinute: ON_DEMAND_REFRESH_LIMIT_PER_MINUTE, unit: 'type-ids' },
   (typeIds) =>
-    getLivePrices(typeIds, async (result) => {
+    getLivePrices(typeIds, async (result, writtenTypeIds) => {
       emitCostMetric('market_price_write_behind', { ...result });
-      if (result.written > 0) await noteSitePricesWritten(typeIds);
+      if (writtenTypeIds.length > 0) await noteSitePricesWritten(writtenTypeIds);
     }),
   ({ typeIds, loaded, durationMs }) => {
     const { prices, degraded, metrics } = loaded;

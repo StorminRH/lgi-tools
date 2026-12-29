@@ -6,7 +6,7 @@ import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createProxyServer } from 'httpxy';
-import { localHost, localHttpsRoute } from './local-https-route.mjs';
+import { localHost, localHttpsRoute, localRedirect } from './local-https-route.mjs';
 
 function credentials(dir) {
   return {
@@ -41,6 +41,7 @@ const proxies = { next, convex };
 // commit localhost:3000 (or other developers' services) to HTTPS for two years.
 next.on('proxyRes', response => {
   delete response.headers['strict-transport-security'];
+  if (response.headers.location) response.headers.location = localRedirect(response.headers.location);
 });
 
 const server = createServer(certificate(), (req, res) => {

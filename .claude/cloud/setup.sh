@@ -64,8 +64,7 @@ lgi_install_deps
 
 # Let Postgres finish using apt before Playwright installs WebKit's libraries.
 wait_step "$apt_pid" apt
-PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0 pnpm exec playwright install --with-deps chromium webkit \
-  >"$LGI_STATE_DIR/playwright.log" 2>&1 &
+lgi_install_browsers >"$LGI_STATE_DIR/playwright.log" 2>&1 &
 playwright_pid=$!
 bg_pids+=("$playwright_pid")
 

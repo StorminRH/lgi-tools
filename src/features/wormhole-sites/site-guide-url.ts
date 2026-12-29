@@ -2,7 +2,7 @@ import type { OpenEntryState } from '@/components/ui/url-sync';
 import type { SiteDetail } from './types';
 
 /** The history state an in-page guide's own entry carries. */
-export type GuideHistoryState = { lgiSiteGuide?: number } | null;
+export type GuideHistoryState = (OpenEntryState & { lgiSiteGuide?: number }) | null;
 
 /** The site id in a `/sites/ID` path, or null for any other path. */
 function sitePathId(path: string): number | null {
@@ -19,7 +19,7 @@ export function guideAt(
   path: string, state: GuideHistoryState, current: SiteDetail | null, sites: SiteDetail[],
 ): SiteDetail | null {
   const id = sitePathId(path);
-  if (id === null) return null;
+  if (id === null || state?.lgiOpenEntry === id) return null;
   if (current?.id === id) return current;
   return state?.lgiSiteGuide === id ? sites.find(site => site.id === id) ?? null : null;
 }

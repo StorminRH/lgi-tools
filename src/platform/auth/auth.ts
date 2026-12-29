@@ -18,6 +18,7 @@ import {
   verifyEveJwt,
 } from './eve-sso';
 import { settleActiveCharacter, upsertCharacterLoginIdentity } from './linked-characters';
+import { LOCAL_HTTPS_ORIGIN } from './local-https';
 import { readLinkIntent, rebindLinkTarget } from './link-intent';
 import { recordMerge } from './merge-context';
 import { withCurrentEveGrant, withOwnerHashFromToken } from './owner-hash-claim';
@@ -62,7 +63,7 @@ export function createAuth({ runners, proveCharacter, refreshCharacterAffiliatio
     // Keep the registered HTTP EVE callback and JWT issuer when the developer
     // opens the same local app through its HTTPS listener.
     trustedOrigins: process.env.NODE_ENV === 'development' && baseURL === 'http://localhost:3000'
-      ? ['https://localhost:3443']
+      ? [LOCAL_HTTPS_ORIGIN]
       : [],
     // Unlinks go through unlinkCharacter; the raw endpoint would skip its runners and email
     // repair. Only HTTP requests are refused, so the server-side auth.api.unlinkAccount still works.

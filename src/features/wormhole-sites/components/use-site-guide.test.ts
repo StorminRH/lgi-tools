@@ -79,6 +79,20 @@ test('closing a guide goes back to the list, with its title, scroll and focus', 
   expect(show().guide).toBe(solar);
 });
 
+test('Back and Forward switch between a table row and its guide at the same path', () => {
+  show().open(solar);
+  expect(show().guide).toBe(solar);
+  window.history.back();
+  expect(show().guide).toBeNull();
+  window.history.replaceState({ lgiOpenEntry: 21 }, '', '/sites/21');
+  expect(show().guide).toBeNull();
+  window.history.forward();
+  expect(show().guide).toBe(solar);
+  window.history.back();
+  expect(show().guide).toBeNull();
+  expect(window.history.state).toEqual({ lgiOpenEntry: 21 });
+});
+
 test('a link to the list closes the guide and starts the list afresh', () => {
   show().open(solar);
   show();

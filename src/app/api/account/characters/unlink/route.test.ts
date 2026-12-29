@@ -190,11 +190,31 @@ describe('POST /api/account/characters/unlink', () => {
     const errorSpy = silenceConsolePrefixes('error', ['[account/unlink] unlinkAccount failed']);
     const res = await POST(postForm(ROUTE, { characterId: '200' }));
     expect(res.status).toBe(303);
+    expect(res.headers.getSetCookie()).toEqual([]);
     expect(locationOf(res)).toContain('error=unlink_failed');
     expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([{ outcome: 'unexpected', code: 'unlink_failed' }]);
     expect(errorSpy).toHaveBeenCalledWith('[account/unlink] unlinkAccount failed', expect.any(Error));
     expect(reconcileAfterCharacterRemovalMock).not.toHaveBeenCalled();
     expect(enqueueAffectedMapAccessChangesMock.mock.calls).toEqual([[200], [200]]);
+    errorSpy.mockRestore();
+  });
+
+  it('expires the cached identity while reporting cleanup failure after a committed unlink', async () => {
+    getSessionMock.mockResolvedValue(SESSION);
+    listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
+    unlinkAccountMock.mockResolvedValue({ status: true });
+    const failure = new Error('history deletion failed');
+    eraseNetWorthHistoryMock.mockRejectedValueOnce(failure);
+    const errorSpy = silenceConsolePrefixes('error', ['[account/unlink] cleanup failed']);
+
+    const res = await POST(postForm(ROUTE, { characterId: '100' }));
+    expect(res.status).toBe(500);
+    expect(res.headers.getSetCookie()).toContain('better-auth.session_data=; Max-Age=0; Path=/');
+    expect(reconcileAfterCharacterRemovalMock).toHaveBeenCalledOnce();
+    expect(errorSpy).toHaveBeenCalledWith('[account/unlink] cleanup failed', failure);
+    expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([
+      { outcome: 'unexpected', code: 'unlink_cleanup_failed' },
+    ]);
     errorSpy.mockRestore();
   });
 

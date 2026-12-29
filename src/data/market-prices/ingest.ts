@@ -94,6 +94,8 @@ export async function persistPrices(
     budgetExhausted?: boolean;
     fetchedAtByType?: ReadonlyMap<number, Date>;
     staleAfterByType?: ReadonlyMap<number, Date>;
+    /** Report only rows that won the upsert, before the next batch can fail. */
+    onBatchWritten?: (typeIds: number[]) => void;
   },
 ): Promise<RefreshSummary> {
   const start = Date.now();
@@ -160,6 +162,7 @@ export async function persistPrices(
       })
       .returning({ typeId: marketPrices.typeId });
     summary.written += written.length;
+    meta?.onBatchWritten?.(written.map(({ typeId }) => typeId));
   }
 
   summary.durationMs = Date.now() - start;

@@ -53,7 +53,10 @@ test('rechecks an eligible empty board, resolves only missing and aged-out names
   expect(jobs()).toMatchObject({ loading: true, corporations: [], names: {}, entityNames: {} });
   await vi.advanceTimersByTimeAsync(4_000);
   expect(jobs()).toMatchObject({ loading: false, names: board.names, entityNames: board.entityNames });
-  expect(apiFetch).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/api/eve/names' }), { body: { ids: [7, 8] } });
+  expect(apiFetch).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/api/eve/names' }), {
+    body: { ids: [7, 8] },
+    signal: expect.any(AbortSignal),
+  });
   await vi.advanceTimersByTimeAsync(0);
   expect(jobs().entityNames).toEqual({ 7: 'Pilot', 8: 'New name', 5000: 'Foundry' });
   expect(jobs().corporations[0]?.data?.jobs[0]?.status).toBe('active');

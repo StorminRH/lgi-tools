@@ -17,7 +17,7 @@ interface NamesPolicy {
   label: 'type' | 'entity';
   maxIds: number;
   cache: boolean;
-  retryMs?: number;
+  retryMs: number;
 }
 
 /** One names endpoint behind a policy: a cached client batches and keeps every answer, an uncached one asks again on each load for at most `maxIds` ids. */
@@ -30,7 +30,10 @@ function createNamesClient(
   const idSchema = endpoint.request.shape.ids.element;
   const normalize = (ids: readonly number[]) => sortedUniqueIds(ids).filter((id) => idSchema.safeParse(id).success);
   async function requestOutcome(ids: number[]): Promise<NamesOutcome> {
-    const data = await apiFetchData(endpoint, `${policy.label} names`, { body: { ids } });
+    const data = await apiFetchData(endpoint, `${policy.label} names`, {
+      body: { ids },
+      signal: AbortSignal.timeout(10_000),
+    });
     return { names: data.names, pending: data.pending ?? [] };
   }
   const request = async (ids: number[]) => (await requestOutcome(ids)).names;

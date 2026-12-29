@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { localHttpsRoute } from './local-https-route.mjs';
+import { localHttpsRoute, localRedirect } from './local-https-route.mjs';
 
 const host = 'localhost:3443';
 const origin = 'https://localhost:3443';
@@ -26,4 +26,12 @@ test('the sync route requires a local browser origin and the development listene
   expect(localHttpsRoute({ url: sync, headers: { host, origin } }, false)).toBeNull();
   expect(localHttpsRoute({ url: sync, headers: { host } }, true)).toBeNull();
   expect(localHttpsRoute({ url: sync, headers: { host, origin: 'https://lgi.tools' } }, true)).toBeNull();
+});
+
+test('form redirects stay on the listener without changing HTTP callbacks or external destinations', () => {
+  const path = '/settings/characters?error=not_linked';
+  expect(localRedirect('https://localhost:3000' + path)).toBe(origin + path);
+  for (const url of ['http://localhost:3000/', 'https://login.eveonline.com/', '/']) {
+    expect(localRedirect(url)).toBe(url);
+  }
 });

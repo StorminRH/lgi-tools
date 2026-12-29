@@ -51,7 +51,6 @@ export async function getOwnedBlueprintDetailOnView(
   requestedTypeIds: number[],
 ): Promise<{ blueprints: OwnedBlueprintDetailEntry[]; refreshing: RefreshState }> {
   const viewer = await resolveCorpViewer(userId);
-  // Sorted, so one set of types is one cached evidence entry whatever order it was asked in.
   const typeIds = sortedUniqueIds(requestedTypeIds);
   const [evidence, refreshing] = await Promise.all([
     mapByIdDroppingNulls(

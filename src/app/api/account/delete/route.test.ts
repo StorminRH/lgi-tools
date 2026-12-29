@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { sessionFixture } from '@/composition/__tests__/session-fixture';
+import { authCookieContextFixture, sessionFixture } from '@/composition/__tests__/session-fixture';
 import type { BetterAuthSession } from '@/composition/route-guards';
 import { rateLimitedFailure } from '@/lib/failure';
 import { problemBodySchema } from '@/lib/problem';
@@ -12,7 +12,10 @@ const emitUsageEventMock = vi.fn();
 const checkRateLimitMock = vi.fn();
 
 vi.mock('@/composition/auth', () => ({
-  auth: { api: { getSession: () => getSessionMock() } },
+  auth: {
+    api: { getSession: () => getSessionMock() },
+    $context: Promise.resolve(authCookieContextFixture()),
+  },
 }));
 
 vi.mock('@/composition/account-lifecycle/account-purge', () => ({
@@ -61,6 +64,7 @@ test('refuses anonymous callers and nukes the signed-in account with an identity
   getSessionMock.mockResolvedValue(SESSION);
   const res = await POST(postEmpty(ROUTE));
   expect(res.status).toBe(200);
+  expect(res.headers.getSetCookie()).toContain('better-auth.session_data=; Max-Age=0; Path=/');
   expect(await res.json()).toEqual({ ok: true });
   expect(nukeAccountMock).toHaveBeenCalledWith('eve-user-1');
   expect(emitUsageEventMock).toHaveBeenCalledExactlyOnceWith('account/delete', {

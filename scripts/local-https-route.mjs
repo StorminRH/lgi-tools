@@ -1,5 +1,11 @@
 export const localHost = 'localhost:3443';
 
+// Next builds absolute form redirects with the forwarded scheme but its own port.
+// Leave the registered HTTP OAuth callback and external redirects alone.
+export function localRedirect(location) {
+  return location.replace(/^https:\/\/localhost:3000\//, `https://${localHost}/`);
+}
+
 /** Select one of two fixed loopback targets. Never forward app cookies to Convex. */
 export function localHttpsRoute(req, development) {
   const { headers } = req;
