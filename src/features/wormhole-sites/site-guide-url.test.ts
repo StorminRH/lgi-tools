@@ -111,6 +111,18 @@ test('an unavailable row loses its return fragment permanently, keeping the sort
   expect(page.entries[1]!.path).toBe('/sites#related-sites');
 });
 
+test('a fresh table reveals its marked row without a fragment, but leaves a retained row alone', () => {
+  const page = rowsPage([{ path: '/sites/21', state: row(21) }]);
+  const solarRow = page.rows[0]!;
+  syncSiteRow([21]);
+  expect(solarRow.open).toBe(true);
+  expect(solarRow.summary.focus).toHaveBeenCalledWith({ preventScroll: true });
+  expect(solarRow.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
+  syncSiteRow([21]);
+  expect(solarRow.summary.focus).toHaveBeenCalledOnce();
+  expect(solarRow.scrollIntoView).toHaveBeenCalledOnce();
+});
+
 test('Back opens the row an entry names and Forward closes it again, leaving the reader’s own rows open', () => {
   const page = rowsPage([
     { path: '/sites/21?sort=name', state: row(21) },
@@ -120,6 +132,8 @@ test('Back opens the row an entry names and Forward closes it again, leaving the
   const written = structuredClone(page.entries);
   page.go(1);
   expect(page.open()).toEqual([51]);
+  expect(page.rows[1]!.summary.focus).not.toHaveBeenCalled();
+  expect(page.rows[1]!.scrollIntoView).not.toHaveBeenCalled();
   page.go(0);
   expect(page.open()).toEqual([21]);
   page.go(1);

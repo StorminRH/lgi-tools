@@ -8,7 +8,8 @@ vi.mock('react', () => ({
   addTransitionType: () => {},
   startTransition: (update: () => void) => update(),
 }));
-vi.mock('next/navigation', () => ({ usePathname: () => window.location.pathname }));
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock('next/navigation', () => ({ usePathname: () => window.location.pathname, useRouter: () => router }));
 vi.mock('@/components/ui/popup-open', () => ({
   useEscapeDismiss: (close: () => void, { enabled }: { enabled: boolean }) => { page.escape = enabled ? close : null; },
 }));
@@ -63,13 +64,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('a standalone guide recovers a marked row only when Next has lost the catalogue', () => {
+test('a standalone guide recovers a marked row when the original table is gone', () => {
   const location = { pathname: '/sites/51', search: '?sort=name', hash: '', replace: vi.fn() };
   const tab = Object.assign(new EventTarget(), { location, history: { state: null } });
   vi.stubGlobal('window', tab);
   let retained = true;
+  let open = true;
   vi.stubGlobal('document', {
-    querySelector: (selector: string) => retained && selector === '[data-site-finder]' ? { hidden: true } : null,
+    querySelector: (selector: string) => {
+      if (!retained) return null;
+      return selector === '[data-site-finder]' ? { hidden: true } : { hasAttribute: () => open };
+    },
   });
   rt.render(SiteRowReturn);
   const restore = vi.fn();
@@ -81,6 +86,10 @@ test('a standalone guide recovers a marked row only when Next has lost the catal
   back(21);
   expect(restore).toHaveBeenCalledOnce();
   expect(location.replace).not.toHaveBeenCalled();
+  expect(router.replace).not.toHaveBeenCalled();
+  open = false;
+  back(21);
+  expect(router.replace).toHaveBeenCalledWith('/sites?sort=name#lgi-sites-row-21', { scroll: false });
   retained = false;
   back(21);
   expect(restore).toHaveBeenCalledOnce();

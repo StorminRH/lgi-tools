@@ -156,6 +156,23 @@ test('a reloaded guide discards its row return when cards are preferred', { tag:
   await expect(page).toHaveURL('/sites?sort=name&dir=asc');
 });
 
+test('Back through a reloaded guide keeps the newer filter and original sort', { tag: '@webkit' }, async ({ page }) => {
+  const row = await reloadGuideAboveRow(page);
+  const back = page.getByRole('link', { name: /Back to sites/ });
+  await back.click();
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  await search.fill('C320');
+  await expect(row).toBeHidden();
+  await expect(page.locator('[data-sites-row="51"]')).toBeVisible();
+  await page.goBack();
+  await expect(back).toBeVisible();
+  await page.goBack();
+  await expect(search).toHaveValue('C320');
+  await expect(row).toBeHidden();
+  await expect(page.locator('[data-sites-row="51"]')).toBeVisible();
+  await expect(page).toHaveURL('/sites?sort=name&dir=asc');
+});
+
 async function openDifferentGuideFromTable(page: Page) {
   await openTable(page);
   const search = page.getByRole('searchbox', { name: 'Search sites' });

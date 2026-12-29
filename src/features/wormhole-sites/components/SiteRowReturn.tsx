@@ -1,10 +1,12 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { rowReturnHref } from '../site-guide-url';
 
 /** After a full reload the standalone document has no table to follow Back. */
 export function SiteRowReturn() {
+  const router = useRouter();
   useEffect(() => {
     // An uncached return may start a new document already on the row entry,
     // before this component can hear popstate.
@@ -15,16 +17,18 @@ export function SiteRowReturn() {
     }
     const follow = (event: PopStateEvent) => {
       const href = rowReturnHref(window.location, event.state);
-      // Next keeps the catalogue (including its filters) hidden in the DOM.
-      // After reload or eviction even a different guide needs the fallback.
-      if (!href || document.querySelector('[data-site-finder]')) return;
-      // Letting Next replay /sites/ID as a standalone page would cancel
-      // this navigation in WebKit.
+      if (!href) return;
+      // Let Next restore an existing open row with its original scroll.
+      const row = document.querySelector(`[data-sites-row="${event.state.lgiOpenEntry}"]`);
+      if (row?.hasAttribute('open')) return;
+      // A newer catalogue may still hold filters, but not the row or sort.
+      // Route through the catalogue so Next cannot fetch the standalone guide.
       event.stopImmediatePropagation();
-      window.location.replace(href);
+      if (document.querySelector('[data-site-finder]')) router.replace(href, { scroll: false });
+      else window.location.replace(href);
     };
     window.addEventListener('popstate', follow, true);
     return () => window.removeEventListener('popstate', follow, true);
-  }, []);
+  }, [router]);
   return null;
 }

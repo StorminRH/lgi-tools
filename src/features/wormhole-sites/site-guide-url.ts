@@ -46,9 +46,6 @@ export function restoreReturnedRow(visibleIds: ReadonlySet<number>) {
   }
   nameSiteRow(id);
   syncSiteRow([...visibleIds]);
-  const row = rowFor(id);
-  row?.querySelector('summary')?.focus({ preventScroll: true });
-  row?.scrollIntoView({ block: 'start', behavior: 'instant' });
 }
 
 /** Where to send the address when it names a site the list no longer shows, or null to leave it alone. */
@@ -64,7 +61,7 @@ const rowFor = (id: number) => document.querySelector<HTMLDetailsElement>(`[data
 const restoredRows = () => document.querySelectorAll<HTMLDetailsElement>('[data-sites-row][data-restored]');
 
 /** Opens the row the address names, or gives up the address of a row the list no longer shows. */
-export function syncSiteRow(shown: number[]) {
+export function syncSiteRow(shown: number[], reveal = true) {
   const { state } = window.history;
   const href = filteredRowHref(window.location, state, shown);
   if (href) {
@@ -77,6 +74,12 @@ export function syncSiteRow(shown: number[]) {
   if (!row || row.open) return;
   row.open = true;
   row.dataset.restored = '';
+  // Next can mount a fresh table from prefetched data without the fragment.
+  // Already-open rows keep the browser's scroll position on return.
+  if (reveal && state?.lgiOpenEntry === id) {
+    row.querySelector('summary')?.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
 }
 
 /**
@@ -93,7 +96,7 @@ export function followSiteRow(shown: number[]) {
     delete row.dataset.restored;
     row.open = false;
   }
-  if (named) syncSiteRow(shown);
+  if (named) syncSiteRow(shown, false);
 }
 
 /** Hands a row its address while it is already open. */

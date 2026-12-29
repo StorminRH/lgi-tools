@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => ({
   notFound: () => mocks.notFound(),
+  useRouter: () => ({ replace: vi.fn() }),
 }));
 
 vi.mock('next/link', () => ({
