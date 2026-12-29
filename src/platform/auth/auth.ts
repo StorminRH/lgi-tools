@@ -154,6 +154,9 @@ export function createAuth({ runners, proveCharacter, refreshCharacterAffiliatio
         version: '2',
       },
     },
+    // The limiter counts requests until ten quiet seconds pass, so steady browsing or a shared
+    // address could use it up. A refused session read shows a signed-in pilot the signed-out page.
+    rateLimit: { customRules: { '/get-session': false } },
     plugins: [
       genericOAuth({
         config: [

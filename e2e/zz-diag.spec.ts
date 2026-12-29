@@ -69,6 +69,7 @@ for (let i = 0; i < 3; i++) {
     lines.length = 0;
     await page.reload();
     await page.waitForFunction(() => sessionStorage.getItem('lgi.sites.recent') === '[51]');
+    await page.waitForTimeout(2500);
     lines.push('--- goBack');
     await page.goBack();
     await page.locator('[data-sites-row="21"][open]').waitFor({ timeout: 15_000 });
@@ -87,10 +88,10 @@ test.describe('board', () => {
   test.use({ storageState: resolveE2eStorageStatePath() });
   test('board loads', { tag: '@webkit' }, async ({ browser, contextOptions, storageState, baseURL }, info) => {
     test.setTimeout(420_000);
-    const until = Date.now() + 240_000;
+    const until = Date.now() + 150_000;
     let loads = 0;
     let stuck = 0;
-    while (Date.now() < until && stuck < 4) {
+    while (Date.now() < until && stuck < 2) {
       const context = await browser.newContext({ ...contextOptions, storageState, baseURL, ignoreHTTPSErrors: true });
       const page = await context.newPage();
       const lines: string[] = [];

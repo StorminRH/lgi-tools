@@ -60,6 +60,17 @@ export function filteredRowHref(
 const rowFor = (id: number) => document.querySelector<HTMLDetailsElement>(`[data-sites-row="${id}"]`);
 const restoredRows = () => document.querySelectorAll<HTMLDetailsElement>('[data-sites-row][data-restored]');
 
+/**
+ * Next can mount the table while the browser is still handling Back. The
+ * browser puts the entry's old scroll back after that, so this one waits.
+ */
+function revealRow(row: HTMLDetailsElement) {
+  row.querySelector('summary')?.focus({ preventScroll: true });
+  const scroll = () => row.scrollIntoView({ block: 'start', behavior: 'instant' });
+  if (window.event?.type === 'popstate') setTimeout(scroll);
+  else scroll();
+}
+
 /** Opens the row the address names, or gives up the address of a row the list no longer shows. */
 export function syncSiteRow(shown: number[], reveal = true) {
   const { state } = window.history;
@@ -76,10 +87,7 @@ export function syncSiteRow(shown: number[], reveal = true) {
   row.dataset.restored = '';
   // Next can mount a fresh table from prefetched data without the fragment.
   // Already-open rows keep the browser's scroll position on return.
-  if (reveal && state?.lgiOpenEntry === id) {
-    row.querySelector('summary')?.focus({ preventScroll: true });
-    row.scrollIntoView({ block: 'start', behavior: 'instant' });
-  }
+  if (reveal && state?.lgiOpenEntry === id) revealRow(row);
 }
 
 /**
