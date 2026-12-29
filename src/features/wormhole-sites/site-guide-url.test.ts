@@ -123,6 +123,19 @@ test('a fresh table reveals its marked row without a fragment, but leaves a reta
   expect(solarRow.scrollIntoView).toHaveBeenCalledOnce();
 });
 
+test('a table mounted while the browser handles Back scrolls to its row after the browser restores the old scroll', () => {
+  vi.useFakeTimers();
+  onTestFinished(() => { vi.useRealTimers(); });
+  const page = rowsPage([{ path: '/sites/21', state: row(21) }]);
+  Object.assign(window, { event: { type: 'popstate' } });
+  const solarRow = page.rows[0]!;
+  syncSiteRow([21]);
+  expect(solarRow.summary.focus).toHaveBeenCalledOnce();
+  expect(solarRow.scrollIntoView).not.toHaveBeenCalled();
+  vi.runAllTimers();
+  expect(solarRow.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
+});
+
 test('Back opens the row an entry names and Forward closes it again, leaving the reader’s own rows open', () => {
   const page = rowsPage([
     { path: '/sites/21?sort=name', state: row(21) },
