@@ -1,44 +1,65 @@
-import { test } from '@playwright/test';
+import { type Page, test } from '@playwright/test';
 
-// Diagnostic only: which failed Next data request turns Back into a page load?
+// Diagnostic only: when is the guide's link live, and where does the row's focus go?
 const say = (...parts: unknown[]) => console.log('DIAG', ...parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))));
+const recent = (page: Page) => page.waitForFunction(() => /21/.test(sessionStorage.getItem('lgi.sites.recent') ?? ''), undefined, { polling: 5 });
 
-for (const phase of ['none', 'link', 'back1', 'back2'] as const) {
-  test(`forced 502 ${phase}`, { tag: '@webkit' }, async ({ page }, info) => {
-    test.skip(info.repeatEachIndex > 0);
-    const log: string[] = [];
-    let now = 'start';
-    page.on('request', (r) => { if (r.resourceType() === 'document' && r.frame() === page.mainFrame()) log.push(`${now}: DOCUMENT ${r.url().slice(22)}`); });
-    page.on('console', (m) => { if (/RSC payload/.test(m.text())) log.push(`${now}: ${m.text().slice(0, 140)}`); });
-    await page.route((url) => url.searchParams.has('_rsc'), async (route) => {
-      const kind = route.request().headers()['next-router-prefetch'] ?? 'navigation';
-      if (now !== 'start') log.push(`${now}: RSC ${kind} ${new URL(route.request().url()).pathname}${now === phase ? ' -> 502' : ''}`);
-      if (now === phase) await route.fulfill({ status: 502, body: '' }); else await route.continue().catch(() => {});
-    });
-    await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.view', JSON.stringify('table')));
-    await page.goto('/sites?sort=name&dir=asc');
-    const row = page.locator('[data-sites-row="21"]');
-    await row.locator('summary').first().click();
-    await page.waitForURL('**/sites/21?sort=name&dir=asc');
-    await page.waitForTimeout(300);
-    await page.evaluate(() => history.pushState({ lgiSiteGuide: 21 }, '', location.href));
-    now = phase === 'link' ? 'link' : 'reload';
-    await page.reload();
-    const back = page.getByRole('link', { name: /Back to sites/ });
-    await back.waitFor();
-    await page.waitForTimeout(400);
-    now = 'link';
-    await back.click();
-    const search = page.getByRole('searchbox', { name: 'Search sites' });
-    await search.fill('C320');
-    await page.waitForTimeout(500);
-    now = 'back1';
-    await page.goBack();
-    await back.waitFor();
-    now = 'back2';
-    await page.goBack();
-    await page.waitForTimeout(3000);
-    say(info.project.name, `forced ${phase}`, { search: await search.inputValue({ timeout: 2000 }).catch(() => 'none'), url: page.url().slice(22) });
-    for (const line of log) say('   ', line);
+async function reloadGuide(page: Page, fixed: boolean) {
+  await page.addInitScript((on) => { localStorage.setItem('lgi:pref:sites.view', JSON.stringify('table')); localStorage.setItem('diag:new', on ? '1' : '0'); }, fixed);
+  await page.goto('/sites?sort=name&dir=asc');
+  await page.locator('[data-sites-row="21"]').locator('summary').first().click();
+  await page.waitForURL('**/sites/21?sort=name&dir=asc');
+  await recent(page);
+  await page.evaluate(() => { history.pushState({ lgiSiteGuide: 21 }, '', location.href); sessionStorage.removeItem('lgi.sites.recent'); });
+  await page.reload();
+  await recent(page);
+}
+
+for (const kind of ['link', 'trip'] as const) for (const fixed of [false, true]) {
+  test(`${kind} ${fixed ? 'new' : 'old'}`, { tag: '@webkit' }, async ({ browser }, info) => {
+    test.setTimeout(200_000);
+    const until = Date.now() + 90_000;
+    const tally: Record<string, number> = {};
+    let shown = 0;
+    while (Date.now() < until) {
+      const context = await browser.newContext({ ...info.project.use, storageState: undefined, viewport: { width: 1280, height: 500 } });
+      const page = await context.newPage();
+      const log: string[] = [];
+      let result = '';
+      page.on('console', (m) => { if (m.text().startsWith('P ')) log.push(m.text()); });
+      page.on('request', (r) => { if (r.resourceType() === 'document' && r.frame() === page.mainFrame()) log.push('DOCUMENT ' + r.url().slice(22)); });
+      try {
+        await reloadGuide(page, fixed);
+        const row = page.locator('[data-sites-row="21"]');
+        log.length = 0;
+        if (kind === 'link') {
+          const age = page.locator('text=Last price update').filter({ visible: true }).locator('xpath=following-sibling::span');
+          const before = await age.first().textContent();
+          if (fixed) await age.filter({ hasNotText: '—' }).first().waitFor({ timeout: 4000 }).catch(() => log.push('no age'));
+          await page.getByRole('link', { name: /Back to sites/ }).click();
+          await page.getByRole('searchbox', { name: 'Search sites' }).waitFor();
+          await page.waitForTimeout(200);
+          result = `age at first=${before === '—' ? 'dash' : 'shown'} ${log.includes('no age') ? 'never shown ' : ''}documents=${log.filter((l) => l.startsWith('DOCUMENT')).length}`;
+        } else {
+          const guide = page.locator('[data-presentation="standalone"]').filter({ visible: true });
+          const focused = () => page.waitForFunction(() => document.activeElement?.closest('[data-sites-row="21"]'), undefined, { timeout: 2500 }).then(() => true, () => false);
+          await page.goBack();
+          const first = await focused();
+          log.push('--- forward');
+          await page.goForward();
+          await guide.waitFor();
+          const open = await row.getAttribute('open', { timeout: 500 }).then((v) => v !== null, () => 'gone').catch(() => 'gone');
+          log.push(`--- back, row open=${open}`);
+          await page.goBack();
+          const second = await focused();
+          const inView = await row.locator('summary').first().evaluate((e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }, undefined, { timeout: 500 }).catch(() => 'none');
+          result = `first=${first} openAfterForward=${open} second=${second} inView=${inView}`;
+        }
+      } catch (error) { result = 'error ' + String(error).split('\n')[0]!.slice(0, 90); }
+      tally[result] = (tally[result] ?? 0) + 1;
+      if (tally[result] === 1 && shown++ < 5) { say(info.project.name, kind, fixed ? 'new' : 'old', result); for (const line of log.slice(0, 30)) say('   ', line); }
+      await context.close();
+    }
+    say(`RESULT ${info.project.name} ${kind} ${fixed ? 'new' : 'old'}`, tally);
   });
 }

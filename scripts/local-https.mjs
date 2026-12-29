@@ -47,9 +47,7 @@ next.on('proxyRes', response => {
 const server = createServer(certificate(), (req, res) => {
   const route = localHttpsRoute(req, development);
   if (!route) return res.writeHead(403).end();
-  const began = Date.now();
-  proxies[route].web(req, res).catch(error => {
-    console.error(`PROXYFAIL ${new Date().toISOString()} ${route} ${error?.code ?? ''} ${error?.message} after=${Date.now() - began}ms clientGone=${req.destroyed || res.destroyed} sent=${res.headersSent} rsc=${req.headers.rsc ?? ''} prefetch=${req.headers['next-router-prefetch'] ?? ''} ${req.method} ${req.url}`);
+  proxies[route].web(req, res).catch(() => {
     if (res.headersSent) res.destroy();
     else res.writeHead(502).end();
   });

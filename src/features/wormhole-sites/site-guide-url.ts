@@ -97,6 +97,11 @@ export function syncSiteRow(shown: number[], reveal = true) {
  * be current here before that page shows.
  */
 export function followSiteRow(shown: number[]) {
+  if (closeRestoredRows()) syncSiteRow(shown, false);
+}
+
+/** Closes the rows history opened, except one the current entry names. Says whether it names one. */
+export function closeRestoredRows() {
   const id = sitePathId(window.location.pathname);
   const named = id !== null && window.history.state?.lgiOpenEntry === id;
   for (const row of restoredRows()) {
@@ -104,7 +109,7 @@ export function followSiteRow(shown: number[]) {
     delete row.dataset.restored;
     row.open = false;
   }
-  if (named) syncSiteRow(shown, false);
+  return named;
 }
 
 /** Hands a row its address while it is already open. */

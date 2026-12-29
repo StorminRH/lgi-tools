@@ -8,7 +8,7 @@ import { OVERVIEW_MOTION, SHEET_MOTION } from '@/components/ui/focus-motion';
 import { idsKey, parseIdsKey } from '@/lib/array';
 import { sitesView } from '@/lib/preferences';
 import { useRecentSiteIds, visitSite } from '../recent-sites';
-import { followSiteRow, nameSiteRow, restoreReturnedRow, syncSiteRow } from '../site-guide-url';
+import { closeRestoredRows, followSiteRow, nameSiteRow, restoreReturnedRow, syncSiteRow } from '../site-guide-url';
 import { scannerSite, siteCandidates, siteTextMatch, withTotal, type LiveTotals, type TextMatch } from '../site-search';
 import { isWaveDrivenSiteType, SITE_TYPE_DISPLAY_ORDER } from '../site-type';
 import type { SiteDetail } from '../types';
@@ -29,10 +29,16 @@ function useFilteredRowUrl(rows: SiteDetail[], guide: SiteDetail | null) {
   useEffect(() => {
     if (guided) return;
     const ids = parseIdsKey(shown);
-    const followRow = () => followSiteRow(ids);
+    const say = (what: string) => console.log(`P ${Math.round(performance.now())} ${what} event=${window.event?.type} guide=${window.history.state?.lgiSiteGuide} named=${window.history.state?.lgiOpenEntry} row=${document.querySelector('[data-sites-row="21"]')?.hasAttribute('open')} restored=${document.querySelector('[data-sites-row="21"]')?.hasAttribute('data-restored')}`);
+    say('table effect');
+    const followRow = () => { say('follow'); followSiteRow(ids); };
     syncSiteRow(ids);
     window.addEventListener('popstate', followRow);
-    return () => window.removeEventListener('popstate', followRow);
+    return () => {
+      say('table cleanup');
+      window.removeEventListener('popstate', followRow);
+      if (localStorage.getItem('diag:new') === '1' && window.event?.type === 'popstate') closeRestoredRows();
+    };
   }, [shown, guided]);
 }
 
