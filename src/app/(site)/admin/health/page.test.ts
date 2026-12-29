@@ -16,7 +16,6 @@ const m = vi.hoisted(() => ({
   priceRefreshDays: vi.fn(),
   outcomeStats: vi.fn(),
   latency: vi.fn(),
-  clientErrors: vi.fn(),
   events: vi.fn(),
   operations: vi.fn(),
   jobRuns: vi.fn(),
@@ -39,7 +38,6 @@ vi.mock('../shared-reads', () => ({
   getPriceRefreshDaysShared: m.priceRefreshDays,
   getCapabilityOutcomeStatsShared: m.outcomeStats,
   getCapabilityLatencyShared: m.latency,
-  getEsiClientErrorsShared: m.clientErrors,
   getSdeOperationsShared: m.operations,
   readJobRunsShared: m.jobRuns,
   readConvexJobRunsShared: m.convexRuns,
@@ -91,7 +89,6 @@ function stubReads() {
   m.priceRefreshDays.mockResolvedValue([]);
   m.outcomeStats.mockResolvedValue([]);
   m.latency.mockResolvedValue({ p95: 420, slowest: [] });
-  m.clientErrors.mockResolvedValue([]);
   m.events.mockResolvedValue([
     {
       id: 1,
@@ -156,11 +153,11 @@ test('a missed price update is visible even when yesterday’s sweep succeeded',
 
 test('admin health marks only the failed detail of a service level unavailable', async () => {
   stubReads();
-  const error = silenceConsolePrefixes('error', ['[admin] sli-details.esi-4xx section unavailable']);
+  const error = silenceConsolePrefixes('error', ['[admin] capability-latency section unavailable']);
   onTestFinished(() => {
     error.mockRestore();
   });
-  m.clientErrors.mockRejectedValue(new Error('offline'));
+  m.latency.mockRejectedValue(new Error('offline'));
 
   const html = await page();
 

@@ -9,9 +9,12 @@ vi.mock('@/transport/api-client', () => ({ apiFetch: h.apiFetch }));
 
 let hooks: typeof Hooks;
 
+const TARGETS = [[2], [3, 7, 8]];
+const drawn = (...ids: string[]) => ids.map((id) => ({ id, targetFilterSets: TARGETS }));
+
 const ok = (ids: string[], refreshing = false) => ({
   ok: true,
-  data: { structures: ids.map((id) => ({ id })), refreshing },
+  data: { structures: ids.map((id) => ({ id })), targetFilterSets: TARGETS, refreshing },
 });
 
 beforeEach(async () => {
@@ -37,9 +40,9 @@ test('is null until the first read lands, re-reads after a user edit, and checks
   expect(rt.render(hooks.useAvailableStructures)).toBeNull();
   expect(h.apiFetch).toHaveBeenCalledWith(expect.objectContaining({ path: '/api/account/structures' }));
   await vi.advanceTimersByTimeAsync(0);
-  expect(rt.render(hooks.useAvailableStructures)).toEqual([{ id: 'cs-1' }]);
+  expect(rt.render(hooks.useAvailableStructures)).toEqual(drawn('cs-1'));
   await vi.advanceTimersByTimeAsync(4_000);
-  expect(rt.render(hooks.useAvailableStructures)).toEqual([{ id: 'cs-1' }, { id: 'corp:7' }]);
+  expect(rt.render(hooks.useAvailableStructures)).toEqual(drawn('cs-1', 'corp:7'));
   await vi.advanceTimersByTimeAsync(300_000);
   expect(h.apiFetch).toHaveBeenCalledTimes(2);
 
@@ -47,5 +50,5 @@ test('is null until the first read lands, re-reads after a user edit, and checks
   rt.render(hooks.useAvailableStructures);
   expect(h.apiFetch).toHaveBeenCalledTimes(3);
   await vi.advanceTimersByTimeAsync(0);
-  expect(rt.render(hooks.useAvailableStructures)).toEqual([{ id: 'cs-1' }, { id: 'cs-2' }, { id: 'corp:7' }]);
+  expect(rt.render(hooks.useAvailableStructures)).toEqual(drawn('cs-1', 'cs-2', 'corp:7'));
 });

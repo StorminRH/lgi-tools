@@ -17,7 +17,8 @@ interface NamesPolicy {
   label: 'type' | 'entity';
   maxIds: number;
   cache: boolean;
-  retryMs?: number;
+  timeoutMs: number;
+  retryMs: number;
 }
 
 /** One names endpoint behind a policy: a cached client batches and keeps every answer, an uncached one asks again on each load for at most `maxIds` ids. */
@@ -28,12 +29,12 @@ function createNamesClient(
   const namesById = new Map<number, Promise<string | undefined>>();
   // The endpoint's own id schema, so an id its server would refuse never sinks the rest of a batch.
   const idSchema = endpoint.request.shape.ids.element;
-  const normalize = (ids: readonly number[]) => {
-    const unique = sortedUniqueIds(ids).filter((id) => idSchema.safeParse(id).success);
-    return policy.cache ? unique : unique.slice(0, policy.maxIds);
-  };
+  const normalize = (ids: readonly number[]) => sortedUniqueIds(ids).filter((id) => idSchema.safeParse(id).success);
   async function requestOutcome(ids: number[]): Promise<NamesOutcome> {
-    const data = await apiFetchData(endpoint, `${policy.label} names`, { body: { ids } });
+    const data = await apiFetchData(endpoint, `${policy.label} names`, {
+      body: { ids },
+      signal: AbortSignal.timeout(policy.timeoutMs),
+    });
     return { names: data.names, pending: data.pending ?? [] };
   }
   const request = async (ids: number[]) => (await requestOutcome(ids)).names;
@@ -41,7 +42,7 @@ function createNamesClient(
   async function loadOutcome(ids: readonly number[]): Promise<NamesOutcome> {
     const unique = normalize(ids);
     if (unique.length === 0) return { names: {}, pending: [] };
-    if (!policy.cache) return requestOutcome(unique);
+    if (!policy.cache) return requestOutcome(unique.slice(0, policy.maxIds));
     return { names: await loadCached(unique), pending: [] };
   }
   async function load(ids: readonly number[]): Promise<Record<string, string>> {
@@ -65,7 +66,7 @@ function createNamesClient(
     }));
     return names;
   }
-  return { normalize, load, loadOutcome, retryMs: policy.retryMs };
+  return { normalize, load, loadOutcome, maxIds: policy.maxIds, retryMs: policy.retryMs };
 }
 
 /** Type names come from the SDE and never change, so each id is asked for once, in batches of the request cap. */
@@ -73,6 +74,7 @@ export const typeNamesClient = createNamesClient(typeNamesEndpoint, {
   label: 'type',
   maxIds: TYPE_NAMES_MAX_IDS,
   cache: true,
+  timeoutMs: 10_000,
   retryMs: 15_000,
 });
 
@@ -81,6 +83,8 @@ export const entityNamesClient = createNamesClient(entityNamesEndpoint, {
   label: 'entity',
   maxIds: ENTITY_NAMES_MAX_IDS,
   cache: false,
+  // Leave room for the server's 15s ESI budget, database reads and response delivery.
+  timeoutMs: 30_000,
   // A rate-limited or failed lookup tries again rather than leaving names blank.
   retryMs: 30_000,
 });

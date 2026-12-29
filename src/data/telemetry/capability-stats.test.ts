@@ -28,6 +28,9 @@ function stat(overrides: Partial<CapabilityOutcomeStat>): CapabilityOutcomeStat 
     day: failed ? '2026-07-02' : null,
     count: 1,
     lastSeen: new Date('2026-07-02T12:00:00Z'),
+    esiCalls: 0,
+    esiErrors: 0,
+    lastEsiError: null,
     ...overrides,
   };
 }
@@ -224,11 +227,27 @@ test('slowestOperations keeps the five slowest by p95, untimed first as Postgres
 });
 
 test('esiClientErrors totals every operation, lists only those with a 4xx most first, and has no rate before any call', () => {
-  const group = (operation: string, errors: number, calls: number) => ({
-    feature: 'planner', operation, errors, calls, lastSeen: new Date('2026-09-20T00:00:00Z'),
+  const at = (day: number) => new Date(Date.UTC(2026, 8, day));
+  const row = (operation: string, esiErrors: number, esiCalls: number, day: number | null = null) =>
+    stat({ feature: 'planner', operation, esi: true, esiErrors, esiCalls, lastEsiError: day === null ? null : at(day) });
+  const summary = esiClientErrors([
+    row('a', 0, 100),
+    row('b', 2, 50, 20),
+    // One operation's outcomes come as several rows.
+    row('c', 1, 20, 18),
+    row('c', 4, 30, 19),
+    row('c', 0, 0),
+    // A success that never called ESI carries no feature.
+    stat({ feature: null, operation: 'd' }),
+  ]);
+  expect(summary).toEqual({
+    errors: 7,
+    calls: 200,
+    rate: 0.035,
+    groups: [
+      { feature: 'planner', operation: 'c', errors: 5, calls: 50, lastSeen: at(19) },
+      { feature: 'planner', operation: 'b', errors: 2, calls: 50, lastSeen: at(20) },
+    ],
   });
-  const summary = esiClientErrors([group('a', 0, 100), group('b', 2, 50), group('c', 5, 50)]);
-  expect(summary).toMatchObject({ errors: 7, calls: 200, rate: 0.035 });
-  expect(summary.groups.map((row) => row.operation)).toEqual(['c', 'b']);
   expect(esiClientErrors([])).toEqual({ errors: 0, calls: 0, rate: null, groups: [] });
 });

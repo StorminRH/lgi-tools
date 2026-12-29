@@ -49,8 +49,8 @@ const refreshCorpStructuresOnView = singleFlight((userId: string) =>
   refreshCorpStructuresForUser(makeCorpStructuresPort(userId), userId));
 
 /** Schedules the refresh, and says whether it, or the corp context refresh resolveCorpViewer scheduled, will reach ESI. */
-async function scheduleCorpStructuresRefresh(userId: string): Promise<RefreshState> {
-  const refreshing = await refreshDue(userId, withCorpContextDueKeys(corpStructuresDueKeys));
+async function scheduleCorpStructuresRefresh(userId: string, viewer: CorpViewer): Promise<RefreshState> {
+  const refreshing = await refreshDue(userId, withCorpContextDueKeys(corpStructuresDueKeys)(viewer.characters));
   if (refreshing !== 'paused') after(() => refreshCorpStructuresOnView(userId));
   return refreshing;
 }
@@ -86,12 +86,13 @@ function withCompletion(
 export async function getAvailableCorpStructuresForUser(
   userId: string,
 ): Promise<{ structures: CorpStructurePageStructure[]; refreshing: RefreshState }> {
-  const { corporations } = await loadCorpViewer(userId);
+  const viewer = await loadCorpViewer(userId);
+  const { corporations } = viewer;
   const corporationIds = corporations.map((corp) => corp.corporationId);
   const [structuresByCorp, rigsByStructure, refreshing] = await Promise.all([
     getCorpStructures(corporationIds),
     getCorpStructureRigs(corporationIds),
-    scheduleCorpStructuresRefresh(userId),
+    scheduleCorpStructuresRefresh(userId, viewer),
   ]);
 
   const structures = corporations.flatMap(({ corporationId, grant }) =>
@@ -147,7 +148,8 @@ async function buildCorpStructuresPage(
  * cache tags, which revalidateTag allows in a route handler.
  */
 export async function getCorpStructuresPageData(userId: string): Promise<CorpStructuresPageResult> {
-  return buildCorpStructuresPage(await loadCorpViewer(userId), () => scheduleCorpStructuresRefresh(userId));
+  const viewer = await loadCorpViewer(userId);
+  return buildCorpStructuresPage(viewer, () => scheduleCorpStructuresRefresh(userId, viewer));
 }
 
 /**

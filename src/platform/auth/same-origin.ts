@@ -2,6 +2,7 @@ import { PRODUCTION_SITE_URL, SITE_URL } from '@/config/site-url';
 import { emitUsageEvent } from '@/data/telemetry/usage-events';
 import { readEnv } from '@/lib/env';
 import { forbiddenFailure, type CheckResult } from '@/lib/failure';
+import { isLocalHttpsBackend, LOCAL_HTTPS_ORIGIN } from './local-https';
 
 type OriginSource = 'origin' | 'referer';
 
@@ -40,10 +41,10 @@ export function requireSameOrigin(request: Request): CheckResult {
     ? 'null'
     : normalizeOrigin(rawOrigin);
 
-  if (
-    normalizedOrigin !== null
-    && (normalizedOrigin === requestUrl.origin || normalizedOrigin === canonicalOrigin())
-  ) return { ok: true };
+  const canonical = canonicalOrigin();
+  if (normalizedOrigin === requestUrl.origin || normalizedOrigin === canonical) return { ok: true };
+  if (normalizedOrigin === LOCAL_HTTPS_ORIGIN && canonical === 'http://localhost:3000'
+    && isLocalHttpsBackend(requestUrl)) return { ok: true };
 
   emitUsageEvent('same-origin', {
     action: 'cross_origin_mutation',

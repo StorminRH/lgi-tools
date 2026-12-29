@@ -8,7 +8,7 @@ export interface ResourceState<T> {
 }
 
 export interface ClientResource<T> {
-  /** The value, read once and shared. A rejected read is forgotten, so the next call reads again. */
+  /** Concurrent callers share the same read. A rejected read is forgotten. */
   readonly load: () => Promise<T>;
   readonly get: () => ResourceState<T>;
   /**
@@ -31,11 +31,16 @@ function noop(): void {}
  * Every reader shares one load and hears its outcome through a client store,
  * so a reader mounted after the load has the value on its first render, and
  * the server and hydration render `serverValue`. Nothing loads until a reader
- * subscribes or a caller asks, so the server never loads.
+ * subscribes or a caller asks, so the server never loads. With revalidateOnMount,
+ * the first subscriber after a gap refreshes the last good value in the background.
  */
-export function createClientResource<T>(read: () => Promise<T>): ClientResource<T> {
+export function createClientResource<T>(
+  read: () => Promise<T>,
+  { revalidateOnMount = false }: { revalidateOnMount?: boolean } = {},
+): ClientResource<T> {
   const store = createClientStore<ResourceState<T>>(UNLOADED);
   let pending: Promise<T> | null = null;
+  let loaded = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let subscribers = 0;
 
@@ -57,12 +62,13 @@ export function createClientResource<T>(read: () => Promise<T>): ClientResource<
       (value) => {
         // A caller that loaded while a retry waited makes the retry moot.
         disarmRetry();
+        loaded = true;
         store.set({ value, failed: false });
         return value;
       },
       (error: unknown) => {
         pending = null;
-        if (!store.get().failed) store.set({ value: null, failed: true });
+        if (!store.get().failed) store.set({ value: store.get().value, failed: true });
         armRetry();
         throw error;
       },
@@ -76,7 +82,11 @@ export function createClientResource<T>(read: () => Promise<T>): ClientResource<
     subscribe(listener) {
       const unsubscribe = store.subscribe(listener);
       subscribers += 1;
-      if (pending === null && retry === undefined) load().catch(noop);
+      if (subscribers === 1 && revalidateOnMount && loaded) {
+        pending = null;
+        loaded = false;
+      }
+      if (subscribers === 1 && pending === null && retry === undefined) load().catch(noop);
       let subscribed = true;
       return () => {
         if (!subscribed) return;

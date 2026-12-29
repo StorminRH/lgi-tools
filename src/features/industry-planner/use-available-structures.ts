@@ -1,5 +1,6 @@
 'use client';
 
+import { useMemo } from 'react';
 import { useLiveDataset } from '@/components/use-live-dataset';
 import { createClientStore, useClientStore } from '@/lib/client-store';
 import { availableStructuresEndpoint } from './api-contract';
@@ -16,5 +17,9 @@ export function refreshAvailableStructures(): void {
 export function useAvailableStructures(): AvailableStructure[] | null {
   const revision = useClientStore(structuresRevision);
   const { response } = useLiveDataset(availableStructuresEndpoint, revision);
-  return response?.structures ?? null;
+  return useMemo(() => {
+    if (response === null) return null;
+    const { structures, targetFilterSets } = response;
+    return structures.map((structure) => ({ ...structure, targetFilterSets }));
+  }, [response]);
 }

@@ -24,6 +24,7 @@ const DELIVERY_WRAPPERS = new Set([
 
 const PROTECTED_RESPONSE_EXPORTS = new Set([
   ...DELIVERY_WRAPPERS,
+  'src/composition/cached-session.ts:expireCachedSession',
   'src/lib/discord.ts:postDiscordWebhook',
   'src/lib/fetch-with-timeout.ts:fetchWithTimeout',
   'src/transport/api-response.ts:problemResponse',

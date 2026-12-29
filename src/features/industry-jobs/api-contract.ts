@@ -40,6 +40,10 @@ const viewerCorpJobsSchema = z.object({
 const corpJobsResponseSchema = z.object({
   corporations: z.array(viewerCorpJobsSchema),
   names: z.record(z.string(), z.string()),
+  /** Corporation and installer names. */
+  entityNames: z.record(z.string(), z.string()),
+  /** The ids without a fresh stored answer, for the client to look up apart from the jobs. An aged-out name is still in `entityNames`. */
+  pendingEntityIds: z.array(z.number()),
   refreshing: refreshStateSchema,
 });
 

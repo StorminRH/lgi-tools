@@ -68,13 +68,12 @@ test('a card model is inert before the first sync, summarizes a synced board, an
   expect(jobsCardModel({ jobs: [] }, NOW).isEmpty).toBe(true);
 });
 
-test('corp entity ids collect corporation and installer ids, deduped, sorted and capped', () => {
+test('corp entity ids collect corporation and installer ids once each', () => {
   const corps = [
-    { corporationId: 5000, data: { jobs: [industryJob({ installer_id: 20 }), industryJob({ installer_id: 10 })] } },
+    { corporationId: 5000, data: { jobs: [industryJob({ installer_id: 20 }), industryJob({ installer_id: 10 }), industryJob({ installer_id: 20 })] } },
     { corporationId: 6000, data: null },
   ];
-  expect(corpEntityIds(corps, 100)).toEqual([10, 20, 5000, 6000]);
-  expect(corpEntityIds(corps, 2)).toEqual([10, 20]);
+  expect(corpEntityIds(corps)).toEqual([5000, 20, 10, 6000]);
 });
 
 test('a corporation group is needs-role, sync-error, empty or rows', () => {

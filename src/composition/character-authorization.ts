@@ -1,6 +1,7 @@
 import { cache } from 'react';
 import { enqueueAffectedMapAccessChanges } from '@/data/maps/queries';
 import { bestEffort } from '@/lib/best-effort';
+import { oncePerCooldown } from '@/lib/cooldown';
 import { mapConcurrent } from '@/lib/fan-out';
 import {
   acknowledgeAuthorizationAccessChange,
@@ -12,6 +13,7 @@ import {
 } from '@/platform/auth/authorization-store';
 import { parseLinkedAccountId } from '@/platform/auth/eve-account-shared';
 import { getFreshAccessTokenForCharacter } from '@/platform/auth/eve-token-service';
+import { settleActiveCharacter } from '@/platform/auth/linked-characters';
 import { reconcileAffiliationAccess, reconcileAffiliationAccessOnVisit } from './map-affiliation-access';
 
 const AUTHORIZATION_CONCURRENCY = 4;
@@ -56,8 +58,22 @@ export async function checkCharacterAuthorizations(userId: string): Promise<void
   await publishAccessChanges(userId);
 }
 
+const CHECK_COOLDOWN_SECONDS = 5 * 60;
+
+/**
+ * The check every signed-in request schedules. It reaches the database once
+ * per user in five minutes, and also settles the active character, which
+ * sessions read as stored.
+ */
 export const checkUserCharacterAuthorizations = cache((userId: string): Promise<void> =>
   bestEffort('character-authorization', 'background check', userId, () =>
-    checkCharacterAuthorizations(userId),
+    oncePerCooldown(`lgi:authz-checked:${userId}`, CHECK_COOLDOWN_SECONDS, async () => {
+      try {
+        await settleActiveCharacter(userId);
+      } finally {
+        // Revocations must run even if repairing the display identity fails.
+        await checkCharacterAuthorizations(userId);
+      }
+    }),
   ),
 );

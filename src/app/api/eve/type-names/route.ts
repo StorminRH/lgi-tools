@@ -3,7 +3,7 @@ import {
   typeNamesRequestSchema,
 } from '@/data/eve-data/api-contract';
 import { capabilityRoute } from '@/app/api/capability-route';
-import { getTypeNameRecord } from '@/data/eve-data/queries';
+import { readTypeNames } from '@/data/eve-data/queries';
 import { apiResponse } from '@/transport/api-response';
 import { readJsonBody } from '@/transport/route-body';
 
@@ -14,6 +14,7 @@ async function handlePost(req: Request): Promise<Response> {
   const parsed = await readJsonBody(req, typeNamesRequestSchema);
   if (!parsed.ok) return apiResponse(typeNamesEndpoint, 400, parsed.failure);
 
-  const names = await getTypeNameRecord(parsed.data.ids);
+  // Anyone can ask for any set of ids, so these answers stay out of the shared cache.
+  const names = Object.fromEntries(await readTypeNames(parsed.data.ids));
   return apiResponse(typeNamesEndpoint, 200, { names });
 }

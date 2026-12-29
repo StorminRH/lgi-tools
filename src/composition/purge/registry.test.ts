@@ -14,7 +14,7 @@ import {
   reflectedSchemaTables,
   registryCoverageDiff,
 } from '@/db/__tests__/support/schema-reflection';
-import { filesMatching, listSourceFiles } from '@/lib/__tests__/source-scan';
+import { filesMatching, listSourceFiles, MODULE_EXTENSIONS } from '@/lib/__tests__/source-scan';
 import { convexUserKeyedTables } from '@/platform/purge/__tests__/convex-user-homes';
 import {
   NON_NEON_HOMES,
@@ -37,12 +37,17 @@ const retainedNames = PURGE_CONTRIBUTORS.flatMap((c) =>
 );
 const coverage = registryCoverageDiff(flagged, [...claimedNames, ...retainedNames]);
 
-// A slice whose queries.ts serves rows under 'use cache', keyed by its directory name.
+// Cached reads can live in shared modules as well as the slice's queries.ts.
 const cachedSlices = new Set(
   filesMatching(
-    listSourceFiles({ roots: ['src/features', 'src/data'], extensions: ['queries.ts'] }),
+    listSourceFiles({
+      roots: ['src/features', 'src/data'],
+      extensions: MODULE_EXTENSIONS,
+      skipDirectories: ['__tests__'],
+      skipSuffixes: ['.test.ts', '.test.tsx'],
+    }),
     /^\s*['"]use cache/m,
-  ).flatMap((file) => /^src\/(?:features|data)\/([^/]+)\/queries\.ts$/.exec(file)?.[1] ?? []),
+  ).flatMap((file) => /^src\/(?:features|data)\/([^/]+)\//.exec(file)?.[1] ?? []),
 );
 
 describe('purge registry gate', () => {
@@ -133,8 +138,8 @@ describe('purge registry gate', () => {
       'corp-holdings',
       'industry-jobs',
       'owned-assets',
-      'owned-blueprints',
       'skill-queue',
+      'telemetry',
     ]);
     const undeclared = gated
       .filter((contributor) => contributor.cacheTags === undefined)

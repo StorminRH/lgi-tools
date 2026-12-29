@@ -1,4 +1,5 @@
 import { and, count, eq, max, sql, type SQL } from 'drizzle-orm';
+import { cacheLife } from 'next/cache';
 import { db } from '@/db';
 import { DEPENDENCY_KINDS, type DependencyKind } from '@/lib/dependency-timing';
 import { operationsOfKind, USER_FACING_CAPABILITY_KINDS } from './capability';
@@ -7,10 +8,10 @@ import {
   slowestOperations,
   type CapabilityLatency,
   type CapabilityOutcomeStat,
-  type EsiClientErrorGroup,
 } from './capability-stats';
 import { usageLogs } from './schema';
 import {
+  ADMIN_STATS_LIFE,
   CAPABILITY_ACTION,
   capabilityFeature,
   capabilityOperation,
@@ -23,6 +24,20 @@ import {
 } from './sql';
 import type { DateRange } from './types';
 
+function esiField(key: 'status4xx' | 'calls') {
+  return sql`nullif(${usageLogs.metadata} -> 'dependencies' -> 'esi' ->> ${key}, 'null')::int`;
+}
+
+/**
+ * Records written before ESI statuses were captured carry no wall time either;
+ * their calls could not have counted a 4xx, so they stay out of the share.
+ */
+const esiStatusRecorded = sql`${usageLogs.metadata} -> 'dependencies' -> 'esi' -> 'wallMs' is not null`;
+
+function esiCount(key: 'status4xx' | 'calls') {
+  return sql<number>`coalesce(sum(${esiField(key)}) filter (where ${esiStatusRecorded}), 0)`.mapWith(Number);
+}
+
 // Failure detail is only kept for outcomes other than `succeeded`, so the
 // grouping stays one row per operation for the common case.
 function failureOnly(value: SQL): SQL<string | null> {
@@ -33,7 +48,8 @@ const outcomeGroup = {
   operation: sql<string | null>`${capabilityOperation}`,
   outcome: metadataOutcome,
   esi: sql<boolean | null>`${esiDependent}`,
-  feature: failureOnly(capabilityFeature),
+  // Named for ESI-dependent successes too: the 4xx breakdown lists operations by feature.
+  feature: sql<string | null>`case when ${metadataOutcome} <> 'succeeded' or ${esiDependent} then ${capabilityFeature} end`,
   code: failureOnly(sql`${usageLogs.metadata} ->> 'code'`),
   errorClass: failureOnly(sql`${usageLogs.metadata} ->> 'errorClass'`),
   day: failureOnly(usageDay),
@@ -41,11 +57,21 @@ const outcomeGroup = {
 
 /**
  * Every capability outcome in the range, grouped once. The success rates,
- * ESI availability and failure breakdowns all derive from these rows.
+ * ESI availability, 4xx share and failure breakdowns all derive from these rows.
  */
 export async function getCapabilityOutcomeStats(range: DateRange): Promise<CapabilityOutcomeStat[]> {
+  'use cache: remote';
+  cacheLife(ADMIN_STATS_LIFE);
   const rows = await db
-    .select({ ...outcomeGroup, count: count(), lastSeen: max(usageLogs.timestamp) })
+    .select({
+      ...outcomeGroup,
+      count: count(),
+      lastSeen: max(usageLogs.timestamp),
+      esiCalls: esiCount('calls'),
+      esiErrors: esiCount('status4xx'),
+      lastEsiError: sql<Date | null>`max(${usageLogs.timestamp}) filter (where ${esiStatusRecorded} and ${esiField('status4xx')} > 0)`
+        .mapWith(usageLogs.timestamp),
+    })
     .from(usageLogs)
     .where(and(inRange(range), eq(usageLogs.action, CAPABILITY_ACTION)))
     .groupBy(...Object.values(outcomeGroup));
@@ -72,6 +98,8 @@ function dependencyColumn(kind: DependencyKind): string {
  * numbers rather than whole metadata rows.
  */
 export async function getCapabilityLatency(range: DateRange): Promise<CapabilityLatency> {
+  'use cache: remote';
+  cacheLife(ADMIN_STATS_LIFE);
   const dependencyColumns = Object.fromEntries(
     DEPENDENCY_KINDS.map((kind) => [dependencyColumn(kind), dependencyMs(kind).as(dependencyColumn(kind))]),
   );
@@ -131,33 +159,4 @@ export async function getCapabilityLatency(range: DateRange): Promise<Capability
     }));
   const overall = rows.find((row) => Number(row.overall) !== 0);
   return { p95: roundedP95(overall?.p95), slowest: slowestOperations(operations) };
-}
-
-function esiField(key: 'status4xx' | 'calls') {
-  return sql`nullif(${usageLogs.metadata} -> 'dependencies' -> 'esi' ->> ${key}, 'null')::int`;
-}
-
-function esiCount(key: 'status4xx' | 'calls') {
-  return sql<number>`coalesce(sum(${esiField(key)}), 0)`.mapWith(Number);
-}
-
-/**
- * Records written before ESI statuses were captured carry no wall time either;
- * their calls could not have counted a 4xx, so they stay out of the share.
- */
-const esiStatusRecorded = sql`${usageLogs.metadata} -> 'dependencies' -> 'esi' -> 'wallMs' is not null`;
-
-/** ESI calls and 4xx answers per operation, and when each last drew a 4xx, from the operations' own records. */
-export async function getEsiClientErrors(range: DateRange): Promise<EsiClientErrorGroup[]> {
-  return db
-    .select({
-      feature: sql<string>`${capabilityFeature}`,
-      operation: sql<string>`${capabilityOperation}`,
-      errors: esiCount('status4xx'),
-      calls: esiCount('calls'),
-      lastSeen: sql<Date | null>`max(${usageLogs.timestamp}) filter (where ${esiField('status4xx')} > 0)`.mapWith(usageLogs.timestamp),
-    })
-    .from(usageLogs)
-    .where(and(inRange(range), eq(usageLogs.action, CAPABILITY_ACTION), esiDependent, esiStatusRecorded))
-    .groupBy(capabilityFeature, capabilityOperation);
 }

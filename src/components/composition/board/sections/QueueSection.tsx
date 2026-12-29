@@ -1,7 +1,11 @@
 'use client';
 
+import { type ReactNode, useId, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
+import { Dialog, DialogHeader } from '@/components/ui/dialog';
 import { Drawer } from '@/components/ui/drawer';
+import { scrollArea } from '@/components/ui/scroll-area';
 import { SectionPanel } from '@/components/ui/section-panel';
 import { useStyleProperty } from '@/components/ui/use-style-ref';
 import type { BoardSection, BoardSkillsData } from '@/composition/board/api-contract';
@@ -12,9 +16,8 @@ import { HealthLine } from '../board-bits';
 import { SectionBody, SectionNote } from '../SectionBody';
 
 /**
- * The next few skills to train, with the whole queue a click away in a
- * drawer that slides over the page, so a long queue never stretches the
- * sheet. Entries that finished since the last sync are never shown.
+ * Preview the next few skills without stretching the character sheet.
+ * Entries that finished since the last sync are never shown.
  */
 export function QueueSection({
   section,
@@ -62,18 +65,80 @@ function QueueBody({
       <Timeline queue={queue} now={now} />
       <SkillQueueRows rows={window.visible} names={names} now={now} />
       {window.total > window.visible.length && (
-        <Drawer
+        <FullQueue
           title={`${pilotName} · Skill queue`}
           trigger={`Show all ${window.total} skills`}
-          triggerClassName="w-full border-t border-border-soft px-3.5 py-2 text-left font-data text-ui text-muted transition-colors hover:bg-row-hover hover:text-isk focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-isk-sub"
-          className="mx-auto max-w-3xl"
+          timeline={<Timeline queue={queue} now={now} />}
         >
-          <div className="overflow-hidden rounded-card border border-border-soft">
-            <Timeline queue={queue} now={now} />
-            <SkillQueueRows rows={remainingQueue(queue, now)} names={names} now={now} />
-          </div>
-        </Drawer>
+          <SkillQueueRows rows={remainingQueue(queue, now)} names={names} now={now} />
+        </FullQueue>
       )}
+    </>
+  );
+}
+
+const queueTrigger =
+  'w-full border-t border-border-soft px-3.5 py-2 text-left font-data text-ui text-muted transition-colors hover:bg-row-hover hover:text-isk focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-isk-sub';
+const queueFrame = 'overflow-hidden rounded-card border border-border-soft';
+
+function FullQueue({ title, trigger, timeline, children }: {
+  title: string;
+  trigger: string;
+  timeline: ReactNode;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const drawerTrigger = useRef<HTMLButtonElement>(null);
+  const dialogTrigger = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  // The viewport can cross the breakpoint while either overlay is open.
+  function visibleTrigger() {
+    return [dialogTrigger.current, drawerTrigger.current].find((button) => button?.getClientRects().length) ?? true;
+  }
+  return (
+    <>
+      <Drawer
+        title={title}
+        trigger={trigger}
+        triggerRef={drawerTrigger}
+        finalFocus={visibleTrigger}
+        triggerClassName={cn(queueTrigger, 'md:hidden')}
+        className="mx-auto max-w-3xl"
+      >
+        <div className={queueFrame}>
+          {timeline}
+          {children}
+        </div>
+      </Drawer>
+      <Button
+        variant="bare"
+        ref={dialogTrigger}
+        className={cn(queueTrigger, 'max-md:hidden')}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        {trigger}
+      </Button>
+      <Dialog
+        open={open}
+        onOpenChange={setOpen}
+        labelledBy={titleId}
+        finalFocus={visibleTrigger}
+        className="flex max-h-[85dvh] w-[calc(100vw-2rem)] max-w-3xl flex-col"
+      >
+        <DialogHeader titleId={titleId} title={title} size="h3" closeLabel="Close skill queue" />
+        <div className={cn(queueFrame, 'm-4 flex min-h-0 flex-col')}>
+          {timeline}
+          <div
+            role="region"
+            aria-label="Queued skills"
+            tabIndex={0}
+            className={cn(scrollArea, 'min-h-0 overflow-y-auto overscroll-contain focus-visible:outline-isk')}
+          >
+            {children}
+          </div>
+        </div>
+      </Dialog>
     </>
   );
 }

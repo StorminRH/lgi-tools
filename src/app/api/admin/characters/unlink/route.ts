@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { runMutationRoute } from '@/app/api/mutation-route';
+import { expireCachedSession } from '@/composition/cached-session';
 import { identityProjectionRunners } from '@/composition/map-access-identity';
 import { emitUsageEvent } from '@/data/telemetry/usage-events';
 import {
@@ -50,7 +51,8 @@ export async function POST(request: NextRequest): Promise<Response> {
         },
       });
 
-      return seeOther(request, userPage);
+      const response = seeOther(request, userPage);
+      return userId === session.user.id ? expireCachedSession(request, response) : response;
     },
   });
 }

@@ -104,6 +104,16 @@ describe('refreshPrices — source mix (3.0.10 O-1)', () => {
 });
 
 describe('persistPrices — upsert already-fetched rows (3.2.4a write-behind)', () => {
+  it('reports only upsert winners from the first batch when the next batch fails', async () => {
+    const failure = new Error('second batch failed');
+    const returning = vi.fn().mockResolvedValueOnce([{ typeId: 34 }]).mockRejectedValueOnce(failure);
+    const db = { insert: () => ({ values: () => ({ onConflictDoUpdate: () => ({ returning }) }) }) };
+    const rows = Array.from({ length: 1001 }, (_, i) => row(i + 1, 'esi'));
+    const onBatchWritten = vi.fn();
+    await expect(persistPrices(db as never, rows, { onBatchWritten })).rejects.toBe(failure);
+    expect(onBatchWritten).toHaveBeenCalledExactlyOnceWith([34]);
+  });
+
   it('writes null for a raw missing regionalDiscount — a pre-3.7.26.1 cached payload', async () => {
     const stale = row(1, 'esi') as unknown as Record<string, unknown>;
     delete stale.regionalDiscount;

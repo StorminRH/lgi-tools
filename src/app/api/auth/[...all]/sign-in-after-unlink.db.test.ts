@@ -269,6 +269,16 @@ async function signedInUserId(browser: Browser): Promise<string | null> {
   return (await auth.api.getSession({ headers: new Headers({ cookie }) }))?.user.id ?? null;
 }
 
+/** The identity a page would draw for this browser. */
+async function identityOf(browser: Browser) {
+  const session = await auth.api.getSession({ headers: new Headers({ cookie: browser.cookie() }) });
+  return { characterId: session?.characterId, name: session?.name, portraitUrl: session?.portraitUrl };
+}
+
+function pilot(characterId: number) {
+  return { characterId, name: `Pilot ${characterId}`, portraitUrl: expect.stringContaining(`/${characterId}/`) };
+}
+
 async function ownerOf(characterId: number): Promise<string | null> {
   const [row] = await harness.db.select({ userId: account.userId }).from(account).where(accountMatch(characterId));
   return row?.userId ?? null;
@@ -326,6 +336,18 @@ async function snapshot() {
 }
 
 describe.skipIf(!harness.reachable)('EVE sign-in after an unlink or a sale (real auth, real Postgres)', () => {
+  it('names the active character from the user row through sign-up, a second link and an unlink', async () => {
+    const newcomer = new Browser();
+    const signedUp = await signIn(newcomer, OTHER);
+    expectRedirect(signedUp, 302, '/');
+    expect(await identityOf(newcomer)).toEqual(pilot(OTHER));
+
+    const a = await accountWithAlt();
+    expect(await identityOf(a.browser)).toEqual(pilot(MAIN));
+    expectRedirect(await unlinkInSettings(a.browser, MAIN), 303, '/settings/characters');
+    expect(await identityOf(a.browser)).toEqual(pilot(ALT));
+  });
+
   it('replaces partial and retired grants on returning sign-in and relink', async () => {
     const a = await accountWithAlt();
     await harness.db.update(account).set({ scope: 'publicData' }).where(accountMatch(MAIN));

@@ -33,7 +33,7 @@ export const eveGroups = pgTable('eve_groups', {
   anchorable: boolean('anchorable').notNull(),
   fittableNonSingleton: boolean('fittable_non_singleton').notNull(),
   published: boolean('published').notNull(),
-});
+}, (t) => [index('eve_groups_category_id_idx').on(t.categoryId)]);
 
 export const eveTypes = pgTable(
   'eve_types',
@@ -58,6 +58,7 @@ export const eveTypes = pgTable(
   },
   (t) => ({
     nameLowerIdx: index('eve_types_name_lower_idx').on(sql`lower(${t.name})`),
+    groupIdx: index('eve_types_group_id_idx').on(t.groupId),
   }),
 );
 
@@ -138,9 +139,6 @@ export const blueprintFlatMaterials = pgTable(
   },
   (t) => ({
     pk: primaryKey({ columns: [t.blueprintTypeId, t.rawMaterialTypeId] }),
-    blueprintIdx: index('blueprint_flat_materials_blueprint_idx').on(
-      t.blueprintTypeId,
-    ),
   }),
 );
 

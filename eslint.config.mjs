@@ -1192,8 +1192,15 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    // Not EVE data: the linked-character list (per session) and the ESI health scoreboard keep their own cache profiles.
-    files: ["src/app/(site)/industry/industry-characters.ts", "src/composition/esi-health.ts"],
+    // Not EVE data: the linked-character list (per session), the ESI health scoreboard and the admin
+    // statistics over our own usage records keep their own cache profiles.
+    files: [
+      "src/app/(site)/industry/industry-characters.ts",
+      "src/composition/esi-health.ts",
+      "src/data/telemetry/engagement.ts",
+      "src/data/telemetry/queries.ts",
+      "src/data/telemetry/sli-breakdown.ts",
+    ],
     rules: {
       "no-restricted-syntax": [
         "error",

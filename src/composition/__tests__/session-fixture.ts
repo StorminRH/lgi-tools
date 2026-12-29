@@ -5,6 +5,7 @@
  * change to the session shape fails type-checking instead of drifting.
  */
 import type { BetterAuthSession } from '@/composition/route-guards';
+import type { AuthCookieContext } from '@/platform/auth/session-cache-cookies';
 
 type SessionIdentity = Omit<BetterAuthSession, 'user' | 'session'>;
 
@@ -43,6 +44,8 @@ export function sessionFixture({
       updatedAt: issuedAt,
       role: identity.role,
       activeCharacterId: identity.characterId,
+      activeCharacterName: identity.name,
+      activeCharacterPortrait: identity.portraitUrl,
       ...userOverrides,
     },
     session: {
@@ -62,4 +65,15 @@ export function adminSessionFixture(
   overrides: Parameters<typeof sessionFixture>[0] = {},
 ): BetterAuthSession {
   return sessionFixture({ role: 'ADMIN', isAdmin: true, ...overrides });
+}
+
+/** The slice of Better Auth's context the cached-session cookies are named from. */
+export function authCookieContextFixture(): AuthCookieContext {
+  return {
+    authCookies: {
+      sessionData: { name: 'better-auth.session_data', attributes: {} },
+      accountData: { name: 'better-auth.account_data', attributes: {} },
+      dontRememberToken: { name: 'better-auth.dont_remember', attributes: {} },
+    },
+  };
 }

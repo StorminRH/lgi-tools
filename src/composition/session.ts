@@ -16,6 +16,14 @@ export const getFullSession = cache(async () => {
   return result;
 });
 
+/**
+ * The session as the database has it now, never the cookie's copy, for the
+ * admin guards: a revoked session or role stops there at once.
+ */
+export const getStoredSession = cache(async () =>
+  auth.api.getSession({ headers: await headers(), query: { disableCookieCache: true } }),
+);
+
 export async function getSession(): Promise<Session | null> {
   const result = await getFullSession();
   if (!result || result.characterId == null) return null;

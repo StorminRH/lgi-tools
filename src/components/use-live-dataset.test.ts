@@ -73,7 +73,7 @@ const neverCold = () => false;
 const ok = (rows: number, refreshing: RefreshState = false) => ({ ok: true, data: { rows, refreshing } });
 const serverError = { ok: false, kind: 'http', status: 500 };
 
-// useState call order inside the hook: failed, attempts, now.
+// useState call order inside the hook: failed, attempts.
 const setFailed = () => h.setters[0]!;
 const setAttempts = () => h.setters[1]!;
 // The remembered entry of the endpoint the tests read, by its memory's creation order.
@@ -143,6 +143,7 @@ describe('useLiveDataset', () => {
     expect(result).toMatchObject({ response: null, loading: true, failed: false });
     await flush();
     expect(remembered()).toEqual({ rows: 1, refreshing: false });
+    expect(vi.getTimerCount()).toBe(0);
     expect(setFailed()).toHaveBeenCalledWith(null);
   });
 

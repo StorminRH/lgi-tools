@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { siteDetail, siteWave } from './__tests__/site-fixtures';
-import { sortSitesForTable } from './sort';
+import { parseTableSort, sortSitesForTable } from './sort';
+
+describe('parseTableSort', () => {
+  it.each([
+    ['sort=name&dir=asc', 'name', 'asc'],
+    ['sort=name&sort=isk&dir=sideways', null, 'desc'],
+    ['sort=isk&dir=asc&dir=desc', 'isk', 'desc'],
+    ['sort=unknown', null, 'desc'],
+    ['', null, 'desc'],
+  ])('reads only a single valid key and direction from %s', (query, sortKey, sortDir) => {
+    expect(parseTableSort(new URLSearchParams(query))).toEqual({ sortKey, sortDir });
+  });
+});
 
 describe('sortSitesForTable', () => {
   it('returns input unchanged when sortKey is null (default landing state)', () => {

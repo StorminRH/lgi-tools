@@ -36,7 +36,9 @@ describe.skipIf(!harness.reachable)('local session cookie cache (real Postgres)'
       proveCharacter: async () => ({ kind: 'none' as const }),
       refreshCharacterAffiliations: async () => {},
     });
-    const issued = await createLocalSession(await auth.$context, userId);
+    const ctx = await auth.$context;
+    expect(ctx.trustedOrigins.includes('https://localhost:3443')).toBe(nodeEnv === 'development');
+    const issued = await createLocalSession(ctx, userId);
     const cookie = issued.cookies[0]!;
     const tokenHeader = `${cookie.name}=${cookie.value}`;
     const first = await auth.api.getSession({

@@ -39,7 +39,6 @@ import {
   type BoardSection,
   type BoardSkillsData,
   type PlaceRef,
-  type SkillCatalogGroup,
   type SystemRef,
 } from './api-contract';
 import type { ValuationBook } from './price-book';
@@ -52,15 +51,24 @@ export interface BoardIdentity {
   allianceId: number | null;
 }
 
-export interface BoardRaw {
+export interface BoardPilot {
   identity: BoardIdentity;
   health: ScopeHolder;
   sheet: SheetSections | null;
+}
+
+export interface BoardViewRaw extends BoardPilot {
   skills: { data: CharacterSkillData | null; levels: Record<string, number> | null; refreshedAt: number | null };
   jobs: { data: CharacterJobsData | null; refreshedAt: number | null };
+}
+
+export interface ValuationRaw extends BoardPilot {
   /** rows is null until the first assets sync has landed; an empty list is a synced, empty hangar. */
   assets: { rows: AssetLine[] | null; refreshedAt: number | null };
 }
+
+/** Demo data and fixtures supply both the display and valuation inputs. */
+export type BoardRaw = BoardViewRaw & ValuationRaw;
 
 export interface TypeFacts {
   name: string;
@@ -78,7 +86,6 @@ export interface NameBook {
   systems: Map<number, SystemFacts>;
   npcStations: Map<number, PlaceFacts>;
   entities: Record<string, string>;
-  skillCatalog: SkillCatalogGroup[];
 }
 
 export interface NameIdRequest {
@@ -122,7 +129,7 @@ function cloneStationIds(clones: ClonesPart | undefined): number[] {
   );
 }
 
-function implantIdsOf(raw: BoardRaw): { active: number[]; jumpClones: number[][] } {
+function implantIdsOf(raw: BoardPilot): { active: number[]; jumpClones: number[][] } {
   const sheet = raw.sheet;
   return {
     active: sheet?.implants?.denied === true ? [] : (sheet?.implants?.data?.implants ?? []),
@@ -130,12 +137,12 @@ function implantIdsOf(raw: BoardRaw): { active: number[]; jumpClones: number[][]
   };
 }
 
-function openOrdersOf(raw: BoardRaw) {
+function openOrdersOf(raw: ValuationRaw) {
   const orders = raw.sheet?.orders;
   return orders?.denied === true ? [] : (orders?.data?.orders.open ?? []);
 }
 
-function valuationTypeIdsOf(raw: BoardRaw): number[] {
+function valuationTypeIdsOf(raw: ValuationRaw): number[] {
   const implants = implantIdsOf(raw);
   return [
     ...(raw.assets.rows ?? []).map((line) => line.typeId),
@@ -146,11 +153,11 @@ function valuationTypeIdsOf(raw: BoardRaw): number[] {
 }
 
 /** Every type a net-worth snapshot prices (asset rows, implants and open orders), sorted and de-duplicated. */
-export function collectValuationTypeIds(raws: readonly BoardRaw[]): number[] {
+export function collectValuationTypeIds(raws: readonly ValuationRaw[]): number[] {
   return sortedUniqueIds(raws.flatMap(valuationTypeIdsOf));
 }
 
-export function collectNameIds(raws: BoardRaw[]): NameIdRequest {
+export function collectNameIds(raws: readonly BoardPilot[]): NameIdRequest {
   const typeIds: number[] = [];
   const systemIds: number[] = [];
   const stationIds: number[] = [];
@@ -349,12 +356,12 @@ function mapIndustry(
 }
 
 /** A pilot's worth needs both a wallet and assets it may sync; without them it asks for a reconnect. */
-function worthEligible(raw: BoardRaw): boolean {
+function worthEligible(raw: BoardPilot): boolean {
   return canSyncSection('wallet', raw.health) && canSyncAssets(raw.health) && raw.sheet?.wallet?.denied !== true;
 }
 
 /** Values the stored holdings at stored prices; null until the wallet and the assets have both synced. */
-function pilotWorthOf(raw: BoardRaw, valuation: Valuation): PilotWorth | null {
+function pilotWorthOf(raw: ValuationRaw, valuation: Valuation): PilotWorth | null {
   const wallet = raw.sheet?.wallet;
   if (!worthEligible(raw) || wallet === undefined || wallet.denied === true || raw.assets.rows === null) return null;
   const implants = implantIdsOf(raw);
@@ -388,7 +395,7 @@ function latestStoredWorth(history: readonly BoardHistoryDay[]): Map<string, Sto
 }
 
 /** The recorded worth, never a live valuation: the nightly revalue and a character link write it. */
-function storedWorthOf(raw: BoardRaw, stored: StoredWorth | undefined): BoardSection<BoardNetWorthData> {
+function storedWorthOf(raw: BoardPilot, stored: StoredWorth | undefined): BoardSection<BoardNetWorthData> {
   if (!worthEligible(raw)) return { state: 'reconnect' };
   if (stored === undefined) return { state: 'pending' };
   return {
@@ -407,13 +414,13 @@ function deniedGaps(sheet: SheetSections | null): Set<BoardGap> {
 }
 
 /** Without a refresh token every gap shows, in BOARD_GAPS order. */
-function boardGaps(raw: BoardRaw): BoardGap[] {
+function boardGaps(raw: BoardPilot): BoardGap[] {
   const denied = deniedGaps(raw.sheet);
   return BOARD_GAPS.filter((gap) => denied.has(gap) || !hasScopes(raw.health, GAP_SCOPES[gap]));
 }
 
 export function assembleBoardCharacter(
-  raw: BoardRaw,
+  raw: BoardViewRaw,
   names: NameBook,
   now: number,
   stored?: StoredWorth,
@@ -464,7 +471,7 @@ export function toHistoryDay(day: NetWorthDay): BoardHistoryDay {
 }
 
 /** The account's day valued from stored holdings and prices: only pilots with a computable worth count. */
-export function netWorthSnapshot(raws: readonly BoardRaw[], valuation: Valuation, day: string): NetWorthDay {
+export function netWorthSnapshot(raws: readonly ValuationRaw[], valuation: Valuation, day: string): NetWorthDay {
   const pilots: NetWorthDay['pilots'] = {};
   let netWorth = 0;
   let liquidIsk = 0;
@@ -486,7 +493,7 @@ export function netWorthSnapshot(raws: readonly BoardRaw[], valuation: Valuation
 }
 
 export function assembleBoard(
-  raws: BoardRaw[],
+  raws: BoardViewRaw[],
   names: NameBook,
   now: number,
   history: BoardHistoryDay[],
@@ -496,7 +503,6 @@ export function assembleBoard(
     characters: raws.map((raw) =>
       assembleBoardCharacter(raw, names, now, stored.get(String(raw.identity.characterId))),
     ),
-    skillCatalog: names.skillCatalog,
     history,
   };
 }

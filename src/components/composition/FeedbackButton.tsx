@@ -1,9 +1,11 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { FeedbackModal } from '@/features/feedback/components/FeedbackModal';
 import { useAuth } from '@/platform/auth/components/AuthProvider';
+
+const FeedbackModal = dynamic(() => import('@/features/feedback/components/FeedbackModal').then((mod) => mod.FeedbackModal));
 
 export function FeedbackButton({
   compact = false,
@@ -32,13 +34,16 @@ export function FeedbackButton({
       >
         {compact ? '?' : 'Feedback'}
       </Button>
-      <FeedbackModal
-        key={formKey}
-        open={open}
-        onClose={() => setOpen(false)}
-        session={session}
-        loading={loading}
-      />
+      {/* Keep the dialog mounted through dismiss so it can restore focus. */}
+      {formKey > 0 && (
+        <FeedbackModal
+          key={formKey}
+          open={open}
+          onClose={() => setOpen(false)}
+          session={session}
+          loading={loading}
+        />
+      )}
     </>
   );
 }

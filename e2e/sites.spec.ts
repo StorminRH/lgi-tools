@@ -9,7 +9,9 @@ const keepWavesClosed = (page: Page) =>
   page.addInitScript(() => localStorage.setItem('lgi:pref:sites.detailMode', JSON.stringify('condensed')));
 
 async function openTable(page: Page, path = '/sites') {
-  await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.view', JSON.stringify('table')));
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('lgi:pref:sites.view')) localStorage.setItem('lgi:pref:sites.view', JSON.stringify('table'));
+  });
   await page.goto(path);
   await expect(page.locator('[data-sites-row="21"]')).toBeVisible();
 }
@@ -52,14 +54,16 @@ test('a scanner lookup opens a wave and returns from the guide with the same con
   expect(documents).toEqual([]);
 });
 
-test('mobile resource search keeps prices visible while toggling defenders', async ({ page }) => {
+test('mobile resource search keeps prices visible while toggling defenders', { tag: '@touch' }, async ({ page, hasTouch }) => {
   await keepWavesClosed(page);
-  await page.setViewportSize({ width: 390, height: 844 });
+  if (!hasTouch) await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
   await search.fill('C320');
   const card = page.locator('[data-site-card="51"]');
-  await card.getByText('Instrumental Core Reservoir').click();
+  const title = card.getByText('Instrumental Core Reservoir');
+  if (hasTouch) await title.tap();
+  else await title.click();
   const prices = card.getByRole('table', { name: 'Site resources' });
   await expect(prices).toContainText('Fullerite-C320');
   const arrival = card.getByText('~20 min after warp-in');
@@ -69,6 +73,157 @@ test('mobile resource search keeps prices visible while toggling defenders', asy
   await expect(arrival).toBeVisible();
   await expect(prices).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('sorting the loaded table and going back keep the open row without a server navigation', async ({ page }) => {
+  await openTable(page, '/sites?sort=name&dir=asc');
+  const names = page.locator('[data-sites-row] [data-site-name]');
+  const ascending = await names.allTextContents();
+  expect(ascending).toEqual([...ascending].sort((a, b) => a.localeCompare(b, 'en')));
+  const row = page.locator('[data-sites-row="21"]');
+  await row.locator('summary').first().click();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+
+  const requests: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.resourceType() === 'document' || (url.pathname.startsWith('/sites') && request.headers().rsc === '1')) {
+      requests.push(url.pathname);
+    }
+  });
+  await page.locator('.sortable-table-header').getByRole('link', { name: /Name/ }).click();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=desc');
+  await expect(names).toHaveText([...ascending].reverse());
+  await expect(row).toHaveAttribute('open', '');
+  await row.locator('summary').first().click();
+  await expect(page).toHaveURL('/sites?sort=name&dir=desc');
+  await expect(row).not.toHaveAttribute('open', '');
+  await page.goBack();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await expect(names).toHaveText(ascending);
+  await expect(row).toHaveAttribute('open', '');
+
+  // Forward closes the row Back opened, and only that one.
+  const other = page.locator('[data-sites-row="51"]');
+  await other.evaluate((details: HTMLDetailsElement) => { details.open = true; });
+  await expect(page).toHaveURL('/sites/51?sort=name&dir=asc');
+  await page.goForward();
+  await expect(page).toHaveURL('/sites?sort=name&dir=desc');
+  await expect(row).not.toHaveAttribute('open', '');
+  await expect(other).toHaveAttribute('open', '');
+  expect(requests).toEqual([]);
+});
+
+/**
+ * A guide's document shows a stand-in link until its streamed one arrives.
+ * Clicking before React has the link loads a new page, which drops the list.
+ */
+async function liveBackLink(page: Page) {
+  const back = page.getByRole('link', { name: /Back to sites/ });
+  await expect.poll(() => back.evaluate(link => Object.keys(link).some(key => key.startsWith('__reactProps$')))).toBe(true);
+  return back;
+}
+
+async function reloadGuideAboveRow(page: Page, cards = false) {
+  await openTable(page, '/sites?sort=name&dir=asc');
+  const row = page.locator('[data-sites-row="21"]');
+  await row.locator('summary').first().click();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await expect.poll(() => recentSites(page)).toEqual([21]);
+
+  // Recreate the guide entry ahead of the row, then start a fresh document.
+  await page.evaluate(cards => {
+    history.pushState({ lgiSiteGuide: 21 }, '', location.href);
+    sessionStorage.removeItem('lgi.sites.recent');
+    if (cards) localStorage.setItem('lgi:pref:sites.view', JSON.stringify('cards'));
+  }, cards);
+  await page.reload();
+  await expect(page.getByRole('link', { name: /Back to sites/ })).toBeVisible();
+  await expect.poll(() => recentSites(page)).toEqual([21]);
+  return row;
+}
+
+test('a reloaded guide returns to the same-path table row on repeated trips', { tag: '@webkit' }, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  const row = await reloadGuideAboveRow(page);
+  await page.goBack();
+  await expect(row).toHaveAttribute('open', '');
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await expectRevealed(row);
+  await page.goForward();
+  await expect(page.locator('[data-presentation="standalone"]').filter({ visible: true })).toBeVisible();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await page.goBack();
+  await expect(row).toHaveAttribute('open', '');
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await expectRevealed(row);
+});
+
+test('a reloaded guide discards its row return when cards are preferred', { tag: '@webkit' }, async ({ page }) => {
+  await reloadGuideAboveRow(page, true);
+  await page.goBack();
+  await expect(page.locator('[data-site-card="21"]')).toBeVisible();
+  await expect(page).toHaveURL('/sites?sort=name&dir=asc');
+});
+
+test('Back through a reloaded guide keeps the newer filter and original sort', { tag: '@webkit' }, async ({ page }) => {
+  const row = await reloadGuideAboveRow(page);
+  const back = await liveBackLink(page);
+  await back.click();
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  await search.fill('C320');
+  await expect(row).toBeHidden();
+  await expect(page.locator('[data-sites-row="51"]')).toBeVisible();
+  await page.goBack();
+  await expect(back).toBeVisible();
+  await page.goBack();
+  await expect(search).toHaveValue('C320');
+  await expect(row).toBeHidden();
+  await expect(page.locator('[data-sites-row="51"]')).toBeVisible();
+  await expect(page).toHaveURL('/sites?sort=name&dir=asc');
+});
+
+async function openDifferentGuideFromTable(page: Page) {
+  await openTable(page);
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  await search.fill('Solar Cell');
+  const row = page.locator('[data-sites-row="21"]');
+  await row.locator('summary').first().click();
+  await expect(page).toHaveURL('/sites/21');
+  await page.locator('[data-search-input]').filter({ visible: true }).fill('Instrumental Core Reservoir');
+  await page.getByRole('option', { name: /Instrumental Core Reservoir/ }).click();
+  await expect(page.getByRole('link', { name: /Back to sites/ })).toBeVisible();
+  await expect(page).toHaveURL('/sites/51');
+  await expect.poll(() => recentSites(page)).toContain(51);
+  return { search, row };
+}
+
+test('Back from another guide in global search preserves the filtered table', { tag: '@webkit' }, async ({ page }) => {
+  const { search, row } = await openDifferentGuideFromTable(page);
+  const documents: string[] = [];
+  page.on('request', request => {
+    if (request.resourceType() === 'document') documents.push(request.url());
+  });
+  await page.goBack();
+  await expect(search).toHaveValue('Solar Cell');
+  await expect(row).toHaveAttribute('open', '');
+  await expect(page).toHaveURL('/sites/21');
+  expect(documents).toEqual([]);
+});
+
+test('Back from a reloaded global search guide restores the original table row', { tag: '@webkit' }, async ({ page }) => {
+  const { row } = await openDifferentGuideFromTable(page);
+  await page.evaluate(() => sessionStorage.removeItem('lgi.sites.recent'));
+  await page.reload();
+  await expect.poll(() => recentSites(page)).toEqual([51]);
+  await expect(row).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL('/sites/21');
+  await expect(row).toHaveAttribute('open', '');
+  await expectRevealed(row);
+  await page.goForward();
+  await expect(page).toHaveURL('/sites/51');
+  await expect(page.getByRole('link', { name: /Back to sites/ })).toBeVisible();
 });
 
 test('an opened table row joins Recent and gives up its address when a filter hides it', async ({ page }) => {
@@ -204,11 +359,13 @@ test('a card opens every wave with it by default, and the condensed detail mode 
   await expect(openWaves).toHaveCount(0);
 });
 
-test('a card slides open and moves only the cards in its own column', async ({ page }) => {
+test('a card slides open and moves only the cards in its own column', { tag: '@webkit' }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/sites');
   const cards = page.locator('[data-card-grid]').first().locator('> *');
   await expect(page.locator('[data-stacked]').first()).toBeVisible();
+  // A busy runner can paint fewer than four frames a second, so the usual slide could pass between two of them.
+  await page.addStyleTag({ content: '[data-slide] { --slide: 1500ms linear !important; }' });
   const tops = () => cards.evaluateAll(all => all.slice(0, 6).map(card => Math.round(card.getBoundingClientRect().top)));
   const height = () => cards.nth(1).evaluate(card => card.getBoundingClientRect().height);
   const [before, closed] = [await tops(), await height()];
@@ -217,7 +374,7 @@ test('a card slides open and moves only the cards in its own column', async ({ p
   const heights = await cards.nth(1).evaluate(async card => {
     const seen: number[] = [];
     card.querySelector('summary')!.click();
-    for (const start = performance.now(); performance.now() - start < 600;) {
+    for (const start = performance.now(); performance.now() - start < 2500;) {
       await new Promise(requestAnimationFrame);
       seen.push(card.getBoundingClientRect().height);
     }
@@ -245,7 +402,7 @@ test('an open wave folds its trigger line away without leaving space for it', as
   await expect(cues).toContainText('Emergent Preserver');
 });
 
-test('search forgives a typo and leaves loose matches out', async ({ page }) => {
+test('search forgives a typo and leaves loose matches out', { tag: '@webkit' }, async ({ page }) => {
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
   const cards = page.locator('[data-site-card]');
@@ -569,7 +726,7 @@ test('a table row hidden just as its resources come into view still asks once it
   await expect(row).toContainText('360.0B');
 });
 
-test('a guide names the tab, and a link back to the list closes it', async ({ page }) => {
+test('a guide names the tab, and a link back to the list closes it', { tag: '@webkit' }, async ({ page }) => {
   await page.goto('/sites');
   const card = page.locator('[data-site-card="21"]');
   const list = 'Wormhole Sites — Live Jita Loot & Resource Values | LGI.tools';
@@ -716,7 +873,7 @@ test('a guide animates closed from its link, Escape and Back, and the list keeps
 test('a guide opened by its address animates back to the list and appears in Recent', async ({ page }) => {
   await recordTransitions(page);
   await page.goto('/sites/21');
-  await page.getByRole('link', { name: /Back to sites/ }).click();
+  await (await liveBackLink(page)).click();
   await expectTransition(page, 'board-close');
   await expect(page.getByRole('searchbox', { name: 'Search sites' })).toBeVisible();
   await page.getByRole('button', { name: 'Recent' }).click();

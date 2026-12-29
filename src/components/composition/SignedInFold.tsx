@@ -5,7 +5,7 @@ import { useAuth } from '@/platform/auth/components/AuthProvider';
 import { SIGNED_IN_HINT_KEY } from '@/platform/auth/signed-in-hint';
 
 // Visitor-only content folds away once a session resolves instead of
-// unmounting, so the static shell keeps its DOM and its running animations.
+// unmounting, so the static shell keeps its DOM while hero animations pause.
 // On a full load the inline script folds it before first paint when this
 // browser was signed in last time, so a returning pilot never sees it flash;
 // data-settled hands control back to the real session once it resolves.

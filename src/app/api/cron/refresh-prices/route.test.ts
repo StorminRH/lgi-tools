@@ -130,7 +130,7 @@ describe('GET /api/cron/refresh-prices', () => {
       action: 'cron_prices',
       metadata: expect.objectContaining({ outcome: 'paused', requested, written }),
     });
-    expect(revalidateTagMock).toHaveBeenCalledTimes(written > 0 ? 1 : 0);
+    expect(revalidateTagMock).toHaveBeenCalledTimes(written > 0 ? 2 : 0);
     expect(emitDomainEventMock).not.toHaveBeenCalled();
     expect(alertMock).not.toHaveBeenCalled();
   });
@@ -145,6 +145,7 @@ describe('GET /api/cron/refresh-prices', () => {
     const res = await GET(cronRequest(ROUTE));
     expect(res.status).toBe(200);
     expect(revalidateTagMock).toHaveBeenCalledWith('eve:market_prices', { expire: 0 });
+    expect(revalidateTagMock).toHaveBeenCalledWith('eve:market_prices_wh_sites', { expire: 0 });
     expect(logUsageEventMock).toHaveBeenCalledWith({
       action: 'cron_prices',
       metadata: expect.objectContaining({

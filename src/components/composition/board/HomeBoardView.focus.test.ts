@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import { expect, test, vi } from 'vitest';
-import { buildDemoBoard, FIXTURE_NOW } from '@/composition/board/demo-board';
+import { buildDemoBoard, DEMO_SKILL_CATALOG, FIXTURE_NOW } from '@/composition/board/demo-board';
 
 // Just enough of a renderer for the board's layout effect: refs keep their
 // slot across renders, and each render's layout effect is handed back.
@@ -34,7 +34,7 @@ const board = buildDemoBoard(FIXTURE_NOW, 'full');
 function renderBoard(query: string): () => void {
   h.params = new URLSearchParams(query);
   h.refIndex = 0;
-  const pilotBoard = HomeBoardView({ board, now: FIXTURE_NOW }) as ReactElement<object, (props: object) => ReactNode>;
+  const pilotBoard = HomeBoardView({ board, catalog: DEMO_SKILL_CATALOG, now: FIXTURE_NOW }) as ReactElement<object, (props: object) => ReactNode>;
   pilotBoard.type(pilotBoard.props);
   return h.layoutEffect!;
 }

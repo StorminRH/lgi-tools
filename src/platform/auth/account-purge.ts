@@ -5,7 +5,7 @@ import { isUniqueViolation } from '@/db/pg-errors';
 import type { AnyPgDb } from '@/lib/db-types';
 import { accountMatch, eveAccountsForUser, linkedCharacterIds } from './eve-account-shared';
 import type { IdentityProjectionRunners } from './identity-projection-runners';
-import { repointActiveToOldest } from './linked-characters';
+import { settleActiveCharacter } from './linked-characters';
 import { account, user } from '@/db/auth-schema';
 import { syntheticEmail, syntheticEmailCharacterId, unlinkedEmail } from './synthetic-email';
 
@@ -77,20 +77,17 @@ export async function releaseSyntheticEmail(characterId: number): Promise<void> 
 
 async function repairUserIdentity(
   userId: string,
-  characterId: number,
   linkedIds: readonly number[],
 ): Promise<void> {
   const [u] = await db
-    .select({ email: user.email, activeCharacterId: user.activeCharacterId })
+    .select({ email: user.email })
     .from(user)
     .where(eq(user.id, userId))
     .limit(1);
   if (u !== undefined && namesUnlinkedCharacter(u.email, linkedIds)) {
     await repairUserEmail(userId);
   }
-  if (u?.activeCharacterId === characterId) {
-    await repointActiveToOldest(userId);
-  }
+  await settleActiveCharacter(userId);
 }
 
 export async function reconcileAfterCharacterRemoval(
@@ -110,7 +107,7 @@ export async function reconcileAfterCharacterRemoval(
       continue;
     }
     const remainingCharacterIds = linkedCharacterIds(remaining);
-    await repairUserIdentity(userId, characterId, remainingCharacterIds);
+    await repairUserIdentity(userId, remainingCharacterIds);
     if (restoreProjection) {
       for (const remainingCharacterId of remainingCharacterIds) {
         await runners.runAfterCharacterLinkChanged({ userId, characterId: remainingCharacterId });

@@ -6,6 +6,7 @@ import { ON_DEMAND_REFRESH_LIMIT_PER_MINUTE } from '@/data/market-prices/constan
 import { getLivePrices } from '@/data/market-prices/refresh-on-view';
 import { readPriceSourceHealth } from '@/data/market-prices/source-health';
 import { emitCostMetric } from '@/data/telemetry/cost-metrics';
+import { noteSitePricesWritten } from '@/features/wormhole-sites/queries';
 import { apiResponse } from '@/transport/api-response';
 
 /**
@@ -29,8 +30,9 @@ export const POST = marketRefreshRoute(
   refreshPricesEndpoint,
   { name: 'market-prices-refresh', perMinute: ON_DEMAND_REFRESH_LIMIT_PER_MINUTE, unit: 'type-ids' },
   (typeIds) =>
-    getLivePrices(typeIds, (result) => {
+    getLivePrices(typeIds, async (result, writtenTypeIds) => {
       emitCostMetric('market_price_write_behind', { ...result });
+      if (writtenTypeIds.length > 0) await noteSitePricesWritten(writtenTypeIds);
     }),
   ({ typeIds, loaded, durationMs }) => {
     const { prices, degraded, metrics } = loaded;

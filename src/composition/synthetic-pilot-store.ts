@@ -38,8 +38,8 @@ function assertLocalSyntheticEnvironment(): string {
   if (!isLocalUrl(databaseUrl, ['postgres:', 'postgresql:']) && !ciDatabase) {
     throw new Error('Synthetic pilot reset requires a local Postgres DATABASE_URL');
   }
-  if (!isLocalUrl(readEnv('BETTER_AUTH_URL'), ['http:'], ['localhost'])) {
-    throw new Error('Synthetic pilot reset requires BETTER_AUTH_URL on http://localhost');
+  if (!isLocalUrl(readEnv('BETTER_AUTH_URL'), ['http:', 'https:'], ['localhost'])) {
+    throw new Error('Synthetic pilot reset requires BETTER_AUTH_URL on localhost');
   }
   const convexUrl = publicConvexUrl();
   if (convexUrl !== undefined && !isLocalUrl(convexUrl, ['http:'])) {
@@ -101,6 +101,8 @@ async function createSyntheticPilotRows(tx: Pick<typeof db, 'insert'>): Promise<
     image: portraitUrl,
     role: SYNTHETIC_PILOT.role,
     activeCharacterId: SYNTHETIC_PILOT.characterId,
+    activeCharacterName: SYNTHETIC_PILOT.name,
+    activeCharacterPortrait: portraitUrl,
   });
   const identity = {
     name: SYNTHETIC_PILOT.name,

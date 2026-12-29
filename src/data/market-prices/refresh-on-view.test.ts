@@ -93,7 +93,10 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   fetchPricesPerTypeMock.mockReset();
   getPricesMock.mockReset().mockResolvedValue(new Map());
-  persistPricesMock.mockReset().mockResolvedValue({ written: 1 });
+  persistPricesMock.mockReset().mockImplementation(async (_db, rows: RawMarketPrice[], { onBatchWritten }) => {
+    onBatchWritten(rows.map((row) => row.typeId));
+    return { written: rows.length };
+  });
   storedExpiriesMock.mockReset();
   storedRowsMock.mockReset().mockResolvedValue([meta(34)]);
   commitMock.mockReset().mockResolvedValue(undefined);
@@ -280,7 +283,8 @@ describe('getLivePrices', () => {
     expiries({ 35: NOW + 1 });
     source([raw(34, 'esi'), raw(36, 'fuzzwork-fallback')]);
 
-    const { prices } = await getLivePrices([34, 35, 36]);
+    const observer = vi.fn();
+    const { prices } = await getLivePrices([34, 35, 36], observer);
 
     expect(afterMock).toHaveBeenCalledTimes(1);
     await afterMock.mock.calls[0]![0]();
@@ -291,6 +295,27 @@ describe('getLivePrices', () => {
     expect(stamps.staleAfterByType.get(34)).toEqual(new Date(EXPIRES));
     expect(stamps.staleAfterByType.get(36)).toEqual(new Date(NOW));
     expect(commitMock).toHaveBeenCalledWith([meta(34)], { tag: 'eve:market_prices' });
+    expect(observer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ written: 2 }), [34, 36]);
+  });
+
+  it('reports only upsert winners even when committing their metadata fails', async () => {
+    source([raw(34, 'esi'), raw(35, 'esi')]);
+    persistPricesMock.mockImplementationOnce(async (_db, _rows, { onBatchWritten }) => {
+      onBatchWritten([34]);
+      return { written: 1 };
+    });
+    const observer = vi.fn();
+    const failure = new Error('metadata failed');
+    commitMock.mockRejectedValueOnce(failure);
+    const errorSpy = silenceConsolePrefixes('error', ['[market-prices/refresh-on-view] write-behind failed']);
+    try {
+      await getLivePrices([34, 35], observer);
+      await afterMock.mock.calls[0]![0]();
+      expect(observer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ outcome: 'failed', written: 1 }), [34]);
+      expect(errorSpy).toHaveBeenCalledWith('[market-prices/refresh-on-view] write-behind failed', failure);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('reports the write-behind outcome through the optional observer and records nothing when the write fails', async () => {
@@ -299,14 +324,14 @@ describe('getLivePrices', () => {
 
     await getLivePrices([34], observer);
     await afterMock.mock.calls[0]![0]();
-    expect(observer).toHaveBeenCalledWith({ outcome: 'succeeded', attempted: 1, written: 1, durationMs: expect.any(Number) });
+    expect(observer).toHaveBeenCalledWith({ outcome: 'succeeded', attempted: 1, written: 1, durationMs: expect.any(Number) }, [34]);
 
     const errorSpy = silenceConsolePrefixes('error', ['[market-prices/refresh-on-view] write-behind failed']);
     persistPricesMock.mockRejectedValueOnce(new Error('neon: connection terminated'));
     commitMock.mockClear();
     await getLivePrices([34], observer);
     await afterMock.mock.calls[1]![0]();
-    expect(observer).toHaveBeenLastCalledWith({ outcome: 'failed', attempted: 1, written: 0, durationMs: expect.any(Number) });
+    expect(observer).toHaveBeenLastCalledWith({ outcome: 'failed', attempted: 1, written: 0, durationMs: expect.any(Number) }, []);
     expect(commitMock).not.toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalledWith('[market-prices/refresh-on-view] write-behind failed', expect.any(Error));
     errorSpy.mockRestore();

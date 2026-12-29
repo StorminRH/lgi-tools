@@ -3,6 +3,13 @@
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 
+/** The history state an open entry's address carries, so Back and Forward can tell it from a page at the same path. */
+export type OpenEntryState = { lgiOpenEntry?: number | string };
+
+/**
+ * Mirrors a disclosure's open state into the address: `basePath/entityId`
+ * while it is open, `basePath` once it closes.
+ */
 export function UrlSync({
   basePath,
   entityId,
@@ -30,10 +37,12 @@ export function UrlSync({
       if (basePath.includes('#')) own.hash += `/${entityId}`;
       else own.pathname += `/${entityId}`;
       // Another entry may hold the address by now; closing this one leaves it alone.
-      if (!details.open && (own.pathname !== pathname || own.hash !== hash)) return;
+      const current = window.history.state as OpenEntryState | null;
+      if (!details.open && (own.pathname !== pathname || own.hash !== hash || current?.lgiOpenEntry !== entityId)) return;
       const url = details.open ? own : new URL(basePath, origin);
       url.search = search;
-      window.history.replaceState(null, '', url);
+      const state: OpenEntryState | null = details.open ? { lgiOpenEntry: entityId } : null;
+      window.history.replaceState(state, '', url);
     };
 
     details.addEventListener('toggle', onToggle);

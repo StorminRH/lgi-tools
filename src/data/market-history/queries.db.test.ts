@@ -11,7 +11,7 @@ vi.mock('next/cache', () => ({
 import { rowIdentity } from '@/data/esi-store/key';
 import { esiResponses } from '@/data/esi-store/schema';
 import { historyKey } from './keys';
-import { getMarketHistoryInputs } from './queries';
+import { getMarketHistoryInputs, getStoredHistory } from './queries';
 import { marketHistory } from './schema';
 
 const harness = await createDbTestHarness({
@@ -37,6 +37,9 @@ test.skipIf(!harness.reachable)(
       day(34, '2026-09-26', 5, 300n),
       day(34, '2026-09-24', 5, 100n),
       day(34, '2026-09-25', 5, 200n),
+      // One day inside the longest window, and one just before it.
+      day(34, '2026-06-29', 5, 900n),
+      day(34, '2026-06-28', 5, 1_000_000n),
       day(36, '2026-08-01', 50, 7n),
     ]);
     const checkedAt = new Date();
@@ -54,7 +57,7 @@ test.skipIf(!harness.reachable)(
         averageDailyVolume: [
           { days: 7, adv: 600 / 7 },
           { days: 30, adv: 20 },
-          { days: 90, adv: 600 / 90 },
+          { days: 90, adv: 1_500 / 90 },
         ],
         volumeCv: Math.sqrt((80 ** 2 + 180 ** 2 + 280 ** 2 + 27 * 20 ** 2) / 30) / 20,
         priceVolatility: 0,
@@ -71,6 +74,12 @@ test.skipIf(!harness.reachable)(
     const [life] = mocks.cacheLife.mock.calls[0] as [{ expire: number }];
     expect(life.expire).toBeGreaterThan(3_500);
     expect(life.expire).toBeLessThanOrEqual(3_600);
+
+    // The windows count back from each type's own last stored day.
+    expect((await getStoredHistory([34, 36])).get(34)?.map((row) => row.date)).toEqual([
+      '2026-06-29', '2026-09-24', '2026-09-25', '2026-09-26',
+    ]);
+    expect((await getStoredHistory([34, 36])).get(36)).toHaveLength(1);
 
     await expect(getMarketHistoryInputs([])).resolves.toEqual([]);
   },

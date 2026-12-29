@@ -185,7 +185,6 @@ export const availableStructureSchema = z.object({
   hostsCapitals: z.boolean(),
   systemId: z.number().nullable(),
   modifiers: z.array(structureModifierSchema),
-  targetFilterSets: z.array(z.array(z.number())),
   securityClass: z.enum(SECURITY_CLASSES).nullable(),
   taxPct: z.number().nullable(),
   enteredBonuses: enteredBonusesSchema.nullable(),
@@ -193,15 +192,18 @@ export const availableStructureSchema = z.object({
 
 export const availableStructuresResponseSchema = z.object({
   structures: z.array(availableStructureSchema),
+  /** The same for every structure, so sent once. */
+  targetFilterSets: z.array(z.array(z.number())),
   refreshing: refreshStateSchema,
 });
 
-export type AvailableStructure = z.infer<typeof availableStructureSchema>;
+export type AvailableStructureWire = z.infer<typeof availableStructureSchema>;
 export type AvailableStructuresResponse = z.infer<typeof availableStructuresResponseSchema>;
 
 export const availableStructuresEndpoint = defineEndpoint({
   method: 'GET',
   path: '/api/account/structures',
+  compactResponse: true,
   request: null,
   responses: {
     200: jsonBody(availableStructuresResponseSchema),

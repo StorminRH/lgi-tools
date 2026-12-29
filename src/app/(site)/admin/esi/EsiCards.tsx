@@ -20,7 +20,6 @@ import { trendSeries } from '../period';
 import { AdminBarChart, AdminTrendChart } from '../charts';
 import {
   getCapabilityOutcomeStatsShared,
-  getEsiClientErrorsShared,
   getPriceRefreshDaysShared,
   getPriceSourceDegradationShared,
 } from '../shared-reads';
@@ -68,11 +67,10 @@ export function BudgetGauge({ budget }: { budget: Awaited<ReturnType<typeof load
 }
 
 export async function loadPressureLines(range: DateRange) {
-  const [outcomes, fallback, degradation, clientErrors] = await Promise.all([
+  const [outcomes, fallback, degradation] = await Promise.all([
     getCapabilityOutcomeStatsShared(range),
     getPriceRefreshDaysShared(range).then(fallbackRate),
     getPriceSourceDegradationShared(range),
-    getEsiClientErrorsShared(range).then(esiClientErrors),
   ]);
   const esiSuccess = esiAvailability(outcomes);
   return derivePressureLines({
@@ -81,7 +79,7 @@ export async function loadPressureLines(range: DateRange) {
     budgetExhaustions: degradation.budgetExhaustions,
     fallback,
     degradation: degradation.byCaller,
-    clientErrors,
+    clientErrors: esiClientErrors(outcomes),
   });
 }
 

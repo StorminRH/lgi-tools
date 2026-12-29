@@ -152,13 +152,6 @@ export const boardCharacterSchema = z.object({
 });
 export type BoardCharacter = z.infer<typeof boardCharacterSchema>;
 
-const skillCatalogGroupSchema = z.object({
-  groupId: z.number(),
-  name: z.string(),
-  skills: z.array(z.object({ typeId: z.number(), name: z.string(), rank: z.number() })),
-});
-export type SkillCatalogGroup = z.infer<typeof skillCatalogGroupSchema>;
-
 const pilotWorthSchema = z.object({ netWorth: z.number(), liquidIsk: z.number() });
 
 /** One recorded UTC day for the account; `included` of `total` pilots had a computable net worth. */
@@ -174,7 +167,6 @@ export type BoardHistoryDay = z.infer<typeof historyDaySchema>;
 
 export const boardResponseSchema = z.object({
   characters: z.array(boardCharacterSchema),
-  skillCatalog: z.array(skillCatalogGroupSchema),
   /** Oldest first, at most 365 recorded days; skipped days are simply absent. */
   history: z.array(historyDaySchema),
   /** Whether the view started an ESI refresh behind this answer, so the board checks back for the newer data. */
@@ -185,6 +177,7 @@ export type BoardResponse = z.infer<typeof boardResponseSchema>;
 export const boardEndpoint = defineEndpoint({
   method: 'GET',
   path: '/api/account/board',
+  compactResponse: true,
   request: null,
   responses: {
     200: jsonBody(boardResponseSchema),

@@ -1,5 +1,5 @@
 import { decodeEndpointResponse, networkFailure } from './decode';
-import { endpointUrl } from './endpoint';
+import { COMPACT_RESPONSE_HEADER, endpointUrl } from './endpoint';
 import type {
   EndpointContract,
   OutcomeOf,
@@ -39,7 +39,11 @@ export async function apiFetch<const TEndpoint extends EndpointContract>(
 
   let response: Response;
   try {
-    response = await fetch(url, { method: endpoint.method, ...requestInit(endpoint, init) });
+    const options = requestInit(endpoint, init);
+    if (endpoint.compactResponse) {
+      options.headers = { ...options.headers, [COMPACT_RESPONSE_HEADER]: '1' };
+    }
+    response = await fetch(url, { method: endpoint.method, ...options });
   } catch (cause) {
     return networkFailure(cause);
   }

@@ -72,22 +72,29 @@ async function readRenewed(
   });
 }
 
+export type PriceWriteObserver = (result: WriteBehindResult, writtenTypeIds: readonly number[]) => void | Promise<void>;
+
 /** The write that lands after the response: the rows first, then their ESI meta, so a failed write records no expiry. */
 function writeBehind(
   live: SourcePrices,
   stamps: { fetchedAtByType: Map<number, Date>; staleAfterByType: Map<number, Date> },
-  onWriteBehind: ((result: WriteBehindResult) => void) | undefined,
+  onWriteBehind: PriceWriteObserver | undefined,
 ): void {
+  // A later batch or metadata failure does not roll back earlier price writes.
+  const writtenTypeIds: number[] = [];
   after(() =>
     runWriteBehind(
       SCOPE,
       live.prices.length,
       async () => {
-        const { written } = await persistPrices(db, live.prices, stamps);
+        const { written } = await persistPrices(db, live.prices, {
+          ...stamps,
+          onBatchWritten: (ids) => writtenTypeIds.push(...ids),
+        });
         await commit([...live.metaByType.values()], { tag: MARKET_PRICES_TAG });
         return { succeeded: live.prices.length, written };
       },
-      onWriteBehind,
+      (result) => onWriteBehind?.({ ...result, written: writtenTypeIds.length }, writtenTypeIds),
     ),
   );
 }
@@ -102,7 +109,7 @@ function writeBehind(
  */
 export async function getLivePrices(
   typeIds: number[],
-  onWriteBehind?: (result: WriteBehindResult) => void,
+  onWriteBehind?: PriceWriteObserver,
 ): Promise<LivePricesResult> {
   const ids = dedupe(typeIds);
   const degraded: PriceSourceCounts = {

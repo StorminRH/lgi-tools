@@ -62,7 +62,9 @@ export function setOverride(
   value: number,
   clamp: (value: number) => number,
 ): Map<number, number> {
-  return new Map(current).set(blueprintTypeId, clamp(value));
+  const next = clamp(value);
+  if (current.get(blueprintTypeId) === next) return current;
+  return new Map(current).set(blueprintTypeId, next);
 }
 
 export function resetOverride(

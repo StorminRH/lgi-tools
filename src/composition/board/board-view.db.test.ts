@@ -25,8 +25,8 @@ import * as sheetRefresh from '@/features/character-sheet/refresh';
 import type { SheetSections } from '@/features/character-sheet/types';
 import * as netWorthQueries from '@/features/net-worth/queries';
 import { getJobsForCharacters } from '@/features/industry-jobs/queries';
-import { listCharacterAssetRows } from '@/features/owned-assets/queries';
-import { getSkillRowsForCharacters } from '@/features/skill-queue/queries';
+import * as assetQueries from '@/features/owned-assets/queries';
+import * as skillQueries from '@/features/skill-queue/queries';
 import { listLinkedCharacters } from '@/platform/auth/linked-characters';
 import { setDependencyTimingSink } from '@/lib/dependency-timing';
 import { netWorthDays } from '@/features/net-worth/schema';
@@ -388,6 +388,33 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     }
   });
 
+  it('starts names before skills settle without reading asset rows or sync states', async () => {
+    const assets = vi.spyOn(assetQueries, 'listCharacterAssetRows');
+    const states = vi.spyOn(assetQueries, 'listCharacterAssetSyncStates');
+    const gate = Promise.withResolvers<void>();
+    const skills = vi.spyOn(skillQueries, 'getSkillRowsForCharacters').mockImplementationOnce(async () => {
+      await gate.promise;
+      return new Map();
+    });
+    mocks.resolveEntityNames.mockClear();
+    const board = getBoardForUserOnView(USER_ID);
+    try {
+      try {
+        await vi.waitFor(() => expect(mocks.resolveEntityNames).toHaveBeenCalled());
+      } finally {
+        gate.resolve();
+        await board;
+      }
+      expect(skills).toHaveBeenCalledOnce();
+      expect(assets).not.toHaveBeenCalled();
+      expect(states).not.toHaveBeenCalled();
+    } finally {
+      skills.mockRestore();
+      assets.mockRestore();
+      states.mockRestore();
+    }
+  });
+
   it('reads the stored datasets in as many queries for three pilots as for one', async () => {
     let queries = 0;
     setDependencyTimingSink((kind) => { if (kind === 'neon') queries += 1; });
@@ -396,10 +423,10 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
       for (const linked of [ids.slice(0, 1), ids]) {
         queries = 0;
         await Promise.all([
-          sheetQueries.getCharacterSheets(linked), getSkillRowsForCharacters(linked),
-          getJobsForCharacters(linked), listCharacterAssetRows(linked),
+          sheetQueries.getCharacterSheets(linked), skillQueries.getSkillRowsForCharacters(linked),
+          getJobsForCharacters(linked),
         ]);
-        expect(queries).toBe(4);
+        expect(queries).toBe(3);
       }
     } finally {
       setDependencyTimingSink(() => {});
@@ -505,19 +532,8 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     });
   });
 
-  it('sends the catalog once and derives reconnect states from token and scope health', async () => {
+  it('derives reconnect states from token and scope health', async () => {
     const board = await getBoardForUserOnView(USER_ID);
-    expect(board.skillCatalog).toEqual([
-      {
-        groupId: 257,
-        name: 'Spaceship Command',
-        skills: [
-          { typeId: 3334, name: 'Caldari Cruiser', rank: 5 },
-          { typeId: 3327, name: 'Spaceship Command', rank: 1 },
-        ],
-      },
-    ]);
-
     const bram = pilotAt(board, 1);
     const ilyana = pilotAt(board, 2);
     expect(bram.gaps).toEqual([...BOARD_GAPS]);

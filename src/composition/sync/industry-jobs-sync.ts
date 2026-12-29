@@ -50,7 +50,7 @@ export interface ViewerJobsResult {
 
 export async function getJobsForUserOnView(userId: string): Promise<ViewerJobsResult> {
   const { rows, names, refreshing } = await getLiveDatasetOnView<CharacterJobsData, ViewerJobs>(userId, {
-    read: (uid) => readCharacterOwners(uid, getJobsForCharacters, listCharacterJobSyncStates),
+    read: (_uid, characters) => readCharacterOwners(characters, getJobsForCharacters, listCharacterJobSyncStates),
     refresh: refreshJobsOnView,
     dueKeys: (_uid, owners) => jobsDueKeys(owners),
     makeRow: characterRow,

@@ -92,13 +92,14 @@ function setup(): void {
   mocks.getCorpStructures.mockResolvedValue(new Map());
   mocks.listCorpStructureSyncStates.mockResolvedValue([]);
   mocks.getCorpStructureRigs.mockResolvedValue(new Map());
-  mocks.resolveCorpViewer.mockResolvedValue({ corporations: [] });
-  mocks.readCorpViewer.mockResolvedValue({ corporations: [] });
+  mocks.resolveCorpViewer.mockResolvedValue({ corporations: [], characters: [] });
+  mocks.readCorpViewer.mockResolvedValue({ corporations: [], characters: [] });
   mocks.resolveEntityNames.mockResolvedValue({});
 }
 
 function viewWithThreeCorps(): Map<number, ReturnType<typeof fort>[]> {
   const viewer = {
+    characters: [],
     corporations: [
       viewerCorp(SHARED_CORP, 'on', []),
       viewerCorp(MANAGED_CORP, 'off', ['Station_Manager']),

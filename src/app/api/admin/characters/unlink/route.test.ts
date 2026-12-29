@@ -3,7 +3,7 @@ import {
   capabilityOutcomeMock,
   recordedCapabilityOutcomes,
 } from '@/lib/__tests__/capability-outcomes';
-import { adminSessionFixture } from '@/composition/__tests__/session-fixture';
+import { adminSessionFixture, authCookieContextFixture } from '@/composition/__tests__/session-fixture';
 import type { BetterAuthSession } from '@/composition/route-guards';
 
 const ADMIN_SESSION = adminSessionFixture({ user: { id: 'admin-1' }, characterId: 1 });
@@ -15,7 +15,10 @@ const emitUsageEventMock = vi.fn();
 const emitCostMetricMock = capabilityOutcomeMock();
 
 vi.mock('@/composition/auth', () => ({
-  auth: { api: { getSession: () => getSessionMock() } },
+  auth: {
+    api: { getSession: () => getSessionMock() },
+    $context: Promise.resolve(authCookieContextFixture()),
+  },
 }));
 
 vi.mock('@/platform/auth/linked-characters', () => ({
@@ -99,6 +102,7 @@ describe('POST /api/admin/characters/unlink', () => {
 
     const active = await POST(postForm(ROUTE, { userId: 'eve-user-2', characterId: '100' }));
     expect(active.status).toBe(303);
+    expect(active.headers.getSetCookie()).toEqual([]);
     expect(locationOf(active)).toBe('http://localhost:3000/admin/users/eve-user-2');
     expect(deleteLinkedCharacterMock).toHaveBeenCalledWith(
       'eve-user-2',
@@ -111,6 +115,17 @@ describe('POST /api/admin/characters/unlink', () => {
       metadata: { actorUserId: 'admin-1', targetUserId: 'eve-user-2', characterId: 100 },
     });
     expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([{ outcome: 'succeeded', code: 'ok' }]);
+  });
+
+  it('expires the admin’s own cached identity after a self-unlink', async () => {
+    getSessionMock.mockResolvedValue(ADMIN_SESSION);
+    listLinkedCharactersMock.mockResolvedValue([{ characterId: 1 }, { characterId: 200 }]);
+    deleteLinkedCharacterMock.mockResolvedValue(true);
+
+    const res = await POST(postForm(ROUTE, { userId: 'admin-1', characterId: '1' }));
+    expect(res.status).toBe(303);
+    expect(locationOf(res)).toBe('http://localhost:3000/admin/users/admin-1');
+    expect(res.headers.getSetCookie()).toContain('better-auth.session_data=; Max-Age=0; Path=/');
   });
 
   it('reports a character removed by a concurrent unlink as a conflict', async () => {

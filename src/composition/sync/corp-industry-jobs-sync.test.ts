@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   listCorpJobSyncStates: vi.fn(),
   getCorpJobsForUser: vi.fn(),
   after: vi.fn(),
+  entityNames: vi.fn(),
 }));
 vi.mock('next/server', () => ({ after: mocks.after }));
 vi.mock('@/composition/corp-access', () => ({ resolveUserCorpAccess: mocks.resolveUserCorpAccess }));
@@ -15,7 +16,7 @@ vi.mock('@/features/industry-jobs/queries', () => ({
 }));
 vi.mock('@/features/industry-jobs/corp-refresh', () => ({ refreshCorpJobsForUser: vi.fn() }));
 vi.mock('@/data/eve-data/queries', () => ({ getTypeNameRecord: vi.fn().mockResolvedValue({}) }));
-vi.mock('@/platform/auth/linked-characters', () => ({ listLinkedCharacters: vi.fn() }));
+vi.mock('@/data/eve-data/entity-names', () => ({ readCachedEntityNames: mocks.entityNames }));
 vi.mock('./owner-sync-port', () => ({
   listCharactersWithHealth: vi.fn(async () => []),
   readRolesForSync: vi.fn(),
@@ -29,6 +30,9 @@ import { getCorpJobsForUserOnView } from './corp-industry-jobs-sync';
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getCorpJobsForUser.mockResolvedValue(new Map());
+  mocks.entityNames.mockImplementation(async (ids: number[]) => ({
+    names: Object.fromEntries(ids.map((id) => [String(id), `Corp ${id}`])), pending: [],
+  }));
 });
 
 it('excludes a departed corporation before cached jobs are read, even with historical sync state', async () => {
@@ -40,6 +44,8 @@ it('excludes a departed corporation before cached jobs are read, even with histo
   await expect(getCorpJobsForUserOnView('u1')).resolves.toEqual({
     corporations: [{ corporationId: 3000, data: null, lastRefreshedAt: null, syncError: null }],
     names: {},
+    entityNames: { '3000': 'Corp 3000' },
+    pendingEntityIds: [],
     refreshing: false,
   });
   expect(mocks.getCorpJobsForUser).toHaveBeenCalledWith('u1', [3000]);
