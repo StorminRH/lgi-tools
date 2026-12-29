@@ -11,6 +11,7 @@ import { getCachedPricesFreshness } from '@/data/market-prices/cache';
 import { loadNumericRouteEntity } from '@/transport/route-id';
 import { SiteCard } from '@/features/wormhole-sites/components/SiteCard';
 import { SiteMetaStrip } from '@/features/wormhole-sites/components/SiteMetaStrip';
+import { SiteRowReturn } from '@/features/wormhole-sites/components/SiteRowReturn';
 import { RelatedSites } from '@/features/wormhole-sites/components/RelatedSites';
 import {
   getPricedSiteDetail,
@@ -153,6 +154,7 @@ export default function SiteDetailPage({
   return (
     <ViewTransition {...SHEET_MOTION} default="none">
       <PageShell mode="detail">
+        <SiteRowReturn />
         <div className="mx-auto flex max-w-[56rem] flex-col items-center pb-20">
           <Suspense fallback={<SiteDetailFallback />}>
             <SiteDetailContent params={params} searchParams={searchParams} />

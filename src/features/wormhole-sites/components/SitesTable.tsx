@@ -1,6 +1,7 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
+import { useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/components/ui/cn';
 import { Pill } from '@/components/ui/pill';
@@ -11,7 +12,7 @@ import { defaultDirFor, parseTableSort, siteScramTotal, sortSitesForTable, type 
 import { displayableResources } from '../resource-display';
 import { siteClassSet } from '../site-filter';
 import { primarySiteIsk } from '../site-type';
-import { pushSiteSort } from '../site-guide-url';
+import { pushSiteSort, restoreReturnedRow } from '../site-guide-url';
 import type { SiteDetail } from '../types';
 import { visitSite } from '../recent-sites';
 import type { TextMatch } from '../site-search';
@@ -82,6 +83,7 @@ export function SitesTable({ sites, visibleIds, matches }: {
   matches?: TextMatch;
 }) {
   const { sortKey, sortDir } = parseTableSort(useSearchParams());
+  useEffect(() => restoreReturnedRow(visibleIds), [visibleIds]);
   // Keep filtered rows mounted so expanding a wave survives a filter change.
   const hides = (id: number) => !visibleIds.has(id);
   const sorted = sortSitesForTable(sites, sortKey, sortDir);

@@ -112,6 +112,30 @@ test('sorting the loaded table and going back keep the open row without a server
   expect(requests).toEqual([]);
 });
 
+test('a reloaded guide returns to the same-path table row and reopens on Forward', { tag: '@webkit' }, async ({ page }) => {
+  await openTable(page);
+  const row = page.locator('[data-sites-row="21"]');
+  await row.locator('summary').first().click();
+  await expect(page).toHaveURL('/sites/21');
+  await expect.poll(() => recentSites(page)).toEqual([21]);
+
+  // Recreate the guide entry ahead of the row, then start a fresh document.
+  await page.evaluate(() => {
+    history.pushState({ lgiSiteGuide: 21 }, '', '/sites/21');
+    sessionStorage.removeItem('lgi.sites.recent');
+  });
+  await page.reload();
+  await expect(page.getByRole('link', { name: /Back to sites/ })).toBeVisible();
+  await expect.poll(() => recentSites(page)).toEqual([21]);
+  await page.goBack();
+  await expect(row).toBeVisible();
+  await expect(row).toHaveAttribute('open', '');
+  await expect(page).toHaveURL('/sites/21');
+  await page.goForward();
+  await expect(page.locator('[data-presentation="standalone"]').filter({ visible: true })).toBeVisible();
+  await expect(page).toHaveURL('/sites/21');
+});
+
 test('an opened table row joins Recent and gives up its address when a filter hides it', async ({ page }) => {
   await openTable(page, '/sites?sort=name&dir=asc');
   const row = page.locator('[data-sites-row="21"]');

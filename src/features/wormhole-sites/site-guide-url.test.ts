@@ -2,7 +2,8 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import type { OpenEntryState } from '@/components/ui/url-sync';
 import { siteDetail } from './__tests__/site-fixtures';
 import {
-  filteredRowHref, followSiteRow, guideAt, nameSiteRow, pushSiteSort, rowHref, syncSiteRow, type GuideHistoryState,
+  filteredRowHref, followSiteRow, guideAt, nameSiteRow, pushSiteSort, restoreReturnedRow, rowHref, rowReturnHref,
+  syncSiteRow, type GuideHistoryState,
 } from './site-guide-url';
 
 const solar = siteDetail({ id: 21 });
@@ -72,6 +73,25 @@ function rowsPage(entries: { path: string; state?: GuideHistoryState & OpenEntry
 }
 
 const row = (id: number) => ({ lgiOpenEntry: id });
+
+test('returning from a standalone guide restores only its marked table row and preserves sort and Forward', () => {
+  const at = { pathname: '/sites/21', search: '?sort=name', hash: '' };
+  expect(rowReturnHref(at, null)).toBeNull();
+  expect(rowReturnHref(at, { lgiSiteGuide: 21 })).toBeNull();
+  expect(rowReturnHref(at, row(51))).toBeNull();
+  expect(rowReturnHref({ ...at, hash: '#related-sites' }, row(21))).toBeNull();
+  const path = rowReturnHref(at, row(21))!;
+  expect(path).toBe('/sites?sort=name#lgi-sites-row-21');
+  const guide = { path: '/sites/21', state: { lgiSiteGuide: 21 } };
+  const page = rowsPage([{ path }, guide]);
+  restoreReturnedRow(new Set([51]));
+  expect(page.open()).toEqual([]);
+  restoreReturnedRow(new Set([21, 51]));
+  expect(page.entries).toEqual([{ path: '/sites/21?sort=name', state: row(21) }, guide]);
+  expect(page.open()).toEqual([21]);
+  page.go(1);
+  expect(page.open()).toEqual([]);
+});
 
 test('Back opens the row an entry names and Forward closes it again, leaving the reader’s own rows open', () => {
   const page = rowsPage([

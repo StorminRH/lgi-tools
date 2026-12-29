@@ -29,6 +29,22 @@ export function rowHref(id: number, search: string): string {
   return `/sites/${id}${search}`;
 }
 
+/** A temporary fragment carries the row through a return to the catalogue. */
+export function rowReturnHref(location: Pick<Location, 'pathname' | 'search' | 'hash'>, state: GuideHistoryState) {
+  const id = sitePathId(location.pathname);
+  if (!id || state?.lgiOpenEntry !== id || state.lgiSiteGuide || location.hash) return null;
+  return `/sites${location.search}#lgi-sites-row-${id}`;
+}
+
+export function restoreReturnedRow(visibleIds: ReadonlySet<number>) {
+  const match = /^#lgi-sites-row-(\d+)$/.exec(window.location.hash);
+  if (!match || window.location.pathname !== '/sites') return;
+  const id = Number(match[1]);
+  if (!visibleIds.has(id)) return;
+  nameSiteRow(id);
+  syncSiteRow([...visibleIds]);
+}
+
 /** Where to send the address when it names a site the list no longer shows, or null to leave it alone. */
 export function filteredRowHref(
   { pathname, search }: Pick<Location, 'pathname' | 'search'>, state: GuideHistoryState, shown: number[],

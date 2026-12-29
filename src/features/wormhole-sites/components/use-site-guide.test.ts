@@ -95,6 +95,48 @@ test.each(['marked', 'refreshed'])('Back and Forward switch between a table row 
   window.history.back();
   expect(show().guide).toBeNull();
   expect(window.history.state).toEqual({ lgiOpenEntry: 21 });
+  window.history.forward();
+  expect(show().guide).toBe(solar);
+  expect(window.history.state).toMatchObject({ lgiSiteGuide: 21 });
+  page.escape!();
+  expect(show().guide).toBeNull();
+  expect(window.history.state).toEqual({ lgiOpenEntry: 21 });
+});
+
+test('repairing the open guide preserves unrelated history state and leaves standalone visits unmarked', () => {
+  window.history.replaceState({ other: 1 }, '', '/sites/21');
+  expect(show().guide).toBeNull();
+  expect(window.history.state).toEqual({ other: 1 });
+  show().open(solar);
+  expect(show().guide).toBe(solar);
+  window.history.replaceState({ other: 2 }, '');
+  expect(show().guide).toBe(solar);
+  expect(window.history.state).toEqual({ other: 2, lgiSiteGuide: 21 });
+});
+
+test('repeated replacements without renders repair only the original, still visible guide entry', async () => {
+  const navigation = Object.assign(new EventTarget(), { currentEntry: { key: 'guide' } });
+  Object.assign(window, { navigation });
+  const replace = () => {
+    window.history.replaceState({ other: 1 }, '');
+    navigation.dispatchEvent(Object.assign(new Event('currententrychange'), { navigationType: 'replace' }));
+  };
+  show().open(solar);
+  expect(show().guide).toBe(solar);
+  for (let i = 0; i < 2; i++) {
+    replace();
+    await Promise.resolve();
+    expect(window.history.state).toEqual({ other: 1, lgiSiteGuide: 21 });
+  }
+  navigation.currentEntry.key = 'standalone';
+  replace();
+  await Promise.resolve();
+  expect(window.history.state).toEqual({ other: 1 });
+  navigation.currentEntry.key = 'guide';
+  replace();
+  rt.hide();
+  await Promise.resolve();
+  expect(window.history.state).toEqual({ other: 1 });
 });
 
 test('a link to the list closes the guide and starts the list afresh', () => {
