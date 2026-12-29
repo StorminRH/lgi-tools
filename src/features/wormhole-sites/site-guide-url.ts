@@ -91,12 +91,12 @@ export function syncSiteRow(shown: number[], reveal = true) {
 }
 
 /**
- * Follows Back and Forward. A row that history opened closes again on an entry
- * that does not name it; rows the reader opened stay as they are. Only a marked
+ * Closes the rows history opened, except one the current entry names, and says
+ * whether it names one. Rows the reader opened stay as they are. Only a marked
  * entry is a row's: the guide's own page has the same path, and its entry can
  * be current here before that page shows.
  */
-export function followSiteRow(shown: number[]) {
+export function closeRestoredRows() {
   const id = sitePathId(window.location.pathname);
   const named = id !== null && window.history.state?.lgiOpenEntry === id;
   for (const row of restoredRows()) {
@@ -104,7 +104,12 @@ export function followSiteRow(shown: number[]) {
     delete row.dataset.restored;
     row.open = false;
   }
-  if (named) syncSiteRow(shown, false);
+  return named;
+}
+
+/** Follows Back and Forward. */
+export function followSiteRow(shown: number[]) {
+  if (closeRestoredRows()) syncSiteRow(shown, false);
 }
 
 /** Hands a row its address while it is already open. */

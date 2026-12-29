@@ -114,6 +114,16 @@ test('sorting the loaded table and going back keep the open row without a server
   expect(requests).toEqual([]);
 });
 
+/**
+ * A guide's document shows a stand-in link until its streamed one arrives.
+ * Clicking before React has the link loads a new page, which drops the list.
+ */
+async function liveBackLink(page: Page) {
+  const back = page.getByRole('link', { name: /Back to sites/ });
+  await expect.poll(() => back.evaluate(link => Object.keys(link).some(key => key.startsWith('__reactProps$')))).toBe(true);
+  return back;
+}
+
 async function reloadGuideAboveRow(page: Page, cards = false) {
   await openTable(page, '/sites?sort=name&dir=asc');
   const row = page.locator('[data-sites-row="21"]');
@@ -158,7 +168,7 @@ test('a reloaded guide discards its row return when cards are preferred', { tag:
 
 test('Back through a reloaded guide keeps the newer filter and original sort', { tag: '@webkit' }, async ({ page }) => {
   const row = await reloadGuideAboveRow(page);
-  const back = page.getByRole('link', { name: /Back to sites/ });
+  const back = await liveBackLink(page);
   await back.click();
   const search = page.getByRole('searchbox', { name: 'Search sites' });
   await search.fill('C320');
@@ -863,7 +873,7 @@ test('a guide animates closed from its link, Escape and Back, and the list keeps
 test('a guide opened by its address animates back to the list and appears in Recent', async ({ page }) => {
   await recordTransitions(page);
   await page.goto('/sites/21');
-  await page.getByRole('link', { name: /Back to sites/ }).click();
+  await (await liveBackLink(page)).click();
   await expectTransition(page, 'board-close');
   await expect(page.getByRole('searchbox', { name: 'Search sites' })).toBeVisible();
   await page.getByRole('button', { name: 'Recent' }).click();
