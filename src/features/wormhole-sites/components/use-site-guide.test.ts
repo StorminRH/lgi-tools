@@ -13,6 +13,7 @@ vi.mock('@/components/ui/popup-open', () => ({
   useEscapeDismiss: (close: () => void, { enabled }: { enabled: boolean }) => { page.escape = enabled ? close : null; },
 }));
 
+import { SiteRowReturn } from './SiteRowReturn';
 import { useSiteGuide } from './use-site-guide';
 
 const LIST = 'Wormhole Sites | LGI.tools';
@@ -60,6 +61,32 @@ beforeEach(() => {
 afterEach(() => {
   rt.unmount();
   vi.unstubAllGlobals();
+});
+
+test('a standalone guide intercepts only a marked return to its own path', () => {
+  const location = { pathname: '/sites/51', search: '?sort=name', hash: '', replace: vi.fn() };
+  const tab = Object.assign(new EventTarget(), { location, history: { state: null } });
+  vi.stubGlobal('window', tab);
+  rt.render(SiteRowReturn);
+  const restore = vi.fn();
+  tab.addEventListener('popstate', restore);
+  function back(id: number) {
+    location.pathname = '/sites/' + id;
+    tab.dispatchEvent(Object.assign(new Event('popstate'), { state: { lgiOpenEntry: id } }));
+  }
+  back(21);
+  expect(restore).toHaveBeenCalledOnce();
+  expect(location.replace).not.toHaveBeenCalled();
+  back(51);
+  expect(restore).toHaveBeenCalledOnce();
+  expect(location.replace).toHaveBeenCalledWith('/sites?sort=name#lgi-sites-row-51');
+});
+
+test('an uncached document can already be on the marked row when the guide mounts', () => {
+  const location = { pathname: '/sites/21', search: '', hash: '', replace: vi.fn() };
+  vi.stubGlobal('window', { location, history: { state: { lgiOpenEntry: 21 } } });
+  rt.render(SiteRowReturn);
+  expect(location.replace).toHaveBeenCalledWith('/sites#lgi-sites-row-21');
 });
 
 test('closing a guide goes back to the list, with its title, scroll and focus', () => {

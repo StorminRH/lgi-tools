@@ -9,7 +9,9 @@ const keepWavesClosed = (page: Page) =>
   page.addInitScript(() => localStorage.setItem('lgi:pref:sites.detailMode', JSON.stringify('condensed')));
 
 async function openTable(page: Page, path = '/sites') {
-  await page.addInitScript(() => localStorage.setItem('lgi:pref:sites.view', JSON.stringify('table')));
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('lgi:pref:sites.view')) localStorage.setItem('lgi:pref:sites.view', JSON.stringify('table'));
+  });
   await page.goto(path);
   await expect(page.locator('[data-sites-row="21"]')).toBeVisible();
 }
@@ -112,28 +114,69 @@ test('sorting the loaded table and going back keep the open row without a server
   expect(requests).toEqual([]);
 });
 
-test('a reloaded guide returns to the same-path table row and reopens on Forward', { tag: '@webkit' }, async ({ page }) => {
-  await openTable(page);
+async function reloadGuideAboveRow(page: Page, cards = false) {
+  await openTable(page, '/sites?sort=name&dir=asc');
   const row = page.locator('[data-sites-row="21"]');
   await row.locator('summary').first().click();
-  await expect(page).toHaveURL('/sites/21');
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
   await expect.poll(() => recentSites(page)).toEqual([21]);
 
   // Recreate the guide entry ahead of the row, then start a fresh document.
-  await page.evaluate(() => {
-    history.pushState({ lgiSiteGuide: 21 }, '', '/sites/21');
+  await page.evaluate(cards => {
+    history.pushState({ lgiSiteGuide: 21 }, '', location.href);
     sessionStorage.removeItem('lgi.sites.recent');
-  });
+    if (cards) localStorage.setItem('lgi:pref:sites.view', JSON.stringify('cards'));
+  }, cards);
   await page.reload();
   await expect(page.getByRole('link', { name: /Back to sites/ })).toBeVisible();
   await expect.poll(() => recentSites(page)).toEqual([21]);
+  return row;
+}
+
+test('a reloaded guide returns to the same-path table row on repeated trips', { tag: '@webkit' }, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  const row = await reloadGuideAboveRow(page);
   await page.goBack();
-  await expect(row).toBeVisible();
   await expect(row).toHaveAttribute('open', '');
-  await expect(page).toHaveURL('/sites/21');
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await expectRevealed(row);
   await page.goForward();
   await expect(page.locator('[data-presentation="standalone"]').filter({ visible: true })).toBeVisible();
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await page.goBack();
+  await expect(row).toHaveAttribute('open', '');
+  await expect(page).toHaveURL('/sites/21?sort=name&dir=asc');
+  await expectRevealed(row);
+});
+
+test('a reloaded guide discards its row return when cards are preferred', { tag: '@webkit' }, async ({ page }) => {
+  await reloadGuideAboveRow(page, true);
+  await page.goBack();
+  await expect(page.locator('[data-site-card="21"]')).toBeVisible();
+  await expect(page).toHaveURL('/sites?sort=name&dir=asc');
+});
+
+test('Back from another guide in global search preserves the filtered table', { tag: '@webkit' }, async ({ page }) => {
+  await openTable(page);
+  const search = page.getByRole('searchbox', { name: 'Search sites' });
+  await search.fill('Solar Cell');
+  const row = page.locator('[data-sites-row="21"]');
+  await row.locator('summary').first().click();
   await expect(page).toHaveURL('/sites/21');
+  await page.locator('[data-search-input]').filter({ visible: true }).fill('Instrumental Core Reservoir');
+  await page.getByRole('option', { name: /Instrumental Core Reservoir/ }).click();
+  await expect(page.getByRole('link', { name: /Back to sites/ })).toBeVisible();
+  await expect(page).toHaveURL('/sites/51');
+  await expect.poll(() => recentSites(page)).toContain(51);
+  const documents: string[] = [];
+  page.on('request', request => {
+    if (request.resourceType() === 'document') documents.push(request.url());
+  });
+  await page.goBack();
+  await expect(search).toHaveValue('Solar Cell');
+  await expect(row).toHaveAttribute('open', '');
+  await expect(page).toHaveURL('/sites/21');
+  expect(documents).toEqual([]);
 });
 
 test('an opened table row joins Recent and gives up its address when a filter hides it', async ({ page }) => {

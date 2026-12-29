@@ -33,11 +33,15 @@ test('only a row the list no longer shows gives up its address, and the sort sta
   expect(filteredRowHref(at('/sites/21'), { lgiSiteGuide: 21 }, [])).toBeNull();
 });
 
-type Row = { id: number; open: boolean; dataset: { restored?: string } };
-
 /** A list with rows 21 and 51 over a history that Back and Forward can be sent through. */
 function rowsPage(entries: { path: string; state?: GuideHistoryState & OpenEntryState }[]) {
-  const rows: Row[] = [21, 51].map(id => ({ id, open: false, dataset: {} }));
+  const rows = [21, 51].map(id => {
+    const summary = { focus: vi.fn() };
+    return {
+      id, open: false, dataset: {} as { restored?: string },
+      summary, querySelector: () => summary, scrollIntoView: vi.fn(),
+    };
+  });
   const page = {
     rows,
     open: () => rows.filter(row => row.open).map(row => row.id),
@@ -84,13 +88,27 @@ test('returning from a standalone guide restores only its marked table row and p
   expect(path).toBe('/sites?sort=name#lgi-sites-row-21');
   const guide = { path: '/sites/21', state: { lgiSiteGuide: 21 } };
   const page = rowsPage([{ path }, guide]);
-  restoreReturnedRow(new Set([51]));
-  expect(page.open()).toEqual([]);
   restoreReturnedRow(new Set([21, 51]));
   expect(page.entries).toEqual([{ path: '/sites/21?sort=name', state: row(21) }, guide]);
   expect(page.open()).toEqual([21]);
+  expect(page.rows[0]!.summary.focus).toHaveBeenCalledWith({ preventScroll: true });
+  expect(page.rows[0]!.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
   page.go(1);
   expect(page.open()).toEqual([]);
+});
+
+test('an unavailable row loses its return fragment permanently, keeping the sort and unrelated anchors', () => {
+  const page = rowsPage([
+    { path: '/sites?sort=name#lgi-sites-row-21' },
+    { path: '/sites#related-sites' },
+  ]);
+  restoreReturnedRow(new Set([51]));
+  expect(page.entries[0]!.path).toBe('/sites?sort=name');
+  restoreReturnedRow(new Set([21, 51]));
+  expect(page.open()).toEqual([]);
+  page.go(1);
+  restoreReturnedRow(new Set());
+  expect(page.entries[1]!.path).toBe('/sites#related-sites');
 });
 
 test('Back opens the row an entry names and Forward closes it again, leaving the reader’s own rows open', () => {

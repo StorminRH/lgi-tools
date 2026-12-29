@@ -40,9 +40,15 @@ export function restoreReturnedRow(visibleIds: ReadonlySet<number>) {
   const match = /^#lgi-sites-row-(\d+)$/.exec(window.location.hash);
   if (!match || window.location.pathname !== '/sites') return;
   const id = Number(match[1]);
-  if (!visibleIds.has(id)) return;
+  if (!visibleIds.has(id)) {
+    window.history.replaceState(window.history.state, '', '/sites' + window.location.search);
+    return;
+  }
   nameSiteRow(id);
   syncSiteRow([...visibleIds]);
+  const row = rowFor(id);
+  row?.querySelector('summary')?.focus({ preventScroll: true });
+  row?.scrollIntoView({ block: 'start', behavior: 'instant' });
 }
 
 /** Where to send the address when it names a site the list no longer shows, or null to leave it alone. */

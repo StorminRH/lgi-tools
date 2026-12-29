@@ -1,14 +1,14 @@
 'use client';
 
 import { Activity, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, ViewTransition, type ReactNode } from 'react';
-import { usePreference } from '@/components/PreferencesProvider';
+import { usePreference, usePreferencesReady } from '@/components/PreferencesProvider';
 import { backAction, Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { OVERVIEW_MOTION, SHEET_MOTION } from '@/components/ui/focus-motion';
 import { idsKey, parseIdsKey } from '@/lib/array';
 import { sitesView } from '@/lib/preferences';
 import { useRecentSiteIds, visitSite } from '../recent-sites';
-import { followSiteRow, nameSiteRow, syncSiteRow } from '../site-guide-url';
+import { followSiteRow, nameSiteRow, restoreReturnedRow, syncSiteRow } from '../site-guide-url';
 import { scannerSite, siteCandidates, siteTextMatch, withTotal, type LiveTotals, type TextMatch } from '../site-search';
 import { isWaveDrivenSiteType, SITE_TYPE_DISPLAY_ORDER } from '../site-type';
 import type { SiteDetail } from '../types';
@@ -50,6 +50,12 @@ function CardGroups({ results, matches, visit, open, onTotal }: {
   open: (site: SiteDetail) => void;
   onTotal: (site: SiteDetail, total: number) => void;
 }) {
+  const ready = usePreferencesReady();
+  useEffect(() => {
+    // Cards are also the loading default. Discard a pending row return
+    // only once we know the reader really chose cards.
+    if (ready) restoreReturnedRow(new Set());
+  }, [ready]);
   return SITE_TYPE_DISPLAY_ORDER.map(type => {
     const group = results.filter(s => s.siteType === type);
     if (!group.length) return null;

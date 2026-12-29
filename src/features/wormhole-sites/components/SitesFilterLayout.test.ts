@@ -10,6 +10,7 @@ vi.mock('next/navigation', () => ({
 // The view is an account preference; the test picks it the way the store would.
 const prefs = vi.hoisted(() => ({ view: 'cards' as 'cards' | 'table' }));
 vi.mock('@/components/PreferencesProvider', () => ({
+  usePreferencesReady: () => true,
   usePreference: (def: { key: string; fallback: unknown }) => [
     def.key === 'sites.view' ? prefs.view : def.fallback,
     () => {},
