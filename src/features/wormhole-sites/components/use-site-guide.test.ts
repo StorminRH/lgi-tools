@@ -63,10 +63,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('a standalone guide intercepts only a marked return to its own path', () => {
+test('a standalone guide recovers a marked row only when Next has lost the catalogue', () => {
   const location = { pathname: '/sites/51', search: '?sort=name', hash: '', replace: vi.fn() };
   const tab = Object.assign(new EventTarget(), { location, history: { state: null } });
   vi.stubGlobal('window', tab);
+  let retained = true;
+  vi.stubGlobal('document', {
+    querySelector: (selector: string) => retained && selector === '[data-site-finder]' ? { hidden: true } : null,
+  });
   rt.render(SiteRowReturn);
   const restore = vi.fn();
   tab.addEventListener('popstate', restore);
@@ -77,6 +81,10 @@ test('a standalone guide intercepts only a marked return to its own path', () =>
   back(21);
   expect(restore).toHaveBeenCalledOnce();
   expect(location.replace).not.toHaveBeenCalled();
+  retained = false;
+  back(21);
+  expect(restore).toHaveBeenCalledOnce();
+  expect(location.replace).toHaveBeenCalledWith('/sites?sort=name#lgi-sites-row-21');
   back(51);
   expect(restore).toHaveBeenCalledOnce();
   expect(location.replace).toHaveBeenCalledWith('/sites?sort=name#lgi-sites-row-51');

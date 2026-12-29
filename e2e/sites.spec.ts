@@ -156,7 +156,7 @@ test('a reloaded guide discards its row return when cards are preferred', { tag:
   await expect(page).toHaveURL('/sites?sort=name&dir=asc');
 });
 
-test('Back from another guide in global search preserves the filtered table', { tag: '@webkit' }, async ({ page }) => {
+async function openDifferentGuideFromTable(page: Page) {
   await openTable(page);
   const search = page.getByRole('searchbox', { name: 'Search sites' });
   await search.fill('Solar Cell');
@@ -168,6 +168,11 @@ test('Back from another guide in global search preserves the filtered table', { 
   await expect(page.getByRole('link', { name: /Back to sites/ })).toBeVisible();
   await expect(page).toHaveURL('/sites/51');
   await expect.poll(() => recentSites(page)).toContain(51);
+  return { search, row };
+}
+
+test('Back from another guide in global search preserves the filtered table', { tag: '@webkit' }, async ({ page }) => {
+  const { search, row } = await openDifferentGuideFromTable(page);
   const documents: string[] = [];
   page.on('request', request => {
     if (request.resourceType() === 'document') documents.push(request.url());
@@ -177,6 +182,21 @@ test('Back from another guide in global search preserves the filtered table', { 
   await expect(row).toHaveAttribute('open', '');
   await expect(page).toHaveURL('/sites/21');
   expect(documents).toEqual([]);
+});
+
+test('Back from a reloaded global search guide restores the original table row', { tag: '@webkit' }, async ({ page }) => {
+  const { row } = await openDifferentGuideFromTable(page);
+  await page.evaluate(() => sessionStorage.removeItem('lgi.sites.recent'));
+  await page.reload();
+  await expect.poll(() => recentSites(page)).toEqual([51]);
+  await expect(row).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL('/sites/21');
+  await expect(row).toHaveAttribute('open', '');
+  await expectRevealed(row);
+  await page.goForward();
+  await expect(page).toHaveURL('/sites/51');
+  await expect(page.getByRole('link', { name: /Back to sites/ })).toBeVisible();
 });
 
 test('an opened table row joins Recent and gives up its address when a filter hides it', async ({ page }) => {

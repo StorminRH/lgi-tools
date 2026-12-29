@@ -13,15 +13,13 @@ export function SiteRowReturn() {
       window.location.replace(initial);
       return;
     }
-    const guidePath = window.location.pathname;
     const follow = (event: PopStateEvent) => {
-      // Back from a different guide lets Next restore the existing catalogue,
-      // including its search, filters and other open rows.
-      if (window.location.pathname !== guidePath) return;
       const href = rowReturnHref(window.location, event.state);
-      if (!href) return;
-      // Only the catalogue can restore a row. Letting Next replay the same
-      // /sites/ID as a standalone page would cancel this navigation in WebKit.
+      // Next keeps the catalogue (including its filters) hidden in the DOM.
+      // After reload or eviction even a different guide needs the fallback.
+      if (!href || document.querySelector('[data-site-finder]')) return;
+      // Letting Next replay /sites/ID as a standalone page would cancel
+      // this navigation in WebKit.
       event.stopImmediatePropagation();
       window.location.replace(href);
     };
