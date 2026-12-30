@@ -8,7 +8,7 @@ import { OVERVIEW_MOTION, SHEET_MOTION } from '@/components/ui/focus-motion';
 import { idsKey, parseIdsKey } from '@/lib/array';
 import { sitesView } from '@/lib/preferences';
 import { useRecentSiteIds, visitSite } from '../recent-sites';
-import { followSiteRow, nameSiteRow, restoreReturnedRow, syncSiteRow } from '../site-guide-url';
+import { closeRestoredRows, followSiteRow, nameSiteRow, restoreReturnedRow, syncSiteRow } from '../site-guide-url';
 import { scannerSite, siteCandidates, siteTextMatch, withTotal, type LiveTotals, type TextMatch } from '../site-search';
 import { isWaveDrivenSiteType, SITE_TYPE_DISPLAY_ORDER } from '../site-type';
 import type { SiteDetail } from '../types';
@@ -32,7 +32,11 @@ function useFilteredRowUrl(rows: SiteDetail[], guide: SiteDetail | null) {
     const followRow = () => followSiteRow(ids);
     syncSiteRow(ids);
     window.addEventListener('popstate', followRow);
-    return () => window.removeEventListener('popstate', followRow);
+    return () => {
+      window.removeEventListener('popstate', followRow);
+      // Next can hide this table for the entry before the table hears popstate.
+      if (window.event?.type === 'popstate') closeRestoredRows();
+    };
   }, [shown, guided]);
 }
 

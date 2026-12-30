@@ -2,7 +2,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import type { OpenEntryState } from '@/components/ui/url-sync';
 import { siteDetail } from './__tests__/site-fixtures';
 import {
-  filteredRowHref, followSiteRow, guideAt, nameSiteRow, pushSiteSort, restoreReturnedRow, rowHref, rowReturnHref,
+  closeRestoredRows, filteredRowHref, followSiteRow, guideAt, nameSiteRow, pushSiteSort, restoreReturnedRow, rowHref, rowReturnHref,
   syncSiteRow, type GuideHistoryState,
 } from './site-guide-url';
 
@@ -121,6 +121,37 @@ test('a fresh table reveals its marked row without a fragment, but leaves a reta
   syncSiteRow([21]);
   expect(solarRow.summary.focus).toHaveBeenCalledOnce();
   expect(solarRow.scrollIntoView).toHaveBeenCalledOnce();
+});
+
+test('a table mounted while the browser handles Back scrolls to its row after the browser restores the old scroll', () => {
+  vi.useFakeTimers();
+  onTestFinished(() => { vi.useRealTimers(); });
+  const page = rowsPage([{ path: '/sites/21', state: row(21) }]);
+  Object.assign(window, { event: { type: 'popstate' } });
+  const solarRow = page.rows[0]!;
+  syncSiteRow([21]);
+  expect(solarRow.summary.focus).toHaveBeenCalledOnce();
+  expect(solarRow.scrollIntoView).not.toHaveBeenCalled();
+  vi.runAllTimers();
+  expect(solarRow.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
+});
+
+test('a table hidden by Forward closes its restored row, so the next Back focuses it again', () => {
+  const page = rowsPage([
+    { path: '/sites/21', state: row(21) },
+    { path: '/sites/21', state: { lgiSiteGuide: 21 } },
+  ]);
+  const solarRow = page.rows[0]!;
+  syncSiteRow([21]);
+  expect(closeRestoredRows()).toBe(true);
+  expect(page.open()).toEqual([21]);
+  page.at = 1;
+  expect(closeRestoredRows()).toBe(false);
+  expect(page.open()).toEqual([]);
+  page.at = 0;
+  syncSiteRow([21]);
+  expect(page.open()).toEqual([21]);
+  expect(solarRow.summary.focus).toHaveBeenCalledTimes(2);
 });
 
 test('Back opens the row an entry names and Forward closes it again, leaving the reader’s own rows open', () => {
