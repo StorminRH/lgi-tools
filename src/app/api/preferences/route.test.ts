@@ -31,7 +31,7 @@ function resetMocks() {
   h.upsertPreferenceMock.mockReset().mockResolvedValue(undefined);
 }
 
-test('POST /api/preferences refuses anonymous callers, malformed JSON, unknown keys and mismatched values before writing', async () => {
+test('POST /api/preferences refuses anonymous callers, malformed JSON, unknown keys and mismatched values before writing, then upserts a valid preference with 204', async () => {
   resetMocks();
   h.requireUserIdMock.mockResolvedValueOnce({
     ok: false,
@@ -50,13 +50,10 @@ test('POST /api/preferences refuses anonymous callers, malformed JSON, unknown k
   expect(problemBodySchema.parse(await mismatched.json())).toMatchObject({ code: 'invalid_value' });
 
   expect(h.upsertPreferenceMock).not.toHaveBeenCalled();
-});
 
-test('POST /api/preferences upserts the caller preference and returns 204', async () => {
-  resetMocks();
   const res = await POST(postJson(ROUTE, VALID_BODY, { origin: 'http://localhost:3000' }));
 
   expect(res.status).toBe(204);
   expect(await res.text()).toBe('');
-  expect(h.upsertPreferenceMock).toHaveBeenCalledWith('user-1', 'sites.view', 'table');
+  expect(h.upsertPreferenceMock).toHaveBeenCalledExactlyOnceWith('user-1', 'sites.view', 'table');
 });
