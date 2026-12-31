@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { ProjectionUnavailableError } from './map-access-projection';
 import {
   deleteMapForUser,
@@ -18,11 +19,7 @@ const APPLIED = {
   outcome: 'applied' as const,
 };
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-describe.each([
+test.each([
   {
     transition: 'delete',
     run: deleteMapForUser,
@@ -37,89 +34,83 @@ describe.each([
     otherWriteKey: 'archiveMap',
     label: '[maps] restored map projection pending resync',
   },
-] as const)('map lifecycle $transition', ({ run, writeKey, otherWriteKey, label }) => {
-  function dependencies(
-    write: unknown,
-    overrides: Partial<MapLifecycleDependencies> = {},
-  ): MapLifecycleDependencies {
-    return {
-      resolvePrincipals: vi.fn().mockResolvedValue(PRINCIPALS),
-      [writeKey]: write,
-      [otherWriteKey]: vi.fn().mockRejectedValue(new Error('wrong write')),
-      ...overrides,
-    };
-  }
-
-  it('writes, projects, then acknowledges the captured change', async () => {
-    const order: string[] = [];
-    const write = vi.fn(async () => {
-      order.push('neon');
-      return PENDING;
-    });
-    const acknowledgeAccess = vi.fn(async () => {
-      order.push('acknowledge');
-    });
-
-    await expect(
-      run('user', INPUT, dependencies(write, {
-        projectAccess: vi.fn(async () => {
-          order.push('projection');
-          return APPLIED;
-        }),
-        acknowledgeAccess,
-      })),
-    ).resolves.toEqual({ ok: true, projectionPending: false });
-    expect(write).toHaveBeenCalledWith('user', PRINCIPALS, 'map-1');
-    expect(acknowledgeAccess).toHaveBeenCalledWith([PENDING]);
-    expect(order).toEqual(['neon', 'projection', 'acknowledge']);
+] as const)('map $transition writes, projects, then acknowledges; refuses, defers or rethrows otherwise', async ({
+  run,
+  writeKey,
+  otherWriteKey,
+  label,
+}) => {
+  const dependencies = (write: unknown, overrides: Partial<MapLifecycleDependencies> = {}): MapLifecycleDependencies => ({
+    resolvePrincipals: vi.fn().mockResolvedValue(PRINCIPALS),
+    [writeKey]: write,
+    [otherWriteKey]: vi.fn().mockRejectedValue(new Error('wrong write')),
+    ...overrides,
   });
 
-  it('refuses unauthorized work without projecting', async () => {
-    const projectAccess = vi.fn();
-    const acknowledgeAccess = vi.fn();
-    await expect(
-      run('user', INPUT, dependencies(vi.fn().mockResolvedValue(null), {
-        projectAccess,
-        acknowledgeAccess,
-      })),
-    ).resolves.toEqual({ ok: false });
-    expect(projectAccess).not.toHaveBeenCalled();
-    expect(acknowledgeAccess).not.toHaveBeenCalled();
+  // An authorized write projects current state, then acknowledges the captured change.
+  const order: string[] = [];
+  const write = vi.fn(async () => {
+    order.push('neon');
+    return PENDING;
   });
+  const acknowledgeAccess = vi.fn(async () => {
+    order.push('acknowledge');
+  });
+  await expect(
+    run('user', INPUT, dependencies(write, {
+      projectAccess: vi.fn(async () => {
+        order.push('projection');
+        return APPLIED;
+      }),
+      acknowledgeAccess,
+    })),
+  ).resolves.toEqual({ ok: true, projectionPending: false });
+  expect(write).toHaveBeenCalledWith('user', PRINCIPALS, 'map-1');
+  expect(acknowledgeAccess).toHaveBeenCalledWith([PENDING]);
+  expect(order).toEqual(['neon', 'projection', 'acknowledge']);
 
-  it('keeps the captured change pending and logs when projection is unavailable', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const cause = new ProjectionUnavailableError('offline');
-    const acknowledgeAccess = vi.fn();
-    await expect(
-      run('user', INPUT, dependencies(vi.fn().mockResolvedValue(PENDING), {
-        projectAccess: vi.fn().mockRejectedValue(cause),
-        acknowledgeAccess,
-      })),
-    ).resolves.toEqual({ ok: true, projectionPending: true });
-    expect(acknowledgeAccess).not.toHaveBeenCalled();
-    expect(error).toHaveBeenCalledWith(label, { mapId: 'map-1', cause });
-  });
+  // An unauthorized write projects nothing.
+  const refusedProject = vi.fn();
+  const refusedAcknowledge = vi.fn();
+  await expect(
+    run('user', INPUT, dependencies(vi.fn().mockResolvedValue(null), {
+      projectAccess: refusedProject,
+      acknowledgeAccess: refusedAcknowledge,
+    })),
+  ).resolves.toEqual({ ok: false });
+  expect(refusedProject).not.toHaveBeenCalled();
+  expect(refusedAcknowledge).not.toHaveBeenCalled();
 
-  it('rethrows unexpected projection failures', async () => {
-    const failure = new Error('bug');
-    const acknowledgeAccess = vi.fn();
-    await expect(
-      run('user', INPUT, dependencies(vi.fn().mockResolvedValue(PENDING), {
-        projectAccess: vi.fn().mockRejectedValue(failure),
-        acknowledgeAccess,
-      })),
-    ).rejects.toBe(failure);
-    expect(acknowledgeAccess).not.toHaveBeenCalled();
-  });
+  // An unavailable projection keeps the captured change pending and logs it.
+  const errors = silenceConsolePrefixes('error', [label]);
+  const cause = new ProjectionUnavailableError('offline');
+  const pendingAcknowledge = vi.fn();
+  await expect(
+    run('user', INPUT, dependencies(vi.fn().mockResolvedValue(PENDING), {
+      projectAccess: vi.fn().mockRejectedValue(cause),
+      acknowledgeAccess: pendingAcknowledge,
+    })),
+  ).resolves.toEqual({ ok: true, projectionPending: true });
+  expect(pendingAcknowledge).not.toHaveBeenCalled();
+  expect(errors).toHaveBeenCalledExactlyOnceWith(label, { mapId: 'map-1', cause });
+  errors.mockRestore();
+
+  // Any other projection failure is rethrown.
+  const failure = new Error('bug');
+  const failedAcknowledge = vi.fn();
+  await expect(
+    run('user', INPUT, dependencies(vi.fn().mockResolvedValue(PENDING), {
+      projectAccess: vi.fn().mockRejectedValue(failure),
+      acknowledgeAccess: failedAcknowledge,
+    })),
+  ).rejects.toBe(failure);
+  expect(failedAcknowledge).not.toHaveBeenCalled();
 });
 
-describe('map lifecycle purge', () => {
-  it('requests purge without any projection or hard-delete effect', async () => {
-    const requestPurge = vi.fn().mockResolvedValue(true);
-    await expect(
-      requestMapPurgeForUser('creator', INPUT, { requestPurge }),
-    ).resolves.toEqual({ ok: true });
-    expect(requestPurge).toHaveBeenCalledWith('creator', 'map-1');
-  });
+test('map purge requests the purge without any projection or hard-delete effect', async () => {
+  const requestPurge = vi.fn().mockResolvedValue(true);
+  await expect(
+    requestMapPurgeForUser('creator', INPUT, { requestPurge }),
+  ).resolves.toEqual({ ok: true });
+  expect(requestPurge).toHaveBeenCalledWith('creator', 'map-1');
 });
