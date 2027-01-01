@@ -105,6 +105,7 @@
     "/api/account/delete": "dynamic",
     "/api/account/sessions/revoke": "dynamic",
     "/api/account/board": "dynamic",
+    "/api/account/board/freshness": "dynamic",
     "/api/account/industry-jobs": "dynamic",
     "/api/account/industry-slots": "dynamic",
     "/api/account/industry-profiles": "dynamic",

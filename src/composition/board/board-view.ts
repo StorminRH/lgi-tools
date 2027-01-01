@@ -18,7 +18,7 @@ import { isoDay } from '@/lib/iso-date';
 import { refreshCharacterSheetsOnView } from '@/composition/sync/character-sheet-sync';
 import { refreshJobsOnView } from '@/composition/sync/industry-jobs-sync';
 import { refreshCharacterAssetsOnView } from '@/composition/sync/owned-assets-sync';
-import { charactersWithHealth } from '@/composition/sync/owner-sync-port';
+import { charactersWithHealth, listCharactersWithHealth } from '@/composition/sync/owner-sync-port';
 import { refreshStateOf } from '@/composition/sync/refresh-state';
 import { refreshSkillsOnView } from '@/composition/sync/skills-sync';
 import type { RefreshState } from '@/lib/live-dataset';
@@ -152,11 +152,7 @@ async function planRefresh(owners: readonly EnumeratedOwner[]): Promise<Dataset[
   });
 }
 
-/** Whether the sheet refresh's structure pass has names to resolve or retry, which no stored answer's expiry shows. */
-function structurePassDue(owners: readonly EnumeratedOwner[], raws: readonly BoardViewRaw[], now: Date): boolean {
-  const sheets = new Map(raws.map((raw) => [raw.identity.characterId, raw.sheet]));
-  return owners.some((owner) => canSyncSection('structures', owner) && structuresDue(sheets.get(owner.characterId) ?? null, now));
-}
+type ReadSheets = (ids: number[]) => Promise<ReadonlyMap<number, BoardPilot['sheet']> | null>;
 
 /**
  * Adds the sheet to a plan when only its structure pass is due. That pass
@@ -166,17 +162,33 @@ function structurePassDue(owners: readonly EnumeratedOwner[], raws: readonly Boa
 async function withStructurePass(
   due: Dataset[],
   owners: readonly EnumeratedOwner[],
-  rows: Promise<BoardViewRaw[]>,
+  readSheets: ReadSheets,
 ): Promise<Dataset[]> {
   if (due.includes(sheet)) return due;
-  const raws = await rows.catch(() => null);
-  if (raws === null) return due;
+  const ids = owners.filter((owner) => canSyncSection('structures', owner)).map((owner) => owner.characterId);
+  if (ids.length === 0) return due;
+  const sheets = await readSheets(ids).catch(() => null);
+  if (sheets === null) return due;
+  const now = new Date();
   try {
-    return structurePassDue(owners, raws, new Date()) ? [...due, sheet] : due;
+    return ids.some((id) => structuresDue(sheets.get(id) ?? null, now)) ? [...due, sheet] : due;
   } catch {
     // A malformed stored sheet must not cost the refresh that is already due.
     return due;
   }
+}
+
+async function scheduleDue(
+  userId: string,
+  due: Dataset[],
+  owners: readonly EnumeratedOwner[],
+  readSheets: ReadSheets,
+): Promise<Dataset[] | 'paused'> {
+  const run = await withStructurePass(due, owners, readSheets);
+  // An otherwise fresh board has not checked the maintenance pause yet.
+  if (due.length === 0 && run.length > 0 && await refreshStateOf(true) === 'paused') return 'paused';
+  if (run.length > 0) after(() => refreshPlan(userId, run));
+  return run;
 }
 
 /**
@@ -189,19 +201,17 @@ async function scheduleRefresh(
   owners: readonly EnumeratedOwner[],
   planned: Promise<Dataset[]>,
   state: Promise<RefreshState>,
-  rows: Promise<BoardViewRaw[]>,
-): Promise<Dataset[]> {
+  readSheets: ReadSheets,
+): Promise<Dataset[] | 'paused'> {
   let due: Dataset[];
   try {
     due = await planned;
-    if ((await state) === 'paused') return [];
+    if ((await state) === 'paused') return 'paused';
+    return await scheduleDue(userId, due, owners, readSheets);
   } catch {
     after(() => refreshBoardDatasets(userId));
     return [...datasets];
   }
-  const run = await withStructurePass(due, owners, rows);
-  if (run.length > 0) after(() => refreshPlan(userId, run));
-  return run;
 }
 
 export interface BoardMetrics {
@@ -215,20 +225,38 @@ export interface BoardMetrics {
 }
 
 /** Independent reads overlap. Each duration is wall time, not additive CPU time. */
-async function readBoard(
-  userId: string,
-  metrics: BoardMetrics,
-  schedule: typeof scheduleRefresh | null,
-): Promise<BoardResponse> {
-  async function timed<T>(key: Exclude<keyof BoardMetrics, 'dueDatasets'>, read: () => Promise<T>): Promise<T> {
+function timeBoardReads(metrics: BoardMetrics) {
+  return async function timed<T>(key: Exclude<keyof BoardMetrics, 'dueDatasets'>, read: () => Promise<T>): Promise<T> {
     const start = performance.now();
     try {
       return await read();
     } finally {
       metrics[key] = Math.round(performance.now() - start);
     }
-  }
+  };
+}
 
+/** Recheck the signed-in roster and expiries without rebuilding the board sent by the page. */
+export async function getBoardFreshnessOnView(userId: string, metrics: BoardMetrics): Promise<RefreshState> {
+  const timed = timeBoardReads(metrics);
+  const owners = await timed('rosterMs', () => listCharactersWithHealth(userId));
+  const due = await timed('freshnessMs', () => planRefresh(owners));
+  const refreshing = await refreshStateOf(due.length > 0);
+  const run = refreshing === 'paused' ? 'paused' : await scheduleDue(userId, due, owners, getCharacterSheets);
+  return recordPlan(metrics, run, refreshing);
+}
+
+function recordPlan(metrics: BoardMetrics, run: Dataset[] | 'paused', refreshing: RefreshState): RefreshState {
+  metrics.dueDatasets = run === 'paused' ? [] : run.map(({ name }) => name);
+  return run === 'paused' ? 'paused' : refreshing;
+}
+
+async function readBoard(
+  userId: string,
+  metrics: BoardMetrics,
+  schedule: typeof scheduleRefresh | null,
+): Promise<BoardResponse> {
+  const timed = timeBoardReads(metrics);
   const linked = await timed('rosterMs', () => listLinkedCharacters(userId));
   const owners = charactersWithHealth(linked);
   const ids = linked.map((character) => character.characterId);
@@ -237,7 +265,8 @@ async function readBoard(
   const namesReady = pilots.then((read) => timed('namesMs', () => resolveNameBook(collectNameIds(read))));
   const planned = timed('freshnessMs', () => planRefresh(owners));
   const state = planned.then((due) => refreshStateOf(due.length > 0));
-  const scheduled = schedule?.(userId, owners, planned, state, rows);
+  const readSheets = () => rows.then((raws) => new Map(raws.map((raw) => [raw.identity.characterId, raw.sheet])));
+  const scheduled = schedule?.(userId, owners, planned, state, readSheets);
   // A failed read hands the pending refresh decision to after(), so due work
   // still runs without holding the error response. `scheduled` never rejects.
   const [raws, names, history, refreshing] = await Promise.all([
@@ -249,9 +278,9 @@ async function readBoard(
     if (scheduled) after(() => scheduled);
     throw error;
   });
-  const due = await (scheduled ?? withStructurePass(await planned, owners, rows));
-  metrics.dueDatasets = due.map(({ name }) => name);
-  return { ...assembleBoard(raws, names, Date.now(), history.map(toHistoryDay)), refreshing };
+  const due = await (scheduled ?? withStructurePass(await planned, owners, readSheets));
+  const status = recordPlan(metrics, due, refreshing);
+  return { ...assembleBoard(raws, names, Date.now(), history.map(toHistoryDay)), refreshing: status };
 }
 
 export function getBoardForUserOnView(userId: string, metrics: BoardMetrics = {}): Promise<BoardResponse> {

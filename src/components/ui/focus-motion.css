@@ -4,13 +4,6 @@
  *        (360ms+), panels a beat after the identity.
  * Close: the sheet fades out (0–180ms); the portrait then morphs back
  *        (180–540ms) and the overview fades in as it lands (420ms+). */
-:root:active-view-transition-type(board-open, board-close)::view-transition-old(root) {
-  animation: none;
-  opacity: 0;
-}
-:root:active-view-transition-type(board-open, board-close)::view-transition-new(root) {
-  animation: none;
-}
 
 /* The page under the board is live during the swap, so the footer would jump
  * to its new height mid-flight. Lift it out and show it once things land. */

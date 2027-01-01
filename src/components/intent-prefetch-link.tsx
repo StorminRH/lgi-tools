@@ -4,22 +4,21 @@ import Link from 'next/link';
 import { type ComponentProps, useState } from 'react';
 
 /**
- * A link that prefetches its whole destination, the page's own URL data
- * included, once the pilot points at it, focuses it or touches it. Until then
- * it prefetches only the route's shared shell: a list of links each
- * prefetching its full page on sight would cost a server call apiece.
+ * Cross-tool links wait for hover, focus or touch before loading another
+ * workspace. Lists of related pages can warm their shared shell up front.
  */
 export function IntentPrefetchLink({
+  prefetchShell = false,
   onMouseEnter,
   onFocus,
   onTouchStart,
   ...props
-}: Omit<ComponentProps<typeof Link>, 'prefetch'>) {
+}: Omit<ComponentProps<typeof Link>, 'prefetch'> & { prefetchShell?: boolean }) {
   const [intent, setIntent] = useState(false);
   return (
     <Link
       {...props}
-      prefetch={intent ? true : null}
+      prefetch={intent ? true : prefetchShell ? null : false}
       onMouseEnter={(event) => {
         setIntent(true);
         onMouseEnter?.(event);

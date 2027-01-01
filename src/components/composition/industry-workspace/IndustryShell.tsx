@@ -99,17 +99,6 @@ export function RememberPlanner({ blueprintTypeId }: { blueprintTypeId?: number 
   return null;
 }
 
-const SECTION_MOTION = { 'industry-tab': 'industry-section', default: 'none' };
-
-/** One section's content, faded in and out as the tabs change. */
-export function IndustrySection({ children }: { children: ReactNode }) {
-  return (
-    <ViewTransition enter={SECTION_MOTION} exit={SECTION_MOTION} default="none">
-      <div>{children}</div>
-    </ViewTransition>
-  );
-}
-
 /**
  * The account's structures, open over any section when the address asks for
  * them. Edits refresh the shared structures as soon as they succeed.

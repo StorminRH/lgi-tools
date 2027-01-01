@@ -55,9 +55,9 @@ function validatedExpiry(row: MarketPrice, seed: MarketPrice | undefined, stamp:
 async function readRenewed(
   prices: Map<number, MarketPrice>,
   seed: ReadonlyMap<number, MarketPrice>,
-  { renewed }: SourcePrices,
+  renewed: ReadonlyMap<number, number>,
 ): Promise<void> {
-  if (!renewed?.size) return;
+  if (!renewed.size) return;
   const now = Date.now();
   const ids = [...renewed.keys()].filter(id => !isExpired(renewed.get(id)!, now));
   if (!ids.length) return;
@@ -125,19 +125,22 @@ export async function getLivePrices(
   // commits their expiry, so a seed read after the expiries is at least as
   // fresh as they say. Read together, an old row could pass as fresh.
   const expiries = await storedExpiries(ids.map(priceKey));
+  // Conditional validation must start after this snapshot. A late writer
+  // seen by both reads must not inherit an unrelated 304's new expiry.
   const seed = await getPrices(ids);
   const now = Date.now();
-  const prices = new Map<number, MarketPrice>();
-  const dueIds: number[] = [];
-  ids.forEach((id, i) => {
-    const row = seed.get(id);
-    const expiresAt = expiries[i] ?? null;
-    if (row !== undefined && !isExpired(expiresAt, now)) prices.set(id, served(row, expiresAt));
-    else dueIds.push(id);
-  });
-
+  const dueIds = ids.filter((_id, i) => isExpired(expiries[i] ?? null, now));
   const priced = new Set(dueIds.filter((id) => hasPrice(seed.get(id))));
   const live = dueIds.length > 0 ? await fetchPricesPerType(dueIds, priced) : NOTHING_FETCHED;
+
+  const prices = new Map<number, MarketPrice>();
+  // A current key with no seed also needs a second look at the winning
+  // stamp and row. The store would skip its order-book call.
+  const renewed = new Map(live.renewed);
+  ids.forEach((id, i) => {
+    const expiresAt = expiries[i] ?? null;
+    if (expiresAt !== null && expiresAt > now && !seed.has(id)) renewed.set(id, expiresAt);
+  });
   degraded.budgetExhausted = live.budgetExhausted;
   const fetchedAtByType = new Map<number, Date>();
   const staleAfterByType = new Map<number, Date>();
@@ -150,7 +153,7 @@ export async function getLivePrices(
     staleAfterByType.set(raw.typeId, staleAfter);
     prices.set(raw.typeId, { ...raw, updatedAt, staleAfter });
   }
-  await bestEffort(SCOPE, 'renewal read', null, () => readRenewed(prices, seed, live));
+  await bestEffort(SCOPE, 'renewal read', null, () => readRenewed(prices, seed, renewed));
   ids.forEach((id, i) => {
     const seeded = seed.get(id);
     if (!prices.has(id) && seeded !== undefined) prices.set(id, served(seeded, expiries[i] ?? null));

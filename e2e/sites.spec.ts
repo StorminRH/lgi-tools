@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { expectTransition, recordTransitions } from './view-transitions';
+import { expectInteractiveLink, expectTransition, recordTransitions } from './view-transitions';
 
 const recentSites = (page: Page) =>
   page.evaluate(() => JSON.parse(sessionStorage.getItem('lgi.sites.recent') ?? '[]'));
@@ -121,7 +121,7 @@ test('sorting the loaded table and going back keep the open row without a server
  */
 async function liveBackLink(page: Page) {
   const back = page.getByRole('link', { name: /Back to sites/ });
-  await expect.poll(() => back.evaluate(link => Object.keys(link).some(key => key.startsWith('__reactProps$')))).toBe(true);
+  await expectInteractiveLink(back);
   return back;
 }
 

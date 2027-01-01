@@ -49,24 +49,32 @@ export async function getLiveHistory(
   // before it commits their expiry, so rows read after an expiry are at
   // least as fresh as it; read together, an old series could pass as fresh.
   const expiries = await storedExpiries(ids.map(historyKey));
-  const stored = await getStoredHistory(ids);
-  const now = Date.now();
-  const staleIds = ids.filter((_id, i) => isExpired(expiries[i] ?? null, now));
-
-  const { results, budgetExhausted } =
-    staleIds.length > 0
-      ? await fetchHistoryFromSource(staleIds)
-      : { results: [], budgetExhausted: false };
+  const [stored, { results, budgetExhausted }] = await readSeries(ids, expiries);
   degraded.budgetExhausted = budgetExhausted;
   degraded.fetched = results.length;
 
-  const inputs = historyInputs(ids, expiries, stored, results, metrics, now);
+  const inputs = historyInputs(ids, expiries, stored, results, metrics, Date.now());
 
   if (results.length > 0) {
     after(() => runWriteBehind(SCOPE, results.length, () => persistAll(results), onWriteBehind));
   }
 
   return { inputs, degraded, metrics };
+}
+
+// Use one source batch so all keys share the same failure and rate limits.
+// When every series is due, the stored read cannot change the set to fetch.
+// Otherwise take the final expiry decision after the stored read.
+async function readSeries(ids: number[], expiries: (number | null)[]) {
+  const start = Date.now();
+  if (ids.every((_id, i) => isExpired(expiries[i] ?? null, start))) {
+    return Promise.all([getStoredHistory(ids), fetchHistoryFromSource(ids)]);
+  }
+  const stored = await getStoredHistory(ids);
+  const now = Date.now();
+  const due = ids.filter((_id, i) => isExpired(expiries[i] ?? null, now));
+  const live = due.length ? await fetchHistoryFromSource(due) : { results: [], budgetExhausted: false };
+  return [stored, live] as const;
 }
 
 function historyInputs(

@@ -280,9 +280,12 @@ describe('jump resolver composition', () => {
       await Promise.resolve();
       order.push('insert');
     });
+    const stages: string[] = [];
     const result = await resolveJumpRequest(
       database, USER, { kind: 'doorbell', mapId: MAP, characterId: CHARACTER }, dependencies,
+      (stage) => stages.push(stage),
     );
+    expect(stages).toEqual(['transition', 'geography', 'ship', 'author', 'settle']);
     expect(result).toEqual({ status: 'processed', outcome: 'authored', emitted: true });
     expect(order).toEqual(['reconcile', 'insert']);
     expect(defer).not.toHaveBeenCalled();
