@@ -1,13 +1,14 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { rowReturnHref } from '../site-guide-url';
 
 /** After a full reload the standalone document has no table to follow Back. */
 export function SiteRowReturn() {
   const router = useRouter();
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Install before the router replays missed history events in its passive effect.
     // An uncached return may start a new document already on the row entry,
     // before this component can hear popstate.
     const initial = rowReturnHref(window.location, window.history.state);
