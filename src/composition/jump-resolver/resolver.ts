@@ -396,18 +396,23 @@ async function settleAuthoredJump(
   return { status: 'processed', outcome: resolved.status, emitted };
 }
 
+export type EndJumpStage = (stage: 'transition' | 'geography' | 'ship' | 'author' | 'settle') => void;
+
 async function resolveDoorbell(
   database: AnyPgDb,
   userId: string,
   request: Extract<JumpResolverRequest, { kind: 'doorbell' }>,
   dependencies: JumpResolverDependencies,
+  endStage: EndJumpStage,
 ): Promise<JumpResolverResponse> {
   const ready = await readReadyTransition(userId, request, dependencies);
+  endStage('transition');
   if ('status' in ready) return ready;
   const evidence = ready;
   const transition = evidence.transition;
 
   const geography = await loadDoorbellGeography(dependencies);
+  endStage('geography');
   if (geography === null) return retry('neon-geography');
   const origin = systemFacts(geography.systems, transition.fromSolarSystemId);
   const destination = systemFacts(geography.systems, transition.toSolarSystemId);
@@ -416,6 +421,7 @@ async function resolveDoorbell(
   if (skip !== null) return skip;
 
   const shipEvidence = await readJumpShipEvidence(database, transition, dependencies);
+  endStage('ship');
   if (shipEvidence === null) return retry('neon-evidence');
   const { statics, observedShipMassKg } = shipEvidence;
 
@@ -451,7 +457,10 @@ async function resolveDoorbell(
   } catch {
     return retry('convex-resolve');
   }
-  return settleAuthoredJump(database, userId, request.mapId, resolved, geography, statics, dependencies);
+  endStage('author');
+  const result = await settleAuthoredJump(database, userId, request.mapId, resolved, geography, statics, dependencies);
+  endStage('settle');
+  return result;
 }
 
 async function resolveConfirmation(
@@ -548,9 +557,10 @@ export function resolveJumpRequest(
   userId: string,
   request: JumpResolverRequest,
   dependencies: JumpResolverDependencies = productionDependencies,
+  endStage: EndJumpStage = () => undefined,
 ): Promise<JumpResolverResponse> {
   if (request.kind === 'doorbell') {
-    return resolveDoorbell(database, userId, request, dependencies);
+    return resolveDoorbell(database, userId, request, dependencies, endStage);
   }
   if (request.kind === 'confirm') {
     return resolveConfirmation(database, userId, request, dependencies);

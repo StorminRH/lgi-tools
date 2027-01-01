@@ -86,6 +86,19 @@ describe('POST /api/maps/jump', () => {
       expect.anything(),
       'user-1',
       body,
+      undefined,
+      expect.any(Function),
+    );
+  });
+
+  it('reports only completed stages and the bounded outcome for a skipped transition', async () => {
+    h.resolveJumpRequest.mockImplementationOnce(async (_db, _user, _body, _deps, endStage) => {
+      endStage('transition');
+      return { status: 'skipped', reason: 're-anchor' };
+    });
+    const response = await POST(postJson(ROUTE, { kind: 'doorbell', mapId: MAP_ID, characterId: 90_000_001 }));
+    expect(response.headers.get('Server-Timing')).toMatch(
+      /^jump-transition;dur=\d+\.\d, jump-doorbell-skipped;dur=\d+\.\d$/,
     );
   });
 
