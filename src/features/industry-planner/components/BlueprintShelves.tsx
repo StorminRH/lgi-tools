@@ -22,6 +22,7 @@ function Shelf({ label, empty, blueprints }: { label: string; empty: string; blu
         {blueprints?.length === 0 && <EmptyState>{empty}</EmptyState>}
         {blueprints?.map((blueprint) => (
           <IntentPrefetchLink
+            prefetchShell
             key={blueprint.typeId}
             href={`/industry/${blueprint.typeId}`}
             transitionTypes={['industry-tab']}

@@ -49,14 +49,13 @@ export async function getLiveHistory(
   // before it commits their expiry, so rows read after an expiry are at
   // least as fresh as it; read together, an old series could pass as fresh.
   const expiries = await storedExpiries(ids.map(historyKey));
-  const stored = await getStoredHistory(ids);
   const now = Date.now();
   const staleIds = ids.filter((_id, i) => isExpired(expiries[i] ?? null, now));
 
-  const { results, budgetExhausted } =
-    staleIds.length > 0
-      ? await fetchHistoryFromSource(staleIds)
-      : { results: [], budgetExhausted: false };
+  const [stored, { results, budgetExhausted }] = await Promise.all([
+    getStoredHistory(ids),
+    staleIds.length > 0 ? fetchHistoryFromSource(staleIds) : { results: [], budgetExhausted: false },
+  ]);
   degraded.budgetExhausted = budgetExhausted;
   degraded.fetched = results.length;
 

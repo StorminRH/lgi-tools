@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
-import { IndustrySection, RememberPlanner } from '@/components/composition/industry-workspace/IndustryShell';
+import { RememberPlanner } from '@/components/composition/industry-workspace/IndustryShell';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { JsonLd } from '@/components/composition/JsonLd';
 import { getMarketHistoryInputs } from '@/data/market-history/queries';
@@ -134,12 +134,12 @@ export default function BlueprintPlannerPage({
   params: Promise<{ id: string }>;
 }) {
   return (
-    <IndustrySection>
+    <div>
       <div className="flex flex-col items-center pb-20">
         <Suspense fallback={<PlannerSkeleton />}>
           <PlannerContent params={params} />
         </Suspense>
       </div>
-    </IndustrySection>
+    </div>
   );
 }

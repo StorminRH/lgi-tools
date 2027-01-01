@@ -31,6 +31,7 @@ vi.mock('@/db', () => ({ db: {} }));
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { priceKey } from './keys';
 import { getLivePrices } from './refresh-on-view';
+import type { ReadPriced } from './source';
 
 const NOW = Date.parse('2026-10-12T12:00:00Z');
 const EXPIRES = NOW + 300_000;
@@ -88,6 +89,12 @@ function source(prices: RawMarketPrice[], opts: { budgetExhausted?: boolean; met
   });
 }
 
+async function expectRequested(ids: number[], priced: number[]) {
+  expect(fetchPricesPerTypeMock).toHaveBeenCalledExactlyOnceWith(ids, expect.any(Function));
+  const readPriced: ReadPriced = fetchPricesPerTypeMock.mock.calls[0]![1];
+  expect(await readPriced(ids)).toEqual(new Set(priced));
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
@@ -116,7 +123,7 @@ describe('getLivePrices', () => {
     expect(row.bestBuy).toBe(10);
     expect(row.updatedAt.getTime()).toBe(NOW - 1000);
     expect(row.staleAfter?.getTime()).toBe(EXPIRES);
-    expect(fetchPricesPerTypeMock).toHaveBeenCalledWith([34], new Set([34]));
+    await expectRequested([34], [34]);
     expect(degraded).toMatchObject({ fetched: 1, esiCount: 1, fuzzworkFallbackCount: 0 });
     expect(metrics).toEqual({ requested: 1, returned: 1, esiCount: 1, fuzzworkFallbackCount: 0 });
   });
@@ -133,10 +140,11 @@ describe('getLivePrices', () => {
     expect(afterMock).not.toHaveBeenCalled();
   });
 
-  it('reads the seed only after the expiries resolve, so a newer expiry never vouches for an older row', async () => {
+  it('starts the order books alongside the seed only after the expiries resolve', async () => {
     const pending = Promise.withResolvers<(number | null)[]>();
+    const rows = Promise.withResolvers<Map<number, MarketPrice>>();
     storedExpiriesMock.mockReturnValue(pending.promise);
-    getPricesMock.mockResolvedValue(new Map([[34, seed(34)], [35, seed(35)]]));
+    getPricesMock.mockReturnValue(rows.promise);
     source([raw(34, 'esi')]);
 
     const read = getLivePrices([34, 35]);
@@ -146,13 +154,30 @@ describe('getLivePrices', () => {
     expect(getPricesMock).not.toHaveBeenCalled();
     expect(fetchPricesPerTypeMock).not.toHaveBeenCalled();
     pending.resolve([NOW - 1000, EXPIRES]);
+    await Promise.resolve();
 
-    const { prices } = await read;
     expect(storedExpiriesMock.mock.invocationCallOrder[0]).toBeLessThan(getPricesMock.mock.invocationCallOrder[0]!);
     expect(getPricesMock).toHaveBeenCalledOnce();
-    expect(fetchPricesPerTypeMock).toHaveBeenCalledWith([34], new Set([34]));
+    expect(fetchPricesPerTypeMock).toHaveBeenCalledOnce();
+    rows.resolve(new Map([[34, seed(34)], [35, seed(35)]]));
+
+    const { prices } = await read;
+    await expectRequested([34], [34]);
     expect(prices.get(34)?.source).toBe('esi');
     expect(prices.get(35)?.staleAfter?.getTime()).toBe(EXPIRES);
+  });
+
+  it('rechecks a missing row behind an unexpired key without fetching the order book', async () => {
+    expiries({ 34: EXPIRES });
+    const restored = { ...seed(34), source: 'esi' as const, updatedAt: new Date(NOW - 1000), staleAfter: new Date(EXPIRES) };
+    getPricesMock.mockResolvedValueOnce(new Map()).mockResolvedValueOnce(new Map([[34, restored]]));
+
+    const { prices } = await getLivePrices([34]);
+
+    expect(fetchPricesPerTypeMock).not.toHaveBeenCalled();
+    expect(storedRowsMock).toHaveBeenCalledExactlyOnceWith([priceKey(34)]);
+    expect(prices.get(34)).toEqual(restored);
+    expect(afterMock).not.toHaveBeenCalled();
   });
 
   it('asks only for the types whose stored answer is missing or expired', async () => {
@@ -162,7 +187,7 @@ describe('getLivePrices', () => {
 
     const { prices } = await getLivePrices([34, 35, 36]);
 
-    expect(fetchPricesPerTypeMock).toHaveBeenCalledWith([35, 36], new Set([35]));
+    await expectRequested([35, 36], [35]);
     expect(prices.get(34)?.source).toBe('fuzzwork');
     expect(prices.get(35)?.source).toBe('esi');
     expect(prices.size).toBe(3);
@@ -342,7 +367,7 @@ describe('getLivePrices', () => {
     await getLivePrices([34, 34]);
     expect(getPricesMock).toHaveBeenCalledWith([34]);
     expect(storedExpiriesMock).toHaveBeenCalledWith([priceKey(34)]);
-    expect(fetchPricesPerTypeMock).toHaveBeenCalledWith([34], new Set());
+    await expectRequested([34], []);
   });
 
   it('returns empty without touching seed, store, source, or write-behind on empty input', async () => {

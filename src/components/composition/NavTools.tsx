@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { IntentPrefetchLink } from '@/components/intent-prefetch-link';
 import { usePathname } from 'next/navigation';
 import { Suspense } from 'react';
 import { deriveNavToolItem, visibleNavTools } from '@/data/tools/registry';
@@ -36,7 +36,7 @@ function NavStrip({ pathname }: { pathname: string | null }) {
               active={item.active}
               title={item.title}
               className={cn(navigationMenuLink({ active: item.active }))}
-              render={<Link href={item.href} />}
+              render={<IntentPrefetchLink href={item.href} />}
             >
               {item.label}
             </NavigationMenuLink>

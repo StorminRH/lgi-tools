@@ -657,8 +657,9 @@ describe('fetchPricesPerType — the page-view path', () => {
       return ordersResponse([{ type_id: id, is_buy_order: false, price: 2, volume_remain: 1 }]);
     });
 
-    const { prices, metaByType, budgetExhausted } = await fetchPricesPerType([...ids, ...ids], new Set());
+    const { prices, metaByType, budgetExhausted } = await fetchPricesPerType([...ids, ...ids], readPriced);
 
+    expect(readPriced).not.toHaveBeenCalled();
     expect(ids.length).toBeGreaterThan(BULK_THRESHOLD);
     expect(prices).toHaveLength(500);
     expect(metaByType.size).toBe(500);
@@ -681,7 +682,7 @@ describe('fetchPricesPerType — the page-view path', () => {
     vi.mocked(fetchPricesFromFuzzwork).mockRejectedValue(failure);
     const errors = silenceConsolePrefixes('error', ['[market-prices/source] ']);
 
-    const { prices, metaByType } = await fetchPricesPerType([34, 35, 36], new Set());
+    const { prices, metaByType } = await fetchPricesPerType([34, 35, 36], readPriced);
 
     expect(vi.mocked(fetchPricesFromFuzzwork)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(fetchPricesFromFuzzwork)).toHaveBeenCalledWith([35, 36]);
@@ -695,15 +696,17 @@ describe('fetchPricesPerType — the page-view path', () => {
     vi.mocked(esiFetch).mockRejectedValue(new EsiBudgetExhaustedError(100, 'maintenance', 300));
     vi.mocked(fetchPricesFromFuzzwork).mockResolvedValue([]);
 
-    const answer = await fetchPricesPerType([34, 35], new Set([34]));
+    readPriced.mockResolvedValue(new Set([34]));
+    const answer = await fetchPricesPerType([34, 35], readPriced);
 
+    expect(readPriced).toHaveBeenCalledExactlyOnceWith([34, 35]);
     expect(vi.mocked(fetchPricesFromFuzzwork)).toHaveBeenCalledExactlyOnceWith([35]);
     expect(answer).toEqual({ prices: [], budgetExhausted: false, metaByType: new Map(), renewed: new Map(), paused: true });
   });
 
   it('passes through a 304 expiry separately from new rows and metadata to commit', async () => {
     vi.mocked(esiFetch).mockResolvedValue(new Response(null, { status: 304 }));
-    const result = await fetchPricesPerType([34], new Set([34]));
+    const result = await fetchPricesPerType([34], readPriced);
     expect(result.renewed).toEqual(new Map([[34, EXPIRES_MS]]));
     expect(result.prices).toEqual([]);
     expect(result.metaByType.size).toBe(0);
@@ -938,7 +941,7 @@ describe('fetchPricesFromSource — dispatch', () => {
     vi.mocked(esiFetch).mockRejectedValue(new EsiServerError(502));
     vi.mocked(fetchPricesFromFuzzwork).mockResolvedValue([fuzzworkRow(34)]);
 
-    const { prices: result, metaByType } = await fetchPricesPerType([34, 35], new Set());
+    const { prices: result, metaByType } = await fetchPricesPerType([34, 35], readPriced);
 
     expect(result.map((r) => r.typeId)).toEqual([34]);
     expect([...metaByType.keys()]).toEqual([34]);

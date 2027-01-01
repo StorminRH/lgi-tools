@@ -1,8 +1,0 @@
-::view-transition-old(.industry-section) {
-  animation: 160ms ease-out both vt-fade-out;
-}
-
-::view-transition-new(.industry-section) {
-  --vt-rise: 6px;
-  animation: 220ms ease-out both vt-rise-in;
-}

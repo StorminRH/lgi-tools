@@ -18,11 +18,21 @@ export async function POST(request: Request): Promise<Response> {
     endpoint: jumpResolverEndpoint,
     authorize: checkUserId,
     parse: (incoming) => readJsonBody(incoming, jumpResolverRequestSchema),
-    handle: async ({ userId }, body) =>
-      apiResponse(
-        jumpResolverEndpoint,
-        200,
-        await resolveJumpRequest(db, userId, body),
-      ),
+    handle: async ({ userId }, body) => {
+      const started = performance.now();
+      let since = started;
+      const stages: string[] = [];
+      const result = await resolveJumpRequest(db, userId, body, undefined, (stage) => {
+        const now = performance.now();
+        stages.push(`jump-${stage};dur=${(now - since).toFixed(1)}`);
+        since = now;
+      });
+      const elapsed = performance.now() - started;
+      const response = apiResponse(jumpResolverEndpoint, 200, result);
+      // Only bounded stage and outcome names. No map, pilot or system identifiers.
+      stages.push(`jump-${body.kind}-${result.status};dur=${elapsed.toFixed(1)}`);
+      response.headers.append('Server-Timing', stages.join(', '));
+      return response;
+    },
   });
 }

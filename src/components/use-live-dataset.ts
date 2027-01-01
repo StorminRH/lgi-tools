@@ -8,6 +8,7 @@ import { getOrInsertComputed } from '@/lib/array';
 import { shareInFlight } from '@/lib/memoize';
 import {
   type LiveResponse,
+  type RefreshState,
   loadFailureStep,
   neverCold,
   pausedRecheckDelay,
@@ -53,6 +54,8 @@ export interface DatasetSeed<TResponse> {
   needsRefresh: boolean;
 }
 
+export type RefreshSeed = (identity: ReadIdentity) => Promise<RefreshState | null>;
+
 const seedOwners = new WeakMap<object, ReadIdentity>();
 
 function seedRead<T extends LiveResponse>(
@@ -70,7 +73,20 @@ function seedRead<T extends LiveResponse>(
   // Router history can replay an earlier RSC payload. Fall back to a live read in that case.
   if (Math.abs(now - seed.readAt) > 30_000) return false;
   if (!held) memory.set({ key: '', response: seed.response }, identity);
-  return !seed.needsRefresh && seed.response.refreshing === false;
+  return true;
+}
+
+// Null asks for a full read. A finished refresh may already have replaced
+// the rows from the server render, so keep one scheduled reconciliation.
+async function seedStatus<T extends LiveResponse>(
+  seed: DatasetSeed<T>,
+  identity: ReadIdentity,
+  refresh: RefreshSeed,
+): Promise<RefreshState | null> {
+  const initial = seed.response.refreshing;
+  if (initial === 'paused' || (!initial && !seed.needsRefresh)) return initial;
+  const current = await refresh(identity);
+  return current === null ? null : current || initial;
 }
 
 interface RememberedEntry<TResponse> {
@@ -132,6 +148,7 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
   isCold?: (response: TResponse, key: TKey) => boolean,
   reconcileSchedule?: readonly number[],
   seed?: DatasetSeed<TResponse>,
+  refreshSeed?: RefreshSeed,
 ): { response: TResponse | null; liveKey: ColdKey | undefined } & Omit<LiveDatasetState, 'names' | 'now'>;
 export function useLiveDataset<TResponse extends LiveResponse, TRequest extends z.ZodTypeAny, TKey extends ColdKey = true>(
   read: LivePost<TRequest, TResponse>,
@@ -149,6 +166,7 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
   // it is an effect dependency.
   reconcileSchedule: readonly number[] = RECONCILE_SCHEDULE,
   seed?: DatasetSeed<TResponse>,
+  refreshSeed?: RefreshSeed,
 ): { response: TResponse | null; liveKey: ColdKey | undefined } & Omit<LiveDatasetState, 'names' | 'now'> {
   // The last response outlives this component, so a page that mounts again
   // draws it at once and refreshes quietly. Once data is on screen, a later
@@ -170,7 +188,6 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
 
   useEffect(() => {
     if (identity === null) return;
-    if (seed && seedRead(seed, Date.now(), identity, memory) && !isCold(seed.response, coldKey as TKey)) return;
     let cancelled = false;
     let attempt = 0;
     let retried = false;
@@ -217,12 +234,27 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
       }
     };
 
-    void load();
+    // A valid first draw already contains the rows. Some endpoints can
+    // schedule overdue work without reconstructing that response.
+    const start = async () => {
+      if (!seed || attempts > 0 || !seedRead(seed, Date.now(), identity, memory)) return load();
+      const first = seed.response;
+      if (!refreshSeed) {
+        if (seed.needsRefresh || first.refreshing || isCold(first, coldKey as TKey)) return load();
+        return;
+      }
+      const status = await seedStatus(seed, identity, refreshSeed);
+      if (cancelled || !isCurrentReadIdentity(identity)) return;
+      if (status === null) return load();
+      if (status === 'paused') schedule(pausedRecheckDelay());
+      else if (status || isCold(first, coldKey as TKey)) schedule(reconcileSchedule[0] ?? RETRY_DELAY_MS);
+    };
+    void start();
     return () => {
       cancelled = true;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [path, entryKey, memory, identity, coldKey, isCold, reconcileSchedule, attempts, seed]);
+  }, [path, entryKey, memory, identity, coldKey, isCold, reconcileSchedule, attempts, seed, refreshSeed]);
 
   const retry = useCallback(() => {
     setFailure(null);

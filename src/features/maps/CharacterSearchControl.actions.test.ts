@@ -166,3 +166,21 @@ test('a pasted name starts immediately and backspacing to a recent match skips a
   expect(h.apiFetch).toHaveBeenLastCalledWith(searchCharactersEndpoint, expect.objectContaining({ body: { search: 'Pilot 02' } }));
   vi.useRealTimers();
 });
+
+test('recent misses are reusable for the same query, failures and expired answers are retried', async () => {
+  vi.useFakeTimers();
+  const { paste, hint } = mountControl(vi.fn());
+  h.apiFetch.mockResolvedValueOnce({ ok: false, kind: 'http', status: 503 })
+    .mockResolvedValue({ ok: true, data: { mode: 'exact', results: [] } });
+  for (const name of ['Pilot', 'Pilot X', 'Pilot', 'Pilot X']) {
+    paste(name);
+    await vi.advanceTimersByTimeAsync(0);
+  }
+  expect(h.apiFetch).toHaveBeenCalledTimes(3);
+  expect(hint()).toBe('Enter the full character name.');
+  await vi.advanceTimersByTimeAsync(15_000);
+  paste('Pilot');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.apiFetch).toHaveBeenCalledTimes(4);
+  vi.useRealTimers();
+});

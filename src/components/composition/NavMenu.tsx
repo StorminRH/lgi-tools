@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { IntentPrefetchLink } from '@/components/intent-prefetch-link';
 import { usePathname } from 'next/navigation';
 import { Suspense } from 'react';
 import { HamburgerGlyph } from '@/components/composition/HamburgerGlyph';
@@ -33,7 +33,7 @@ function NavMenuItems() {
             closeOnClick
             aria-current={item.active ? 'page' : undefined}
             className={navigationMenuLink({ placement: 'menu', active: item.active })}
-            render={<Link href={item.href} />}
+            render={<IntentPrefetchLink href={item.href} />}
           >
             {item.label}
           </MenuLinkItem>
