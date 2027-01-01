@@ -19,8 +19,8 @@ export function refreshCorpStructures(): void {
  */
 export function useCorpStructuresLive(
   initial: readonly CorpStructurePageView[],
-): { corporations: readonly CorpStructurePageView[] } & Pick<LiveDatasetState, 'failed' | 'retry'> {
+): { corporations: readonly CorpStructurePageView[] } & Pick<LiveDatasetState, 'loading' | 'failed' | 'retry'> {
   const revision = useClientStore(structuresRevision);
-  const { response, failed, retry } = useLiveDataset(corpStructuresEndpoint, revision);
-  return { corporations: response?.corporations ?? initial, failed, retry };
+  const { response, loading, failed, retry } = useLiveDataset(corpStructuresEndpoint, revision);
+  return { corporations: response?.corporations ?? initial, loading, failed, retry };
 }
