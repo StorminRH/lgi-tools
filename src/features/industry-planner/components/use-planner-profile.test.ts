@@ -24,8 +24,7 @@ const h = vi.hoisted(() => ({
 const rt = await vi.hoisted(async () => (await import('@/lib/__tests__/hook-runtime')).createHookRuntime());
 
 vi.mock('react', () => rt.react);
-vi.mock('@/components/PreferencesProvider', () => ({ usePreference: () => [h.profileId, vi.fn()] }));
-vi.mock('@/components/use-system-search', () => ({ useSystemsById: () => h.systemsById }));
+vi.mock('@/components/PreferencesProvider', () => ({ usePreference: () => [h.profileId, vi.fn()], usePreferencesReady: () => true }));
 vi.mock('@/platform/auth/components/AuthProvider', () => ({ useAuth: () => ({ session: {} }) }));
 vi.mock('@/transport/api-client', () => ({ apiFetch: h.apiFetch }));
 vi.mock('@/lib/retry', async (load) => {
@@ -65,6 +64,7 @@ const facility = (over: Partial<PlanFacility>): PlanFacility => ({
   systemId: 30004759,
   security: -0.4,
   categories: [],
+  system: h.systemsById.get(over.systemId === undefined ? 30004759 : over.systemId ?? 0),
   ...over,
 });
 const planAt = (top: PlanFacility | null): ProfilePlan => ({

@@ -1,6 +1,7 @@
 import { getCapitalShipyardHullIds, getIndustryTargetFilterSets, getProductionModifiers, getStructureTypes } from '@/data/eve-data/queries';
 import { getAvailableCorpStructuresForUser } from '@/composition/sync/corp-structures-sync';
 import { listCustomStructures } from '@/features/custom-structures/queries';
+import { facilitySystems } from '@/features/industry-planner/facility-systems';
 import { availableStructuresEndpoint } from '@/features/industry-planner/api-contract';
 import {
   buildAvailableStructures,
@@ -26,12 +27,16 @@ export async function GET(request: Request): Promise<Response> {
     return apiResponse(availableStructuresEndpoint, 200, { structures: [], targetFilterSets: [], refreshing });
   }
 
-  const [modifiers, targetFilterSets] = await Promise.all([
+  const [modifiers, targetFilterSets, systems] = await Promise.all([
     getProductionModifiers(collectModifierSourceTypeIds(custom, corp)),
     getIndustryTargetFilterSets(),
+    facilitySystems([...custom, ...corp]),
   ]);
   const hulls = structureTypes.map((t) => ({ ...t, hostsCapitals: capitalHulls.includes(t.typeId) }));
   const rows = buildAvailableStructures(custom, corp, hulls, modifiers);
+  for (const row of rows) {
+    if (row.systemId !== null) row.system = systems.get(row.systemId);
+  }
   const structures = request.headers.get(COMPACT_RESPONSE_HEADER) === '1'
     ? rows
     : rows.map((row) => ({ ...row, targetFilterSets }));

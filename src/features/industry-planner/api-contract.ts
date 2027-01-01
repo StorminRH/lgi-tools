@@ -14,6 +14,7 @@ import {
   jsonBody,
   problem,
 } from '@/transport/endpoint';
+import { facilitySystemSchema } from './profiles/profile-document';
 import { planSnapshotWireSchema } from './template-snapshot';
 import type {
   AssetHolding,
@@ -184,6 +185,7 @@ export const availableStructureSchema = z.object({
   groupId: z.number(),
   hostsCapitals: z.boolean(),
   systemId: z.number().nullable(),
+  system: facilitySystemSchema.optional(),
   modifiers: z.array(structureModifierSchema),
   securityClass: z.enum(SECURITY_CLASSES).nullable(),
   taxPct: z.number().nullable(),

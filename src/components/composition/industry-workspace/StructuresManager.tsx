@@ -10,7 +10,6 @@ import { LoadFailed } from '@/components/ui/load-failed';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SegmentedControl } from '@/components/ui/segmented';
 import { eyebrow } from '@/components/ui/type-roles';
-import { useSystemsById } from '@/components/use-system-search';
 import { fittingRigs, type StructureRigOption, type StructureTypeOption } from '@/data/eve-data/structures';
 import { lookupSystem, type SystemSearchEntry } from '@/data/eve-data/systems-search';
 import { StructureComposer } from '@/features/custom-structures/components/StructureComposer';
@@ -244,10 +243,14 @@ function YoursGroup({
 
 function useLookups(structureTypes: StructureTypeOption[]): Lookups {
   const available = useAvailableStructures();
-  const systemsById = useSystemsById();
   return useMemo<Lookups>(
-    () => ({ types: structureTypes, systemsById, available: new Map((available ?? []).map((s) => [s.id, s])) }),
-    [structureTypes, systemsById, available],
+    () => {
+      const rows = available ?? [];
+      const systemsById = new Map<number, SystemSearchEntry>();
+      for (const row of rows) if (row.system) systemsById.set(row.system.id, row.system);
+      return { types: structureTypes, systemsById, available: new Map(rows.map((s) => [s.id, s])) };
+    },
+    [structureTypes, available],
   );
 }
 

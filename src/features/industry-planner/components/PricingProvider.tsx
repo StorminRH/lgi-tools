@@ -41,6 +41,7 @@ import {
   ownedAssetsEndpoint,
   ownedBlueprintsEndpoint,
 } from '../api-contract';
+import { createPlannerIndexReader } from './read-cost-indices';
 import { useComponentFeeSources, type ComponentFeeInputs } from './use-component-fee-sources';
 import { useProfileFactors } from './use-planner-profile';
 import type { ProfilePlan } from '../profiles/profile-plan';
@@ -270,9 +271,10 @@ function usePriceClock(
   inputs: Omit<PriceAssembleMirrors, 'adjustedPriceOf' | 'adjustedPricesPending' | 'components'>,
   plan: ProfilePlan | null,
   locationRead: { refreshKey: number; failed: boolean },
+  readIndices: ReturnType<typeof createPlannerIndexReader>,
 ) {
   // Pricing owns the per-job fee sources for the profile installing the build.
-  const componentFees = useComponentFeeSources(structure, plan, locationRead.refreshKey);
+  const componentFees = useComponentFeeSources(structure, plan, locationRead.refreshKey, readIndices);
   const { adjustedPriceOf, adjustedPricesPending, seedAdjustedPrices } = useSeededAdjustedPrices();
   const mirrors: PriceAssembleMirrors = {
     ...inputs,
@@ -357,7 +359,6 @@ function usePriceClock(
 
 function useMarketRefresh(
   structure: BlueprintStructure,
-  seeded: boolean,
   pricing: BlueprintPricing | null,
   assemble: () => void,
   priceSnapshot: PriceSnapshot,
@@ -376,7 +377,7 @@ function useMarketRefresh(
     [assemble, priceSnapshot],
   );
   const { refreshing } = useRefreshOnView(toRefresh, {
-    enabled: seeded && !!pricing,
+    enabled: true,
     onBatch,
   });
   useLoadingToast(refreshing);
@@ -391,7 +392,7 @@ function useMarketRefresh(
     setLiveHistory(prev => new Map([...prev, ...map]));
   }, []);
   useRefreshHistoryOnView([structure.product.typeId], {
-    enabled: seeded,
+    enabled: true,
     onResult: onHistoryResult,
   });
   const marketScore = useMemo(
@@ -478,6 +479,7 @@ export function PricingProvider({
   children: ReactNode;
 }) {
   const prefs = usePlannerPrefs();
+  const [readIndices] = useState(createPlannerIndexReader);
   const locationState = usePlannerLocationState(structure);
   const locationWrites = usePlannerLocationWrites(
     structure,
@@ -485,6 +487,7 @@ export function PricingProvider({
     locationState.reactionSystem?.systemId ?? null,
     locationState.setFetchedReactionLocation,
     locationState.reactionLocation,
+    readIndices,
   );
   // Under a profile each job takes its own facility's bonus and character; with none, the build is baseline.
   const profile = useProfileFactors(structure, {
@@ -513,10 +516,9 @@ export function PricingProvider({
     runs: prefs.runs,
     selectedStructure: locationState.selectedStructure,
     structureFactors,
-  }, profile.plan, { refreshKey: locationWrites.retry, failed: profile.locationFailed });
+  }, profile.plan, { refreshKey: locationWrites.retry, failed: profile.locationFailed }, readIndices);
   const market = useMarketRefresh(
     structure,
-    clock.seeded,
     clock.pricing,
     clock.assemble,
     clock.priceSnapshot,

@@ -11,9 +11,7 @@ import { LivePrice } from '@/components/ui/live-price';
 import { SidePanel } from '@/components/ui/side-panel';
 import { StatFigure } from '@/components/ui/stat-figure';
 import { dataLabel, eyebrow } from '@/components/ui/type-roles';
-import { useSystemsById } from '@/components/use-system-search';
 import { activityLabel } from '@/data/eve-data/constants';
-import { lookupSystem } from '@/data/eve-data/systems-search';
 import { nodeImage } from '@/data/eve-data/type-images';
 import { formatIsk } from '@/lib/format/isk';
 import { formatQuantity } from '@/lib/format/number';
@@ -59,11 +57,10 @@ function Identity({ sheet }: { sheet: ComponentSheet }) {
 /** Where the profile runs this job, and who runs it. */
 function JobRoute({ blueprintTypeId }: { blueprintTypeId: number }) {
   const { profile, profilePlan } = useBuildSetup();
-  const systemsById = useSystemsById();
   if (!profile || !profilePlan) return null;
   const route = profilePlan.routeOf(blueprintTypeId);
   const builder = profile.document.members.find((m) => m.characterId === route.characterId) ?? null;
-  const system = lookupSystem(systemsById, route.facility?.systemId ?? null);
+  const system = route.facility?.system;
   if (!route.facility && !builder) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
