@@ -83,22 +83,6 @@ function ScannerListScroller({
       >
         <div className="min-w-0 w-full max-w-full">{children}</div>
       </div>
-      <div
-        aria-hidden
-        data-scanner-scroll-frost="start"
-        className={cn(
-          'scanner-scroll-frost scanner-scroll-frost-start',
-          fading && 'is-active',
-        )}
-      />
-      <div
-        aria-hidden
-        data-scanner-scroll-frost="end"
-        className={cn(
-          'scanner-scroll-frost scanner-scroll-frost-end',
-          canScrollEnd && 'is-active',
-        )}
-      />
     </div>
   );
 }

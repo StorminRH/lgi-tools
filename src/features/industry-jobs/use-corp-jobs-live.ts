@@ -11,11 +11,12 @@ function corpJobsIsCold(response: CorpJobsResponse, hasEligible: boolean): boole
   return hasEligible && response.corporations.length === 0;
 }
 
-export function useCorpJobsLive(eligibleCharacterIds: number[]): {
+export function useCorpJobsLive(eligibleCharacterIds: number[] | null): {
   corporations: ViewerCorpJobs[];
   entityNames: Record<string, string>;
 } & LiveDatasetState {
-  const hasEligible = eligibleCharacterIds.length > 0;
+  // A failed eligibility read still needs the cold-board rechecks.
+  const hasEligible = eligibleCharacterIds?.length !== 0;
   const now = useNow(30_000);
   const { response, loading, failed, retry } = useLiveDataset(corpIndustryJobsEndpoint, hasEligible, corpJobsIsCold);
   const corporations = useMemo(() => deriveCorpJobs(response, now), [response, now]);

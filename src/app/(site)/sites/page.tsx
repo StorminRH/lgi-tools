@@ -6,6 +6,7 @@ import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { SitesFilterLayout } from '@/features/wormhole-sites/components/SitesFilterLayout';
 import { selectDevSampleSites } from '@/features/wormhole-sites/dev-sample';
 import { listPricedSiteDetails } from '@/features/wormhole-sites/queries';
+import { siteForDisplay } from '@/features/wormhole-sites/site-presentation';
 import { buildPageMetadata } from '@/lib/page-metadata';
 
 export const metadata = buildPageMetadata({
@@ -48,7 +49,7 @@ async function SitesCatalogue() {
       <DevSampleBanner sampled={sampled} shown={sites.length} total={fullCount} />
       {/* Cards or table is an account setting read in the browser, so the
           prerendered page carries every site instead of waiting on a cookie. */}
-      <SitesFilterLayout sites={sites} />
+      <SitesFilterLayout sites={sites.map(siteForDisplay)} />
     </>
   );
 }

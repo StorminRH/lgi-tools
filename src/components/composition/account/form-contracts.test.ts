@@ -1,6 +1,6 @@
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { postedForm } from '@/lib/__tests__/posted-forms';
 import {
   adminReassignFormSchema,
@@ -13,8 +13,10 @@ import { AdminForceLogoutForm } from './AdminForceLogoutForm';
 import { AdminReassignCharacterForm } from './AdminReassignCharacterForm';
 import { AdminUnlinkCharacterForm } from './AdminUnlinkCharacterForm';
 import { RoleToggleForm } from './RoleToggleForm';
-import { SwitchCharacterForm } from './SwitchCharacterForm';
-import { UnlinkCharacterForm } from './UnlinkCharacterForm';
+import { CharacterActionForm } from './CharacterActionForm';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('@/platform/auth/auth-client', () => ({ authClient: { useSession: () => ({ refetch: vi.fn() }) } }));
 
 // Each form's hidden fields go through its route's schema, made strict() so a
 // stray or misspelled field fails as surely as a missing one.
@@ -23,11 +25,11 @@ function posted(element: ReactElement) {
 }
 
 test('the character settings forms post what their routes parse', () => {
-  const makeActive = posted(createElement(SwitchCharacterForm, { characterId: 9_000_001 }));
+  const makeActive = posted(createElement(CharacterActionForm, { action: 'switch', characterId: 9_000_001 }));
   expect(makeActive.action).toBe('/api/account/active-character');
   expect(characterIdFormSchema.strict().parse(makeActive.fields)).toEqual({ characterId: 9_000_001 });
 
-  const unlink = posted(createElement(UnlinkCharacterForm, { characterId: 9_000_002, disabled: true }));
+  const unlink = posted(createElement(CharacterActionForm, { action: 'unlink', characterId: 9_000_002, disabled: true }));
   expect(unlink.action).toBe('/api/account/characters/unlink');
   expect(characterIdFormSchema.strict().parse(unlink.fields)).toEqual({ characterId: 9_000_002 });
 });

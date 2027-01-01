@@ -1,21 +1,12 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
-import { HeldServerStatus, ServerStatus, ServerStatusFallback } from './ServerStatus';
+import { NavServerStatus, ServerStatus } from './ServerStatus';
 
 const ONLINE = { state: 'online', players: 27_240, startedAt: null } as const;
 
-test('HeldServerStatus server snapshot matches the Suspense fallback shell', () => {
-  const held = renderToStaticMarkup(
-    createElement(
-      HeldServerStatus,
-      null,
-      createElement(ServerStatus, { status: ONLINE }, createElement('p', null, 'details')),
-    ),
-  );
-  const fallback = renderToStaticMarkup(createElement(ServerStatusFallback));
-
-  expect(held).toBe(fallback);
+test('the header prerenders a stable loading shell without player data', () => {
+  const held = renderToStaticMarkup(createElement(NavServerStatus));
   expect(held).toContain('Loading server status');
   expect(held).not.toContain('27,240');
 });

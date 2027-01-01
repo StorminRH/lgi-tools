@@ -1,19 +1,13 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { GlobalSearch } from '@/components/composition/GlobalSearch';
 import { LoginButton } from '@/components/composition/account/LoginButton';
 import { NavMenu } from '@/components/composition/NavMenu';
 import { NavTools } from '@/components/composition/NavTools';
-import type { SiteSearchEntry } from '@/features/wormhole-sites/queries';
+import { NavServerStatus } from './ServerStatus';
 
-export function AppHeaderShell({
-  siteIndex,
-  serverStatusSlot,
-}: {
-  siteIndex: SiteSearchEntry[];
-  serverStatusSlot: ReactNode;
-}) {
+export function AppHeaderShell() {
   const [searchActive, setSearchActive] = useState(false);
 
   return (
@@ -21,14 +15,13 @@ export function AppHeaderShell({
       <GlobalSearch
         active={searchActive}
         onActiveChange={setSearchActive}
-        siteIndex={siteIndex}
       />
       <NavTools />
       <div
         data-server-status-slot
         className="flex h-10 shrink-0 items-center max-lg:ml-auto"
       >
-        {serverStatusSlot}
+        <NavServerStatus />
       </div>
       <div
         data-account-slot

@@ -1,3 +1,4 @@
+import '@/components/composition/industry-workspace/IndustryShell.css';
 import { Suspense, type ReactNode } from 'react';
 import {
   IndustryNav,

@@ -6,6 +6,7 @@ import {
   type StructureFactors,
   structureFactorsFrom,
 } from '../structure-factors';
+import type { SystemSearchEntry } from '@/data/eve-data/systems-search';
 import type { AvailableStructure } from '../types';
 import { CAPITAL_SHIPS_FILTER_ID, type CategoryKey, coveringOwners } from './production-categories';
 import { facilityKey, type ProfileDocument } from './profile-document';
@@ -28,6 +29,7 @@ export interface PlanFacility {
   structure: AvailableStructure | null;
   systemId: number | null;
   security: number | null;
+  system?: SystemSearchEntry;
   categories: readonly CategoryKey[];
 }
 
@@ -159,11 +161,10 @@ export function profilePlan(args: {
 export function planFacilities(
   doc: Pick<ProfileDocument, 'facilities'>,
   structures: readonly AvailableStructure[] | null,
-  securityOf: (systemId: number) => number | null,
 ): PlanFacility[] {
   return doc.facilities.map((facility) => {
     const structure = facility.kind === 'structure' ? (structures?.find((s) => s.id === facility.id) ?? null) : null;
-    const systemId = structure === null ? facility.systemId : structure.systemId;
+    const { systemId, system } = structure ?? facility;
     return {
       key: facilityKey(facility),
       id: facility.id,
@@ -171,7 +172,8 @@ export function planFacilities(
       kind: facility.kind,
       structure,
       systemId,
-      security: systemId === null ? null : securityOf(systemId),
+      system,
+      security: system?.security ?? null,
       categories: facility.categories,
     };
   });

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 import { EmptyState } from '@/components/ui/empty-state';
 import { CheckIcon } from '@/components/ui/icons';
-import { Popover, PopoverHeading } from '@/components/ui/popover';
+import { LazyClickPopover, PopoverHeading } from '@/components/ui/popover';
 import { QtyRing } from '@/components/ui/qty-ring';
 import { eyebrow } from '@/components/ui/type-roles';
 import { TypeIcon } from '@/components/type-icon';
@@ -106,10 +106,9 @@ function QtyRingCell({
   const view = qtyRingView(name, qty, ownedQty);
   return (
     <span className="shrink-0" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-      <Popover
+      <LazyClickPopover
         label={`${name} — asset tracking`}
         side="left"
-        openOnHover={false}
         triggerClassName="flex items-center cursor-pointer"
         trigger={
           <QtyRing progress={view.progress} tone={view.tone} className="h-10 w-10" label={view.ringLabel}>
@@ -127,7 +126,7 @@ function QtyRingCell({
           <HeldByList heldBy={heldBy} />
         </div>
         <AssetLedger qty={qty} value={value} ownedQty={ownedQty} />
-      </Popover>
+      </LazyClickPopover>
     </span>
   );
 }
@@ -145,10 +144,9 @@ function BuildableIcon({
 }) {
   return (
     <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-      <Popover
+      <LazyClickPopover
         label={`${name} — efficiency`}
         side="bottom"
-        openOnHover={false}
         triggerClassName={cn(
           FRAME,
           EFFICIENCY_TONE_CLASSES[efficiency.state].frame,
@@ -159,7 +157,7 @@ function BuildableIcon({
         <PopoverHeading>Blueprint research adjusters</PopoverHeading>
         {efficiency.adjusters}
         {detail && <ProvenanceRows detail={detail} />}
-      </Popover>
+      </LazyClickPopover>
     </span>
   );
 }

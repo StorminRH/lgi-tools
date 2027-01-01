@@ -1,8 +1,8 @@
 import type { SiteSearchEntry } from '../queries';
-import type { Npc, SiteDetail, SiteResource, Wave } from '../types';
+import type { ApiNpc, ApiSiteDetail, ApiSiteResource, ApiWave } from '../api-contract';
 
 /** An unpriced C5 combat site with no waves or resources. */
-export function siteDetail(over: Partial<SiteDetail> = {}): SiteDetail {
+export function siteDetail(over: Partial<ApiSiteDetail> = {}): ApiSiteDetail {
   return {
     id: 1,
     name: 'Test Site',
@@ -36,8 +36,8 @@ export function siteSearchEntry(over: Partial<SiteSearchEntry> = {}): SiteSearch
  * An unpriced, live-ineligible resource. Unless the caller passes
  * effectiveIsk, it follows the read model's rule: liveIsk ?? totalIsk.
  */
-export function siteResource(over: Partial<SiteResource> = {}): SiteResource {
-  const resource: SiteResource = {
+export function siteResource(over: Partial<ApiSiteResource> = {}): ApiSiteResource {
+  const resource: ApiSiteResource = {
     id: 1,
     orderInSite: 0,
     resourceKind: 'ore',
@@ -57,7 +57,7 @@ export function siteResource(over: Partial<SiteResource> = {}): SiteResource {
 }
 
 /** An empty first wave that fields no EWAR (null, as the read model stores it). */
-export function siteWave(over: Partial<Wave> = {}): Wave {
+export function siteWave(over: Partial<ApiWave> = {}): ApiWave {
   return {
     id: 1,
     waveNumber: 1,
@@ -75,7 +75,7 @@ export function siteWave(over: Partial<Wave> = {}): Wave {
 }
 
 /** One frigate sleeper with no combat stats (null, as an unmatched type reads). */
-export function siteNpc(over: Partial<Npc> = {}): Npc {
+export function siteNpc(over: Partial<ApiNpc> = {}): ApiNpc {
   return {
     id: 1,
     orderInWave: 0,

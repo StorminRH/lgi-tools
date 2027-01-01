@@ -41,11 +41,12 @@ afterEach(() => {
 
 describe('location-sync preparation I/O', () => {
   it.each([
-    { tracked: 0, leftover: 12 },
-    { tracked: 1, leftover: 2 },
-    { tracked: 2, leftover: 12 },
-    { tracked: 32, leftover: 12 },
-  ])('reads only tracking, held state, and leases once for $tracked tracked characters', async (workload) => {
+    { tracked: 0, leftover: 12, legacy: false },
+    { tracked: 1, leftover: 2, legacy: false },
+    { tracked: 2, leftover: 12, legacy: false },
+    { tracked: 2, leftover: 12, legacy: true },
+    { tracked: 32, leftover: 12, legacy: false },
+  ])('reads only tracking, held state, and leases once for $tracked tracked characters (legacy $legacy)', async (workload) => {
     const reads: PrepRead[] = [];
     const t = convexTest(schema, {
       ...modules,
@@ -62,6 +63,11 @@ describe('location-sync preparation I/O', () => {
           await ctx.db.insert('mapTracking', { mapId: 'map-a', userId: USER, characterId });
         }
         await ctx.db.insert('characterLocation', locationDoc(USER, characterId));
+        if (!workload.legacy) {
+          await ctx.db.insert('characterLocationEtags', {
+            userId: USER, characterId, etagLocation: 'loc', etagShip: 'ship',
+          });
+        }
         await ctx.db.insert('characterLocationAccess', accessLease(USER, characterId));
         await ctx.db.insert('characterLocationOnline', {
           userId: USER, characterId, online: false, etagOnline: 'offline', onlineExpiresAt: GEN + 60_000,
@@ -97,7 +103,7 @@ describe('location-sync preparation I/O', () => {
     expect(reads.map((read) => read.name)).toEqual(['inputs']);
     expect(reads[0]).toEqual(baseline);
     expect(reads[0]?.documentsRead).toBe(
-      workload.tracked * 4,
+      workload.tracked * (workload.legacy ? 4 : 5),
     );
   });
 });

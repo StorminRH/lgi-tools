@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyRoute } from './route-classification.mjs';
+import { changelogArchivePaths, classifyRoute } from './route-classification.mjs';
 
 // Prerender-manifest entries shaped like `next build` 16.4 writes them with
 // cacheComponents on: route handlers are STATIC with compute 'static'; every
@@ -82,6 +82,18 @@ const expectations = [
 ];
 
 describe('classifyRoute', () => {
+  it('checks each published archive page independently of the partial fallback shell', () => {
+    const paths = changelogArchivePaths(['v3.9.md', '_preamble.md', 'v3.10.md', 'v3.8.md', 'v2.9.md']);
+    expect(paths).toEqual(['/changelog/v3.9', '/changelog/v3.8', '/changelog/v2.9']);
+    const output = {
+      routes: { '/changelog/v3.9': pageWithoutHole, '/changelog/v3.8': pageWithHole },
+      dynamicRoutes: { '/changelog/[slug]': paramShell },
+    };
+    const modes = ['/changelog/[slug]', ...paths].map(route =>
+      classifyRoute({ route, prerender: output, metaFor: adapterLayout }));
+    expect(modes).toEqual(['partial', 'static', 'partial', 'dynamic']);
+  });
+
   it.each(expectations)('classifies %s as %s from .meta files', (route, mode) => {
     expect(classify(route, ciLayout)).toBe(mode);
   });

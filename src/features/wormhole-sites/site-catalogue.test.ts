@@ -2,7 +2,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 import { siteSearchEntry } from './__tests__/site-fixtures';
-import { setSiteSearchIndex, sitesSearchSource } from './search';
+import { sitesSearchSource } from './search';
+
+const { setSiteSearchIndex, loadSiteSearchIndex } = vi.hoisted(() => {
+  const load = vi.fn();
+  return { loadSiteSearchIndex: load, setSiteSearchIndex: (entries: unknown[]) => load.mockResolvedValue(entries) };
+});
+vi.mock('./search-index', () => ({ loadSiteSearchIndex }));
 import {
   SiteCatalogueProvider,
   useSiteCatalogue,

@@ -60,6 +60,7 @@ test('mobile resource search keeps prices visible while toggling defenders', { t
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
   await search.fill('C320');
+  await expect(page.locator('[data-site-finder] [role="status"]')).toHaveText('2 sites');
   const card = page.locator('[data-site-card="51"]');
   const title = card.getByText('Instrumental Core Reservoir');
   if (hasTouch) await title.tap();
@@ -181,6 +182,47 @@ test('Back through a reloaded guide keeps the newer filter and original sort', {
   await expect(row).toBeHidden();
   await expect(page.locator('[data-sites-row="51"]')).toBeVisible();
   await expect(page).toHaveURL('/sites?sort=name&dir=asc');
+});
+
+test('late Sites results stay closed after leaving an empty global search', {
+  tag: ['@webkit', '@touch'],
+}, async ({ page, hasTouch }) => {
+  await page.addInitScript(() => localStorage.setItem('lgi:search:recents', JSON.stringify([
+    { kind: 'site', id: 'site:21', label: 'Solar Cell', href: '/sites/21' },
+  ])));
+  await openTable(page);
+  const release = Promise.withResolvers<void>();
+  await page.route('**/api/sites', async route => {
+    await release.promise;
+    await route.continue();
+  });
+  const index = page.waitForResponse('**/api/sites');
+  const header = page.locator('[data-search-input]').filter({ visible: true });
+  const other = page.getByRole('searchbox', { name: 'Search sites' });
+  const result = page.getByRole('option', { name: /Instrumental Core Reservoir/ });
+  await header.focus();
+  const recent = page.getByRole('option', { name: /Solar Cell/ });
+  await expect(recent).toBeVisible();
+  await header.fill('Instrumental Core Reservoir');
+  await expect(recent).toBeHidden();
+  await expect(header).toBeFocused();
+  if (hasTouch) await other.tap();
+  else await other.click();
+  release.resolve();
+  await (await index).finished();
+  await expect(other).toBeFocused();
+  await expect(header).toHaveValue('');
+  await expect(result).toBeHidden();
+
+  // The shared index still serves a deliberate return to the header.
+  await header.fill('Instrumental Core Reservoir');
+  await expect(result).toBeVisible();
+  if (hasTouch) await result.tap();
+  else {
+    await header.press('ArrowDown');
+    await header.press('Enter');
+  }
+  await expect(page).toHaveURL(/\/sites\/51$/);
 });
 
 async function openDifferentGuideFromTable(page: Page) {
@@ -391,6 +433,45 @@ test('a card slides open and moves only the cards in its own column', { tag: '@w
   await expect.poll(tops).toEqual(before);
 });
 
+test('Tab follows the sorted cards across both columns', { tag: '@webkit' }, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/sites');
+  const cards = page.locator('[data-stacked]').first().locator('> [data-site-card]');
+  await expect(cards.nth(3)).toBeVisible();
+  for (let i = 0; i < 3; i++) {
+    const link = cards.nth(i).locator('[data-guide-link]');
+    await link.focus();
+    await page.keyboard.press('Tab');
+    await expect(cards.nth(i + 1).locator('summary').first()).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    // WebKit can skip links in its default keyboard navigation mode.
+    // In either mode the reverse step must return to the previous card.
+    await expect(cards.nth(i).locator(':focus')).toHaveCount(1);
+  }
+});
+
+test('a single column keeps the sort order and open waves when resized', { tag: '@webkit' }, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/sites');
+  const grid = page.locator('[data-stacked]').first();
+  const cards = grid.locator('> [data-site-card]');
+  const second = cards.nth(1);
+  await second.locator('summary').first().click();
+  await expect(second.locator('.encounter-wave[open]').first()).toBeVisible();
+  const ids = () => cards.evaluateAll(all => all.map(card => card.getAttribute('data-site-card')));
+  const before = await ids();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => cards.evaluateAll(all => {
+    const tops = all.map(card => card.getBoundingClientRect().top);
+    return tops.every((top, i) => !i || top > tops[i - 1]!);
+  })).toBe(true);
+  expect(await ids()).toEqual(before);
+  await expect(second.locator('.encounter-wave[open]').first()).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect.poll(() => second.evaluate(card => card.getBoundingClientRect().left)).toBeGreaterThan(600);
+  await expect(second.locator('.encounter-wave[open]').first()).toBeVisible();
+});
+
 test('an open wave folds its trigger line away without leaving space for it', async ({ page }) => {
   await page.goto('/sites/21');
   const header = page.locator('[data-presentation="standalone"] .encounter-wave > summary').first();
@@ -592,8 +673,10 @@ test('a card whose refresh fails after its price expired goes back to its stored
   await sortByValue(page);
   const minor = page.locator('[data-site-card="52"]');
   const header = minor.locator('summary').first();
-  const figure = async () => /[\d.]+[MB] ISK/.exec(await header.innerText())![0];
-  const stored = { figure: await figure(), order: await cardOrder(page) };
+  const price = header.locator('[data-price-state="settled"] .price-text');
+  await expect(page.locator('[data-site-finder] [role="status"]')).toHaveText('5 sites');
+  await expect(price).toHaveText(/^[\d.]+[MB] ISK$/);
+  const stored = { figure: (await price.textContent())!, order: await cardOrder(page) };
   await header.click();
   const row = minor.getByRole('row', { name: /C70/ });
   await row.scrollIntoViewIfNeeded();
@@ -611,7 +694,7 @@ test('a card whose refresh fails after its price expired goes back to its stored
   await expect.poll(() => market.requests.length).toBe(2);
   await expect(row.locator('[data-price-state]')).toHaveAttribute('data-price-state', 'settled');
   await expect(row).not.toContainText('360.0B');
-  expect(await figure()).toBe(stored.figure);
+  await expect(price).toHaveText(stored.figure);
   // Token (55) came back with a price it shares with Minor, so only the rest keep their order.
   const others = (ids: number[]) => ids.filter(id => id !== 55);
   expect(others(await cardOrder(page))).toEqual(others(stored.order));
@@ -728,7 +811,11 @@ test('a table row hidden just as its resources come into view still asks once it
 
 test('a guide names the tab, and a link back to the list closes it', { tag: '@webkit' }, async ({ page }) => {
   await page.goto('/sites');
-  const card = page.locator('[data-site-card="21"]');
+  // Exercise title and history on a filtered list. The animation test below
+  // covers transitions and scroll restoration on the complete catalogue.
+  await page.getByRole('searchbox', { name: 'Search sites' }).fill('Solar Cell');
+  await expect(page.locator('[data-site-card]')).toHaveCount(1);
+  const card = await stackedCard(page, 21);
   const list = 'Wormhole Sites — Live Jita Loot & Resource Values | LGI.tools';
   const guide = page.locator('[data-presentation="standalone"]').filter({ visible: true });
   const sitesLink = page.getByRole('link', { name: 'Wormhole Sites' }).first();
@@ -770,13 +857,18 @@ const footIntoView = (card: Locator) => card.evaluate(element => {
   return window.scrollY;
 });
 
+/** Wait for React to position this card before scrolling or clicking it. */
+async function stackedCard(page: Page, site: number) {
+  const card = page.locator(`[data-stacked] > [data-site-card="${site}"]`);
+  await card.waitFor();
+  return card;
+}
+
 /** Opens the list in a short window, with `site`'s card still closed. */
 async function shortList(page: Page, site: number) {
   await page.setViewportSize({ width: 1280, height: 500 });
   await page.goto('/sites');
-  // Stacked cards are ones React has taken over, so a press is heard and nothing moves under it.
-  await page.locator('[data-stacked]').first().waitFor();
-  return page.locator(`[data-site-card="${site}"]`);
+  return stackedCard(page, site);
 }
 
 /** Site 21's card, still closed, with its foot just inside a short window, and where that left the page. */

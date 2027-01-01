@@ -7,8 +7,7 @@ import { cn } from '@/components/ui/cn';
 import { Collapsible, CollapsibleChevron } from '@/components/ui/collapsible';
 import { ChevronDownIcon } from '@/components/ui/icons';
 import { SectionPanel } from '@/components/ui/section-panel';
-import { useSystemsById } from '@/components/use-system-search';
-import { lookupSystem, type SystemSearchEntry } from '@/data/eve-data/systems-search';
+import type { SystemSearchEntry } from '@/data/eve-data/systems-search';
 import {
   addFacility,
   removeFacility,
@@ -156,17 +155,15 @@ export function FacilitiesPanel({
   hulls: readonly HullName[];
   onEdit: (next: ProfileDocument) => void;
 }) {
-  const systemsById = useSystemsById();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const views = facilityViews(doc, structures);
-  const systemOf = (systemId: number | null) => lookupSystem(systemsById, systemId);
   const describe = (pick: FacilityPick) =>
     pick.kind === 'station' ? (
-      <FacilitySubline kind="NPC station" system={systemOf(pick.station.systemId)} />
+      <FacilitySubline kind="NPC station" system={pick.station.systemName ? { name: pick.station.systemName, security: pick.station.security } : null} />
     ) : (
       <FacilitySubline
         kind={hullName(hulls, pick.structure.structureTypeId) ?? 'Structure'}
-        system={systemOf(pick.structure.systemId)}
+        system={pick.structure.system ?? null}
       />
     );
   const addAndOpen = (facility: ProfileFacility) => {
@@ -191,7 +188,7 @@ export function FacilitiesPanel({
               key={view.key}
               view={view}
               hulls={hulls}
-              system={systemOf(view.systemId)}
+              system={(view.structure ?? view.facility).system ?? null}
               open={openKey === view.key}
               onOpenChange={(open) => setOpenKey((current) => (open ? view.key : current === view.key ? null : current))}
               onEdit={onEdit}

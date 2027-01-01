@@ -6,7 +6,6 @@ import { type ReactNode, startTransition, useEffect, useLayoutEffect, useState, 
 import { cn } from '@/components/ui/cn';
 import { tabItem, tabSpotlight, tabTrack } from '@/components/ui/tabs';
 import { SidePanel } from '@/components/ui/side-panel';
-import { refreshAvailableStructures } from '@/features/industry-planner/use-available-structures';
 import { createClientStore, useClientStore } from '@/lib/client-store';
 import { cancelNewStructure, setStructuresPanelOpen } from './structures-panel';
 
@@ -113,7 +112,7 @@ export function IndustrySection({ children }: { children: ReactNode }) {
 
 /**
  * The account's structures, open over any section when the address asks for
- * them. Closing it refreshes the structures every section reads.
+ * them. Edits refresh the shared structures as soon as they succeed.
  */
 export function StructuresDrawer({ children }: { children: ReactNode }) {
   const open = useSearchParams().get('panel') === 'structures';
@@ -125,8 +124,7 @@ export function StructuresDrawer({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (open) startTransition(() => setVisited(true));
-    else if (visited) refreshAvailableStructures();
-  }, [open, visited]);
+  }, [open]);
 
   if (!open && !visited) return null;
   return (

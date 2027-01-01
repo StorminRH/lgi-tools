@@ -9,12 +9,6 @@ import { useResourceRead } from '@/lib/use-resource-read';
 import type { SelectedLocation } from './planner-contexts';
 import { readCostIndices } from './read-cost-indices';
 
-/** One system's job cost indices; null when the read failed or was cancelled. */
-async function readSystemCostIndex(systemId: number, signal: AbortSignal) {
-  const bySystem = await readCostIndices([systemId], signal);
-  return bySystem?.get(systemId) ?? null;
-}
-
 /**
  * Reads the build and reaction systems' cost indices. A profile picks the
  * systems; with none, nothing is read and the build prices without fees.
@@ -25,7 +19,12 @@ export function usePlannerLocationWrites(
   reactionSystemId: number | null,
   setFetchedReactionLocation: Dispatch<SetStateAction<ReactionLocationSnapshot | null>>,
   reactionLocation: ReactionLocationSnapshot | null,
+  readIndices = readCostIndices,
 ) {
+  const readSystemCostIndex = useCallback(async (systemId: number, signal: AbortSignal) => {
+    const bySystem = await readIndices([systemId], signal);
+    return bySystem?.get(systemId) ?? null;
+  }, [readIndices]);
   const [failureSystemId, setFailureSystemId] = useState<number | null>(null);
   const [retry, setRetry] = useState(0);
   // A retry starts clean: the notice goes until the new attempts fail too.
@@ -59,7 +58,7 @@ export function usePlannerLocationWrites(
         return outcome;
       };
     },
-    [setLocation],
+    [setLocation, readSystemCostIndex],
   );
   const readReactionLocation = useCallback(
     async (signal: AbortSignal): Promise<ReactionLocationSnapshot | null> => {
@@ -72,7 +71,7 @@ export function usePlannerLocationWrites(
         ? { systemId: reactionSystemId, blueprintTypeId: structure.blueprintTypeId, costIndex: index.reaction }
         : null;
     },
-    [reactionSystemId, structure.blueprintTypeId, setFetchedReactionLocation],
+    [reactionSystemId, structure.blueprintTypeId, setFetchedReactionLocation, readSystemCostIndex],
   );
   const readsReaction = structure.activityId === REACTION_ACTIVITY && reactionSystemId !== null && !(
     reactionLocation?.systemId === reactionSystemId &&

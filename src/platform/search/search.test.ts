@@ -123,6 +123,19 @@ describe('searchAll', () => {
     expect(out.map((s) => s.name).sort()).toEqual(['Fast', 'Slow']);
   });
 
+  it('clears stale hits on an empty first answer, then publishes new matches in registry order', async () => {
+    const last = Promise.withResolvers<SearchResult[]>();
+    const progress = vi.fn();
+    const pending = searchAll([
+      makeSource('Empty', []),
+      makeSource('Slow', [], { search: () => last.promise }),
+      makeSource('Fast', [ROW('f', 'fast')]),
+    ], 'q', makeCtx(), progress);
+    last.resolve([ROW('s', 'slow')]);
+    expect((await pending).map(section => section.name)).toEqual(['Slow', 'Fast']);
+    expect(progress.mock.calls).toEqual([[[]], [[{ name: 'Fast', results: [ROW('f', 'fast')] }]]]);
+  });
+
   it('passes the trimmed query, not the raw input', async () => {
     let received = '';
     const source: SearchSource = {
@@ -153,9 +166,10 @@ describe('searchAll', () => {
       },
     };
     setTimeout(() => controller.abort(), 10);
-    await expect(searchAll([slow], 'q', makeCtx({ signal: controller.signal }))).rejects.toMatchObject({
-      name: 'AbortError',
-    });
+    const progress = vi.fn();
+    const pending = searchAll([slow, { ...slow, id: 'other' }], 'q', makeCtx({ signal: controller.signal }), progress);
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(progress).not.toHaveBeenCalled();
   });
 
   it('forwards the signal to each source via the context', async () => {

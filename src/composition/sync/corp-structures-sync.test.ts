@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   after: vi.fn(),
   connection: vi.fn(),
   refreshDue: vi.fn(),
+  countCorpStructures: vi.fn(),
   getCorpStructures: vi.fn(),
   getCorpStructureRigs: vi.fn(),
   listCorpStructureSyncStates: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock('@/composition/corp-viewer', () => ({
 
 vi.mock('@/features/owned-structures/queries', () => ({
   getCorpStructureRigs: mocks.getCorpStructureRigs,
+  countCorpStructures: mocks.countCorpStructures,
   getCorpStructures: mocks.getCorpStructures,
   listCorpStructureSyncStates: mocks.listCorpStructureSyncStates,
   saveCorpStructures: vi.fn(),
@@ -53,7 +55,8 @@ import { narrowCorpRoles } from '@/platform/auth/corp-roles';
 import { compileCorpGrant, type SharingState } from '@/platform/auth/corp-visibility';
 import {
   getAvailableCorpStructuresForUser,
-  getCorpStructuresFirstDraw,
+  getCorporationsFirstDraw,
+  getCorporationsOnView,
   getCorpStructuresPageData,
 } from './corp-structures-sync';
 
@@ -117,13 +120,13 @@ function viewWithThreeCorps(): Map<number, ReturnType<typeof fort>[]> {
   return structuresByCorp;
 }
 
-test('both read seams wait for a real request before resolving the viewer, and only the planner read schedules a refresh with no corporations', async () => {
+test('both read seams wait for a real request before resolving the viewer, and neither starts work for fresh answers', async () => {
   setup();
   await expect(getCorpStructuresPageData('user-1')).resolves.toEqual({ corporations: [], refreshing: false });
   expect(mocks.after).not.toHaveBeenCalled();
 
   await expect(getAvailableCorpStructuresForUser('user-1')).resolves.toEqual({ structures: [], refreshing: false });
-  expect(mocks.after).toHaveBeenCalledOnce();
+  expect(mocks.after).not.toHaveBeenCalled();
 
   expect(mocks.connection).toHaveBeenCalledTimes(2);
   expect(mocks.resolveCorpViewer).toHaveBeenCalledTimes(2);
@@ -160,7 +163,7 @@ test('offers the planner the structures of shared corps and of corps the viewer 
   expect(mocks.after).toHaveBeenCalledOnce();
 });
 
-test('gives the settings and structures pages each corp with the viewer grant, and schedules the refresh behind the route read', async () => {
+test('gives the structures drawer each corp with the viewer grant, and schedules the refresh behind the route read', async () => {
   setup();
   viewWithThreeCorps();
   mocks.resolveEntityNames.mockResolvedValue({ [SHARED_CORP]: 'Shared Corp' });
@@ -192,25 +195,51 @@ test('gives the settings and structures pages each corp with the viewer grant, a
   expect(mocks.refreshDue).toHaveBeenCalledTimes(2);
 });
 
-test('draws a page render\'s first copy without re-entering request APIs or scheduling refresh', async () => {
+test('keeps transient affiliation misses cold until the live read verifies memberships', async () => {
+  setup();
+  const pending = { corporations: [], characters: [], affiliationsPending: true };
+  mocks.readCorpViewer.mockResolvedValueOnce(pending);
+  mocks.resolveCorpViewer.mockResolvedValueOnce(pending);
+  const empty = { corporations: [], refreshing: false, affiliationsPending: true };
+  expect(await getCorporationsFirstDraw('user-1')).toEqual(empty);
+  expect(await getCorporationsOnView('user-1')).toEqual(empty);
+  expect(mocks.countCorpStructures).not.toHaveBeenCalled();
+  expect(mocks.after).not.toHaveBeenCalled();
+
+  mocks.countCorpStructures.mockResolvedValue(new Map());
+  mocks.resolveCorpViewer.mockResolvedValueOnce({
+    corporations: [viewerCorp(SHARED_CORP, 'on', [])], characters: [], affiliationsPending: false,
+  });
+  const recovered = await getCorporationsOnView('user-1');
+  expect(recovered.affiliationsPending).toBe(false);
+  expect(recovered.corporations[0]?.corporationId).toBe(SHARED_CORP);
+});
+
+test('renders only permitted counts, and starts due refreshes from the handler alone', async () => {
   setup();
   viewWithThreeCorps();
+  mocks.countCorpStructures.mockResolvedValue(new Map([[SHARED_CORP, 3], [PRIVATE_CORP, 9]]));
   mocks.refreshDue.mockResolvedValue(true);
 
-  const firstDraw = await getCorpStructuresFirstDraw('user-1');
-
-  expect(firstDraw.refreshing).toBe(false);
+  const firstDraw = await getCorporationsFirstDraw('user-1');
+  expect(firstDraw.refreshing).toBe(true);
   expect(mocks.connection).not.toHaveBeenCalled();
   expect(mocks.readCorpViewer).toHaveBeenCalledWith('user-1');
   expect(mocks.resolveCorpViewer).not.toHaveBeenCalled();
   expect(mocks.after).not.toHaveBeenCalled();
-  expect(mocks.refreshDue).not.toHaveBeenCalled();
-  expect(firstDraw.corporations).toEqual((await getCorpStructuresPageData('user-1')).corporations);
+  expect(mocks.countCorpStructures).toHaveBeenCalledWith([SHARED_CORP, MANAGED_CORP]);
+  expect(firstDraw.corporations.map((corp) => corp.structureCount)).toEqual([3, 0, null]);
+  expect(await getCorporationsOnView('user-1')).toEqual(firstDraw);
+  expect(mocks.after).toHaveBeenCalledOnce();
+  expect(mocks.getCorpStructures).not.toHaveBeenCalled();
+  expect(mocks.getCorpStructureRigs).not.toHaveBeenCalled();
+  expect(mocks.listCorpStructureSyncStates).not.toHaveBeenCalled();
 });
 
 test('shares one in-flight structures refresh per user across the route reads that schedule it', async () => {
   setup();
   viewWithThreeCorps();
+  mocks.refreshDue.mockResolvedValue(true);
   const scheduled: Array<() => unknown> = [];
   mocks.after.mockImplementation((fn: () => unknown) => scheduled.push(fn));
   const runs: Array<PromiseWithResolvers<void>> = [];

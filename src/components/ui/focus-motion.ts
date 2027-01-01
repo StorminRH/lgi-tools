@@ -1,4 +1,4 @@
-/** Shared overview, identity and panel timing from HomeBoardView.css. */
+/** Shared overview, identity and panel timing from focus-motion.css. */
 export const OVERVIEW_MOTION = {
   enter: { 'board-close': 'board-overview-in', default: 'none' },
   exit: { 'board-open': 'board-overview-out', default: 'none' },

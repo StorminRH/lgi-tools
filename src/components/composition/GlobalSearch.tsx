@@ -2,11 +2,10 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { searchAll, type SearchResult } from '@/platform/search';
-import { useSourceSearch } from '@/platform/search/use-source-search';
+import { searchAll, type SearchResult, type SearchSection } from '@/platform/search';
+import { useSourceSearch, type SearchRun } from '@/platform/search/use-source-search';
 import { SEARCH_SOURCES } from '@/composition/search/register-all';
-import { setSiteSearchIndex } from '@/features/wormhole-sites/search';
-import type { SiteSearchEntry } from '@/features/wormhole-sites/queries';
+import { loadSiteSearchIndex } from '@/features/wormhole-sites/search-index';
 import { pushRecent, useSearchRecents } from '@/features/search-recents/storage';
 import { useAuth } from '@/platform/auth/components/AuthProvider';
 import { cn } from '@/components/ui/cn';
@@ -22,26 +21,21 @@ import { searchIconClass, searchRowImage, searchRowKey, searchRowsByKey, splitMa
 export type Props = {
   active: boolean;
   onActiveChange: (active: boolean) => void;
-  siteIndex: SiteSearchEntry[];
 };
 
 const DEBOUNCE_MS = 120;
 
-export function GlobalSearch({ active, onActiveChange, siteIndex }: Props) {
+export function GlobalSearch({ active, onActiveChange }: Props) {
   const { session, isAdmin } = useAuth();
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [value, setValue] = useState('');
   const recents = useSearchRecents();
-  const search = useCallback(
-    (query: string, signal: AbortSignal) => searchAll(SEARCH_SOURCES, query, { session, isAdmin, recents, signal }),
+  const search = useCallback<SearchRun<SearchSection[]>>(
+    (query, signal, publish) => searchAll(SEARCH_SOURCES, query, { session, isAdmin, recents, signal }, publish),
     [session, isAdmin, recents],
   );
   const sections = useSourceSearch(value, search, DEBOUNCE_MS);
-
-  useEffect(() => {
-    setSiteSearchIndex(siteIndex);
-  }, [siteIndex]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -59,24 +53,26 @@ export function GlobalSearch({ active, onActiveChange, siteIndex }: Props) {
   const hasResults = sections.length > 0;
   const open = active && hasResults;
 
+  function resetSearch() {
+    setValue('');
+    onActiveChange(false);
+  }
+
+  function dismiss() {
+    resetSearch();
+    inputRef.current?.blur();
+  }
+
   function fireResult(result: SearchResult) {
     if (result.disabled) return;
     pushRecent(result);
-    setValue('');
-    onActiveChange(false);
-    inputRef.current?.blur();
+    dismiss();
     if (result.onSelect) {
       result.onSelect(router);
       return;
     }
     router.push(result.href);
   }
-
-  const dismiss = () => {
-    setValue('');
-    inputRef.current?.blur();
-    onActiveChange(false);
-  };
 
   return (
     <div className="nav-host flex items-stretch">
@@ -105,7 +101,13 @@ export function GlobalSearch({ active, onActiveChange, siteIndex }: Props) {
           trailing={<SearchHints active={active} />}
           type="text"
           placeholder="Search tools, sites, resources…"
-          onFocus={() => onActiveChange(true)}
+          // Base UI handles dismissal while the popup is open, including option
+          // presses. Between results there is no popup to catch an outside click.
+          onBlur={open ? undefined : resetSearch}
+          onFocus={() => {
+            onActiveChange(true);
+            void loadSiteSearchIndex();
+          }}
         />
 
         {open && (

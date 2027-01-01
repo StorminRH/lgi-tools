@@ -560,7 +560,7 @@ export interface NetWorthSeries {
   of: number;
 }
 
-const startOfUtcDay = (t: number) => t - (((t % DAY_MS) + DAY_MS) % DAY_MS);
+export const startOfUtcDay = (t: number) => t - (((t % DAY_MS) + DAY_MS) % DAY_MS);
 
 // The balance a pilot held at the end of a day: its last point by then, or,
 // before its first point, that first point (its window opens no later).

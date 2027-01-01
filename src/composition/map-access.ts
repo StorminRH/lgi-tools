@@ -14,7 +14,7 @@ import {
   type DeletedRestorableMapRow,
 } from '@/data/maps/queries';
 import { resolveUserCorpAccess } from '@/composition/corp-access';
-import { resolveEntityNames } from '@/data/eve-data/entity-names';
+import { readCachedEntityNames, resolveEntityNames } from '@/data/eve-data/entity-names';
 import type { MapPrincipals } from '@/data/maps/access';
 import { nameOrUnresolved } from '@/lib/format/names';
 
@@ -45,9 +45,26 @@ function groupBlocksByMap(
   return byMap;
 }
 
-export async function listMapChromeData(userId: string): Promise<MapChromeData> {
+async function canvasCorporations(ids: readonly number[]) {
+  const { names, pending } = await readCachedEntityNames(ids);
+  const unresolved = new Set(pending);
+  return ids.map(corporationId => ({
+    corporationId,
+    ...(unresolved.has(corporationId) ? { namePending: true } : {}),
+    name: nameOrUnresolved(names, corporationId, 'corporation'),
+  }));
+}
+
+export async function listMapChromeData(userId: string, canvas = false): Promise<MapChromeData> {
   const principals = await resolveMapPrincipals(userId);
   after(reconcileAffiliationAccessOnVisit);
+  if (canvas) {
+    const [maps, corporations] = await Promise.all([
+      listAuthorizedMapsForPrincipals(userId, principals),
+      canvasCorporations(principals.corporationIds),
+    ]);
+    return { maps, corporations, deletedMaps: [], grantsByMapId: {}, blocksByMapId: {} };
+  }
   const [maps, deletedMaps] = await Promise.all([
     listAuthorizedMapsForPrincipals(userId, principals),
     listDeletedRestorableMapsForPrincipals(userId, principals),
@@ -55,6 +72,22 @@ export async function listMapChromeData(userId: string): Promise<MapChromeData> 
   const adminMapIds = maps
     .filter((map) => map.role === 'admin')
     .map((map) => map.id);
+  return { maps, deletedMaps, ...await readAccessRows(userId, principals, adminMapIds) };
+}
+
+export async function mapEditorData(userId: string, mapId: string) {
+  const principals = await resolveMapPrincipals(userId);
+  const maps = await listAuthorizedMapsForPrincipals(userId, principals);
+  if (!maps.some(map => map.id === mapId && map.role === 'admin')) return null;
+  const data = await readAccessRows(userId, principals, [mapId]);
+  return {
+    corporations: data.corporations,
+    grants: data.grantsByMapId[mapId]!,
+    blocks: data.blocksByMapId[mapId]!,
+  };
+}
+
+async function readAccessRows(userId: string, principals: MapPrincipals, adminMapIds: string[]) {
   const [grants, blocks] = await Promise.all([
     getAuthorizedMapGrantsForMaps(userId, principals, adminMapIds),
     getAuthorizedMapBlocksForMaps(userId, principals, adminMapIds),
@@ -78,5 +111,5 @@ export async function listMapChromeData(userId: string): Promise<MapChromeData> 
     });
   }
   const blocksByMapId = groupBlocksByMap(adminMapIds, blocks, names);
-  return { maps, deletedMaps, corporations, grantsByMapId, blocksByMapId };
+  return { corporations, grantsByMapId, blocksByMapId };
 }

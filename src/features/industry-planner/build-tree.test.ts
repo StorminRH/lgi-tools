@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TypeLabel } from '@/data/eve-data/queries';
 import { computeHeights } from '@/data/eve-data/tree-resolver';
 import type { TreeNode } from '@/data/eve-data/types';
-import { toBuildTree } from './build-tree';
+import { buildQuantities, toBuildTree } from './build-tree';
 
 function fixture() {
   const tree: TreeNode[] = [
@@ -47,6 +47,13 @@ function build() {
 }
 
 describe('toBuildTree', () => {
+  it('reconstructs exactly the same fractional quantities from the compact planner payload', () => {
+    const { tree } = fixture();
+    const product = { typeId: 1, quantityPerRun: 1 };
+    expect(buildQuantities(tree, product)).toEqual(build().buildTree);
+    expect(buildQuantities([], product)).toEqual([]);
+  });
+
   it('roots the tree at the product with its inputs nested beneath', () => {
     const { buildTree, rootHeight } = build();
     expect(buildTree).toHaveLength(1);

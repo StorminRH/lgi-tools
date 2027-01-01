@@ -34,7 +34,7 @@ export function siteTextMatch(sites: SiteDetail[], query: string): TextMatch | u
 
 export function orderedResources(site: SiteDetail, matches?: TextMatch) {
   const weight = (name: string) => Number(matches?.(name) ?? false);
-  return displayableResources(site.resources).sort((a, b) =>
+  return displayableResources(site.resources).toSorted((a, b) =>
     weight(b.resourceName) - weight(a.resourceName) ||
     (b.effectiveIsk ?? 0) - (a.effectiveIsk ?? 0));
 }

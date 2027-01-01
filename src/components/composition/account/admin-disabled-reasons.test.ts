@@ -1,10 +1,13 @@
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { AdminForceLogoutForm } from './AdminForceLogoutForm';
 import { AdminUnlinkCharacterForm } from './AdminUnlinkCharacterForm';
 import { RoleToggleForm } from './RoleToggleForm';
-import { UnlinkCharacterForm } from './UnlinkCharacterForm';
+import { CharacterActionForm } from './CharacterActionForm';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('@/platform/auth/auth-client', () => ({ authClient: { useSession: () => ({ refetch: vi.fn() }) } }));
 
 /** The sr-only reason a button's aria-describedby points at, and the button's own markup. */
 function linkedReason(element: ReactElement, label: string) {
@@ -26,7 +29,7 @@ test('tells screen readers why force logout, unlink and the role toggle are disa
   expect(forceLogout.reason).toBeTruthy();
 
   const disabled = [
-    linkedReason(createElement(UnlinkCharacterForm, { characterId: 9_000_001, disabled: true }), 'Unlink'),
+    linkedReason(createElement(CharacterActionForm, { action: 'unlink', characterId: 9_000_001, disabled: true }), 'Unlink'),
     linkedReason(
       createElement(AdminUnlinkCharacterForm, {
         userId: 'user-1',
@@ -53,7 +56,7 @@ test('tells screen readers why force logout, unlink and the role toggle are disa
   }
 
   const enabled = [
-    linkedReason(createElement(UnlinkCharacterForm, { characterId: 9_000_001 }), 'Unlink'),
+    linkedReason(createElement(CharacterActionForm, { action: 'unlink', characterId: 9_000_001 }), 'Unlink'),
     linkedReason(
       createElement(RoleToggleForm, {
         targetUserId: 'user-2',

@@ -51,9 +51,6 @@ vi.mock('@/components/ui/side-panel', () => ({
   SidePanel: ({ open, title, children }: { open: boolean; title: ReactNode; children: ReactNode }) =>
     open ? createElement('section', { 'data-title': title }, children) : null,
 }));
-vi.mock('@/components/use-system-search', () => ({
-  useSystemsById: () => new Map([[30004759, { id: 30004759, name: '1DQ1-A', security: -0.4 }]]),
-}));
 vi.mock('./planner-contexts', () => ({
   useMarketData: () => ({
     refreshing: false,
@@ -140,7 +137,7 @@ test('under a profile the job shows where it runs and who runs it', () => {
   };
   h.plan = {
     routeOf: () => ({
-      facility: { key: 'f', id: 's', name: '1DQ1-A Tatara', kind: 'structure', structure: null, systemId: 30004759, security: -0.4, categories: [] },
+      facility: { key: 'f', id: 's', name: '1DQ1-A Tatara', kind: 'structure', structure: null, systemId: 30004759, security: -0.4, system: { id: 30004759, name: '1DQ1-A', security: -0.4 }, categories: [] },
       characterId: 9001,
       bonus: null,
     }),

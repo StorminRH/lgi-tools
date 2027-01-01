@@ -82,7 +82,7 @@ export function SiteCardHeader({ site, guide = false, compact = false, matches }
   matches?: TextMatch;
 }) {
   const resources = orderedResources(site, matches);
-  const view = deriveSiteCardHeaderView(site, resources);
+  const view = deriveSiteCardHeaderView(site);
   return (
     <>
       <SiteIdentity site={site} resources={resources} view={view} guide={guide} compact={compact} />
@@ -101,7 +101,7 @@ export function SiteCardHeader({ site, guide = false, compact = false, matches }
         <CollapsibleFold className="w-full [--fold-gap:0.5rem]">
           {/* As tall without a pill as with one, so the cards of a row line up. */}
           <span className="flex min-h-6 items-center">
-            <EwarRow npcs={site.waves.flatMap(w => w.npcs)} peakWaves={view.isWaveDriven ? site.waves : undefined} />
+            <EwarRow npcs={view.npcs} peakWaves={view.isWaveDriven ? site.waves : undefined} />
           </span>
         </CollapsibleFold>
       )}

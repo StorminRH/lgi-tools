@@ -11,21 +11,34 @@
   box-shadow: inset 0 0 0 1px var(--color-isk-sub);
 }
 [data-card-grid] {
+  /* History restores a scroll offset. Do not move it again when a skipped
+     card above the viewport swaps its intrinsic estimate for actual height. */
+  overflow-anchor: none;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: .875rem;
+  --card-gap: .875rem;
+  gap: var(--card-gap);
 }
-/* Each column stacks its own cards, so opening one moves only the cards below it. */
 @media (width >= 52rem) {
   [data-card-grid][data-stacked] {
-    grid-auto-flow: row dense;
-    grid-auto-rows: 2px;
-    row-gap: 0;
+    min-block-size: var(--stack-height);
   }
-  [data-stacked] > :nth-child(odd) { grid-column: 1; }
-  [data-stacked] > :nth-child(even) { grid-column: 2; }
-  [data-stacked] > * { grid-row-end: span var(--card-rows); }
+  [data-stacked] > [data-site-card] {
+    grid-row: 1;
+    grid-column: 1;
+    position: relative;
+    top: var(--card-top);
+  }
+  [data-stacked] > [data-site-card]:nth-child(even) { grid-column: 2; }
+}
+[data-card-grid] [data-site-card] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 180px;
+}
+[data-sites-row] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 44px;
 }
 [data-card-grid] [data-site-card], [data-sites-row] {
   scroll-margin-top: 13rem;

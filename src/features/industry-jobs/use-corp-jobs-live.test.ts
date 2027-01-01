@@ -33,6 +33,20 @@ test('an empty board stops polling when no pilot can sync corporation jobs', asy
   expect(apiFetch).toHaveBeenCalledOnce();
 });
 
+test('unknown eligibility can recover corporation jobs on a cold-board recheck', async () => {
+  const board: CorpJobsResponse = {
+    ...empty,
+    corporations: [{
+      corporationId: 5000, data: { jobs: [industryJob()] }, lastRefreshedAt: null, syncError: null,
+    }],
+  };
+  apiFetch.mockResolvedValueOnce({ ok: true, data: empty }).mockResolvedValueOnce({ ok: true, data: board });
+  expect(rt.render(useCorpJobsLive, null).loading).toBe(true);
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(rt.render(useCorpJobsLive, null).corporations[0]?.data?.jobs).toHaveLength(1);
+  expect(apiFetch).toHaveBeenCalledTimes(2);
+});
+
 test('rechecks an eligible empty board, resolves only missing and aged-out names and updates job status locally', async () => {
   vi.setSystemTime(new Date('2026-06-12T23:59:40Z'));
   const board: CorpJobsResponse = {

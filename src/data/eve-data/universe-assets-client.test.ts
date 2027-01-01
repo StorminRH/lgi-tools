@@ -6,9 +6,7 @@ vi.mock('@/transport/api-client', () => ({
   apiFetch: apiFetchMock,
 }));
 
-const SYSTEMS = [
-  { id: 30000142, name: 'Jita', regionName: 'The Forge', whClassId: 7, security: 0.9 },
-];
+const DIRECTORY = { regions: ['The Forge'], rows: [[30000142, 'Jita', 0, 7, 0.9, null]] };
 const ADJACENCY = [[30000142, [30000144]]] as const;
 const EFFECTS = [
   {
@@ -48,11 +46,11 @@ function installSuccess(version = '3444265') {
           data: { version },
         });
       }
-      if (endpoint.path.endsWith('/systems')) {
+      if (endpoint.path.endsWith('/directory')) {
         return Promise.resolve({
           ok: true,
           status: 200,
-          data: { version, systems: SYSTEMS },
+          data: { version, ...DIRECTORY },
         });
       }
       if (endpoint.path.endsWith('/adjacency')) {
@@ -105,10 +103,10 @@ describe('universe asset client loaders', () => {
 
   it('uses the precomputed hub distances and retries mismatched response versions as one set', async () => {
     apiFetchMock.mockResolvedValueOnce({ ok: true, data: { version: 'old' } })
-      .mockResolvedValueOnce({ ok: true, data: { version: 'new', systems: SYSTEMS } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'new', ...DIRECTORY } })
       .mockResolvedValueOnce({ ok: true, data: { version: 'old', adjacency: [] } })
       .mockResolvedValueOnce({ ok: true, data: { version: 'new' } })
-      .mockResolvedValueOnce({ ok: true, data: { version: 'new', systems: SYSTEMS } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'new', ...DIRECTORY } })
       .mockResolvedValueOnce({ ok: true, data: {
         version: 'new', adjacency: ADJACENCY, hubDistances: [0, 44, null, 25, 13],
       } });
@@ -120,7 +118,7 @@ describe('universe asset client loaders', () => {
 
   it('walks the gates when the published hub distances do not match the graph', async () => {
     apiFetchMock.mockResolvedValueOnce({ ok: true, data: { version: 'v' } })
-      .mockResolvedValueOnce({ ok: true, data: { version: 'v', systems: SYSTEMS } })
+      .mockResolvedValueOnce({ ok: true, data: { version: 'v', ...DIRECTORY } })
       .mockResolvedValueOnce({ ok: true, data: { version: 'v', adjacency: ADJACENCY, hubDistances: [9] } });
     const assets = await (await freshModule()).loadUniverseAssets();
     expect(assets.hubJumps(30000142)[0]).toEqual({ id: 30000142, name: 'Jita', jumps: 0 });
@@ -141,7 +139,7 @@ describe('universe asset client loaders', () => {
             data: { version: manifestCalls === 1 ? 'old' : 'new' },
           });
         }
-        if (endpoint.path.endsWith('/systems') && init?.params?.version === 'old') {
+        if (endpoint.path.endsWith('/directory') && init?.params?.version === 'old') {
           return Promise.resolve({
             ok: false,
             kind: 'api',
@@ -149,11 +147,11 @@ describe('universe asset client loaders', () => {
             error: {},
           });
         }
-        if (endpoint.path.endsWith('/systems')) {
+        if (endpoint.path.endsWith('/directory')) {
           return Promise.resolve({
             ok: true,
             status: 200,
-            data: { version: 'new', systems: SYSTEMS },
+            data: { version: 'new', ...DIRECTORY },
           });
         }
         return Promise.resolve({
@@ -208,7 +206,7 @@ describe('universe asset client loaders', () => {
           data: { version: 'current' },
         });
       }
-      if (endpoint.path.endsWith('/systems')) {
+      if (endpoint.path.endsWith('/directory')) {
         return Promise.resolve({
           ok: false,
           kind: 'api',
@@ -389,4 +387,19 @@ describe('universe asset client loaders', () => {
     );
     expect(apiFetchMock).toHaveBeenCalledTimes(8);
   });
+});
+
+it('uses the server version and shares the Atlas directory with system pickers', async () => {
+  vi.stubGlobal('document', { querySelector: () => ({ content: 'seed' }) });
+  try {
+    apiFetchMock.mockReset();
+    installSuccess('seed');
+    const assets = await freshModule();
+    const { systemsResource } = await import('./systems-search');
+    const [, index] = await Promise.all([assets.loadUniverseAssets(), systemsResource.load()]);
+    expect(index.byId.get(30000142)?.name).toBe('Jita');
+    expect(apiFetchMock).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

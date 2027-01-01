@@ -1,6 +1,8 @@
 'use client';
 
-import { addTransitionType, startTransition, useCallback, useState, ViewTransition } from 'react';
+import { addTransitionType, startTransition, useCallback, useMemo, useState, ViewTransition, type ComponentProps } from 'react';
+import { buildQuantities } from '../build-tree';
+import { PricingProvider } from './PricingProvider';
 import type { BlueprintStructure } from '../types';
 import { CockpitBuildPlan } from './CockpitBuildPlan';
 import { CockpitRawLedger } from './CockpitRawLedger';
@@ -19,7 +21,7 @@ function RawLedgerView({ structure }: { structure: BlueprintStructure }) {
 }
 
 /** The blueprint and its numbers on a rail; beside it the build, or its raw ledger. */
-export function CockpitPlanner({ structure }: { structure: BlueprintStructure }) {
+function PlannerBody({ structure }: { structure: BlueprintStructure }) {
   const [view, setView] = useState<BodyView>('build');
   // The component jobs opened in the drawer, the shown one last.
   const [drawer, setDrawer] = useState<number[]>([]);
@@ -49,5 +51,19 @@ export function CockpitPlanner({ structure }: { structure: BlueprintStructure })
       </div>
       <ComponentDrawer structure={structure} stack={drawer} onStackChange={setDrawer} />
     </div>
+  );
+}
+
+export function CockpitPlanner({ structure, ...reads }: {
+  structure: Omit<BlueprintStructure, 'buildTree'>;
+} & Omit<ComponentProps<typeof PricingProvider>, 'structure' | 'children'>) {
+  const full = useMemo(() => ({
+    ...structure,
+    buildTree: buildQuantities(structure.tree, structure.product),
+  }), [structure]);
+  return (
+    <PricingProvider structure={full} {...reads}>
+      <PlannerBody structure={full} />
+    </PricingProvider>
   );
 }

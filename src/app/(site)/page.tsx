@@ -1,3 +1,5 @@
+import '@/components/composition/HomeHero.css';
+import '@/components/composition/SignedInFold.css';
 import { Suspense } from 'react';
 import { BoardEmpty } from '@/components/composition/board/BoardEmpty';
 import { BoardFrame } from '@/components/composition/board/BoardFrame';

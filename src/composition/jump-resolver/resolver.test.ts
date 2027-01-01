@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { setWorkDeferrer } from '@/lib/deferred-work';
 import type { AnyPgDb } from '@/lib/db-types';
 import type { JumpResolverDependencies } from './resolver';
 import { resolveJumpRequest } from './resolver';
@@ -60,7 +61,7 @@ const h = {
   getAdjacencyGraph: vi.fn(),
   getWormholeCodex: vi.fn(),
   readUniverseSnapshot: vi.fn(),
-  readSystemStaticsForSystem: vi.fn(),
+  readCurrentStatics: vi.fn(),
   readShipMassByType: vi.fn(),
   insertWhObservation: vi.fn(),
   deleteWhObservation: vi.fn(),
@@ -115,7 +116,7 @@ beforeEach(() => {
   h.getSystemDirectory.mockResolvedValue(systems);
   h.getAdjacencyGraph.mockResolvedValue({ version: 'test', adjacency: [] });
   h.getWormholeCodex.mockResolvedValue({ version: 'test', types: [C247] });
-  h.readSystemStaticsForSystem.mockResolvedValue([]);
+  h.readCurrentStatics.mockResolvedValue(new Map());
   h.readShipMassByType.mockResolvedValue(12_000_000);
   h.insertWhObservation.mockResolvedValue({});
   h.newObservationKey.mockReturnValue('observation-key');
@@ -262,7 +263,61 @@ describe('jump resolver composition', () => {
       database,
       USER,
       { mapId: MAP, systemIds: [ORIGIN, DESTINATION] },
+      { jump: { codex: [C247], statics: new Map() } },
     );
+  });
+
+  it('finishes migration and jump writes in order before a pilot can correct the response', async () => {
+    onTestFinished(() => setWorkDeferrer(null));
+    const defer = vi.fn(() => true);
+    setWorkDeferrer(defer);
+    const order: string[] = [];
+    h.resolveSignatureElimination.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      order.push('reconcile');
+    });
+    h.insertWhObservation.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      order.push('insert');
+    });
+    const result = await resolveJumpRequest(
+      database, USER, { kind: 'doorbell', mapId: MAP, characterId: CHARACTER }, dependencies,
+    );
+    expect(result).toEqual({ status: 'processed', outcome: 'authored', emitted: true });
+    expect(order).toEqual(['reconcile', 'insert']);
+    expect(defer).not.toHaveBeenCalled();
+  });
+
+  it('uses each fresh static census for the jump and passes the same pair on to elimination', async () => {
+    h.readTransitionEvidence.mockResolvedValue(transitionEvidence({
+      candidates: [{ id: 'connection-1', wormholeTypeCode: 'C247', sizeClass: 'L' }],
+    }));
+    const request = { kind: 'doorbell', mapId: MAP, characterId: CHARACTER } as const;
+    for (const [codes, provenance] of [
+      [['C247'], 'jump-verified'],
+      [['C247', 'B274'], 'assumed'],
+    ] as const) {
+      const statics = new Map<number, readonly string[]>([[ORIGIN, codes], [DESTINATION, ['N770']]]);
+      h.readCurrentStatics.mockResolvedValueOnce(statics);
+      await resolveJumpRequest(database, USER, request, dependencies);
+      expect(h.authorJump).toHaveBeenLastCalledWith(expect.objectContaining({
+        decision: expect.objectContaining({ kind: 'resolve', provenance }),
+      }));
+      expect(h.resolveSignatureElimination).toHaveBeenLastCalledWith(
+        database, USER, { mapId: MAP, systemIds: [ORIGIN, DESTINATION] },
+        { jump: { codex: [C247], statics } },
+      );
+    }
+    expect(h.readCurrentStatics).toHaveBeenCalledTimes(2);
+    expect(h.readCurrentStatics).toHaveBeenCalledWith(database, [ORIGIN, DESTINATION]);
+  });
+
+  it('retries without persisting a deduction if the current static census cannot be read', async () => {
+    h.readCurrentStatics.mockRejectedValueOnce(new Error('offline'));
+    await expect(resolveJumpRequest(
+      database, USER, { kind: 'doorbell', mapId: MAP, characterId: CHARACTER }, dependencies,
+    )).resolves.toEqual({ status: 'retry', reason: 'neon-evidence' });
+    expect(h.authorJump).not.toHaveBeenCalled();
   });
 
   it('skips both elimination reads on an empty pair and emits from the original geography', async () => {
@@ -286,7 +341,7 @@ describe('jump resolver composition', () => {
         }],
       }),
     );
-    h.readSystemStaticsForSystem.mockResolvedValueOnce(['C247']);
+    h.readCurrentStatics.mockResolvedValueOnce(new Map([[ORIGIN, ['C247']]]));
     const verified = await resolveJumpRequest(
       database,
       USER,
@@ -317,7 +372,7 @@ describe('jump resolver composition', () => {
         ],
       }),
     );
-    h.readSystemStaticsForSystem.mockResolvedValueOnce([]);
+    h.readCurrentStatics.mockResolvedValueOnce(new Map());
     h.authorJump.mockResolvedValueOnce({
       status: 'authored',
       emission: { ...emission, destinationProvenance: 'assumed' },
@@ -423,6 +478,7 @@ describe('jump resolver composition', () => {
       database,
       USER,
       { mapId: MAP, systemIds: [ORIGIN, DESTINATION] },
+      { jump: undefined },
     );
     expect(h.insertWhObservation).toHaveBeenCalledWith(
       database,
@@ -482,7 +538,7 @@ describe('jump resolver composition', () => {
         candidates: [{ id: 'connection-9', wormholeTypeCode: 'C247', sizeClass: 'L' }],
       }),
     );
-    h.readSystemStaticsForSystem.mockResolvedValueOnce(['C247']);
+    h.readCurrentStatics.mockResolvedValueOnce(new Map([[ORIGIN, ['C247']]]));
     h.authorJump.mockResolvedValueOnce({
       status: 'converged',
       emission: { ...emission, destinationProvenance: 'assumed' },
@@ -505,7 +561,7 @@ describe('jump resolver composition', () => {
         candidates: [{ id: 'connection-9', wormholeTypeCode: 'C247', sizeClass: 'L' }],
       }),
     );
-    h.readSystemStaticsForSystem.mockResolvedValueOnce(['C247']);
+    h.readCurrentStatics.mockResolvedValueOnce(new Map([[ORIGIN, ['C247']]]));
     h.authorJump.mockResolvedValueOnce({
       status: 'converged',
       emission: { ...emission, destinationProvenance: 'human' },

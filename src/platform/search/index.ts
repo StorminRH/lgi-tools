@@ -80,47 +80,43 @@ export type SearchSection = {
   results: SearchResult[];
 };
 
+async function searchSection(source: SearchSource, query: string, ctx: SearchContext): Promise<SearchSection | null> {
+  try {
+    const raw = await source.search(query, ctx);
+    const results = raw.slice(0, source.limit ?? 5);
+    return results.length ? { name: source.name, results } : null;
+  } catch (error) {
+    const cancelled = error instanceof DOMException && error.name === 'AbortError';
+    if (!cancelled && !ctx.signal?.aborted) console.warn(`searchAll: source "${source.name}" failed`, error);
+    return null;
+  }
+}
+
 /**
- * Every source's results for the query, one section per source that found
- * something, in the order of `sources`. Each section holds at most the
- * source's limit (5 by default). An empty query asks only the showOnEmpty
- * sources. A source that fails is logged and left out, and the run rejects
- * with AbortError when its signal has aborted by the time every source settles.
+ * Search in parallel. A field can display matching sections as they arrive,
+ * always in source order. The returned promise still supplies the final list.
+ * Empty queries ask only showOnEmpty sources. A failed source is left out.
  */
 export async function searchAll(
   sources: readonly SearchSource[],
   query: string,
   ctx: SearchContext,
+  publish?: (sections: SearchSection[]) => void,
 ): Promise<SearchSection[]> {
   const trimmed = query.trim();
-  const isEmpty = trimmed.length === 0;
-
-  const settled = await Promise.allSettled(
-    sources.map(async (s) => {
-      if (isEmpty && !s.showOnEmpty) {
-        return { name: s.name, results: [] };
-      }
-      const raw = await s.search(trimmed, ctx);
-      return { name: s.name, results: raw.slice(0, s.limit ?? 5) };
-    }),
-  );
-
-  if (ctx.signal?.aborted) {
-    throw new DOMException('Aborted', 'AbortError');
-  }
-
-  const out: SearchSection[] = [];
-  for (const [i, r] of settled.entries()) {
-    if (r.status === 'fulfilled') {
-      if (r.value.results.length > 0) out.push(r.value);
-    } else {
-      const isAbort = r.reason instanceof DOMException && r.reason.name === 'AbortError';
-      if (!isAbort) {
-        console.warn(`searchAll: source "${sources[i]!.name}" failed`, r.reason);
-      }
-    }
-  }
-  return out;
+  const active = trimmed ? sources : sources.filter(source => source.showOnEmpty);
+  const sections: SearchSection[] = [];
+  let pending = active.length;
+  await Promise.all(active.map(async (source, index) => {
+    const section = await searchSection(source, trimmed, ctx);
+    if (ctx.signal?.aborted) return;
+    if (section) sections[index] = section;
+    pending--;
+    // The first answer also clears stale rows when local sources have no hits.
+    if (pending > 0 && (section || pending === active.length - 1)) publish?.(sections.filter(Boolean));
+  }));
+  if (ctx.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  return sections.filter(Boolean);
 }
 
 /** One source's results for a form field: no session, no recents. Rejects with AbortError when `signal` has aborted. */

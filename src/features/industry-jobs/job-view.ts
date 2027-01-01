@@ -9,7 +9,7 @@ import { formatCount } from '@/lib/format/number';
 import { formatRemaining } from '@/lib/format/time';
 import type { IndustryJob } from './esi-projection';
 import { JOB_STATUS_META } from './industry-jobs-styles';
-import { type JobsSummary, jobProgress, summarizeJobs } from './job-state';
+import { type JobsSummary, jobProgress, jobTimes, summarizeJobs } from './job-state';
 import type { CharacterJobsData } from './types';
 
 export interface JobRowModel {
@@ -20,7 +20,7 @@ export interface JobRowModel {
 }
 
 export function jobRowModel(job: IndustryJob, now: number): JobRowModel {
-  const end = Date.parse(job.end_date);
+  const { end } = jobTimes(job);
   return {
     headlineId: job.product_type_id ?? job.blueprint_type_id,
     icon: jobImage(job.activity_id, job.product_type_id, job.blueprint_type_id),

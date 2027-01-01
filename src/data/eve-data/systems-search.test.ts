@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import type { SearchContext } from '@/platform/search';
 import { z } from 'zod';
-import { systemSearchEntrySchema } from './api-contract';
+import { systemsEndpoint } from './api-contract';
 import { lookupSystem, matchSystem, type SystemSearchEntry } from './systems-search';
 
 const { apiFetchMock } = vi.hoisted(() => ({ apiFetchMock: vi.fn() }));
@@ -29,7 +29,10 @@ async function freshModule() {
 
 describe('system search contract', () => {
   it('pins the system search entry to SystemSearchEntry exactly (both directions)', () => {
-    expectTypeOf<z.infer<typeof systemSearchEntrySchema>>().toEqualTypeOf<SystemSearchEntry>();
+    const schema = systemsEndpoint.responses[200].schema;
+    expectTypeOf<z.infer<typeof schema>['systems'][number]>().toEqualTypeOf<SystemSearchEntry>();
+    expect(schema.parse({ systems: SYSTEMS }).systems).toBe(SYSTEMS);
+    expect(schema.safeParse({ systems: [{ ...SYSTEMS[0], security: Infinity }] }).success).toBe(false);
   });
 });
 

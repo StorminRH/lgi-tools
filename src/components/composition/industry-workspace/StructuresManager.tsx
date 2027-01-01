@@ -6,10 +6,10 @@ import { StructureHullTile } from '@/components/StructureHullTile';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 import { EmptyState } from '@/components/ui/empty-state';
+import { LoadFailed } from '@/components/ui/load-failed';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SegmentedControl } from '@/components/ui/segmented';
 import { eyebrow } from '@/components/ui/type-roles';
-import { useSystemsById } from '@/components/use-system-search';
 import { fittingRigs, type StructureRigOption, type StructureTypeOption } from '@/data/eve-data/structures';
 import { lookupSystem, type SystemSearchEntry } from '@/data/eve-data/systems-search';
 import { StructureComposer } from '@/features/custom-structures/components/StructureComposer';
@@ -243,10 +243,14 @@ function YoursGroup({
 
 function useLookups(structureTypes: StructureTypeOption[]): Lookups {
   const available = useAvailableStructures();
-  const systemsById = useSystemsById();
   return useMemo<Lookups>(
-    () => ({ types: structureTypes, systemsById, available: new Map((available ?? []).map((s) => [s.id, s])) }),
-    [structureTypes, systemsById, available],
+    () => {
+      const rows = available ?? [];
+      const systemsById = new Map<number, SystemSearchEntry>();
+      for (const row of rows) if (row.system) systemsById.set(row.system.id, row.system);
+      return { types: structureTypes, systemsById, available: new Map(rows.map((s) => [s.id, s])) };
+    },
+    [structureTypes, available],
   );
 }
 
@@ -289,7 +293,7 @@ export function overlaidCorps(
 
 /** The member corps with structures to show, newer data streaming in behind the server's first draw. */
 function useCorpGroups(initialCorps: CorpStructurePageView[]) {
-  const { corporations } = useCorpStructuresLive(initialCorps);
+  const { corporations, failed, retry, loading } = useCorpStructuresLive(initialCorps);
   const [overlay, setOverlay] = useState<RigOverlay | null>(null);
   const corps = useMemo(
     () => overlaidCorps(corporations, overlay).filter((c) => c.structures.length > 0),
@@ -297,7 +301,7 @@ function useCorpGroups(initialCorps: CorpStructurePageView[]) {
   );
   const saveRigs = (structureId: number, saved: RigEdit) =>
     setOverlay((prev) => withRigSaved(prev, corporations, structureId, saved));
-  return { corps, saveRigs };
+  return { corps, saveRigs, failed, retry, loading };
 }
 
 /** The structure a save just added, in the shape a profile takes it. */
@@ -341,7 +345,7 @@ function StructuresManagerContent({
   identity,
 }: Omit<StructuresManagerProps, 'owner'> & { identity: ReadIdentity | null }) {
   const [custom, setCustom] = useState(initialCustom);
-  const { corps, saveRigs } = useCorpGroups(initialCorps);
+  const { corps, saveRigs, failed, retry, loading } = useCorpGroups(initialCorps);
   const [ownComposer, setComposer] = useState<Composer>(null);
   // A profile asking for a new structure opens the form, and gets what it saves.
   const request = useNewStructureRequest();
@@ -379,6 +383,8 @@ function StructuresManagerContent({
       ) : (
         <Toolbar counts={counts} filter={filter} onFilter={setFilter} onAdd={() => setComposer({ kind: 'new' })} />
       )}
+      {failed && <LoadFailed title="Corporation structures didn't load" retryLabel="Retry" onRetry={retry} />}
+      {loading && <Skeleton label="Loading corporation structures" className="h-16 w-full" />}
       {filter !== 'yours' &&
         corps.map((corp) => (
           <CorpGroup
@@ -405,7 +411,7 @@ function StructuresManagerContent({
           onEdit={(id) => setComposer({ kind: 'edit', id })}
         />
       )}
-      {counts.corp + counts.yours === 0 && composer === null && <EmptyState>No structures yet.</EmptyState>}
+      {!failed && !loading && counts.corp + counts.yours === 0 && composer === null && <EmptyState>No structures yet.</EmptyState>}
     </div>
   );
 }

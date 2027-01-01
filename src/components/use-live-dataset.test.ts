@@ -56,6 +56,7 @@ vi.mock('@/transport/api-client', () => ({
 }));
 vi.mock('@/platform/auth/read-identity', () => ({
   useReadIdentity: () => h.identity,
+  sameReadIdentity: (a: typeof h.identity, b: typeof h.identity) => a?.userId === b?.userId && a?.characterId === b?.characterId,
   isCurrentReadIdentity: (identity: typeof h.identity) => identity !== null && identity === h.identity,
 }));
 
@@ -101,6 +102,65 @@ afterEach(() => {
 });
 
 describe('useLiveDataset', () => {
+  it.each([
+    ['fresh', 7, false, 0, 0],
+    ['due', 7, true, 0, 1],
+    ['different pilot', 8, false, 0, 1],
+    ['old navigation', 7, false, 60_000, 1],
+  ] as const)('uses the server handoff only for this pilot and visit (%s)', async (_, characterId, needsRefresh, age, calls) => {
+    h.apiFetch.mockResolvedValue(ok(9));
+    useLiveDataset(endpoint, true, neverCold, undefined, {
+      owner: { userId: 'account-a', characterId }, response: ok(1).data, readAt: Date.now() - age, needsRefresh,
+    });
+    expect(remembered()).toEqual(characterId === 7 && age === 0 ? ok(1).data : null);
+    await flush();
+    expect(h.apiFetch).toHaveBeenCalledTimes(calls);
+    expect(remembered()).toEqual(ok(calls ? 9 : 1).data);
+  });
+
+  it.each([true, false])('retries the first live read while drawing a cold seed (due %s)', async (needsRefresh) => {
+    h.apiFetch.mockResolvedValueOnce(serverError).mockResolvedValueOnce(ok(4));
+    const seed = {
+      owner: { userId: 'account-a', characterId: 7 },
+      response: ok(0).data, readAt: Date.now(), needsRefresh,
+    };
+    useLiveDataset(endpoint, 'visit', (rows: Rows) => rows.rows === 0, undefined, seed);
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(remembered()).toEqual(seed.response);
+    expect(h.apiFetch).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.apiFetch).toHaveBeenCalledTimes(2);
+    expect(remembered()).toEqual(ok(4).data);
+    expect(setFailed()).not.toHaveBeenCalledWith(h.identity);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps the seed but reports failure if both live attempts fail', async () => {
+    h.apiFetch.mockResolvedValue(serverError);
+    const seed = {
+      owner: { userId: 'account-a', characterId: 7 },
+      response: ok(0, true).data, readAt: Date.now(), needsRefresh: true,
+    };
+    useLiveDataset(endpoint, true, neverCold, undefined, seed);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(remembered()).toEqual(seed.response);
+    expect(h.apiFetch).toHaveBeenCalledTimes(2);
+    expect(setFailed()).toHaveBeenCalledWith(h.identity);
+  });
+
+  it('does not replay an old seed after leaving and returning to an account', async () => {
+    h.apiFetch.mockResolvedValue(ok(9));
+    const seed = { owner: { userId: 'account-a', characterId: 7 }, response: ok(1).data, readAt: Date.now(), needsRefresh: false };
+    useLiveDataset(endpoint, true, neverCold, undefined, seed);
+    expect(remembered()).toEqual(ok(1).data);
+    h.identity = { ...seed.owner };
+    h.memories[0]!.set(null);
+    useLiveDataset(endpoint, true, neverCold, undefined, seed);
+    expect(remembered()).toBeNull();
+    await flush();
+    expect(remembered()).toEqual(ok(9).data);
+  });
+
   it('asks at most once a minute while ESI is paused, and starts the schedule afresh once it is back', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0);
     h.apiFetch.mockResolvedValue(ok(0, 'paused'));

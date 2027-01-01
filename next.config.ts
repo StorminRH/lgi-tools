@@ -22,7 +22,10 @@ const ASSET_HEADERS = [
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  reactCompiler: true,
   experimental: {
+    turbopackRustReactCompiler: true,
+    optimizePackageImports: ["@visx/scale", "@visx/shape", "@visx/event", "@visx/tooltip", "@xyflow/react"],
     // Validate every page's navigations for instant UI in development and
     // report what would block. Pinned so a framework default change cannot
     // quietly switch it off.

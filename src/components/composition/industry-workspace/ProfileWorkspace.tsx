@@ -67,9 +67,8 @@ function useCapacities(
   jobs: WorkspaceJobs,
   corp: WorkspaceCorpJobs,
   corpEligible: boolean,
-  skillEligibleCharacterIds: number[],
+  slots: ReturnType<typeof useSlotsLive>,
 ): { capacities: Map<number, MemberCapacity>; levels: Map<number, Record<string, number> | null> } {
-  const slots = useSlotsLive(skillEligibleCharacterIds);
   return useMemo(() => {
     const levels = new Map(slots.characters.map((c) => [c.characterId, c.levels]));
     // A corporation feed that has not answered could hide corp-installed jobs,
@@ -213,7 +212,8 @@ function ProfileWorkspaceBody({
   jobs,
   corp,
   corpEligible,
-  skillEligibleCharacterIds,
+  slots,
+  structures,
   hulls,
 }: {
   state: IndustryProfilesState & { profiles: IndustryProfileRow[] };
@@ -221,12 +221,12 @@ function ProfileWorkspaceBody({
   jobs: WorkspaceJobs;
   corp: WorkspaceCorpJobs;
   corpEligible: boolean;
-  skillEligibleCharacterIds: number[];
+  slots: ReturnType<typeof useSlotsLive>;
+  structures: AvailableStructure[] | null;
   hulls: readonly HullName[];
 }) {
   const [dialog, setDialog] = useState<DialogState>(null);
-  const structures = useAvailableStructures();
-  const { capacities, levels } = useCapacities(roster, jobs, corp, corpEligible, skillEligibleCharacterIds);
+  const { capacities, levels } = useCapacities(roster, jobs, corp, corpEligible, slots);
   const { selection, selectProfile } = useProfileNavigation(state.profiles);
   const profile = selection.profile;
 
@@ -347,6 +347,8 @@ export function ProfileWorkspace({
   const { session, loading } = useAuth();
   const state = useIndustryProfiles(session !== null);
   const roster = useAccountCharacters();
+  const slots = useSlotsLive(skillEligibleCharacterIds);
+  const structures = useAvailableStructures();
 
   if (loading) return <WorkspaceSkeleton />;
   if (session === null) return <SignedOutWorkspace />;
@@ -365,7 +367,8 @@ export function ProfileWorkspace({
       jobs={jobs}
       corp={corp}
       corpEligible={corpEligible}
-      skillEligibleCharacterIds={skillEligibleCharacterIds}
+      slots={slots}
+      structures={structures}
       hulls={hulls}
     />
   );

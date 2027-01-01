@@ -50,7 +50,7 @@ vi.mock('@/composition/sync/industry-jobs-sync', () => ({ refreshJobsOnView: vi.
 vi.mock('@/composition/sync/character-sheet-sync', () => ({ refreshCharacterSheetsOnView: mocks.refreshSheets }));
 vi.mock('@/composition/sync/owned-assets-sync', () => ({ refreshCharacterAssetsOnView: vi.fn() }));
 
-import { type BoardMetrics, getBoardForUserOnView, recordNetWorthSnapshot } from './board-view';
+import { type BoardMetrics, getBoardFirstDraw, getBoardForUserOnView, recordNetWorthSnapshot } from './board-view';
 
 const harness = await createDbTestHarness({
   schema: 'test_board_view',
@@ -364,6 +364,15 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     expect(mocks.after).toHaveBeenCalledTimes(1);
     expect(mocks.resolveEntityNames).toHaveBeenCalledWith([CALDARI_NAVY, 1000086, ALLIANCE], { interactive: true });
     expect(mocks.resolveEntityNames).toHaveBeenCalledWith([AMARR_ORIS], { interactive: true });
+  });
+
+  it('streams the same board and identifies due work without starting it during render', async () => {
+    const metrics: BoardMetrics = {};
+    mocks.after.mockClear();
+    const board = await getBoardFirstDraw(USER_ID, metrics);
+    expect(boardResponseSchema.parse(board)).toEqual(board);
+    expect(metrics.dueDatasets?.length).toBeGreaterThan(0);
+    expect(mocks.after).not.toHaveBeenCalled();
   });
 
   it('does no background work for fresh keys and schedules just the expired dataset', async () => {

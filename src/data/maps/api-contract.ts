@@ -310,3 +310,24 @@ export const jumpResolverEndpoint = defineEndpoint({
     403: problem('cross_origin'),
   },
 });
+
+export const mapEditorEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/api/maps/editor/[mapId]',
+  params: z.object({ mapId: mapIdSchema }),
+  request: null,
+  responses: {
+    200: jsonBody(z.object({
+      corporations: z.array(z.object({ corporationId: positiveIdSchema, name: z.string() })),
+      grants: z.array(z.object({
+        ownerType: z.enum(MAP_ACCESS_OWNER_TYPES),
+        ownerId: positiveIdSchema,
+        role: z.enum(MAP_ROLES),
+        name: z.string(),
+      })),
+      blocks: z.array(z.object({ characterId: positiveIdSchema, name: z.string() })),
+    })),
+    401: problem('unauthenticated'),
+    403: problem('map_admin_required'),
+  },
+});

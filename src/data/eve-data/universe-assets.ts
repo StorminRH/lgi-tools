@@ -10,7 +10,7 @@ import { asRecord } from './coerce';
 import { SDE_ASSET_IDENTITY, SDE_CACHE_TAG, SDE_INSTALLED_RELEASE, SDE_META_KEY_VERSION } from './constants';
 import type { SystemSearchEntry } from './systems-search';
 import { prepareHubDistances } from './trade-hubs';
-import { readSdeVersion } from './meta';
+import { getCachedSdeVersion, readSdeVersion } from './meta';
 import { withSdeSnapshot } from './queries';
 import {
   dgmAttributeTypes,
@@ -69,7 +69,7 @@ export interface SystemDirectoryEntry {
 export const UNIVERSE_FORMAT = '+u6';
 
 /** `assetIdentity` separates two ZIPs of one build, which share a release name but not always their content. */
-export function composeUniverseAssetVersion(
+function composeUniverseAssetVersion(
   sdeVersion: string,
   installedRelease: string | null | undefined,
   assetIdentity: string | null | undefined,
@@ -252,6 +252,11 @@ function requireDogmaNumber(
     );
   }
   return value;
+}
+
+export async function getCachedUniverseVersion() {
+  const { version, installedRelease, assetIdentity } = await getCachedSdeVersion();
+  return version === null ? null : composeUniverseAssetVersion(version, installedRelease, assetIdentity);
 }
 
 async function requireUniverseAssetVersion(database: AnyPgDb): Promise<string> {

@@ -1,5 +1,7 @@
+import { indexByIdentity } from '@/lib/array';
 import type { SiteResource } from './types';
 
-export function displayableResources(resources: SiteResource[]): SiteResource[] {
-  return resources.filter((r) => r.resourceKind !== 'ore' || (r.units ?? 0) > 0);
-}
+// The same immutable rows feed the header, actions, search and price refresh.
+export const displayableResources = indexByIdentity((resources: SiteResource[]) =>
+  resources.filter((r) => r.resourceKind !== 'ore' || (r.units ?? 0) > 0),
+);

@@ -218,6 +218,7 @@ describe('purge registry gate', () => {
       'characterLocation',
       'characterLocationAccess',
       'characterLocationCovered',
+      'characterLocationEtags',
       'characterLocationOnline',
       'characterOnline',
       'locationSync',

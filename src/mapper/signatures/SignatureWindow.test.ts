@@ -277,8 +277,7 @@ describe('SignatureWindow component prompt and filter states', () => {
     expect(html).toContain('data-scanner-filled="true"');
     expect(html).not.toContain('[scrollbar-gutter:auto]');
     expect(html).toContain('data-scanner-scroll');
-    expect(html).toContain('data-scanner-scroll-frost="start"');
-    expect(html).toContain('data-scanner-scroll-frost="end"');
+    expect(html).not.toContain('data-scanner-scroll-frost');
     expect(html).not.toContain('Track an online character');
 
     const empty = render(null, new Set());

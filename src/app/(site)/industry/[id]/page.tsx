@@ -11,7 +11,6 @@ import { loadNumericRouteEntity } from '@/transport/route-id';
 import { buildPageMetadata } from '@/lib/page-metadata';
 import { buildBreadcrumbList } from '@/lib/structured-data';
 import { CockpitPlanner } from '@/features/industry-planner/components/CockpitPlanner';
-import { PricingProvider } from '@/features/industry-planner/components/PricingProvider';
 import { RecordRecentBlueprint } from '@/features/industry-planner/components/RecordRecentBlueprint';
 import {
   getBlueprintAdjustedPrices,
@@ -65,6 +64,7 @@ async function PlannerContent({ params }: { params: Promise<{ id: string }> }) {
   if (!result) notFound();
   const { id, entity: structure } = result;
 
+  const { buildTree: _derived, ...compact } = structure;
   const pricingPromise = getBlueprintPricing(id);
   const historyPromise = getMarketHistoryInputs([structure.product.typeId]);
   const adjustedPricesRead = getBlueprintAdjustedPrices(id);
@@ -95,14 +95,13 @@ async function PlannerContent({ params }: { params: Promise<{ id: string }> }) {
       <RecordRecentBlueprint typeId={id} productTypeId={structure.product.typeId} name={structure.product.name} />
       <h1 className="sr-only">{structure.product.name} — Industry Planner</h1>
 
-      <PricingProvider
-        structure={structure}
+      <CockpitPlanner
+        key={id}
+        structure={compact}
         pricingPromise={pricingPromise}
         historyPromise={historyPromise}
         adjustedPricesPromise={adjustedPricesPromise}
-      >
-        <CockpitPlanner structure={structure} />
-      </PricingProvider>
+      />
     </div>
   );
 }

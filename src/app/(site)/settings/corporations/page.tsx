@@ -1,7 +1,8 @@
 import { Suspense } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { requireSessionPage } from '@/composition/route-guards';
-import { getCorpStructuresFirstDraw } from '@/composition/sync/corp-structures-sync';
+import { requestNow } from '@/lib/request-now';
+import { getCorporationsFirstDraw } from '@/composition/sync/corp-structures-sync';
 import { accountPageSettings } from '@/platform/page-settings/account';
 import { resolvePageControls } from '@/platform/page-settings/controls';
 import { QuietSectionHead } from '@/components/ui/section-head';
@@ -12,11 +13,14 @@ async function CorporationsContent() {
   const session = await requireSessionPage();
 
   const models = resolvePageControls(accountPageSettings);
-  const rows = settingsNeedsCorpSharing(models)
-    ? (await getCorpStructuresFirstDraw(session.user.id)).corporations
-    : [];
-
-  return <CorporationsLive initial={rows} />;
+  if (!settingsNeedsCorpSharing(models) || session.characterId === null) return null;
+  const response = await getCorporationsFirstDraw(session.user.id);
+  return <CorporationsLive initial={{
+    owner: { userId: session.user.id, characterId: session.characterId },
+    readAt: await requestNow(),
+    response,
+    needsRefresh: response.refreshing !== false,
+  }} />;
 }
 
 export default function CorporationsSettingsPage() {

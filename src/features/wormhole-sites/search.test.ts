@@ -1,6 +1,12 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SiteSearchEntry } from './queries';
-import { setSiteSearchIndex, sitesSearchSource } from './search';
+import { sitesSearchSource } from './search';
+
+const { setSiteSearchIndex, loadSiteSearchIndex } = vi.hoisted(() => {
+  const load = vi.fn();
+  return { loadSiteSearchIndex: load, setSiteSearchIndex: (entries: unknown[]) => load.mockResolvedValue(entries) };
+});
+vi.mock('./search-index', () => ({ loadSiteSearchIndex }));
 
 const entry = (over: Partial<SiteSearchEntry> & { id: number; name: string }): SiteSearchEntry => ({
   siteType: 'combat',
@@ -28,6 +34,14 @@ describe('sitesSearchSource', () => {
       href: '/sites/1',
       label: 'Forgotten Frontier Recesses',
     });
+  });
+
+  it('skips ranking after the query is cancelled during a shared warmup', async () => {
+    setSiteSearchIndex([entry({ id: 1, name: 'Vault' })]);
+    const controller = new AbortController();
+    const results = sitesSearchSource.search('Vault', { ...ctx, signal: controller.signal });
+    controller.abort();
+    expect(await results).toEqual([]);
   });
 
   it('breaks equal-score ties by class C1→C6 then primary ISK desc', async () => {

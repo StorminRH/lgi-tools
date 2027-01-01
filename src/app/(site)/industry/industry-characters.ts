@@ -59,14 +59,14 @@ export const industryCharacters = cache(async (): Promise<IndustryCharacters | n
   }
 });
 
-/** The ids the Profiles section's job and slot feeds read. A failed read gives none instead of failing the section. */
-export function jobCharacterIds(): Promise<Pick<IndustryCharacters, 'jobIds' | 'corpIds' | 'skillIds'>> {
+/** Only a confirmed empty list can skip the corporation feed. Null lets the live read recover. */
+export function jobCharacterIds(): Promise<Pick<IndustryCharacters, 'jobIds' | 'skillIds'> & { corpIds: number[] | null }> {
   return readOr(
     '[industry/industry-characters] failed to resolve linked characters',
     async () => {
       const found = await industryCharacters();
       return { jobIds: found?.jobIds ?? [], corpIds: found?.corpIds ?? [], skillIds: found?.skillIds ?? [] };
     },
-    { jobIds: [], corpIds: [], skillIds: [] },
+    { jobIds: [], corpIds: null, skillIds: [] },
   );
 }

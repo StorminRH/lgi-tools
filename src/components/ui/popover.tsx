@@ -2,7 +2,8 @@
 
 import { Popover as Base } from '@base-ui/react/popover';
 import { cva } from 'class-variance-authority';
-import type { ReactNode } from 'react';
+import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { Button } from './button';
 import { cn } from './cn';
 import { panelSurface, popIn } from './dropdown-panel';
 import { useOverlayPortalContainer } from './overlay-portal-container';
@@ -31,6 +32,7 @@ const popup = cva(
 
 export function Popover({
   trigger,
+  initialTriggerId,
   children,
   label,
   tone = 'neutral',
@@ -43,6 +45,7 @@ export function Popover({
   className,
 }: {
   trigger: ReactNode;
+  initialTriggerId?: string;
   children: ReactNode;
   label: string;
   tone?: PopoverTone;
@@ -60,8 +63,14 @@ export function Popover({
 }) {
   const overlayContainer = useOverlayPortalContainer();
   return (
-    <Base.Root modal={false} onOpenChange={onOpenChange}>
+    <Base.Root
+      modal={false}
+      defaultOpen={initialTriggerId !== undefined}
+      defaultTriggerId={initialTriggerId}
+      onOpenChange={onOpenChange}
+    >
       <Base.Trigger
+        id={initialTriggerId}
         type="button"
         aria-label={label}
         openOnHover={openOnHover}
@@ -92,6 +101,28 @@ export function Popover({
         </Base.Positioner>
       </Base.Portal>
     </Base.Root>
+  );
+}
+
+/** Keep dense lists to one button per trigger until the first keyboard or pointer activation. */
+export function LazyClickPopover(props: Pick<
+  ComponentProps<typeof Popover>, 'trigger' | 'children' | 'label' | 'triggerClassName' | 'side'
+>) {
+  const id = useId();
+  const [activated, setActivated] = useState(false);
+  if (activated) return <Popover {...props} openOnHover={false} initialTriggerId={id} />;
+  return (
+    <Button
+      variant="bare"
+      id={id}
+      aria-label={props.label}
+      aria-haspopup="dialog"
+      aria-expanded={false}
+      className={props.triggerClassName}
+      onClick={() => setActivated(true)}
+    >
+      {props.trigger}
+    </Button>
   );
 }
 

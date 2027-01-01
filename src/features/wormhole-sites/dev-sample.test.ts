@@ -2,9 +2,9 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { siteDetail } from './__tests__/site-fixtures';
 import { selectDevSampleSites } from './dev-sample';
 import { siteClassSet } from './site-filter';
-import type { SiteDetail } from './types';
+import type { ApiSiteDetail } from './api-contract';
 
-function representativeFixture(): SiteDetail[] {
+function representativeFixture(): ApiSiteDetail[] {
   return [
     siteDetail({ id: 1, name: 'C1 Combat A', siteType: 'combat', wormholeClass: 'C1' }),
     siteDetail({ id: 2, name: 'C1 Combat B', siteType: 'combat', wormholeClass: 'C1' }),
@@ -27,7 +27,7 @@ function representativeFixture(): SiteDetail[] {
   ];
 }
 
-function pairKeys(sites: SiteDetail[]): Set<string> {
+function pairKeys(sites: ApiSiteDetail[]): Set<string> {
   const keys = new Set<string>();
   for (const site of sites) {
     const classes = siteClassSet(site);
@@ -62,7 +62,7 @@ test('selectDevSampleSites activates only for development plus the explicit 1 op
 test('selectDevSampleSites keeps one stable representative per type and class pair, in caller order', () => {
   vi.stubEnv('NODE_ENV', 'development');
   vi.stubEnv('LGI_SITES_SAMPLE', '1');
-  const select = (sites: SiteDetail[]) => selectDevSampleSites(sites) ?? [];
+  const select = (sites: ApiSiteDetail[]) => selectDevSampleSites(sites) ?? [];
 
   const sites = representativeFixture();
   const sample = select(sites);
@@ -72,7 +72,7 @@ test('selectDevSampleSites keeps one stable representative per type and class pa
 
   // The same ids come back from any permutation, in the caller's order.
   const shuffled = [sites[7], sites[4], sites[6], sites[2], sites[0], sites[5], sites[3], sites[1]]
-    .filter((site): site is SiteDetail => site !== undefined);
+    .filter((site): site is ApiSiteDetail => site !== undefined);
   const selectedIds = new Set(sample.map((site) => site.id));
   const shuffledSample = select(shuffled);
   expect(new Set(shuffledSample.map((site) => site.id))).toEqual(selectedIds);

@@ -7,8 +7,8 @@ import {
   promoteSnapshot,
   pruneWhStaticsSnapshots,
   getSnapshotProbeBaseline,
+  readCurrentStatics,
   readSystemStatics,
-  readSystemStaticsForSystem,
   recordSnapshot,
   rejectSnapshot,
   WhStaticsEmptySnapshotError,
@@ -106,7 +106,7 @@ describe.skipIf(!harness.reachable)(
       });
     });
 
-    it('reads only one system\'s promoted statics in code order', async () => {
+    it('groups promoted statics by system in code order', async () => {
       const snapshotId = await insertSnapshot();
       await harness.db.insert(whSystemStatics).values([
         {
@@ -129,12 +129,13 @@ describe.skipIf(!harness.reachable)(
         },
       ]);
 
-      await expect(
-        readSystemStaticsForSystem(harness.db, 31_000_001),
-      ).resolves.toEqual(['B274', 'N770']);
-      await expect(
-        readSystemStaticsForSystem(harness.db, 31_000_003),
-      ).resolves.toEqual([]);
+      await expect(readSystemStatics(harness.db)).resolves.toEqual({
+        version: '11',
+        systems: [
+          { systemId: 31_000_001, codes: ['B274', 'N770'] },
+          { systemId: 31_000_002, codes: ['C247'] },
+        ],
+      });
     });
 
     it('keeps exactly one pending snapshot and leaves the promoted copy untouched', async () => {
@@ -276,7 +277,7 @@ describe.skipIf(!harness.reachable)(
         systemCount: 2,
         assignmentCount: 2,
       });
-      expect(cacheMocks.revalidateTag).toHaveBeenCalledWith('wh-statics', 'max');
+      expect(cacheMocks.revalidateTag).toHaveBeenCalledWith('wh-statics', { expire: 0 });
       expect(
         await harness.db
           .select()
@@ -311,6 +312,30 @@ describe.skipIf(!harness.reachable)(
         }),
       );
       expect(await harness.db.select().from(whSystemStatics)).toHaveLength(2);
+    });
+
+    it('reads newly promoted static assignments immediately for both ends of a jump', async () => {
+      const pair = [31_000_001, 31_000_002];
+      await promoteSnapshot(harness.db, await insertSnapshot());
+      await expect(readCurrentStatics(harness.db, pair)).resolves.toEqual(
+        new Map([[31_000_001, ['A001']]]),
+      );
+
+      const next = await insertSnapshot({
+        feedVersion: '12',
+        digest: 'updated',
+        systemCount: 3,
+        entries: [
+          { systemId: 31_000_001, systemName: 'J000001', code: 'N770' },
+          { systemId: 31_000_001, systemName: 'J000001', code: 'A001' },
+          { systemId: 31_000_002, systemName: 'J000002', code: 'C247' },
+          { systemId: 31_000_003, systemName: 'J000003', code: 'B274' },
+        ],
+      });
+      await promoteSnapshot(harness.db, next);
+      await expect(readCurrentStatics(harness.db, pair)).resolves.toEqual(
+        new Map([[31_000_001, ['A001', 'N770']], [31_000_002, ['C247']]]),
+      );
     });
 
     it('refuses to replace the serving copy from an empty snapshot', async () => {

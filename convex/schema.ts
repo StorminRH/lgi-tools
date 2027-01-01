@@ -240,6 +240,15 @@ export default defineSchema({
     prevFresh: v.boolean(),
     transitionObservedAt: v.optional(v.number()),
     observedAt: v.number(),
+    // Legacy validators stay readable until a pilot's next visible update.
+    etagLocation: v.optional(v.union(v.string(), v.null())),
+    etagShip: v.optional(v.union(v.string(), v.null())),
+  })
+    .index('by_user_character', ['userId', 'characterId']),
+
+  characterLocationEtags: defineTable({
+    userId: v.string(),
+    characterId: v.number(),
     etagLocation: v.union(v.string(), v.null()),
     etagShip: v.union(v.string(), v.null()),
   })

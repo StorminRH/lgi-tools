@@ -11,9 +11,7 @@ import { LivePrice } from '@/components/ui/live-price';
 import { SidePanel } from '@/components/ui/side-panel';
 import { StatFigure } from '@/components/ui/stat-figure';
 import { dataLabel, eyebrow } from '@/components/ui/type-roles';
-import { useSystemsById } from '@/components/use-system-search';
 import { activityLabel } from '@/data/eve-data/constants';
-import { lookupSystem } from '@/data/eve-data/systems-search';
 import { nodeImage } from '@/data/eve-data/type-images';
 import { formatIsk } from '@/lib/format/isk';
 import { formatQuantity } from '@/lib/format/number';
@@ -59,11 +57,10 @@ function Identity({ sheet }: { sheet: ComponentSheet }) {
 /** Where the profile runs this job, and who runs it. */
 function JobRoute({ blueprintTypeId }: { blueprintTypeId: number }) {
   const { profile, profilePlan } = useBuildSetup();
-  const systemsById = useSystemsById();
   if (!profile || !profilePlan) return null;
   const route = profilePlan.routeOf(blueprintTypeId);
   const builder = profile.document.members.find((m) => m.characterId === route.characterId) ?? null;
-  const system = lookupSystem(systemsById, route.facility?.systemId ?? null);
+  const system = route.facility?.system;
   if (!route.facility && !builder) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -233,35 +230,44 @@ export function ComponentDrawer({
   stack: readonly number[];
   onStackChange: (next: number[]) => void;
 }) {
-  const { ledger, ledgerMeOpts } = useBuildPlan();
-  const { pricing } = useMarketData();
   // Keep the last job on screen while the panel slides away.
   const [shownId, setShownId] = useState<number | null>(null);
   const topId = stack.at(-1) ?? null;
   if (topId !== null && topId !== shownId) setShownId(topId);
-  const unitPriceOf = useMemo(() => unitPriceMap(pricing), [pricing]);
   const id = topId ?? shownId;
-  const sheet =
-    id === null
-      ? null
-      : componentSheet(structure, id, ledger, {
-          unitPriceOf,
-          structureMeFactorOf: ledgerMeOpts.structureMeFactorOf,
-          jobFee: pricing?.net?.componentJobs?.jobs.find((job) => job.typeId === id),
-        });
+  return (
+    <SidePanel
+      open={topId !== null}
+      keepMounted={false}
+      onOpenChange={(open) => !open && onStackChange([])}
+      title={id === null ? '' : typeName(structure, id)}
+    >
+      {id !== null && (
+        <DrawerContents structure={structure} id={id} stack={stack} onStackChange={onStackChange} />
+      )}
+    </SidePanel>
+  );
+}
+
+function DrawerContents({ structure, stack, id, onStackChange }: Parameters<typeof ComponentDrawer>[0] & { id: number }) {
+  const { ledger, ledgerMeOpts } = useBuildPlan();
+  const { pricing } = useMarketData();
+  const unitPriceOf = useMemo(() => unitPriceMap(pricing), [pricing]);
+  const sheet = componentSheet(structure, id, ledger, {
+    unitPriceOf,
+    structureMeFactorOf: ledgerMeOpts.structureMeFactorOf,
+    jobFee: pricing?.net?.componentJobs?.jobs.find((job) => job.typeId === id),
+  });
+  if (!sheet) return null;
   const previousId = stack.length > 1 ? stack[stack.length - 2]! : null;
   const previous = previousId === null ? null : typeName(structure, previousId);
   return (
-    <SidePanel open={stack.length > 0} onOpenChange={(open) => !open && onStackChange([])} title={sheet?.name ?? ''}>
-      {sheet && (
-        <Sheet
-          sheet={sheet}
-          previous={previous}
-          onOpen={(typeId) => onStackChange([...stack, typeId])}
-          onBack={() => onStackChange(stack.slice(0, -1))}
-          onLeave={() => onStackChange([])}
-        />
-      )}
-    </SidePanel>
+    <Sheet
+      sheet={sheet}
+      previous={previous}
+      onOpen={(typeId) => onStackChange([...stack, typeId])}
+      onBack={() => onStackChange(stack.slice(0, -1))}
+      onLeave={() => onStackChange([])}
+    />
   );
 }

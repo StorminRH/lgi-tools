@@ -1,3 +1,4 @@
+import './page.css';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { cardSurface } from '@/components/ui/card';

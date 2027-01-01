@@ -323,6 +323,14 @@ describe('resolveCorpViewer', () => {
 });
 
 describe('readCorpViewer', () => {
+  it('reports expired affiliations that could not be checked without granting access', async () => {
+    mocks.resolveUserCorpAccess.mockResolvedValueOnce({ ...access({}), refreshTransientFailure: true });
+    const viewer = await readCorpViewer('u1');
+    expect(viewer.affiliationsPending).toBe(true);
+    expect(viewer.corporations).toEqual([]);
+    expect(viewer.scope.corps).toEqual([]);
+  });
+
   it('draws the same viewer as resolveCorpViewer and schedules nothing, so a page render may call it', async () => {
     mocks.readCorpRoles.mockResolvedValue(new Map([stored(ALICE, ['Director'])]));
 

@@ -159,7 +159,8 @@ describe('AtlasBound', () => {
     expect(landing).toContain('data-map-catalogue');
     expect(landing).toContain('data-atlas-return-refresh');
     expect(landing).toContain('data-site-catalogue');
-    expect(landing).toContain('data-map-site-index="1"');
+    expect(landing).toContain('data-map-site-index="0"');
+    expect(mocks.getScannerSiteIndex).not.toHaveBeenCalled();
     expect(landing).toContain('data-map-catalogue-provider');
     expect(landing).toContain('data-provider-map-count="1"');
     expect(landing).toContain('data-provider-listing-available="true"');

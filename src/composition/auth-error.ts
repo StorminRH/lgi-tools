@@ -6,6 +6,11 @@ export const LINK_ERROR_MESSAGES = {
   "email_doesn't_match": 'Linking failed. Please try again.',
 } satisfies Record<BetterAuthLinkError, string>;
 
+export const CHARACTER_ACTION_MESSAGES = {
+  last_character: "You can't unlink your only character.",
+  not_linked: "That character isn't linked to your account.",
+};
+
 /** The home page link a page guard redirects to, carrying the notice code. */
 export function authErrorHref(code: AuthErrorCode): string {
   return `/?auth_error=${code}`;

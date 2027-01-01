@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { z } from 'zod';
-import { parseFormBody, readJsonBody } from './route-body';
+import { hasJsonBody, parseFormBody, readJsonBody } from './route-body';
 
 const schema = z.object({ name: z.string().min(1), count: z.number() });
 const req = (body: string) =>
@@ -15,6 +15,14 @@ const formReq = (fields: Record<string, string>) => {
   for (const [k, v] of Object.entries(fields)) form.set(k, v);
   return new Request('http://test/api', { method: 'POST', body: form });
 };
+
+test('JSON and native form submissions take distinct paths even with content type parameters', () => {
+  const json = req('{}');
+  json.headers.set('content-type', 'Application/JSON ; charset=utf-8');
+  expect(hasJsonBody(json)).toBe(true);
+  expect(hasJsonBody(formReq({}))).toBe(false);
+  expect(hasJsonBody(new Request('http://test/api'))).toBe(false);
+});
 
 test('readJsonBody returns typed validation failures without constructing a Response', async () => {
   const invalidJson = await readJsonBody(req('{not valid json'), schema);

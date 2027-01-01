@@ -462,6 +462,7 @@ test('rejects map-wide coverage overflow for both client formats while disclosin
     }
   });
   for (const args of [
+    { mapId: MAP_A },
     { mapId: MAP_A, characterIds: [CHAR] },
     { mapId: MAP_A, identities: [{ userId: OWNER, characterId: CHAR }] },
   ]) {
@@ -485,6 +486,9 @@ test('accepts older client identities while ignoring account identifiers and ded
   const identities = overlay.tracked
     .map(({ userId, characterId }) => ({ userId, characterId }))
     .sort((left, right) => left.userId.localeCompare(right.userId) || left.characterId - right.characterId);
+  expect(await caller.query(tracking.coverage, { mapId: MAP_A })).toEqual({
+    coverage: [{ characterId: CHAR, covered: true }, { characterId: CHAR_B, covered: false }],
+  });
   const fromOldClient = await caller.query(tracking.coverage, { mapId: MAP_A, identities });
   expect(fromOldClient.coverage).toEqual([
     { userId: '', characterId: CHAR, covered: true },
@@ -504,7 +508,7 @@ test('accepts older client identities while ignoring account identifiers and ded
     .toEqual({ coverage: [] });
 });
 
-test('rejects oversized coverage requests before deduplication and requires exactly one input shape', async () => {
+test('rejects oversized coverage requests before deduplication and conflicting filters', async () => {
   const t = convexTest(schema, modules);
   const reconcile = claimReconciler(t);
   await reconcile(MAP_A, [{ userId: OWNER, roles: ['admin'] }]);
@@ -516,12 +520,10 @@ test('rejects oversized coverage requests before deduplication and requires exac
   ]) {
     await expectConvexErrorCode(caller.query(tracking.coverage, args), 'TRACKING_SCAN_LIMIT');
   }
-  for (const args of [
-    { mapId: MAP_A },
-    { mapId: MAP_A, characterIds: [], identities: [] },
-  ]) {
-    await expectConvexErrorCode(caller.query(tracking.coverage, args), 'INVALID_COVERAGE_ARGS');
-  }
+  await expectConvexErrorCode(
+    caller.query(tracking.coverage, { mapId: MAP_A, characterIds: [], identities: [] }),
+    'INVALID_COVERAGE_ARGS',
+  );
 });
 
 test('answers coverage only for characters tracked on the map', async () => {
