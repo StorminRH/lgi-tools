@@ -128,13 +128,13 @@ test('payload path indexes coverage and hides while coverage is cold', () => {
   expect(derivePresenceFromPayload(undefined, undefined).size).toBe(0);
 
   const cold = derivePresenceFromPayload(
-    { tracked: [row({ characterId: 7 })], ownTrackedCharacterIds: [] },
+    { tracked: [row({ characterId: 7 })] },
     undefined,
   );
   expect(cold.size).toBe(0);
 
   const threaded = derivePresenceFromPayload(
-    { tracked: [row({ characterId: 7 })], ownTrackedCharacterIds: [7] },
+    { tracked: [row({ characterId: 7 })] },
     { coverage: [{ characterId: 7, covered: true }] },
   );
   expect(threaded.get(JITA)?.pilots[0]?.characterId).toBe(7);

@@ -64,11 +64,6 @@ export function derivePresence(input: PresenceInput): ReadonlyMap<number, System
   return presence;
 }
 
-interface TrackingPayload {
-  readonly tracked: readonly TrackedPresenceRow[];
-  readonly ownTrackedCharacterIds: readonly number[];
-}
-
 export interface CoveragePayload {
   readonly coverage: readonly { characterId: number; covered: boolean }[];
 }
@@ -85,7 +80,7 @@ export function coverageIndex(payload: CoveragePayload | undefined): ReadonlyMap
 }
 
 export function derivePresenceFromPayload(
-  payload: TrackingPayload | undefined,
+  payload: Pick<PresenceInput, 'tracked'> | undefined,
   coverage: CoveragePayload | undefined,
 ): ReadonlyMap<number, SystemPresence> {
   return derivePresence({
