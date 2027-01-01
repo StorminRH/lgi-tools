@@ -163,10 +163,11 @@ describe('getLiveHistory — stale gate', () => {
     errors.mockRestore();
   });
 
-  it('reads the stored series only after the expiries resolve, so a newer expiry never vouches for older rows', async () => {
+  it('starts the stale fetch alongside the stored series only after the expiries resolve', async () => {
     const pending = Promise.withResolvers<(number | null)[]>();
+    const rows = Promise.withResolvers<Map<number, HistoryDailyRow[]>>();
     storedExpiriesMock.mockReturnValue(pending.promise);
-    getStoredHistoryMock.mockResolvedValue(new Map([[34, series('2026-06-10', 5)], [35, series('2026-06-12', 5)]]));
+    getStoredHistoryMock.mockReturnValue(rows.promise);
     fetchHistoryFromSourceMock.mockResolvedValue({ results: [], budgetExhausted: true });
 
     const read = getLiveHistory([34, 35]);
@@ -176,12 +177,15 @@ describe('getLiveHistory — stale gate', () => {
     expect(getStoredHistoryMock).not.toHaveBeenCalled();
     expect(fetchHistoryFromSourceMock).not.toHaveBeenCalled();
     pending.resolve([Date.now() - 1000, Date.now() + 60 * 60 * 1000]);
+    await Promise.resolve();
 
-    const { inputs, metrics } = await read;
     expect(storedExpiriesMock.mock.invocationCallOrder[0]).toBeLessThan(getStoredHistoryMock.mock.invocationCallOrder[0]!);
     expect(getStoredHistoryMock).toHaveBeenCalledOnce();
     expect(getStoredHistoryMock).toHaveBeenCalledWith([34, 35]);
-    expect(fetchHistoryFromSourceMock).toHaveBeenCalledWith([34]);
+    expect(fetchHistoryFromSourceMock).toHaveBeenCalledExactlyOnceWith([34]);
+    rows.resolve(new Map([[34, series('2026-06-10', 5)], [35, series('2026-06-12', 5)]]));
+
+    const { inputs, metrics } = await read;
     expect(inputs.get(34)?.latestDate).toBe('2026-06-10');
     expect(inputs.get(35)?.latestDate).toBe('2026-06-12');
     expect(inputs.get(35)?.expiresAt).toBeGreaterThan(Date.now());

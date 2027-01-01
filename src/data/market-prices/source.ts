@@ -353,11 +353,11 @@ async function pricePerType(
 /**
  * The only path a page view takes, whatever the count: the region dump
  * belongs to the cron sweep alone. A failed Fuzzwork fallback never fails
- * the view; the cron's per-type read still lets it throw. `priced` names
- * the types the view already holds a stored price for.
+ * the view; the cron's per-type read still lets it throw. Only a maintenance
+ * pause needs to wait for the view's stored prices.
  */
-export function fetchPricesPerType(typeIds: number[], priced: ReadonlySet<number>): Promise<SourcePrices> {
-  return pricePerType(typeIds, bestEffortFallbackPrices, async () => priced);
+export function fetchPricesPerType(typeIds: number[], readPriced: ReadPriced): Promise<SourcePrices> {
+  return pricePerType(typeIds, bestEffortFallbackPrices, readPriced);
 }
 
 async function fallbackToFuzzwork(
