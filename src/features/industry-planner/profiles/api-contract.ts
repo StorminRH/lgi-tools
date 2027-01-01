@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ownedRowIdSchema } from '@/lib/id-schemas';
 import { defineEndpoint, jsonBody, problem } from '@/transport/endpoint';
-import { MAX_PROFILE_NAME_LEN, profileDocumentSchema } from './profile-document';
+import { MAX_PROFILE_NAME_LEN, profileDocumentSchema, resolvedProfileSchema } from './profile-document';
 
 const profileName = z.string().trim().min(1).max(MAX_PROFILE_NAME_LEN);
 
@@ -9,7 +9,7 @@ const industryProfileRowSchema = z.object({
   id: z.string(),
   name: z.string(),
   revision: z.number().int(),
-  document: profileDocumentSchema,
+  document: resolvedProfileSchema,
   updatedAt: z.string(),
 });
 export type IndustryProfileRow = z.infer<typeof industryProfileRowSchema>;

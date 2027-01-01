@@ -1,16 +1,9 @@
 import { getScalarPrices } from '@/data/market-prices/queries';
-import { eveTag } from '@/lib/esi-datasets/routes';
 import { liveIskFor } from './live-isk';
-import type { SiteDetail } from './types';
-
-/**
- * The stored prices of the types sites are made of. Narrower than
- * MARKET_PRICES_TAG, which every refresh of any blueprint clears.
- */
-export const WH_SITE_PRICES_TAG = eveTag('market_prices_wh_sites');
+import type { ApiSiteDetail } from './api-contract';
 
 /** Every type the sites are priced live by, each once. */
-export function livePricedTypeIds(sites: readonly SiteDetail[]): number[] {
+export function livePricedTypeIds(sites: readonly ApiSiteDetail[]): number[] {
   const typeIds = new Set<number>();
   for (const site of sites) {
     for (const r of site.resources) {
@@ -21,7 +14,7 @@ export function livePricedTypeIds(sites: readonly SiteDetail[]): number[] {
 }
 
 /** Stored prices laid over the resources that can be priced live, and each site's total recomputed from them. */
-export async function overlayLivePrices(sites: SiteDetail[]): Promise<SiteDetail[]> {
+export async function overlayLivePrices(sites: ApiSiteDetail[]): Promise<ApiSiteDetail[]> {
   const typeIds = livePricedTypeIds(sites);
   if (typeIds.length === 0) return sites;
   const prices = await getScalarPrices(typeIds);

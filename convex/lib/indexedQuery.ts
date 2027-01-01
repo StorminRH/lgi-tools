@@ -5,6 +5,7 @@ import type { DatabaseReader, QueryCtx } from '../_generated/server';
 export type UserCharacterTable =
   | 'characterLocation'
   | 'characterLocationCovered'
+  | 'characterLocationEtags'
   | 'characterLocationOnline'
   | 'characterLocationAccess';
 export type PurgeAfterTable = 'mapSystems' | 'mapConnections';

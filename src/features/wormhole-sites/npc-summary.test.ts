@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import { siteDetail, siteNpc, siteWave } from './__tests__/site-fixtures';
 import { summariseSiteShipClasses } from './npc-summary';
-import type { Npc, SiteDetail } from './types';
+import type { ApiNpc, ApiSiteDetail } from './api-contract';
 
-function mkNpc(code: string, typeId: number, quantity: number, order = 0): Npc {
+function mkNpc(code: string, typeId: number, quantity: number, order = 0): ApiNpc {
   return siteNpc({
     id: typeId * 1000 + order,
     orderInWave: order,
@@ -14,7 +14,7 @@ function mkNpc(code: string, typeId: number, quantity: number, order = 0): Npc {
 }
 
 /** One site whose waves field the given NPCs, wave by wave. */
-const mkSite = (waves: Npc[][]): SiteDetail =>
+const mkSite = (waves: ApiNpc[][]): ApiSiteDetail =>
   siteDetail({ waves: waves.map((npcs) => siteWave({ npcs })) });
 
 test('summariseSiteShipClasses sums each known class across waves and types, ordered by hull size then sentry', () => {

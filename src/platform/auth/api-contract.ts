@@ -54,6 +54,29 @@ export const characterIdFormSchema = z.object({
   characterId: characterIdField,
 });
 
+const characterChangeResponses = {
+  200: jsonBody(z.object({ ok: z.literal(true) })),
+  400: problem('invalid_json', 'invalid_body', 'not_linked', 'last_character'),
+  401: problem('unauthenticated'),
+  403: problem('cross_origin'),
+  429: problem('rate_limited'),
+  500: problem('unlink_failed', 'unlink_cleanup_failed'),
+};
+
+export const switchCharacterEndpoint = defineEndpoint({
+  method: 'POST',
+  path: '/api/account/active-character',
+  request: characterIdFormSchema,
+  responses: characterChangeResponses,
+});
+
+export const unlinkCharacterEndpoint = defineEndpoint({
+  method: 'POST',
+  path: '/api/account/characters/unlink',
+  request: characterIdFormSchema,
+  responses: characterChangeResponses,
+});
+
 export const ADMIN_ACCESS_QUERY_MAX_LENGTH = 200;
 
 /** The admin access search text, cleaned; undefined when blank or repeated (?q=a&q=b). */

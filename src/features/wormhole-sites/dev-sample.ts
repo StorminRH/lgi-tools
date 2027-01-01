@@ -1,15 +1,15 @@
 import { readEnv } from '@/lib/env';
 import { siteClassSet } from './site-filter';
-import type { SiteDetail } from './types';
+import type { ApiSiteDetail } from './api-contract';
 
-function samplePairKeys(site: SiteDetail): string[] {
+function samplePairKeys(site: ApiSiteDetail): string[] {
   const classes = siteClassSet(site);
   return classes.length === 0
     ? [`${site.siteType}:none`]
     : classes.map((wormholeClass) => `${site.siteType}:${wormholeClass}`);
 }
 
-export function selectDevSampleSites(sites: SiteDetail[]): SiteDetail[] | null {
+export function selectDevSampleSites(sites: ApiSiteDetail[]): ApiSiteDetail[] | null {
   if (process.env.NODE_ENV !== 'development' || readEnv('LGI_SITES_SAMPLE') !== '1') {
     return null;
   }

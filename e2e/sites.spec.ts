@@ -60,6 +60,7 @@ test('mobile resource search keeps prices visible while toggling defenders', { t
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
   await search.fill('C320');
+  await expect(page.locator('[data-site-finder] [role="status"]')).toHaveText('2 sites');
   const card = page.locator('[data-site-card="51"]');
   const title = card.getByText('Instrumental Core Reservoir');
   if (hasTouch) await title.tap();
@@ -389,6 +390,28 @@ test('a card slides open and moves only the cards in its own column', { tag: '@w
   expect(Math.abs(after[3]! - before[3]! - (open - closed))).toBeLessThanOrEqual(2);
   await cards.nth(1).locator('summary').first().click();
   await expect.poll(tops).toEqual(before);
+});
+
+test('a single column keeps the sort order and open waves when resized', { tag: '@webkit' }, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/sites');
+  const grid = page.locator('[data-stacked]').first();
+  const cards = grid.locator('> [data-site-card]');
+  const second = cards.nth(1);
+  await second.locator('summary').first().click();
+  await expect(second.locator('.encounter-wave[open]').first()).toBeVisible();
+  const ids = () => cards.evaluateAll(all => all.map(card => card.getAttribute('data-site-card')));
+  const before = await ids();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => cards.evaluateAll(all => {
+    const tops = all.map(card => card.getBoundingClientRect().top);
+    return tops.every((top, i) => !i || top > tops[i - 1]!);
+  })).toBe(true);
+  expect(await ids()).toEqual(before);
+  await expect(second.locator('.encounter-wave[open]').first()).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect.poll(() => second.evaluate(card => card.getBoundingClientRect().left)).toBeGreaterThan(600);
+  await expect(second.locator('.encounter-wave[open]').first()).toBeVisible();
 });
 
 test('an open wave folds its trigger line away without leaving space for it', async ({ page }) => {

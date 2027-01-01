@@ -1,4 +1,4 @@
-import { createElement } from 'react';
+import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { convexAuthStore, useConvexAuthState } from '@/data/convex/convex-auth-store';
@@ -22,7 +22,8 @@ it('wraps the route in the Convex provider and hydrates with auth pending even a
   client.convexClient = {};
   convexAuthStore.set({ isLoading: false, isAuthenticated: true, isRefreshing: false });
   const layout = AtlasLayout({ children: createElement(AtlasConsumer) });
-  expect(layout.type).toBe(ConvexClientProvider);
+  const [, provider] = layout.props.children as ReactElement[];
+  expect(provider?.type).toBe(ConvexClientProvider);
   expect(renderToStaticMarkup(layout)).toBe('Waiting for Atlas');
 });
 

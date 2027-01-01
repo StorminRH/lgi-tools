@@ -1,21 +1,10 @@
 import { EveImage } from '@/components/eve-image';
-import { InfoIcon } from '@/components/ui/icons';
 import { Pill } from '@/components/ui/pill';
-import { Popover } from '@/components/ui/popover';
-import { drainLabel, effectSources, EWAR_ORDER, type EwarKey } from '../ewar';
-import { SLEEPER_CLASS_CODES, SLEEPER_CLASS_LABEL } from '../sleeper-classes';
+import { drainLabel, effectSources, type EwarKey } from '../ewar';
 import type { Npc, Wave } from '../types';
-import { ShipClassIcon } from './ShipClassIcon';
 import { EWAR_LABEL, EWAR_TONE } from './wormhole-styles';
 
-const EFFECT_NAMES: Record<EwarKey, string> = {
-  scram: 'Warp scrambler',
-  web: 'Stasis webifier',
-  neut: 'Energy neutralizer',
-  rr: 'Remote repair',
-};
-
-function EffectBadge({ effect, rate }: {
+export function EffectBadge({ effect, rate }: {
   effect: EwarKey;
   rate?: string | null;
 }) {
@@ -52,34 +41,5 @@ export function EwarRow({ npcs, peakWaves, individual = false }: {
         />
       ))}
     </span>
-  );
-}
-
-export function IconKey() {
-  return (
-    <Popover
-      label="Icon key"
-      trigger={<><InfoIcon size={15} /> Icon key</>}
-      triggerClassName="inline-flex items-center gap-1 whitespace-nowrap text-small text-text hover:text-name"
-      align="end"
-      openOnHover={false}
-    >
-      <div className="grid grid-cols-[auto_1fr] items-center justify-items-start gap-2">
-        {EWAR_ORDER.map((effect) => (
-          <div className="contents" key={effect}>
-            <EffectBadge effect={effect} />
-            {EFFECT_NAMES[effect]}
-          </div>
-        ))}
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        {SLEEPER_CLASS_CODES.map((code) => (
-          <span className="flex items-center gap-1" key={code}>
-            <ShipClassIcon code={code} decorative />
-            {SLEEPER_CLASS_LABEL[code]}
-          </span>
-        ))}
-      </div>
-    </Popover>
   );
 }

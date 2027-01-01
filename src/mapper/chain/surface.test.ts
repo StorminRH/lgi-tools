@@ -98,6 +98,7 @@ describe('mapper source contract', () => {
       'layout/use-layout-kernel.ts',
       'lib/frame-coalescer.ts',
       'lib/geometry.ts',
+      'lib/keyed-store.ts',
       'lib/pair-key.ts',
       'lib/prng.ts',
       'lib/step-dial.ts',

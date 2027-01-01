@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { siteDetail, siteResource } from './__tests__/site-fixtures';
-import type { SiteDetail, SiteResource } from './types';
+import type { ApiSiteDetail, ApiSiteResource } from './api-contract';
 
 const h = vi.hoisted(() => ({
   getScalarPrices: vi.fn(),
@@ -12,10 +12,10 @@ vi.mock('@/data/market-prices/queries', () => ({
 
 import { overlayLivePrices } from './live-prices';
 
-const resource = (id: number, values: Partial<SiteResource> = {}): SiteResource =>
+const resource = (id: number, values: Partial<ApiSiteResource> = {}): ApiSiteResource =>
   siteResource({ id, units: 1, ...values });
 
-const site = (id: number, resources: SiteResource[], resourceValueIsk = 999): SiteDetail =>
+const site = (id: number, resources: ApiSiteResource[], resourceValueIsk = 999): ApiSiteDetail =>
   siteDetail({ id, siteType: 'gas', wormholeClass: null, resources, resourceValueIsk });
 
 test('overlayLivePrices prices eligible resources from one deduplicated read and recomputes copied site totals', async () => {

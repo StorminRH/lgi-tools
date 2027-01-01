@@ -1,3 +1,4 @@
+import fuzzysort, { type SnapshotKey } from 'fuzzysort';
 import { fuzzyMatch, type FuzzyMatch } from './match';
 import type { SearchResult, SearchSource } from '.';
 
@@ -32,6 +33,25 @@ export function rankFuzzyResults<T>(
   return kept.map(({ item, match }) => toResult(item, match));
 }
 
+interface IndexedItem<T> {
+  item: T;
+  index: number;
+  target: ReturnType<typeof fuzzysort.prepare>;
+}
+
+// The heap does not preserve input order across ties. Ask for a sentinel
+// below the cutoff, widening only when it ties the last visible match.
+function bestMatches<T>(query: string, targets: SnapshotKey<IndexedItem<T>>) {
+  const cap = INDEXED_RESULT_CAP;
+  const first = fuzzysort.go(query, targets, { limit: cap + 1, threshold: 0 });
+  const matches = first.length > cap && first[cap]!.score === first[cap - 1]!.score
+    // Include every boundary tie without sorting thousands of weaker hits.
+    // Allow for rounding when fuzzysort converts the score back to its scale.
+    ? fuzzysort.go(query, targets, { limit: 0, threshold: Math.max(0, first[cap]!.score - 1e-10) })
+    : first;
+  return [...matches].sort((a, b) => b.score - a.score || a.obj.index - b.obj.index).slice(0, cap);
+}
+
 /**
  * A search over an index loaded on first use. An empty query returns nothing
  * without loading, a query aborted while the index loads returns nothing, and
@@ -43,10 +63,19 @@ export function indexedFuzzySearch<T>(opts: {
   label: (item: T) => string;
   toResult: (item: T, match: FuzzyMatch) => SearchResult;
 }): SearchSource['search'] {
+  const snapshots = new WeakMap<readonly T[], SnapshotKey<IndexedItem<T>>>();
   return async (query, ctx) => {
     if (query.length === 0) return [];
     const items = await opts.load();
     if (ctx.signal?.aborted) return [];
-    return rankFuzzyResults(items, query, opts.label, opts.toResult, { limit: INDEXED_RESULT_CAP });
+    let snapshot = snapshots.get(items);
+    if (!snapshot) {
+      const targets = items.map((item, index) => ({ item, index, target: fuzzysort.prepare(opts.label(item)) }));
+      snapshot = fuzzysort.snapshot(targets, { key: 'target' });
+      snapshots.set(items, snapshot);
+    }
+    return bestMatches(query, snapshot).map(match => opts.toResult(match.obj.item, {
+      score: match.score, matchIndices: [...match.indexes],
+    }));
   };
 }

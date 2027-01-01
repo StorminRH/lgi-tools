@@ -108,3 +108,14 @@ test('a signed-in provider loads server preferences once per account, not per ch
   expect(h.apiFetch).toHaveBeenCalledTimes(2);
   expect(usePreference(sitesView)[0]).toBe('cards');
 });
+
+test('a write to a different key preserves a validated array snapshot', async () => {
+  const { render, sitesView, usePreference } = await loadPreferences(null);
+  const { industryFavoriteBlueprints } = await import('@/lib/preferences');
+  const set = render();
+  set(industryFavoriteBlueprints, [{ typeId: 12, name: 'Example' }]);
+  const [snapshot] = usePreference(industryFavoriteBlueprints);
+  expect(snapshot).toHaveLength(1);
+  set(sitesView, 'table');
+  expect(usePreference(industryFavoriteBlueprints)[0]).toBe(snapshot);
+});

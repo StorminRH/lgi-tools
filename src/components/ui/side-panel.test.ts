@@ -38,4 +38,7 @@ test('side panel stays mounted, forwards open, and labels itself from its title'
   expect(dialogProbe.root).toMatchObject({ open: false });
   expect(dialogProbe.portal?.keepMounted).toBe(true);
   expect(dialogProbe.popup?.finalFocus).toBe(finalFocus);
+
+  renderToStaticMarkup(createElement(SidePanel, { ...props, open: false, keepMounted: false }));
+  expect(dialogProbe.portal?.keepMounted).toBe(false);
 });

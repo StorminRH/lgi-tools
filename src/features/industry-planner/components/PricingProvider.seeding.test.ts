@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
     failed: false,
     pending: false,
   },
-  refresh: { refreshing: false },
+  refresh: { refreshing: false, prices: new Map() },
   onHistory: null as ((rows: Map<number, MarketHistoryInputs>) => void) | null,
   /** What the account's owned-blueprints read has landed; null while it has not. */
   ownedBlueprints: null as OwnedBlueprintMeEntry[] | null,
@@ -131,6 +131,7 @@ function renderProvider(props: Parameters<typeof PricingProvider>[0]): ProviderT
 afterEach(() => {
   rt.unmount();
   h.resolved.clear();
+  h.refresh.prices = new Map();
   h.ownedBlueprints = null;
   h.onHistory = null;
   h.setLocation = null;
@@ -149,7 +150,7 @@ async function seededProps(adjustedPricesPromise: Promise<TypeAdjustedPrice[]>) 
   return { structure: STRUCTURE, pricingPromise, historyPromise, adjustedPricesPromise, children: null };
 }
 
-/** Renders until the seeders' and the price clock's deferred work has landed. */
+/** Renders until the streamed seeds and effects have landed. */
 async function renderSettled(props: Parameters<typeof PricingProvider>[0]): Promise<ProviderTree> {
   renderProvider(props);
   await settle();
@@ -157,6 +158,18 @@ async function renderSettled(props: Parameters<typeof PricingProvider>[0]): Prom
   await settle();
   return renderProvider(props);
 }
+
+test('a live price arriving before a failed snapshot stays visible, and updates on the same render', async () => {
+  const props = { ...await seededProps(Promise.resolve(SEEDED_PRICES)), pricingPromise: Promise.resolve(null) };
+  h.refresh.prices = new Map([[999, { typeId: 999, bestSell: 30 }]]);
+  expect(renderProvider(props).props.marketData.pricing?.product.bestSell).toBe(30);
+  h.resolved.set(props.pricingPromise, null);
+  const settled = (await renderSettled(props)).props.marketData;
+  expect(settled.seeded).toBe(true);
+  expect(settled.pricing?.product.bestSell).toBe(30);
+  h.refresh.prices = new Map([[999, { typeId: 999, bestSell: 50 }]]);
+  expect(renderProvider(props).props.marketData.pricing?.product.bestSell).toBe(50);
+});
 
 test.each(['live', 'seed'])('keeps the latest history when %s arrives first', async (first) => {
   const props = await seededProps(Promise.resolve(SEEDED_PRICES));

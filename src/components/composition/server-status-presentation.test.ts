@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { EsiHealth } from '@/composition/esi-health';
-import { eveStatusSections, serverStatusPresentation } from './server-status-presentation';
+import { eveStatusSections } from '@/composition/eve-status-sections';
+import { serverStatusPresentation } from './server-status-presentation';
 
 const ONLINE = {
   state: 'online',

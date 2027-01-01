@@ -1,6 +1,7 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SectionHeader } from '@/components/ui/section-header';
@@ -100,11 +101,23 @@ function JobsCardRows({
   emptyRowsText: string;
   runnerFor?: (job: IndustryJob) => ReactNode;
 }) {
+  const [expanded, setExpanded] = useState(false);
   if (data === null) return loading ? <JobRowsSkeleton /> : <EmptyState>{noDataText}</EmptyState>;
   if (data.jobs.length === 0) return <EmptyState>{emptyRowsText}</EmptyState>;
-  return data.jobs.map((job) => (
-    <JobRow key={job.job_id} {...jobRowFrameData(job, names, now)} runner={runnerFor?.(job)} />
-  ));
+  const fold = runnerFor && data.jobs.length > 50;
+  const visible = fold && !expanded ? data.jobs.slice(0, 50) : data.jobs;
+  return (
+    <>
+      {visible.map(job => (
+        <JobRow key={job.job_id} {...jobRowFrameData(job, names, now)} runner={runnerFor?.(job)} />
+      ))}
+      {fold && (
+        <Button variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(prev => !prev)}>
+          {expanded ? 'Show fewer jobs' : `Show all ${data.jobs.length} jobs`}
+        </Button>
+      )}
+    </>
+  );
 }
 
 /** Two placeholder rows in the shape of a job row: icon, name, time, progress. */

@@ -11,8 +11,7 @@ import { requireSessionPage } from '@/composition/route-guards';
 import { GrantedScopesList } from '@/components/composition/account/GrantedScopesList';
 import { LinkCharacterButton } from '@/components/composition/account/LinkCharacterButton';
 import { LinkedCharactersCard } from '@/components/composition/account/LinkedCharactersCard';
-import { SwitchCharacterForm } from '@/components/composition/account/SwitchCharacterForm';
-import { UnlinkCharacterForm } from '@/components/composition/account/UnlinkCharacterForm';
+import { CharacterActionForm } from '@/components/composition/account/CharacterActionForm';
 import { EVE_AUTHORIZED_APPS_URL } from '@/platform/auth/eve-sso-constants';
 import { listLinkedCharacters, type LinkedCharacter } from '@/platform/auth/linked-characters';
 import { deriveLinkedCharacterStatus } from '@/platform/auth/scope-health';
@@ -47,8 +46,8 @@ function CharacterRowActions({
       {needsReconnect ? (
         <LinkCharacterButton label="Reconnect" emphasis="reconnect" />
       ) : null}
-      {isActive ? null : <SwitchCharacterForm characterId={characterId} />}
-      <UnlinkCharacterForm characterId={characterId} disabled={isOnlyCharacter} />
+      {isActive ? null : <CharacterActionForm action="switch" characterId={characterId} />}
+      <CharacterActionForm action="unlink" characterId={characterId} disabled={isOnlyCharacter} />
     </div>
   );
 }

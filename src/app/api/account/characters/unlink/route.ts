@@ -4,15 +4,15 @@ import { runMutationRoute } from '@/app/api/mutation-route';
 import { emitUsageEvent } from '@/data/telemetry/usage-events';
 import { rateLimitPreflight } from '@/app/api/rate-limit-preflight';
 import { unexpectedFailure, validationFailure, type AppFailure } from '@/lib/failure';
-import { problemResponse, seeOther } from '@/transport/api-response';
+import { apiFailure, apiResponse, problemResponse, seeOther } from '@/transport/api-response';
 import { identityProjectionRunners } from '@/composition/map-access-identity';
-import { characterIdFormSchema, type CharacterLinkNotice } from '@/platform/auth/api-contract';
+import { characterIdFormSchema, unlinkCharacterEndpoint, type CharacterLinkNotice } from '@/platform/auth/api-contract';
 import { auth } from '@/composition/auth';
-import { unlinkCharacter } from '@/platform/auth/character-unlink';
-import { linkedAccountRowId, listLinkedCharacters, notLinkedFailure } from '@/platform/auth/linked-characters';
+import { isAccountAlreadyRemoved, unlinkCharacter } from '@/platform/auth/character-unlink';
+import { listCharacterLinks, notLinkedFailure } from '@/platform/auth/linked-characters';
 import { expireCachedSession } from '@/composition/cached-session';
 import { checkSession } from '@/composition/route-guards';
-import { parseFormBody } from '@/transport/route-body';
+import { parseFormBody, readJsonBody } from '@/transport/route-body';
 
 const CHARACTERS_PAGE = '/settings/characters';
 
@@ -23,13 +23,16 @@ const UNLINK_FAILURE_LOGS = {
 } as const;
 
 /** Back to the characters page with the notice for `error`, recording `failure`. */
-function notice(request: Request, error: CharacterLinkNotice, failure: AppFailure): Response {
+function notice(request: Request, json: boolean, error: CharacterLinkNotice, failure: AppFailure): Response {
+  if (json) return apiFailure(unlinkCharacterEndpoint, failure);
   return seeOther(request, CHARACTERS_PAGE, { query: { error }, failure });
 }
 
 // authz: auth
 export async function POST(request: NextRequest): Promise<Response> {
+  const json = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() === 'application/json';
   return runMutationRoute(request, {
+    endpoint: json ? unlinkCharacterEndpoint : undefined,
     capability: 'account.unlink-character',
     preflight: rateLimitPreflight(
       request,
@@ -37,15 +40,16 @@ export async function POST(request: NextRequest): Promise<Response> {
       problemResponse,
     ),
     authorize: checkSession,
-    parse: (incoming) =>
-      parseFormBody(incoming, characterIdFormSchema, ['characterId']),
+    parse: (incoming) => json ? readJsonBody(incoming, unlinkCharacterEndpoint.request)
+      : parseFormBody(incoming, characterIdFormSchema, ['characterId']),
     handle: async ({ session }, { characterId }) => {
-      const linked = await listLinkedCharacters(session.user.id);
-      if (!linked.some((c) => c.characterId === characterId)) {
-        return notice(request, 'not_linked', notLinkedFailure());
+      const linked = await listCharacterLinks(session.user.id);
+      const link = linked.find((c) => c.characterId === characterId);
+      if (!link) {
+        return notice(request, json, 'not_linked', notLinkedFailure());
       }
       if (linked.length <= 1) {
-        return notice(request, 'last_character', validationFailure('last_character'));
+        return notice(request, json, 'last_character', validationFailure('last_character'));
       }
 
       let removed = false;
@@ -54,12 +58,16 @@ export async function POST(request: NextRequest): Promise<Response> {
         characterId,
         runners: identityProjectionRunners,
         remove: async () => {
-          const accountRowId = await linkedAccountRowId(session.user.id, characterId);
-          if (accountRowId === null) return false;
-          await auth.api.unlinkAccount({
-            body: { accountId: accountRowId },
-            headers: await headers(),
-          });
+          // Better Auth rechecks ownership and the last-account rule at removal.
+          try {
+            await auth.api.unlinkAccount({
+              body: { accountId: link.accountRowId },
+              headers: await headers(),
+            });
+          } catch (error) {
+            if (isAccountAlreadyRemoved(error)) return false;
+            throw error;
+          }
           removed = true;
           return true;
         },
@@ -74,7 +82,7 @@ export async function POST(request: NextRequest): Promise<Response> {
           const failure = unexpectedFailure('unlink_cleanup_failed', outcome.error);
           return expireCachedSession(request, problemResponse(failure));
         }
-        return notice(request, 'unlink_failed', unexpectedFailure('unlink_failed', outcome.error));
+        return notice(request, json, 'unlink_failed', unexpectedFailure('unlink_failed', outcome.error));
       }
 
       if (outcome.removed) {
@@ -85,7 +93,8 @@ export async function POST(request: NextRequest): Promise<Response> {
         });
       }
 
-      return expireCachedSession(request, seeOther(request, CHARACTERS_PAGE));
+      const response = json ? apiResponse(unlinkCharacterEndpoint, 200, { ok: true }) : seeOther(request, CHARACTERS_PAGE);
+      return expireCachedSession(request, response);
     },
   });
 }

@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { count, eq, inArray } from 'drizzle-orm';
 import { cacheLife, cacheTag } from 'next/cache';
 import { db } from '@/db';
 import { insertInBatches, replaceOwnerSnapshot } from '@/db/snapshot-replace';
@@ -38,6 +38,16 @@ export async function getCorpStructures(
   corporationIds: number[],
 ): Promise<Map<number, CorpStructureRow[]>> {
   return mapByIdDroppingNulls(corporationIds, getCorpStructureRows);
+}
+
+/** Count only the corporations whose structures the caller may see. */
+export async function countCorpStructures(corporationIds: number[]): Promise<Map<number, number>> {
+  if (corporationIds.length === 0) return new Map();
+  const rows = await db.select({ id: corpStructures.corporationId, total: count() })
+    .from(corpStructures)
+    .where(inArray(corpStructures.corporationId, corporationIds))
+    .groupBy(corpStructures.corporationId);
+  return new Map(rows.map(({ id, total }) => [id, total]));
 }
 
 export async function listCorpStructureSyncStates(

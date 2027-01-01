@@ -9,6 +9,7 @@ import {
   decideOnlineProbe,
   type HeldOnlineState,
 } from '@/data/location-tracking/online-probe';
+import { chunk } from '@/lib/array';
 import { errorMessage } from '@/lib/failure';
 import { isBudgetRefusal } from '@/platform/esi';
 import { readEsiAuthed, type RlSnapshot } from '@/platform/esi/authed-read';
@@ -23,6 +24,9 @@ import {
   type SyncEnv,
   vendCharacterToken,
 } from './lib/characterSync';
+
+// Bound both the ESI burst and the extra token requests on a shared refusal.
+const PILOTS_PER_BATCH = 3;
 
 const FALLBACK_TTL_MS = 5_000;
 
@@ -105,13 +109,13 @@ async function runLocationSync(
   const rl: RlSnapshot = { rlGroup: null, rlLimit: null, rlRemaining: null, rlUsed: null };
   let runError: string | null = null;
 
-  for (const characterId of inputs.trackedIds) {
+  const readPilot = (characterId: number) => {
     const heldState = heldByCharacter.get(characterId) ?? {
       solarSystemId: null,
       etagLocation: null,
       etagShip: null,
     };
-    const outcome = await syncLocationCharacter(
+    return syncLocationCharacter(
       env,
       userId,
       characterId,
@@ -122,12 +126,19 @@ async function runLocationSync(
       now,
       rl,
     );
-    if (outcome.kind === 'skip') continue;
-    results.push(outcome.result);
-    if (outcome.kind === 'stop') {
-      runError = outcome.runError;
-      break;
+  };
+
+  for (const batch of chunk(inputs.trackedIds, PILOTS_PER_BATCH)) {
+    // Even after a throw, wait for every in-flight lease update before finishing.
+    const settled = await Promise.allSettled(batch.map(readPilot));
+    for (const item of settled) {
+      if (item.status === 'rejected') throw item.reason;
+      const outcome = item.value;
+      if (outcome.kind === 'skip') continue;
+      results.push(outcome.result);
+      if (outcome.kind === 'stop') runError ??= outcome.runError;
     }
+    if (runError !== null) break;
   }
 
   return {

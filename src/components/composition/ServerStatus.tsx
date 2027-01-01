@@ -6,7 +6,10 @@ import { cn } from '@/components/ui/cn';
 import { navigationMenuLink } from '@/components/ui/navigation-menu';
 import { Popover } from '@/components/ui/popover';
 import { StatusDot } from '@/components/ui/status-dot';
-import { useClientCommitted } from '@/lib/use-client-committed';
+import { createClientResource, useClientResource } from '@/lib/client-resource';
+import { statusEndpoint, statusDetailsEndpoint } from '@/data/eve-status/api-contract';
+import { apiFetchData } from '@/transport/api-fetch-data';
+import { EveStatusPanel, EveStatusPanelFallback } from './EveStatusPanel';
 import type { ServerStatus as ServerStatusValue } from '@/data/eve-status/types';
 
 /** Reads as plain header text, set like the tool tabs beside it. */
@@ -43,7 +46,7 @@ export function ServerStatus({
   );
 }
 
-export function ServerStatusFallback() {
+function ServerStatusFallback() {
   return (
     <span aria-label="Loading server status" className={STATUS_TEXT_CLASS}>
       <StatusText state="offline" value="…" />
@@ -51,6 +54,29 @@ export function ServerStatusFallback() {
   );
 }
 
-export function HeldServerStatus({ children }: { children: ReactNode }) {
-  return useClientCommitted() ? children : <ServerStatusFallback />;
+const chip = createClientResource(
+  () => apiFetchData(statusEndpoint, 'Tranquility status'),
+  { revalidateOnMount: true },
+);
+
+const details = createClientResource(
+  () => apiFetchData(statusDetailsEndpoint, 'EVE status'),
+  { revalidateOnMount: true },
+);
+
+// The portal mounts its children only when the user opens the popover.
+function StatusDetails() {
+  const { value, failed } = useClientResource(details);
+  if (value) return <EveStatusPanel sections={value} />;
+  return failed ? <span>Status unavailable</span> : <EveStatusPanelFallback />;
+}
+
+export function NavServerStatus() {
+  const { value, failed } = useClientResource(chip);
+  if (!value && !failed) return <ServerStatusFallback />;
+  return (
+    <ServerStatus status={value ?? { state: 'unknown' }}>
+      <StatusDetails />
+    </ServerStatus>
+  );
 }

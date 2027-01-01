@@ -45,7 +45,7 @@ vi.mock('next/server', async (importOriginal) => ({
 }));
 
 import { rateLimitedFailure } from '@/lib/failure';
-import { postForm } from '@/lib/__tests__/route-requests';
+import { postForm, postJson } from '@/lib/__tests__/route-requests';
 import { problemBodySchema } from '@/lib/problem';
 import { POST } from './route';
 
@@ -110,4 +110,15 @@ test('throttles a switch before reading the session', async () => {
   });
   expect(getSessionMock).not.toHaveBeenCalled();
   expect(setActiveCharacterMock).not.toHaveBeenCalled();
+});
+
+test('returns JSON and expires the cookie on a hydrated switch, retaining ownership checks', async () => {
+  getSessionMock.mockResolvedValue(SESSION);
+  setActiveCharacterMock.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const denied = await POST(postJson(ROUTE, { characterId: 200 }));
+  expect(denied.status).toBe(400);
+  expect(await denied.json()).toMatchObject({ code: 'not_linked' });
+  const switched = await POST(postJson(ROUTE, { characterId: 200 }));
+  expect(await switched.json()).toEqual({ ok: true });
+  expect(switched.headers.getSetCookie()).toContain('better-auth.session_data=; Max-Age=0; Path=/');
 });

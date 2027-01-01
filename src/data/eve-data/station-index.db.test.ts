@@ -45,11 +45,12 @@ describe.skipIf(!harness.reachable)('getManufacturingStationIndex executes again
 
   it('lists named manufacturing stations by name, with their system and its security', async () => {
     await expect(getManufacturingStationIndex()).resolves.toEqual([
-      { id: 60003760, name: 'Jita IV - Moon 4 - Caldari Navy Assembly Plant', systemId: 30000142, security: 0.945913 },
+      { id: 60003760, name: 'Jita IV - Moon 4 - Caldari Navy Assembly Plant', systemId: 30000142, systemName: 'Jita', security: 0.945913 },
       {
         id: 60002959,
         name: 'Tama VII - Moon 9 - Republic Security Services Testing Facilities',
         systemId: 30002813,
+        systemName: 'Tama',
         security: 0.282556,
       },
     ]);

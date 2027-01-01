@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '@/db';
 import { insertWithinCap } from '@/db/capped-insert';
+import { facilitySystems } from '../facility-systems';
 import { industryProfiles } from '../schema';
 import type { IndustryProfileRow } from './api-contract';
 import { MAX_PROFILES_PER_USER, type ProfileDocument, readStoredDocument } from './profile-document';
@@ -24,7 +25,13 @@ export async function listIndustryProfiles(userId: string): Promise<IndustryProf
     .from(industryProfiles)
     .where(ownedLive(userId))
     .orderBy(asc(industryProfiles.createdAt), asc(industryProfiles.id));
-  return rows.map((r) => ({ ...r, document: readStoredDocument(r.document), updatedAt: r.updatedAt.toISOString() }));
+  const profiles = rows.map((r) => ({ ...r, document: readStoredDocument(r.document), updatedAt: r.updatedAt.toISOString() }));
+  const facilities = profiles.flatMap(p => p.document.facilities);
+  const systems = await facilitySystems(facilities);
+  for (const facility of facilities) {
+    if (facility.systemId !== null) facility.system = systems.get(facility.systemId);
+  }
+  return profiles;
 }
 
 export async function getIndustryProfileDocument(

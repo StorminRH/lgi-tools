@@ -8,7 +8,6 @@ import {
   pruneWhStaticsSnapshots,
   getSnapshotProbeBaseline,
   readSystemStatics,
-  readSystemStaticsForSystem,
   recordSnapshot,
   rejectSnapshot,
   WhStaticsEmptySnapshotError,
@@ -106,7 +105,7 @@ describe.skipIf(!harness.reachable)(
       });
     });
 
-    it('reads only one system\'s promoted statics in code order', async () => {
+    it('groups promoted statics by system in code order', async () => {
       const snapshotId = await insertSnapshot();
       await harness.db.insert(whSystemStatics).values([
         {
@@ -129,12 +128,13 @@ describe.skipIf(!harness.reachable)(
         },
       ]);
 
-      await expect(
-        readSystemStaticsForSystem(harness.db, 31_000_001),
-      ).resolves.toEqual(['B274', 'N770']);
-      await expect(
-        readSystemStaticsForSystem(harness.db, 31_000_003),
-      ).resolves.toEqual([]);
+      await expect(readSystemStatics(harness.db)).resolves.toEqual({
+        version: '11',
+        systems: [
+          { systemId: 31_000_001, codes: ['B274', 'N770'] },
+          { systemId: 31_000_002, codes: ['C247'] },
+        ],
+      });
     });
 
     it('keeps exactly one pending snapshot and leaves the promoted copy untouched', async () => {

@@ -89,7 +89,7 @@ export async function getSearchTrend(range: GscRange): Promise<GscDailyPoint[]> 
 }
 
 /**
- * The totals `getSearchTotals` computes in SQL, summed from daily total rows
+ * Search totals summed from daily total rows
  * that are already loaded: impression-weighted position, zero without
  * impressions.
  */
@@ -103,14 +103,6 @@ export function searchTotalsFromTrend(points: readonly GscDailyPoint[]): GscTota
     weightedSum += point.position * point.impressions;
   }
   return toSearchTotals({ clicks, impressions, position: impressions === 0 ? 0 : weightedSum / impressions });
-}
-
-export async function getSearchTotals(range: GscRange): Promise<GscTotals> {
-  const [row] = await db
-    .select({ clicks: sumClicks, impressions: sumImpressions, position: weightedPosition })
-    .from(gscSearchAnalytics)
-    .where(and(eq(gscSearchAnalytics.dimension, 'total'), inRange(range)));
-  return toSearchTotals(row);
 }
 
 async function getTopTerms(

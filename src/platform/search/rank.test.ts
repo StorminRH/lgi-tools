@@ -120,3 +120,24 @@ describe('indexedFuzzySearch', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 });
+
+it('reuses prepared labels and preserves the original order at an indexed tie', async () => {
+  const rows = Array.from({ length: 32 }, (_, index) => ({ id: String(index), label: 'Tritanium' }));
+  const label = vi.fn((item: Item) => item.label);
+  const search = indexedFuzzySearch({ load: async () => rows, label, toResult });
+  for (const term of ['tri', 'trit']) {
+    const matches = await search(term, { session: null, isAdmin: false, recents: [] });
+    expect(matches.map(row => row.id)).toEqual(rows.slice(0, 20).map(row => row.id));
+  }
+  expect(label).toHaveBeenCalledTimes(rows.length);
+});
+
+it('preserves the visible matches and highlights when a non-exact score ties across the cutoff', async () => {
+  const rows = Array.from({ length: 150 }, (_, i) => ({ id: String(i), label: 'J' + (100000 + i) }));
+  const label = (item: Item) => item.label;
+  const search = indexedFuzzySearch({ load: async () => rows, label, toResult });
+  for (const term of ['J', 'J1', 'J10', 'J100', 'J101']) {
+    expect(await search(term, { session: null, isAdmin: false, recents: [] }))
+      .toEqual(rankFuzzyResults(rows, term, label, toResult, { limit: 20 }));
+  }
+});

@@ -10,7 +10,7 @@ import type { ServerStatus } from './types';
  * one. Call it after `connection()`, since after() runs at build time in a
  * static tree.
  */
-export async function getServerStatusOnView(): Promise<ServerStatus> {
+export async function getPublicServerStatus(): Promise<ServerStatus> {
   const { status, expiresAt } = await getNavServerStatus();
   if (isExpired(expiresAt, Date.now())) {
     runAfterResponse('eve-status', 'status refresh', refreshServerStatusOnView);

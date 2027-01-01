@@ -1,5 +1,5 @@
 import type { CorpJobsResponse, JobsResponse } from './api-contract';
-import { deriveJobStatus } from './job-state';
+import { deriveJobStatus, jobTimes } from './job-state';
 
 export type ViewerJobs = JobsResponse['characters'][number];
 export type ViewerCorpJobs = CorpJobsResponse['corporations'][number];
@@ -7,7 +7,10 @@ type JobBoard = NonNullable<ViewerJobs['data']>;
 
 function reDeriveBoard(board: JobBoard, now: number): JobBoard {
   return {
-    jobs: board.jobs.map((job) => ({ ...job, status: deriveJobStatus(job.status, job.end_date, now) })),
+    jobs: board.jobs.map((job) => {
+      const status = deriveJobStatus(job.status, jobTimes(job).end, now);
+      return status === job.status ? job : { ...job, status };
+    }),
   };
 }
 

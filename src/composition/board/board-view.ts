@@ -115,13 +115,19 @@ export async function recordNetWorthSnapshot(userId: string, now = new Date()): 
 // is recorded on the answer's own row (`refusalKeyFor` is the identity) and
 // one expiry read sees it, as `isDueFor` would. Corporation refusal keys
 // belong to the separate corporation views and must never enter this plan.
-const sheet = { name: 'sheet', keys: sheetDueKeys, refresh: refreshCharacterSheetsOnView };
+const sheet = { name: 'sheet', keys: sheetDueKeys } as const;
+const refreshers = {
+  sheet: refreshCharacterSheetsOnView,
+  skills: refreshSkillsOnView,
+  jobs: refreshJobsOnView,
+  assets: refreshCharacterAssetsOnView,
+};
 const datasets = [
-  { name: 'skills', keys: skillsDueKeys, refresh: refreshSkillsOnView },
-  { name: 'jobs', keys: jobsDueKeys, refresh: refreshJobsOnView },
+  { name: 'skills', keys: skillsDueKeys },
+  { name: 'jobs', keys: jobsDueKeys },
   sheet,
-  { name: 'assets', keys: characterAssetsDueKeys, refresh: refreshCharacterAssetsOnView },
-];
+  { name: 'assets', keys: characterAssetsDueKeys },
+] as const;
 
 type Dataset = (typeof datasets)[number];
 
@@ -129,8 +135,8 @@ export function refreshBoardDatasets(userId: string): Promise<unknown> {
   return refreshPlan(userId, datasets);
 }
 
-function refreshPlan(userId: string, plan: Dataset[]): Promise<unknown> {
-  return Promise.allSettled(plan.map((dataset) => dataset.refresh(userId)));
+function refreshPlan(userId: string, plan: readonly Dataset[]): Promise<unknown> {
+  return Promise.allSettled(plan.map((dataset) => refreshers[dataset.name](userId)));
 }
 
 async function planRefresh(owners: readonly EnumeratedOwner[]): Promise<Dataset[]> {
@@ -191,7 +197,7 @@ async function scheduleRefresh(
     if ((await state) === 'paused') return [];
   } catch {
     after(() => refreshBoardDatasets(userId));
-    return datasets;
+    return [...datasets];
   }
   const run = await withStructurePass(due, owners, rows);
   if (run.length > 0) after(() => refreshPlan(userId, run));
@@ -209,7 +215,11 @@ export interface BoardMetrics {
 }
 
 /** Independent reads overlap. Each duration is wall time, not additive CPU time. */
-export async function getBoardForUserOnView(userId: string, metrics: BoardMetrics = {}): Promise<BoardResponse> {
+async function readBoard(
+  userId: string,
+  metrics: BoardMetrics,
+  schedule: typeof scheduleRefresh | null,
+): Promise<BoardResponse> {
   async function timed<T>(key: Exclude<keyof BoardMetrics, 'dueDatasets'>, read: () => Promise<T>): Promise<T> {
     const start = performance.now();
     try {
@@ -227,7 +237,7 @@ export async function getBoardForUserOnView(userId: string, metrics: BoardMetric
   const namesReady = pilots.then((read) => timed('namesMs', () => resolveNameBook(collectNameIds(read))));
   const planned = timed('freshnessMs', () => planRefresh(owners));
   const state = planned.then((due) => refreshStateOf(due.length > 0));
-  const scheduled = scheduleRefresh(userId, owners, planned, state, rows);
+  const scheduled = schedule?.(userId, owners, planned, state, rows);
   // A failed read hands the pending refresh decision to after(), so due work
   // still runs without holding the error response. `scheduled` never rejects.
   const [raws, names, history, refreshing] = await Promise.all([
@@ -236,9 +246,19 @@ export async function getBoardForUserOnView(userId: string, metrics: BoardMetric
     timed('historyMs', () => getNetWorthHistory(userId)),
     state,
   ]).catch((error: unknown) => {
-    after(() => scheduled);
+    if (scheduled) after(() => scheduled);
     throw error;
   });
-  metrics.dueDatasets = (await scheduled).map(({ name }) => name);
+  const due = await (scheduled ?? withStructurePass(await planned, owners, rows));
+  metrics.dueDatasets = due.map(({ name }) => name);
   return { ...assembleBoard(raws, names, Date.now(), history.map(toHistoryDay)), refreshing };
+}
+
+export function getBoardForUserOnView(userId: string, metrics: BoardMetrics = {}): Promise<BoardResponse> {
+  return readBoard(userId, metrics, scheduleRefresh);
+}
+
+/** Rendering can read the plan, but only a route handler may run refreshes that clear cache tags. */
+export function getBoardFirstDraw(userId: string, metrics: BoardMetrics): Promise<BoardResponse> {
+  return readBoard(userId, metrics, null);
 }

@@ -1,36 +1,28 @@
-/** The row height and gap in SitesFilterLayout.css. Firefox stops at 10,000 rows, so 1px ones would run out. */
-const ROW = 2;
-const GAP = 14;
-
-/** Only the two-column layout in SitesFilterLayout.css needs measured row spans. */
+/**
+ * A flex column per slot. Keep every card in the same keyed list so a sort
+ * (including a live price change) can move it across columns without losing
+ * the open waves, focus or ongoing refresh. No card heights are read.
+ */
 export function stackCards(grid: HTMLElement): () => void {
-  const columns = matchMedia('(width >= 52rem)');
-  // ResizeObserver delivers initial sizes before paint and follows card animations.
-  // Using its measurements avoids forcing layout between writes to different cards.
-  const observer = new ResizeObserver(entries => {
-    for (const entry of entries) {
-      const height = Math.round(entry.borderBoxSize[0]!.blockSize);
-      if (!height) continue; // A hidden list keeps the sizes it had.
-      const card = entry.target as HTMLElement;
-      const rows = String(Math.ceil((height + GAP) / ROW));
-      if (card.style.getPropertyValue('--card-rows') !== rows) card.style.setProperty('--card-rows', rows);
-    }
-    grid.dataset.stacked = '';
-  });
-
-  function layout() {
-    if (columns.matches) {
-      for (const card of grid.children) observer.observe(card, { box: 'border-box' });
-    } else {
-      observer.disconnect();
-      delete grid.dataset.stacked;
+  // Older engines keep the server's ordinary grid.
+  if (typeof HTMLSlotElement === 'undefined' || !HTMLSlotElement.prototype.assign) return () => {};
+  const root = grid.shadowRoot ?? grid.attachShadow({ mode: 'open', slotAssignment: 'manual' });
+  if (!root.firstChild) {
+    for (let i = 0; i < 2; i++) {
+      const slot = document.createElement('slot');
+      slot.setAttribute('part', i === 0 ? 'column' : 'column second');
+      root.append(slot);
     }
   }
-
+  const [left, right] = root.querySelectorAll('slot');
+  const columns = matchMedia('(width >= 52rem)');
+  function layout() {
+    const cards = Array.from(grid.children);
+    left!.assign(...(columns.matches ? cards.filter((_, i) => i % 2 === 0) : cards));
+    right!.assign(...(columns.matches ? cards.filter((_, i) => i % 2 === 1) : []));
+  }
   layout();
+  grid.dataset.stacked = '';
   columns.addEventListener('change', layout);
-  return () => {
-    columns.removeEventListener('change', layout);
-    observer.disconnect();
-  };
+  return () => columns.removeEventListener('change', layout);
 }

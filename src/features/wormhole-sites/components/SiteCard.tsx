@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { usePreference } from '@/components/PreferencesProvider';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -19,12 +19,13 @@ import { SiteDetailsBody } from './SiteDetailsBody';
 import { SiteLiveProvider } from './SiteResourcesLive';
 import { openedInPlace } from './opened-in-place';
 import { resourceTotal } from './resource-row-view';
+import { deriveSiteCardHeaderView } from './site-card-header-view';
 import { useSiteLive } from './site-live-context';
 
 function actionLabel(site: SiteDetail) {
   if (isWaveDrivenSiteType(site.siteType)) return `Waves & triggers (${site.waves.length})`;
   const units = displayableResources(site.resources).length;
-  const count = site.waves.flatMap(w => w.npcs).reduce((n, npc) => n + npc.quantity, 0);
+  const count = deriveSiteCardHeaderView(site).defenders;
   return `${units} ${site.siteType === 'gas' ? 'clouds' : 'materials'} · ${count} defender${count === 1 ? '' : 's'}`;
 }
 
@@ -38,7 +39,7 @@ async function scrollOnceOpen(details: HTMLDetailsElement) {
   }
 }
 
-export type CardActions = {
+type CardActions = {
   site: SiteDetail;
   matches?: TextMatch;
   onVisit?: (id: number) => void;
@@ -86,7 +87,7 @@ function CatalogueCard({ site, matches, onVisit, onGuide, onTotal }: CardActions
   );
 }
 
-export function SiteCard({ className, presentation = 'catalogue', ...props }: CardActions & {
+export const SiteCard = memo(function SiteCard({ className, presentation = 'catalogue', ...props }: CardActions & {
   className?: string;
   presentation?: 'catalogue' | 'standalone' | 'widget';
 }) {
@@ -117,4 +118,4 @@ export function SiteCard({ className, presentation = 'catalogue', ...props }: Ca
       </SiteLiveProvider>
     </Card>
   );
-}
+});

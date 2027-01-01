@@ -43,3 +43,19 @@ test('loads statics, shares one in-flight read, retries a failure, and refetches
   await expect(loadSystemStatics(31_000_003)).resolves.toEqual(['N062']);
   expect(apiFetchMock).toHaveBeenCalledTimes(5);
 });
+
+test('all pickers share the immutable snapshot and retry on a promoted version', async () => {
+  let content = 'v1';
+  vi.stubGlobal('document', { querySelector: () => ({ content }) });
+  try {
+    apiFetchMock.mockReset();
+    apiFetchMock.mockResolvedValueOnce({ ok: true, data: { version: content, systems: [[1, ['A']]] } } as never);
+    expect(await Promise.all([loadSystemStatics(1), loadSystemStatics(2)])).toEqual([['A'], []]);
+    expect(apiFetchMock).toHaveBeenCalledOnce();
+    content = 'v2';
+    apiFetchMock.mockResolvedValueOnce(offline).mockResolvedValueOnce(promoted(['B']));
+    expect(await loadSystemStatics(1)).toEqual(['B']);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

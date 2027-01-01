@@ -35,6 +35,8 @@ test('resolves each clone cluster to its lowest typeId in any input order and li
 
   for (const order of [entries, entries.toReversed()]) {
     const index = indexWormholeCodex(order);
+    expect(indexWormholeCodex(order)).toBe(index);
+    expect(indexWormholeCodex([...order])).not.toBe(index);
     expect(index.byCode('C729')).toBe(C729_LOWEST);
     expect(index.byCode('B274')).toBe(B274);
     expect(index.byCode('K162')).toBe(K162);

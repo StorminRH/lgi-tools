@@ -145,3 +145,22 @@ export const searchStructuresEndpoint = defineEndpoint({
     503: problem('structure_search_unavailable'),
   },
 });
+
+export const structureManagerEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/api/account/structures/manager',
+  request: null,
+  responses: {
+    200: jsonBody(z.object({
+      owner: z.object({ userId: z.string(), characterId: z.number() }),
+      structureTypes: z.array(z.object({
+        typeId: z.number(), name: z.string(), groupId: z.number(), rigSize: z.number().nullable(),
+      })),
+      structureRigs: z.array(z.object({
+        typeId: z.number(), name: z.string(), canFitGroups: z.array(z.number()), rigSize: z.number().nullable(),
+      })),
+      initialCustom: z.array(customStructureRowSchema),
+    })),
+    401: problem('unauthenticated'),
+  },
+});

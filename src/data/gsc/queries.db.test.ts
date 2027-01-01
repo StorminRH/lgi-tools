@@ -1,4 +1,4 @@
-import { desc, eq, inArray, max } from 'drizzle-orm';
+import { and, between, desc, eq, inArray, max, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import {
@@ -6,7 +6,6 @@ import {
   getLastSyncedAt,
   getLatestReportDate,
   getLatestUrlCoverage,
-  getSearchTotals,
   getSearchTrend,
   getSitemapStatus,
   searchTotalsFromTrend,
@@ -21,6 +20,20 @@ const harness = await createDbTestHarness({
   tables: ['gsc_search_analytics', 'gsc_sitemaps', 'gsc_url_inspection'],
   steerDbProxy: true,
 });
+
+// Independent SQL reference for the in-memory totals used by both admin pages.
+async function getSearchTotals(range: { from: Date; to: Date }) {
+  const { clicks, impressions, position, date, dimension } = gscSearchAnalytics;
+  const [row] = await harness.db.select({
+    clicks: sql<number>`coalesce(sum(${clicks}), 0)`.mapWith(Number),
+    impressions: sql<number>`coalesce(sum(${impressions}), 0)`.mapWith(Number),
+    position: sql<number>`coalesce(sum(${position} * ${impressions}) / nullif(sum(${impressions}), 0), 0)`.mapWith(Number),
+  }).from(gscSearchAnalytics).where(and(
+    eq(dimension, 'total'),
+    between(date, range.from.toISOString().slice(0, 10), range.to.toISOString().slice(0, 10)),
+  ));
+  return { ...row!, ctr: row!.impressions ? row!.clicks / row!.impressions : 0 };
+}
 
 const RANGE = {
   from: new Date('2020-01-01T00:00:00Z'),

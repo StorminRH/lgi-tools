@@ -13,14 +13,12 @@ export function refreshCorpStructures(): void {
 }
 
 /**
- * The member corps and their structures behind the structures drawer and the
- * corporation settings page. The server render hands over its first draw,
- * which stands until the live read lands and the newer data streams in.
+ * The structures drawer's full rows. Settings reads only membership counts.
  */
 export function useCorpStructuresLive(
   initial: readonly CorpStructurePageView[],
-): { corporations: readonly CorpStructurePageView[] } & Pick<LiveDatasetState, 'failed' | 'retry'> {
+): { corporations: readonly CorpStructurePageView[] } & Pick<LiveDatasetState, 'loading' | 'failed' | 'retry'> {
   const revision = useClientStore(structuresRevision);
-  const { response, failed, retry } = useLiveDataset(corpStructuresEndpoint, revision);
-  return { corporations: response?.corporations ?? initial, failed, retry };
+  const { response, loading, failed, retry } = useLiveDataset(corpStructuresEndpoint, revision);
+  return { corporations: response?.corporations ?? initial, loading, failed, retry };
 }

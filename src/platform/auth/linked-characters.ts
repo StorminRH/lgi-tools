@@ -135,6 +135,13 @@ export async function listLinkedCharacters(userId: string): Promise<LinkedCharac
   return mapLinkedRows(rows, toLinkedCharacter);
 }
 
+/** Only the caller's EVE links. Unlink needs the account key and a last-character check, not tokens or profiles. */
+export async function listCharacterLinks(userId: string) {
+  const rows = await db.select({ accountId: account.accountId, accountRowId: account.id })
+    .from(account).where(eveAccountsForUser(userId));
+  return mapLinkedRows(rows, (characterId, row) => ({ characterId, accountRowId: row.accountRowId }));
+}
+
 /** Every account with at least one linked pilot, in a stable order. */
 export async function listUserIdsWithLinkedCharacters(): Promise<string[]> {
   const rows = await db

@@ -1,10 +1,12 @@
+import { assetHint } from './catalogue-client';
+import { unpackDirectory } from './compact-directory';
 import { createClientResource } from '@/lib/client-resource';
 import { singleFlight } from '@/lib/memoize';
 import { apiFetch } from '@/transport/api-client';
 import { apiFailureLabel, apiFetchData } from '@/transport/api-fetch-data';
 import {
   adjacencyEndpoint,
-  systemDirectoryEndpoint,
+  compactDirectoryEndpoint,
   universeAssetManifestEndpoint,
   wormholeCodexEndpoint,
 } from './api-contract';
@@ -42,9 +44,9 @@ const loadManifestVersion = singleFlight<void, string>(async () =>
 
 async function fetchUniverseAssets(
   version: string,
-): Promise<UniverseAssets | null> {
+): Promise<(UniverseAssets & { systems: SystemDirectoryEntry[] }) | null> {
   const [systemsResult, adjacencyResult] = await Promise.all([
-    apiFetch(systemDirectoryEndpoint, { params: { version } }),
+    apiFetch(compactDirectoryEndpoint, { params: { version } }),
     apiFetch(adjacencyEndpoint, { params: { version } }),
   ]);
   if (
@@ -61,16 +63,16 @@ async function fetchUniverseAssets(
   }
   if (!systemsResult.ok || !adjacencyResult.ok) return null;
 
-  const systemById = new Map(
-    systemsResult.data.systems.map((system) => [system.id, system]),
-  );
   if (systemsResult.data.version !== version || adjacencyResult.data.version !== version) return null;
+  const systems = unpackDirectory(systemsResult.data);
+  const systemById = new Map(systems.map((system) => [system.id, system]));
   const { adjacency, hubDistances } = adjacencyResult.data;
   const neighboursById = new Map(adjacency);
   const hubJumpsOf = preparedHubLookup(adjacency, hubDistances ?? [])
     ?? buildHubJumpIndex(id => neighboursById.get(id) ?? []);
   return {
     version,
+    systems,
     systemInfo(id) {
       return systemById.get(id) ?? null;
     },
@@ -116,7 +118,7 @@ async function loadVersionedAsset<T>(
   load: (version: string) => Promise<T | null>,
   staleMessage: string,
 ): Promise<T> {
-  let version = await loadManifestVersion();
+  let version = assetHint('universe') ?? await loadManifestVersion();
   let value = await load(version);
   if (value !== null) return value;
   version = await loadManifestVersion();

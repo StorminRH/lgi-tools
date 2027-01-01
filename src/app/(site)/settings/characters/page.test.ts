@@ -18,7 +18,10 @@ vi.mock('@/composition/session', () => ({ getFullSession: m.getFullSession }));
 // requireSessionPage reads the session above; keep Better Auth itself out of the import graph.
 vi.mock('@/composition/auth', () => ({ auth: {} }));
 vi.mock('@/platform/auth/linked-characters', () => ({ listLinkedCharacters: m.listLinkedCharacters }));
-vi.mock('next/navigation', () => ({ redirect: m.redirect }));
+vi.mock('next/navigation', () => ({ redirect: m.redirect, useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('@/platform/auth/auth-client', () => ({
+  authClient: { useSession: () => ({ refetch: vi.fn() }) },
+}));
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) => createElement('a', { href }, children),
 }));

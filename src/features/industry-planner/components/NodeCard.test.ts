@@ -91,6 +91,18 @@ describe('NodeCard', () => {
     expect(card.props.onFocus).toBeUndefined();
   });
 
+  it('renders unopened asset and efficiency popovers as named buttons only', () => {
+    const html = renderToStaticMarkup(createElement(NodeCard, {
+      typeId: 34, name: 'Plates', label: 'Component', qty: 1, value: null, lit: false,
+      efficiency: { state: 'unowned', adjusters: 'Research options' },
+    }));
+    expect(html).toContain('aria-label="Plates — efficiency"');
+    expect(html).toContain('aria-label="Plates — asset tracking"');
+    expect(html.match(/aria-haspopup="dialog" aria-expanded="false"/g)).toHaveLength(2);
+    expect(html).not.toContain('Research options');
+    expect(html).not.toContain('data-base-ui');
+  });
+
   it('swaps the remaining count for a check once every unit is owned', () => {
     const props = { typeId: 34, name: 'Tritanium', label: 'Mineral', qty: 40, value: null, lit: false };
     const short = renderToStaticMarkup(createElement(NodeCard, { ...props, ownedQty: 25 }));

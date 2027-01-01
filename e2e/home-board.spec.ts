@@ -6,10 +6,16 @@ import { expectTransition, recordTransitions } from './view-transitions';
 
 test.use({ storageState: resolveE2eStorageStatePath() });
 
+const skillCatalogue = /\/api\/(?:eve\/skill-catalog|universe\/assets\/[^/?]+\/skills)(?:\?.*)?$/;
+
 async function serveBoard(page: Page, variant: DemoVariant = 'full', board = buildDemoBoard(FIXTURE_NOW, variant)) {
   await page.clock.install({ time: FIXTURE_NOW });
   await page.route('**/api/account/board', (route) => route.fulfill({ json: board }));
-  await page.route('**/api/eve/skill-catalog', (route) => route.fulfill({ json: { groups: DEMO_SKILL_CATALOG } }));
+  await page.route(skillCatalogue, (route, request) => {
+    const path = new URL(request.url()).pathname;
+    const version = path.endsWith('/skills') ? path.split('/').at(-2) : undefined;
+    return route.fulfill({ json: { version, groups: DEMO_SKILL_CATALOG } });
+  });
 }
 
 // Aurel with a 42-entry queue whose first three entries have already finished.
@@ -69,8 +75,8 @@ test('the board takes the folded hero’s place, and the hero keeps its DOM node
 
 test('a stalled skill catalogue does not block the pilot overview', async ({ page }) => {
   await serveBoard(page);
-  await page.route('**/api/eve/skill-catalog', () => {});
-  const requested = page.waitForRequest('**/api/eve/skill-catalog');
+  await page.route(skillCatalogue, () => {});
+  const requested = page.waitForRequest(skillCatalogue);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await requested;
   await expect(overview(page)).toBeVisible();

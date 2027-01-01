@@ -1,6 +1,12 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SiteSearchEntry } from './queries';
-import { setSiteSearchIndex, sitesSearchSource } from './search';
+import { sitesSearchSource } from './search';
+
+const { setSiteSearchIndex, loadSiteSearchIndex } = vi.hoisted(() => {
+  const load = vi.fn();
+  return { loadSiteSearchIndex: load, setSiteSearchIndex: (entries: unknown[]) => load.mockResolvedValue(entries) };
+});
+vi.mock('./search-index', () => ({ loadSiteSearchIndex }));
 
 const entry = (over: Partial<SiteSearchEntry> & { id: number; name: string }): SiteSearchEntry => ({
   siteType: 'combat',

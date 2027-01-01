@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { indexByIdentity } from '@/lib/array';
+import { deferWork } from '@/lib/deferred-work';
 import type { AnyPgDb } from '@/lib/db-types';
 import { systemSecurityClass } from '@/data/eve-data/security';
 import {
@@ -18,13 +20,13 @@ import { readShipMassByType } from '@/data/eve-data/queries';
 import { indexWormholeCodex } from '@/data/eve-data/wormhole-codex-index';
 import { matchJump } from '@/data/maps/hole-matching';
 import { classifyMovement } from '@/data/maps/movement-classification';
-import { resolveSignatureElimination } from '@/composition/signature-elimination/resolver';
+import { resolveSignatureElimination, type JumpElimination } from '@/composition/signature-elimination/resolver';
 import { observationFor } from '@/data/wh-observations/emission';
 import {
   deleteWhObservation,
   insertWhObservation,
 } from '@/data/wh-observations/queries';
-import { readSystemStaticsForSystem } from '@/data/wh-statics/queries';
+import { getStaticTypeCodes } from '@/data/wh-statics/system-lookup';
 import type {
   JumpResolverRequest,
   JumpResolverResponse,
@@ -58,7 +60,7 @@ export interface JumpResolverDependencies {
   readonly getAdjacencyGraph: () => Promise<AdjacencyAsset>;
   readonly getWormholeCodex: () => Promise<WormholeCodexAsset>;
   readonly readUniverseSnapshot: typeof readUniverseSnapshot;
-  readonly readSystemStaticsForSystem: typeof readSystemStaticsForSystem;
+  readonly getStaticTypeCodes: typeof getStaticTypeCodes;
   readonly readShipMassByType: typeof readShipMassByType;
   readonly insertWhObservation: typeof insertWhObservation;
   readonly deleteWhObservation: typeof deleteWhObservation;
@@ -78,7 +80,7 @@ const productionDependencies: JumpResolverDependencies = {
   getAdjacencyGraph,
   getWormholeCodex,
   readUniverseSnapshot,
-  readSystemStaticsForSystem,
+  getStaticTypeCodes,
   readShipMassByType,
   insertWhObservation,
   deleteWhObservation,
@@ -150,11 +152,16 @@ async function readReadyTransition(
   };
 }
 
+const systemIndex = indexByIdentity((systems: SystemDirectoryAsset['systems']) =>
+  new Map(systems.map((system) => [system.id, system])),
+);
+const adjacencyIndex = indexByIdentity((adjacency: AdjacencyAsset['adjacency']) => new Map(adjacency));
+
 function systemFacts(
   systems: SystemDirectoryAsset,
   systemId: number,
 ) {
-  const row = systems.systems.find((system) => system.id === systemId);
+  const row = systemIndex(systems.systems).get(systemId);
   return row === undefined
     ? null
     : { wormholeClassId: row.whClassId, securityStatus: row.security };
@@ -165,7 +172,7 @@ function gateLinked(
   fromSystemId: number,
   toSystemId: number,
 ): boolean {
-  const neighbours = adjacency.adjacency.find(([id]) => id === fromSystemId)?.[1];
+  const neighbours = adjacencyIndex(adjacency.adjacency).get(fromSystemId);
   return neighbours?.includes(toSystemId) ?? false;
 }
 
@@ -267,6 +274,7 @@ async function eliminateAfterCommit(
   mapId: string,
   emission: ConnectionEmissionFacts,
   dependencies: JumpResolverDependencies,
+  jump?: JumpElimination,
 ): Promise<void> {
   const systemIds = [
     ...new Set([
@@ -279,6 +287,7 @@ async function eliminateAfterCommit(
       database,
       userId,
       { mapId, systemIds },
+      { jump },
     );
   } catch (cause) {
     dependencies.reportEliminationFailure(cause);
@@ -339,13 +348,10 @@ async function readJumpShipEvidence(
   database: AnyPgDb,
   transition: ReadyTransitionEvidence['transition'],
   dependencies: JumpResolverDependencies,
-): Promise<{ staticTypeCodes: string[]; observedShipMassKg: number | null } | null> {
+): Promise<{ staticTypeCodes: readonly string[]; observedShipMassKg: number | null } | null> {
   try {
     const [staticTypeCodes, observedShipMassKg] = await Promise.all([
-      dependencies.readSystemStaticsForSystem(
-        database,
-        transition.fromSolarSystemId,
-      ),
+      dependencies.getStaticTypeCodes(transition.fromSolarSystemId),
       transition.shipTypeId === null
         ? Promise.resolve(null)
         : dependencies.readShipMassByType(database, transition.shipTypeId),
@@ -375,13 +381,23 @@ async function settleAuthoredJump(
   if (resolved.emission.toSystemId === null) {
     return { status: 'processed', outcome: resolved.status, emitted: false };
   }
+  const jump: JumpElimination = { codex: geography.codex.types, observations: [] };
   if (!resolved.noPendingSignatures) {
-    await eliminateAfterCommit(database, userId, mapId, resolved.emission, dependencies);
+    await eliminateAfterCommit(database, userId, mapId, resolved.emission, dependencies, jump);
   }
   const tier = resolved.emission.destinationProvenance;
-  const emitted = tier === null
-    ? false
-    : await emitAfterCommit(database, resolved.emission, tier, dependencies, geography);
+  // A signature migration can clear the same key the jump is about to set.
+  // Drain both in order via one Next after() callback. Only inline fallback
+  // can truthfully report an emission already completed at response time.
+  let emitted = false;
+  if (tier !== null || jump.observations.length > 0) {
+    await deferWork(async () => {
+      await Promise.all(jump.observations.map((write) => write()));
+      if (tier !== null) {
+        emitted = await emitAfterCommit(database, resolved.emission, tier, dependencies, geography);
+      }
+    });
+  }
   return { status: 'processed', outcome: resolved.status, emitted };
 }
 

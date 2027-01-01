@@ -4,7 +4,7 @@ import {
   availableStructuresEndpoint,
   availableStructuresResponseSchema,
   availableStructureSchema,
-  blueprintIndexEntrySchema,
+  blueprintsEndpoint,
   skillLevelsRequestSchema,
   type StructureModifier,
 } from './api-contract';
@@ -17,7 +17,11 @@ import type {
 
 describe('industry-planner contract', () => {
   it('pins the wire entry to BlueprintIndexEntry exactly (both directions)', () => {
-    expectTypeOf<z.infer<typeof blueprintIndexEntrySchema>>().toEqualTypeOf<BlueprintIndexEntry>();
+    const schema = blueprintsEndpoint.responses[200].schema;
+    expectTypeOf<z.infer<typeof schema>['blueprints'][number]>().toEqualTypeOf<BlueprintIndexEntry>();
+    const blueprints = [{ blueprintTypeId: 1, productTypeId: 2, name: 'Example' }];
+    expect(schema.parse({ blueprints }).blueprints).toBe(blueprints);
+    expect(schema.safeParse({ blueprints: [null] }).success).toBe(false);
   });
 
   it('accepts character ids above int4 for skill levels, since character columns are bigint', () => {

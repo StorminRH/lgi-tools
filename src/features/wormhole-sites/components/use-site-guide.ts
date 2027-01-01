@@ -112,11 +112,11 @@ export function useSiteGuide(sites: SiteDetail[]) {
     window.history.replaceState({ lgiSiteList: originRef.current?.site }, '', '/sites');
   }, [originRef]);
   useEscapeDismiss(close, { enabled: guide !== null, target: 'window' });
-  function open(site: SiteDetail) {
+  const open = useCallback((site: SiteDetail) => {
     // Mark the list's entry, so only a return to it gives back focus and scroll.
     window.history.replaceState({ ...window.history.state, lgiSiteList: site.id }, '');
     window.history.pushState({ lgiSiteGuide: site.id }, '', '/sites/' + site.id);
     show(site);
-  }
+  }, [show]);
   return { guide, open, close, back };
 }

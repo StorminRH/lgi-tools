@@ -1,3 +1,4 @@
+import { createKeyedStore } from '../lib/keyed-store';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
@@ -16,7 +17,7 @@ import {
 } from './ChainLinkEdge';
 import { FOG_EDGE_CUT_FRACTION } from '../fog/fog-model';
 import { PresenceBadgeView } from './PilotPresenceBadge';
-import { SystemNode, chipFontSizePx, nodeMotionClass, type ChainNode } from './SystemNode';
+import { SystemNode, chipFontSizePx, nodeMotionClass, scheduleChipFit, type ChainNode } from './SystemNode';
 import { SYSTEM_FRAME_HEIGHT, SYSTEM_FRAME_WIDTH } from './disc-chrome';
 
 const { internalNodes } = vi.hoisted(() => ({
@@ -375,7 +376,7 @@ test('outbound arrow mounts by assignment, tones by liveness, and stays inside f
     const rendered = renderToStaticMarkup(
       arrows === null
         ? edge
-        : createElement(OutboundArrowContext, { value: arrows }, edge),
+        : createElement(OutboundArrowContext, { value: createKeyedStore(arrows) }, edge),
     );
     internalNodes.clear();
     return rendered;
@@ -518,4 +519,29 @@ test('edge gradients stay unique across repeated and punctuation-colliding edge 
   const ids = [...rendered.matchAll(/<linearGradient[^>]* id="([^"]+)"/g)].map((match) => match[1]);
   expect(ids).toHaveLength(4);
   expect(new Set(ids).size).toBe(4);
+});
+
+test('a chip batch resets every chip before reading widths, then writes the fitted sizes', async () => {
+  const order: string[] = [];
+  const chip = (name: string) => ({
+    style: {
+      removeProperty: () => order.push(`reset ${name}`),
+      setProperty: (_: string, size: string) => order.push(`write ${name} ${size}`),
+    },
+    get scrollWidth() { order.push(`read ${name}`); return 72; },
+    clientWidth: 36,
+  }) as unknown as HTMLSpanElement;
+  vi.stubGlobal('getComputedStyle', () => ({ fontSize: '14px' }));
+  try {
+    scheduleChipFit(chip('a'));
+    const cancel = scheduleChipFit(chip('gone'));
+    scheduleChipFit(chip('b'));
+    cancel();
+    await Promise.resolve();
+    expect(order).toEqual([
+      'reset a', 'reset b', 'read a', 'read b', 'write a 8px', 'write b 8px',
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

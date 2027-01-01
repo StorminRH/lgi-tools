@@ -6,10 +6,10 @@ import { useClientResource } from '@/lib/client-resource';
 import { BoardEmpty } from './BoardEmpty';
 import { BoardSkeleton } from './BoardSkeleton';
 import { HomeBoardView } from './HomeBoardView';
-import { useBoardLive } from './use-board-live';
+import { type BoardSeed, useBoardLive } from './use-board-live';
 
-export function LiveBoard({ mainId }: { mainId: number }) {
-  const { response, now, loading, retry } = useBoardLive();
+export function LiveBoard({ mainId, seed }: { mainId: number; seed?: BoardSeed }) {
+  const { response, now, loading, retry } = useBoardLive(seed);
   // Skill names can arrive later without holding up the rest of the dashboard.
   const catalog = useClientResource(skillCatalogResource);
   if (loading) return <BoardSkeleton />;

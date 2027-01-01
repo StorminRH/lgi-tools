@@ -5,8 +5,7 @@ import { Banner } from '@/components/ui/banner';
 import { cn } from '@/components/ui/cn';
 import { OverlayScroll } from '@/components/ui/overlay-scroll';
 import { Skeleton } from '@/components/ui/skeleton';
-import { apiFetch } from '@/transport/api-client';
-import { siteDetailEndpoint, type SiteDetail } from './api-contract';
+import { loadWidgetState, type WidgetState } from './widget-cache';
 import { SiteCard } from './components/SiteCard';
 
 export {
@@ -20,24 +19,6 @@ export { useSiteCatalogue } from './site-catalogue';
 export interface SiteCardWidgetProps {
   siteId: number;
   className?: string;
-}
-
-type WidgetState =
-  | { siteId: number; status: 'loading' }
-  | { siteId: number; status: 'ready'; site: SiteDetail }
-  | { siteId: number; status: 'error' };
-
-async function loadWidgetState(
-  siteId: number,
-  signal: AbortSignal,
-): Promise<WidgetState> {
-  const result = await apiFetch(siteDetailEndpoint, {
-    params: { id: siteId },
-    signal,
-  });
-  return result.ok
-    ? { siteId, status: 'ready', site: result.data }
-    : { siteId, status: 'error' };
 }
 
 function WidgetContent({ state }: { state: WidgetState }) {
@@ -80,7 +61,7 @@ export function SiteCardWidget({
     const controller = new AbortController();
     let ignore = false;
 
-    void loadWidgetState(siteId, controller.signal).then((nextState) => {
+    void loadWidgetState(String(siteId), controller.signal).then((nextState) => {
       if (!ignore) setState(nextState);
     });
 

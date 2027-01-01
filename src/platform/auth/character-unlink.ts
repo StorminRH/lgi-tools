@@ -1,3 +1,4 @@
+import { isAPIError } from 'better-auth/api';
 import { reconcileAfterCharacterRemoval } from './account-purge';
 import type { IdentityProjectionRunners } from './identity-projection-runners';
 
@@ -72,4 +73,8 @@ export async function unlinkCharacter({
   return removed
     ? { removed: true, accountEmptied }
     : { removed: false, reason: 'no-match', accountEmptied };
+}
+
+export function isAccountAlreadyRemoved(error: unknown): boolean {
+  return isAPIError(error) && error.body?.code === 'ACCOUNT_NOT_FOUND';
 }

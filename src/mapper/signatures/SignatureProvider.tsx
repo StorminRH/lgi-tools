@@ -25,20 +25,7 @@ import { GlanceMarkIndexProvider } from './use-glance-mark-index';
 import { useSignaturePage } from './use-signature-page';
 import { useSignaturePanel } from './use-signature-panel';
 
-export function SignatureProvider({
-  mapId,
-  scannerSystemId,
-  pasteTarget,
-  onScannerChosen,
-  canEdit,
-  connectionDetails,
-  unresolvedHoles,
-  awaitingJumps,
-  authoring,
-  panelTarget,
-  onPanelTargetChange,
-  children,
-}: {
+export function SignatureProvider({ children, ...config }: {
   readonly mapId: string;
   readonly scannerSystemId: number | null;
   readonly pasteTarget: PasteTarget;
@@ -52,28 +39,38 @@ export function SignatureProvider({
   readonly onPanelTargetChange: (target: ScannerPanelTarget) => void;
   readonly children: ReactNode;
 }) {
+  const { mapId, scannerSystemId, connectionDetails, unresolvedHoles } = config;
   const { rows, complete } = useSignaturePage(
     mapId,
     scannerSystemId,
     connectionDetails,
     unresolvedHoles,
   );
+  const signatureData = useMemo(
+    () => ({
+      mapId, scannerSystemId, scannerRows: rows, connectionDetails, unresolvedHoles,
+    }),
+    [mapId, scannerSystemId, rows, connectionDetails, unresolvedHoles],
+  );
+
+  return (
+    <SignatureDataProvider value={signatureData}>
+      <GlanceMarkIndexProvider mapId={mapId}>{children}</GlanceMarkIndexProvider>
+      <ScannerWindows {...config} rows={rows} complete={complete} />
+    </SignatureDataProvider>
+  );
+}
+
+// The scanner's clock, jump prompts and paste state change independently of
+// the shared rows. Keep those updates local to the two scanner windows.
+function ScannerWindows(
+  props: Omit<Parameters<typeof SignatureProvider>[0], 'children'> & ReturnType<typeof useSignaturePage>,
+) {
   const {
-    cancelPendingPaste,
-    chooseScanner,
-    dismissMissing,
-    highlightIds,
-    missingIds,
-    pendingPaste,
-    removeMissingRows,
-  } = useSignatureMissingFlow({
-    mapId,
-    canEdit,
-    pasteTarget,
-    scannerSystemId,
-    onScannerChosen,
-    authoring,
-  });
+    mapId, scannerSystemId, connectionDetails, unresolvedHoles, awaitingJumps, canEdit,
+    authoring, panelTarget, onPanelTargetChange, rows, complete,
+  } = props;
+  const missing = useSignatureMissingFlow(props);
   const identifyRow = useIdentifySignature(mapId);
   const { jumpResolution, pickJumpCandidate, dismissResolution } = useSignatureJumpFlow(
     mapId,
@@ -87,36 +84,34 @@ export function SignatureProvider({
     clockActive: rows.length > 0 || panelTarget !== null,
   });
 
-  const signatureData = useMemo(
-    () => ({
-      mapId, scannerSystemId, scannerRows: rows, connectionDetails, unresolvedHoles,
-    }),
-    [mapId, scannerSystemId, rows, connectionDetails, unresolvedHoles],
+  const originLeadConnections = useMemo(() => [...connectionDetails.values()], [connectionDetails]);
+  const connectionSetters = useMemo(
+    () => bindConnectionSetters(mapId, authoring),
+    [mapId, authoring],
   );
 
   return (
-    <SignatureDataProvider value={signatureData}>
-      <GlanceMarkIndexProvider mapId={mapId}>{children}</GlanceMarkIndexProvider>
+    <>
       <SignatureWindow
         scannerSystemId={scannerSystemId}
         rows={rows}
-        missingIds={highlightIds}
-        missingCount={missingIds.size}
+        missingIds={missing.highlightIds}
+        missingCount={missing.missingIds.size}
         canEdit={canEdit}
         complete={complete}
         now={panel.now}
-        onDismissMissing={dismissMissing}
-        onRemoveMissing={removeMissingRows}
+        onDismissMissing={missing.dismissMissing}
+        onRemoveMissing={missing.removeMissingRows}
         jumpResolution={jumpResolution}
         onPickJumpCandidate={pickJumpCandidate}
         onDismissJump={dismissResolution}
-        pendingPaste={pendingPaste}
-        onChooseScanner={chooseScanner}
-        onCancelPendingPaste={cancelPendingPaste}
+        pendingPaste={missing.pendingPaste}
+        onChooseScanner={missing.chooseScanner}
+        onCancelPendingPaste={missing.cancelPendingPaste}
         onIdentify={identifyRow}
         onOpenTarget={onPanelTargetChange}
-        originLeadConnections={[...connectionDetails.values()]}
-        bindConnectionSetters={bindConnectionSetters(mapId, authoring)}
+        originLeadConnections={originLeadConnections}
+        bindConnectionSetters={connectionSetters}
       />
       <ActiveScannerPanel
         mapId={mapId}
@@ -128,6 +123,6 @@ export function SignatureProvider({
         now={panel.now}
         onClose={panel.closePanel}
       />
-    </SignatureDataProvider>
+    </>
   );
 }

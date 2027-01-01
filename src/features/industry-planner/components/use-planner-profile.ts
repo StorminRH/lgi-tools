@@ -1,10 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo } from 'react';
-import { usePreference } from '@/components/PreferencesProvider';
+import { useEffect, useMemo } from 'react';
+import { usePreference, usePreferencesReady } from '@/components/PreferencesProvider';
 import { useLiveDataset } from '@/components/use-live-dataset';
-import { useSystemsById } from '@/components/use-system-search';
-import { lookupSystem } from '@/data/eve-data/systems-search';
 import { industryProfile } from '@/lib/preferences';
 import { useAuth } from '@/platform/auth/components/AuthProvider';
 import { teamSkillLevelsEndpoint } from '../api-contract';
@@ -53,27 +51,23 @@ function usePlannerProfile(
   const { profiles, listFailed, refresh } = useIndustryProfiles(session !== null);
   // The planner and the Profiles tab share the profile last used.
   const [profileId, setProfileId] = usePreference(industryProfile);
-  const profile = profiles?.find((p) => p.id === profileId) ?? profiles?.[0] ?? null;
+  const ready = usePreferencesReady();
+  const profile = ready ? profiles?.find((p) => p.id === profileId) ?? profiles?.[0] ?? null : null;
   const levels = useTeamSkillLevels();
-  const systemsById = useSystemsById();
-  const securityOf = useCallback(
-    (systemId: number) => lookupSystem(systemsById, systemId)?.security ?? null,
-    [systemsById],
-  );
   const doc = profile?.document ?? null;
   const plan = useMemo(
     () =>
       doc === null
         ? null
         : profilePlan({
-            facilities: planFacilities(doc, availableStructures, securityOf),
+            facilities: planFacilities(doc, availableStructures),
             members: planMembers(doc, levels),
             nodeActivityByBlueprint: structure.nodeActivityByBlueprint,
             nodeFilterIds: structure.nodeFilterIds,
             nodeTimeSkills: structure.nodeTimeSkills,
             topBlueprintTypeId: structure.blueprintTypeId,
           }),
-    [doc, availableStructures, securityOf, levels, structure],
+    [doc, availableStructures, levels, structure],
   );
   return { profiles, profilesFailed: listFailed, refreshProfiles: refresh, profile, setProfileId, plan };
 }
@@ -103,9 +97,8 @@ function useProfileLocation(
   activityId: number,
   writers: LocationWriters,
 ): boolean {
-  const systemsById = useSystemsById();
   const facility = plan?.top.facility ?? null;
-  const found = lookupSystem(systemsById, facility?.systemId ?? null);
+  const found = facility?.system;
   const system = useMemo(
     () => (found ? { systemId: found.id, systemName: found.name, security: found.security } : null),
     [found],

@@ -292,18 +292,6 @@ export function readPromotedWhStaticsAssignments(
     .from(whSystemStatics);
 }
 
-export async function readSystemStaticsForSystem(
-  database: AnyPgDb,
-  systemId: number,
-): Promise<string[]> {
-  const rows = await database
-    .select({ code: whSystemStatics.code })
-    .from(whSystemStatics)
-    .where(eq(whSystemStatics.systemId, systemId))
-    .orderBy(asc(whSystemStatics.code));
-  return rows.map((row) => row.code);
-}
-
 export async function readSystemStatics(
   database: AnyPgDb,
 ): Promise<PromotedStatics> {

@@ -96,6 +96,28 @@ export function chipFontSizePx(
   return Math.max(minPx, (basePx * clientWidth) / scrollWidth);
 }
 
+const pendingChips = new Set<HTMLSpanElement>();
+
+function fitChips() {
+  const chips = [...pendingChips];
+  pendingChips.clear();
+  for (const chip of chips) chip.style.removeProperty('--chip-fs');
+  const sizes = chips.map((chip) => {
+    const base = Number.parseFloat(getComputedStyle(chip).fontSize);
+    const fitted = chipFontSizePx(chip.scrollWidth, chip.clientWidth, base);
+    return { chip, base, fitted };
+  });
+  for (const { chip, base, fitted } of sizes) {
+    if (fitted < base) chip.style.setProperty('--chip-fs', `${fitted}px`);
+  }
+}
+
+export function scheduleChipFit(chip: HTMLSpanElement) {
+  if (pendingChips.size === 0) queueMicrotask(fitChips);
+  pendingChips.add(chip);
+  return () => { pendingChips.delete(chip); };
+}
+
 function ClassificationChip({
   label,
   tone,
@@ -107,12 +129,7 @@ function ClassificationChip({
   useEffect(() => {
     const el = ref.current;
     if (el === null) return;
-    el.style.removeProperty('--chip-fs');
-    const basePx = Number.parseFloat(getComputedStyle(el).fontSize);
-    const fitted = chipFontSizePx(el.scrollWidth, el.clientWidth, basePx);
-    if (fitted < basePx) {
-      el.style.setProperty('--chip-fs', `${fitted}px`);
-    }
+    return scheduleChipFit(el);
   }, [label]);
   return (
     <span
