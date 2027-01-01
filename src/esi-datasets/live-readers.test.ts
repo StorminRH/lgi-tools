@@ -14,6 +14,7 @@ const EVE_DATASET_ENDPOINTS = [
   '/api/account/board',
   '/api/account/corp-industry-jobs',
   '/api/account/corp-structures',
+  '/api/account/corporations',
   '/api/account/industry-jobs',
   '/api/account/industry-slots',
   '/api/account/structures',

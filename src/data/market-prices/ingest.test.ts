@@ -68,9 +68,10 @@ describe('refreshPrices — source mix (3.0.10 O-1)', () => {
 
   it('reconnects on either side of the price write without repeating the sweep', async () => {
     const closed = Object.assign(new Error('socket closed'), { code: 'CONNECTION_CLOSED' });
-    const where = vi.fn().mockRejectedValueOnce(closed).mockResolvedValue([{ typeId: 1 }]);
+    const stale = vi.fn().mockRejectedValueOnce(closed).mockResolvedValue([{ typeId: 1 }]);
     const limit = vi.fn().mockRejectedValueOnce(closed).mockResolvedValue([{ updatedAt: new Date(EXPIRES) }]);
-    const db = { ...fakeDb(), select: () => ({ from: () => ({ where, orderBy: () => ({ limit }) }) }) };
+    const where = (condition: unknown) => condition === undefined ? { orderBy: () => ({ limit }) } : stale();
+    const db = { ...fakeDb(), select: () => ({ from: () => ({ where }) }) };
     fetchPricesFromSourceMock.mockResolvedValue({
       prices: [row(1, 'esi')], budgetExhausted: false, metaByType: new Map([[1, META]]),
     });
@@ -79,8 +80,12 @@ describe('refreshPrices — source mix (3.0.10 O-1)', () => {
     vi.useFakeTimers();
     try {
       const result = refreshStalePrices(db as never);
-      await vi.runAllTimersAsync();
-      await expect(result).resolves.toMatchObject({ status: 'refreshed', lastUpdatedAt: new Date(EXPIRES) });
+      await Promise.all([
+        expect(result).resolves.toMatchObject({ status: 'refreshed', lastUpdatedAt: new Date(EXPIRES) }),
+        vi.runAllTimersAsync(),
+      ]);
+      expect(stale).toHaveBeenCalledTimes(2);
+      expect(limit).toHaveBeenCalledTimes(2);
       expect(fetchPricesFromSourceMock).toHaveBeenCalledOnce();
       expect(db.insert).toHaveBeenCalledOnce();
       expect(recordMetasMock).toHaveBeenCalledOnce();
