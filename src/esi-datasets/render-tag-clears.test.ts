@@ -56,7 +56,7 @@ describe('cache tag clears stay out of page renders', () => {
       'src/composition/corp-viewer.ts#readCorpViewer',
       'src/composition/sync/corp-structures-sync.ts#getCorporationsFirstDraw',
       'src/composition/board/board-view.ts#getBoardFirstDraw',
-      'src/data/eve-status/on-view.ts#getServerStatusOnView',
+      'src/data/eve-status/on-view.ts#getPublicServerStatus',
     ]) {
       expect(reach.clearing.has(symbol), symbol).toBe(false);
     }

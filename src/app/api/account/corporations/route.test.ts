@@ -1,7 +1,8 @@
 import { expect, test, vi } from 'vitest';
 import { corporationsEndpoint } from '@/features/owned-structures/api-contract';
 
-const viewer = vi.hoisted(() => ({ id: vi.fn(), read: vi.fn() }));
+const viewer = vi.hoisted(() => ({ id: vi.fn(), read: vi.fn(), emit: vi.fn() }));
+vi.mock('@/data/telemetry/usage-events', () => ({ emitUsageEvent: viewer.emit }));
 vi.mock('@/composition/session', () => ({ getCurrentUserId: viewer.id }));
 vi.mock('@/composition/sync/corp-structures-sync', () => ({ getCorporationsOnView: viewer.read }));
 
@@ -12,6 +13,7 @@ test('keeps corporation counts private and never reads another account for guest
   const guest = await GET();
   expect(await guest.json()).toEqual({ corporations: [], refreshing: false });
   expect(viewer.read).not.toHaveBeenCalled();
+  expect(viewer.emit).not.toHaveBeenCalled();
 
   const summary = {
     corporations: [{
@@ -29,4 +31,8 @@ test('keeps corporation counts private and never reads another account for guest
   expect(result.headers.get('cache-control')).toBe('private, no-store');
   expect(corporationsEndpoint.responses[200].schema.parse(await result.json())).toEqual(summary);
   expect(viewer.read).toHaveBeenCalledExactlyOnceWith('viewer');
+  expect(viewer.emit).toHaveBeenCalledWith('cost-metrics', {
+    action: 'owned_data_read',
+    metadata: expect.objectContaining({ endpoint: corporationsEndpoint.path, returned: 1 }),
+  });
 });

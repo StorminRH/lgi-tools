@@ -6,7 +6,7 @@ const status = vi.hoisted(() => ({ state: 'offline' }));
 const sde = vi.hoisted(() => vi.fn(async () => null));
 const health = vi.hoisted(() => vi.fn(async () => ({ budget: { state: 'unknown' }, availability: { state: 'idle' } })));
 vi.mock('next/server', () => ({ connection: async () => {} }));
-vi.mock('@/data/eve-status/on-view', () => ({ getServerStatusOnView: async () => status }));
+vi.mock('@/data/eve-status/on-view', () => ({ getPublicServerStatus: async () => status }));
 vi.mock('@/data/eve-status/queries', () => ({ getNavServerStatus: async () => ({ status }), getIngestedSdeBuild: sde }));
 vi.mock('@/composition/esi-health', () => ({ getEsiHealth: health }));
 
