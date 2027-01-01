@@ -811,7 +811,8 @@ test('a table row hidden just as its resources come into view still asks once it
 
 test('a guide names the tab, and a link back to the list closes it', { tag: '@webkit' }, async ({ page }) => {
   await page.goto('/sites');
-  const card = page.locator('[data-site-card="21"]');
+  const card = await stackedCard(page, 21);
+  await card.scrollIntoViewIfNeeded();
   const list = 'Wormhole Sites — Live Jita Loot & Resource Values | LGI.tools';
   const guide = page.locator('[data-presentation="standalone"]').filter({ visible: true });
   const sitesLink = page.getByRole('link', { name: 'Wormhole Sites' }).first();
@@ -853,13 +854,18 @@ const footIntoView = (card: Locator) => card.evaluate(element => {
   return window.scrollY;
 });
 
+/** Wait for React to position this card before scrolling or clicking it. */
+async function stackedCard(page: Page, site: number) {
+  const card = page.locator(`[data-stacked] > [data-site-card="${site}"]`);
+  await card.waitFor();
+  return card;
+}
+
 /** Opens the list in a short window, with `site`'s card still closed. */
 async function shortList(page: Page, site: number) {
   await page.setViewportSize({ width: 1280, height: 500 });
   await page.goto('/sites');
-  // Stacked cards are ones React has taken over, so a press is heard and nothing moves under it.
-  await page.locator('[data-stacked]').first().waitFor();
-  return page.locator(`[data-site-card="${site}"]`);
+  return stackedCard(page, site);
 }
 
 /** Site 21's card, still closed, with its foot just inside a short window, and where that left the page. */
