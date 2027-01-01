@@ -240,7 +240,7 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
       setFailure(null);
       // Structure-only work can first start when maintenance ends. The
       // answer that starts it still contains the old names.
-      const resumed = paused && seed?.needsRefresh && !seed.response.refreshing;
+      const resumed = paused && refreshSeed !== undefined;
       reconcile(resumed && !result.data.refreshing ? { ...result.data, refreshing: true } : result.data);
     };
 

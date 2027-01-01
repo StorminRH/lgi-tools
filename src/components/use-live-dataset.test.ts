@@ -512,9 +512,11 @@ describe('lightweight first-draw refresh', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('reads names once after a structure-only refresh resumes from maintenance', async () => {
+  it.each([true, false])('reads names once when maintenance ends (seed available %s)', async (seeded) => {
+    const seed = seeded ? { ...firstDraw(false), needsRefresh: true } : undefined;
+    if (!seeded) h.apiFetch.mockResolvedValueOnce(ok(1, 'paused'));
     h.apiFetch.mockResolvedValueOnce(ok(2)).mockResolvedValueOnce(ok(3));
-    useLiveDataset(endpoint, true, neverCold, undefined, { ...firstDraw(false), needsRefresh: true }, async () => 'paused');
+    useLiveDataset(endpoint, true, neverCold, undefined, seed, async () => 'paused');
     await flush();
     await vi.advanceTimersToNextTimerAsync();
     expect(remembered()).toEqual(ok(2).data);

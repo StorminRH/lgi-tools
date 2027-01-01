@@ -49,23 +49,8 @@ export async function getLiveHistory(
   // before it commits their expiry, so rows read after an expiry are at
   // least as fresh as it; read together, an old series could pass as fresh.
   const expiries = await storedExpiries(ids.map(historyKey));
-  const now = Date.now();
-  const staleIds = ids.filter((_id, i) => isExpired(expiries[i] ?? null, now));
-
-  const [stored, initial] = await Promise.all([
-    getStoredHistory(ids),
-    staleIds.length > 0 ? fetchHistoryFromSource(staleIds) : { results: [], budgetExhausted: false },
-  ]);
-  // This view refreshes only once. Include keys that expired while the
-  // stored series was loading, without repeating any initial calls.
-  const settled = Date.now();
-  const elapsed = ids.filter((_id, i) => {
-    const stamp = expiries[i] ?? null;
-    return !isExpired(stamp, now) && isExpired(stamp, settled);
-  });
-  const extra = elapsed.length && !initial.budgetExhausted ? await fetchHistoryFromSource(elapsed) : null;
-  const results = extra ? [...initial.results, ...extra.results] : initial.results;
-  degraded.budgetExhausted = initial.budgetExhausted || extra?.budgetExhausted === true;
+  const [stored, { results, budgetExhausted }] = await readSeries(ids, expiries);
+  degraded.budgetExhausted = budgetExhausted;
   degraded.fetched = results.length;
 
   const inputs = historyInputs(ids, expiries, stored, results, metrics, Date.now());
@@ -75,6 +60,21 @@ export async function getLiveHistory(
   }
 
   return { inputs, degraded, metrics };
+}
+
+// Use one source batch so all keys share the same failure and rate limits.
+// When every series is due, the stored read cannot change the set to fetch.
+// Otherwise take the final expiry decision after the stored read.
+async function readSeries(ids: number[], expiries: (number | null)[]) {
+  const start = Date.now();
+  if (ids.every((_id, i) => isExpired(expiries[i] ?? null, start))) {
+    return Promise.all([getStoredHistory(ids), fetchHistoryFromSource(ids)]);
+  }
+  const stored = await getStoredHistory(ids);
+  const now = Date.now();
+  const due = ids.filter((_id, i) => isExpired(expiries[i] ?? null, now));
+  const live = due.length ? await fetchHistoryFromSource(due) : { results: [], budgetExhausted: false };
+  return [stored, live] as const;
 }
 
 function historyInputs(
