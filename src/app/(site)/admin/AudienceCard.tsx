@@ -1,6 +1,5 @@
 import { CardLink } from '@/components/ui/text-link';
 import { isGscConfigured } from '@/data/gsc/constants';
-import { getLatestReportDate, getSearchTotals } from '@/data/gsc/queries';
 import { pageViewSources } from '@/data/telemetry/page-view-stats';
 import { getReturningVsNew } from '@/data/telemetry/queries';
 import type { DateRange } from '@/data/telemetry/types';
@@ -13,20 +12,18 @@ import { loadActivityView } from './load-activity';
 import { loadSection } from './load-section';
 import { buildMetricRows, type SearchTotals } from './metric-view';
 import { searchPeriods } from './search/search-period';
-import { getPageViewStatsShared } from './shared-reads';
+import { readSearchPeriods } from './search/read-search-periods';
+import { getLatestReportDateShared, getPageViewStatsShared } from './shared-reads';
 
 // Google reports whole days and lags the range, so search is compared on its
 // own latest report day: the only read that has to wait for another.
 async function loadSearchTotals(rangeKey: RangeKey): Promise<SearchTotals | null> {
   if (!isGscConfigured()) return null;
-  const latestDay = await getLatestReportDate();
+  const latestDay = await getLatestReportDateShared();
   if (latestDay === null) return null;
   const periods = searchPeriods(rangeKey, latestDay);
-  const [current, previous] = await Promise.all([
-    getSearchTotals(periods.range),
-    periods.previous === null ? null : getSearchTotals(periods.previous),
-  ]);
-  return { current, previous, rangeDays: periods.days };
+  const { totals, prevTotals } = await readSearchPeriods(periods.range, periods.previous);
+  return { current: totals, previous: prevTotals, rangeDays: periods.days };
 }
 
 /**

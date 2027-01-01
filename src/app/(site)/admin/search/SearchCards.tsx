@@ -3,7 +3,6 @@ import { MultiplesCell, MultiplesGrid } from '@/components/ui/multiples-grid';
 import { ReadoutList, ReadoutRow } from '@/components/ui/readout';
 import { getTopGscPages, getTopQueries } from '@/data/gsc/queries';
 import type { GscSitemapStatus } from '@/data/gsc/types';
-import type { DateRange } from '@/data/telemetry/types';
 import { formatQuantity } from '@/lib/format/number';
 import { formatIsoDay } from '@/lib/format/time';
 import { requestNow } from '@/lib/request-now';
@@ -12,9 +11,10 @@ import { AdminCard } from '../AdminSection';
 import { AdminTrendChart } from '../charts';
 import { DeltaBadge } from '../DeltaBadge';
 import { deriveGscMultiples } from '../gsc-multiples-view';
-import { getLatestReportDateShared, getSearchTrendShared } from '../shared-reads';
+import { getLatestReportDateShared } from '../shared-reads';
 import { searchPeriods } from './search-period';
-import { deriveGscPerformanceView, searchSpan, sitemapNote, splitSearchPeriods } from './search-view';
+import { readSearchPeriods } from './read-search-periods';
+import { deriveGscPerformanceView, sitemapNote } from './search-view';
 
 const TREND_UNITS = ['count', 'count', 'position'] as const;
 
@@ -26,11 +26,6 @@ const TERM_READS = { queries: getTopQueries, pages: getTopGscPages };
 async function periodsFor(rangeKey: RangeKey) {
   const latestDay = await getLatestReportDateShared();
   return searchPeriods(rangeKey, latestDay ?? formatIsoDay(await requestNow()));
-}
-
-// Performance and the term cards share one daily read covering both periods.
-async function readSearchPeriods(range: DateRange, previous: DateRange | null) {
-  return splitSearchPeriods(await getSearchTrendShared(searchSpan(range, previous)), range, previous);
 }
 
 export async function loadSearchPerformance(rangeKey: RangeKey) {

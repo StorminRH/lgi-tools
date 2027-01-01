@@ -5,21 +5,19 @@ import type { DateRange } from '@/data/telemetry/types';
 
 const q = vi.hoisted(() => ({
   getLatestReportDate: vi.fn(),
-  getSearchTotals: vi.fn(),
+  getSearchTrend: vi.fn(),
   getPageViewStats: vi.fn(),
   getReturningVsNew: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => undefined }));
-vi.mock('@/data/gsc/queries', () => ({
-  getLatestReportDate: q.getLatestReportDate,
-  getSearchTotals: q.getSearchTotals,
-}));
 vi.mock('@/data/telemetry/queries', () => ({
   getReturningVsNew: q.getReturningVsNew,
 }));
 vi.mock('./shared-reads', () => ({
   getPageViewStatsShared: q.getPageViewStats,
+  getLatestReportDateShared: q.getLatestReportDate,
+  getSearchTrendShared: q.getSearchTrend,
 }));
 vi.mock('./deploy-markers', () => ({ loadDeployMarkers: async () => [] }));
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
@@ -52,7 +50,7 @@ function connectSearchConsole() {
 }
 
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
-const ranges = (fn: typeof q.getSearchTotals) =>
+const ranges = (fn: typeof q.getSearchTrend) =>
   fn.mock.calls.map(([range]) => [isoDay((range as DateRange).from), isoDay((range as DateRange).to)]);
 const periods = (fn: typeof q.getPageViewStats) =>
   fn.mock.calls.map(([range, previous]) =>
@@ -67,17 +65,15 @@ test('compares a week of traffic and search against the week before, on Googleâ€
   connectSearchConsole();
   stubTelemetry();
   q.getLatestReportDate.mockResolvedValue('2026-09-25');
-  q.getSearchTotals.mockImplementation(async (range: DateRange) =>
-    range.to.getTime() === day('2026-09-25').getTime()
-      ? { clicks: 1_400, impressions: 70_000 }
-      : { clicks: 700, impressions: 70_000 },
-  );
+  q.getSearchTrend.mockResolvedValue([
+    { day: '2026-09-25', clicks: 1_400, impressions: 70_000, position: 1 },
+    { day: '2026-09-18', clicks: 700, impressions: 70_000, position: 2 },
+  ]);
 
   const html = await render('7d', WEEK);
 
-  expect(ranges(q.getSearchTotals)).toEqual([
-    ['2026-09-19', '2026-09-25'],
-    ['2026-09-12', '2026-09-18'],
+  expect(ranges(q.getSearchTrend)).toEqual([
+    ['2026-09-12', '2026-09-25'],
   ]);
   const weekAndBefore = [
     ['2026-09-20', '2026-09-27'],
@@ -102,10 +98,10 @@ test('starts the usage reads without waiting for Googleâ€™s latest report day', 
 
   expect(q.getPageViewStats).toHaveBeenCalled();
   expect(q.getReturningVsNew).toHaveBeenCalledTimes(1);
-  expect(q.getSearchTotals).not.toHaveBeenCalled();
+  expect(q.getSearchTrend).not.toHaveBeenCalled();
   reportDay(null);
   await loading;
-  expect(q.getSearchTotals).not.toHaveBeenCalled();
+  expect(q.getSearchTrend).not.toHaveBeenCalled();
 });
 
 test('skips search and prior-period queries it cannot answer', async () => {
@@ -113,7 +109,7 @@ test('skips search and prior-period queries it cannot answer', async () => {
   stubTelemetry();
   const allTime = await render('all', WEEK);
   expect(q.getLatestReportDate).not.toHaveBeenCalled();
-  expect(q.getSearchTotals).not.toHaveBeenCalled();
+  expect(q.getSearchTrend).not.toHaveBeenCalled();
   const weekAlone = [['2026-09-20', '2026-09-27'], null];
   expect(periods(q.getPageViewStats)).toEqual([weekAlone, weekAlone]);
   expect(periods(q.getReturningVsNew)).toEqual([weekAlone]);
@@ -126,7 +122,7 @@ test('skips search and prior-period queries it cannot answer', async () => {
   q.getLatestReportDate.mockResolvedValue(null);
   await render('7d', WEEK);
   expect(q.getLatestReportDate).toHaveBeenCalledTimes(1);
-  expect(q.getSearchTotals).not.toHaveBeenCalled();
+  expect(q.getSearchTrend).not.toHaveBeenCalled();
   expect(q.getPageViewStats).toHaveBeenCalled();
 });
 

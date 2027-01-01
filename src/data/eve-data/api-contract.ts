@@ -150,6 +150,7 @@ const stationSearchEntrySchema = z.object({
   id: z.number(),
   name: z.string(),
   systemId: z.number(),
+  systemName: z.string().optional(),
   security: z.number().nullable(),
 }) satisfies z.ZodType<StationSearchEntry>;
 

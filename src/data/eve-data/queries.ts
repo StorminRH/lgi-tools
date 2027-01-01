@@ -298,6 +298,7 @@ export async function getManufacturingStationIndex(): Promise<StationSearchEntry
         id: eveNpcStations.id,
         name: eveNpcStations.name,
         systemId: eveNpcStations.solarSystemId,
+        systemName: eveSolarSystems.name,
         security: eveSolarSystems.securityStatus,
       })
       .from(eveNpcStations)

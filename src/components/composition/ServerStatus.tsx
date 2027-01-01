@@ -8,7 +8,7 @@ import { Popover } from '@/components/ui/popover';
 import { StatusDot } from '@/components/ui/status-dot';
 import { createClientResource, useClientResource } from '@/lib/client-resource';
 import { statusEndpoint, statusDetailsEndpoint } from '@/data/eve-status/api-contract';
-import { apiFetch } from '@/transport/api-client';
+import { apiFetchData } from '@/transport/api-fetch-data';
 import { EveStatusPanel, EveStatusPanelFallback } from './EveStatusPanel';
 import type { ServerStatus as ServerStatusValue } from '@/data/eve-status/types';
 
@@ -54,17 +54,15 @@ function ServerStatusFallback() {
   );
 }
 
-const chip = createClientResource(async () => {
-  const result = await apiFetch(statusEndpoint);
-  if (!result.ok) throw new Error('Tranquility status unavailable');
-  return result.data;
-}, { revalidateOnMount: true });
+const chip = createClientResource(
+  () => apiFetchData(statusEndpoint, 'Tranquility status'),
+  { revalidateOnMount: true },
+);
 
-const details = createClientResource(async () => {
-  const result = await apiFetch(statusDetailsEndpoint);
-  if (!result.ok) throw new Error('EVE status unavailable');
-  return result.data;
-}, { revalidateOnMount: true });
+const details = createClientResource(
+  () => apiFetchData(statusDetailsEndpoint, 'EVE status'),
+  { revalidateOnMount: true },
+);
 
 // The portal mounts its children only when the user opens the popover.
 function StatusDetails() {
