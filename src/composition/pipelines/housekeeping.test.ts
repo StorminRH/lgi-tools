@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 
 const h = vi.hoisted(() => {
@@ -67,7 +67,8 @@ import { runHousekeeping } from './housekeeping';
 
 const NOW = new Date('2026-07-14T12:00:00Z');
 
-beforeEach(() => {
+/** A clean slate: every prune and retry answers a finished, empty run. */
+function setup() {
   h.order.length = 0;
   h.retryRequestedDeletions.mockReset().mockResolvedValue({ succeeded: 0, failed: 0, deferred: 0 });
   h.reconcileTrackingMerges.mockReset().mockResolvedValue({ succeeded: 0, failed: 0, deferred: 0 });
@@ -76,124 +77,122 @@ beforeEach(() => {
     h.order.push('account_merge_tracking_receipts');
     return { deleted: 0, finished: true };
   });
+}
+
+test('runs every delete then every retry and reports a clean run, counting an unfinished delete or deferred retry work as backlog', async () => {
+  setup();
+  prunes.pruneEsiSnapshots.mockImplementationOnce(async () => {
+    h.order.push('esi_snapshots');
+    return { deleted: 5000, finished: false };
+  });
+  h.reconcileTrackingMerges.mockResolvedValueOnce({ succeeded: 1, failed: 0, deferred: 4 });
+  prunes.pruneExpiredSessions.mockImplementationOnce(async () => {
+    h.order.push('session');
+    return { deleted: 4, finished: true };
+  });
+  h.retryRequestedDeletions.mockResolvedValueOnce({ succeeded: 1, failed: 0, deferred: 0 });
+
+  const summary = await runHousekeeping(NOW);
+
+  expect(h.order).toEqual([
+    'domain_events',
+    'usage_logs',
+    'gsc_search_analytics',
+    'gsc_url_inspection',
+    'corp_access_audit',
+    'verification',
+    'session',
+    'esi_snapshots',
+    'wh_statics_snapshots',
+    'market_history',
+    'eve_entity_names',
+    'account_merge_tracking_receipts',
+  ]);
+  expect(summary.status).toBe('cleaned');
+  expect(summary.deletes).toContainEqual({ task: 'session', deleted: 4, finished: true, error: null });
+  expect(summary.deletes).toContainEqual({ task: 'esi_snapshots', deleted: 5000, finished: false, error: null });
+  expect(summary.retries).toEqual([
+    { task: 'requested_deletions', succeeded: 1, failed: 0, deferred: 0, error: null },
+    { task: 'tracking_merges', succeeded: 1, failed: 0, deferred: 4, error: null },
+    { task: 'character_scoping', succeeded: 0, failed: 0, deferred: 0, error: null },
+  ]);
+  expect(h.retryRequestedDeletions).toHaveBeenCalledExactlyOnceWith(expect.any(Number));
+  expect(h.reconcileTrackingMerges).toHaveBeenCalledExactlyOnceWith({ deadline: expect.any(Number) });
 });
 
-describe('runHousekeeping', () => {
-  it('runs every delete then both retries and reports a clean run', async () => {
-    prunes.pruneExpiredSessions.mockImplementationOnce(async () => {
-      h.order.push('session');
-      return { deleted: 4, finished: true };
-    });
-    h.retryRequestedDeletions.mockResolvedValueOnce({ succeeded: 1, failed: 0, deferred: 0 });
-
-    const summary = await runHousekeeping(NOW);
-
-    expect(h.order).toEqual([
-      'domain_events',
-      'usage_logs',
-      'gsc_search_analytics',
-      'gsc_url_inspection',
-      'corp_access_audit',
-      'verification',
-      'session',
-      'esi_snapshots',
-      'wh_statics_snapshots',
-      'market_history',
-      'eve_entity_names',
-      'account_merge_tracking_receipts',
-    ]);
-    expect(summary.status).toBe('cleaned');
-    expect(summary.deletes).toContainEqual({ task: 'session', deleted: 4, finished: true, error: null });
-    expect(summary.retries).toEqual([
-      { task: 'requested_deletions', succeeded: 1, failed: 0, deferred: 0, error: null },
-      { task: 'tracking_merges', succeeded: 0, failed: 0, deferred: 0, error: null },
-      { task: 'character_scoping', succeeded: 0, failed: 0, deferred: 0, error: null },
-    ]);
-    expect(h.retryRequestedDeletions).toHaveBeenCalledExactlyOnceWith(expect.any(Number));
-    expect(h.reconcileTrackingMerges).toHaveBeenCalledExactlyOnceWith({ deadline: expect.any(Number) });
+test('cleans merge receipts after tracking retries and records failures through housekeeping', async () => {
+  setup();
+  h.reconcileTrackingMerges.mockImplementationOnce(async () => {
+    h.order.push('tracking_merges');
+    return { succeeded: 1, failed: 0, deferred: 0 };
   });
-
-  it('cleans merge receipts after tracking retries and records failures through housekeeping', async () => {
-    h.reconcileTrackingMerges.mockImplementationOnce(async () => {
-      h.order.push('tracking_merges');
-      return { succeeded: 1, failed: 0, deferred: 0 };
-    });
-    h.pruneTrackingMergeReceipts.mockImplementationOnce(async () => {
-      h.order.push('account_merge_tracking_receipts');
-      return { deleted: 2, finished: false };
-    });
-    const summary = await runHousekeeping(NOW);
-    expect(h.order.slice(-2)).toEqual(['tracking_merges', 'account_merge_tracking_receipts']);
-    expect(summary.deletes).toContainEqual({
-      task: 'account_merge_tracking_receipts', deleted: 2, finished: false, error: null,
-    });
-    expect(summary.status).toBe('cleaned');
-
-    const errorSpy = silenceConsolePrefixes('error', ['[cron:housekeeping]']);
-    h.pruneTrackingMergeReceipts.mockRejectedValueOnce(new Error('pending lookup unavailable'));
-    await expect(runHousekeeping(NOW)).resolves.toMatchObject({ status: 'partial' });
-    expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
-      '[cron:housekeeping] account_merge_tracking_receipts failed',
-      expect.any(Error),
-    );
-    errorSpy.mockRestore();
+  h.pruneTrackingMergeReceipts.mockImplementationOnce(async () => {
+    h.order.push('account_merge_tracking_receipts');
+    return { deleted: 2, finished: false };
   });
-
-  it('keeps going past a failed delete and marks the run partial', async () => {
-    const errorSpy = silenceConsolePrefixes('error', ['[cron:housekeeping]']);
-    prunes.pruneUsageLogs.mockRejectedValueOnce(new Error('usage_logs locked'));
-
-    const summary = await runHousekeeping(NOW);
-
-    expect(summary.status).toBe('partial');
-    expect(summary.deletes).toContainEqual({
-      task: 'usage_logs',
-      deleted: 0,
-      finished: false,
-      error: { reason: 'Unexpected Error', retryable: true },
-    });
-    expect(h.order).toContain('market_history');
-    expect(h.reconcileTrackingMerges).toHaveBeenCalledOnce();
-    expect(errorSpy).toHaveBeenCalledExactlyOnceWith('[cron:housekeeping] usage_logs failed', expect.any(Error));
-    errorSpy.mockRestore();
+  const summary = await runHousekeeping(NOW);
+  expect(h.order.slice(-2)).toEqual(['tracking_merges', 'account_merge_tracking_receipts']);
+  expect(summary.deletes).toContainEqual({
+    task: 'account_merge_tracking_receipts', deleted: 2, finished: false, error: null,
   });
+  expect(summary.status).toBe('cleaned');
 
-  it('treats an unfinished delete or deferred retry work as backlog, not failure', async () => {
-    prunes.pruneEsiSnapshots.mockResolvedValueOnce({ deleted: 5000, finished: false });
-    h.reconcileTrackingMerges.mockResolvedValueOnce({ succeeded: 1, failed: 0, deferred: 4 });
-    const summary = await runHousekeeping(NOW);
-    expect(summary.status).toBe('cleaned');
-    expect(summary.retries).toContainEqual({
-      task: 'tracking_merges', succeeded: 1, failed: 0, deferred: 4, error: null,
-    });
+  const errorSpy = silenceConsolePrefixes('error', ['[cron:housekeeping]']);
+  h.pruneTrackingMergeReceipts.mockRejectedValueOnce(new Error('pending lookup unavailable'));
+  await expect(runHousekeeping(NOW)).resolves.toMatchObject({ status: 'partial' });
+  expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
+    '[cron:housekeeping] account_merge_tracking_receipts failed',
+    expect.any(Error),
+  );
+  errorSpy.mockRestore();
+});
+
+test('keeps going past a failed delete and marks the run partial', async () => {
+  setup();
+  const errorSpy = silenceConsolePrefixes('error', ['[cron:housekeeping]']);
+  prunes.pruneUsageLogs.mockRejectedValueOnce(new Error('usage_logs locked'));
+
+  const summary = await runHousekeeping(NOW);
+
+  expect(summary.status).toBe('partial');
+  expect(summary.deletes).toContainEqual({
+    task: 'usage_logs',
+    deleted: 0,
+    finished: false,
+    error: { reason: 'Unexpected Error', retryable: true },
   });
+  expect(h.order).toContain('market_history');
+  expect(h.reconcileTrackingMerges).toHaveBeenCalledOnce();
+  expect(errorSpy).toHaveBeenCalledExactlyOnceWith('[cron:housekeeping] usage_logs failed', expect.any(Error));
+  errorSpy.mockRestore();
+});
 
-  it('marks the run partial when a retry fails or throws', async () => {
-    const errorSpy = silenceConsolePrefixes('error', ['[cron:housekeeping]']);
-    h.retryRequestedDeletions.mockResolvedValueOnce({ succeeded: 0, failed: 1, deferred: 0 });
-    await expect(runHousekeeping(NOW)).resolves.toMatchObject({ status: 'partial' });
+test('marks the run partial when a retry fails or throws', async () => {
+  setup();
+  const errorSpy = silenceConsolePrefixes('error', ['[cron:housekeeping]']);
+  h.retryRequestedDeletions.mockResolvedValueOnce({ succeeded: 0, failed: 1, deferred: 0 });
+  await expect(runHousekeeping(NOW)).resolves.toMatchObject({ status: 'partial' });
 
-    // One bounded legacy-map scoping batch; a map it kept for retry marks the run partial.
-    h.scopeLegacyMaps.mockReset().mockResolvedValueOnce({ succeeded: 2, failed: 1, deferred: 0 });
-    const scoping = await runHousekeeping(NOW);
-    expect(h.scopeLegacyMaps).toHaveBeenCalledExactlyOnceWith(expect.any(Number));
-    expect(scoping.retries).toContainEqual({
-      task: 'character_scoping', succeeded: 2, failed: 1, deferred: 0, error: null,
-    });
-    expect(scoping.status).toBe('partial');
-    h.scopeLegacyMaps.mockResolvedValue({ succeeded: 0, failed: 0, deferred: 0 });
-
-    h.reconcileTrackingMerges.mockRejectedValueOnce(new Error('direct endpoint unavailable'));
-    const summary = await runHousekeeping(NOW);
-    expect(summary.status).toBe('partial');
-    expect(summary.retries[1]).toEqual({
-      task: 'tracking_merges',
-      succeeded: 0,
-      failed: 0,
-      deferred: 0,
-      error: { reason: 'Unexpected Error', retryable: true },
-    });
-    expect(errorSpy).toHaveBeenCalledExactlyOnceWith('[cron:housekeeping] tracking_merges failed', expect.any(Error));
-    errorSpy.mockRestore();
+  // One bounded legacy-map scoping batch; a map it kept for retry marks the run partial.
+  h.scopeLegacyMaps.mockReset().mockResolvedValueOnce({ succeeded: 2, failed: 1, deferred: 0 });
+  const scoping = await runHousekeeping(NOW);
+  expect(h.scopeLegacyMaps).toHaveBeenCalledExactlyOnceWith(expect.any(Number));
+  expect(scoping.retries).toContainEqual({
+    task: 'character_scoping', succeeded: 2, failed: 1, deferred: 0, error: null,
   });
+  expect(scoping.status).toBe('partial');
+  h.scopeLegacyMaps.mockResolvedValue({ succeeded: 0, failed: 0, deferred: 0 });
+
+  h.reconcileTrackingMerges.mockRejectedValueOnce(new Error('direct endpoint unavailable'));
+  const summary = await runHousekeeping(NOW);
+  expect(summary.status).toBe('partial');
+  expect(summary.retries[1]).toEqual({
+    task: 'tracking_merges',
+    succeeded: 0,
+    failed: 0,
+    deferred: 0,
+    error: { reason: 'Unexpected Error', retryable: true },
+  });
+  expect(errorSpy).toHaveBeenCalledExactlyOnceWith('[cron:housekeeping] tracking_merges failed', expect.any(Error));
+  errorSpy.mockRestore();
 });
