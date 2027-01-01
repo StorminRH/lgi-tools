@@ -179,6 +179,8 @@ test.each(['profile', 'facility', 'activity', 'system'] as const)(
     await vi.waitFor(() => expect(rt.states[0]).toBe(30002537));
     renderFees(structure);
     if (change === 'profile') h.profiles = [{ ...CAPS, id: 'other' }];
+    // Editing a facility changes the document used to memoize the production plan.
+    if (change === 'facility' || change === 'system') h.profiles = [{ ...CAPS, document: { ...CAPS.document } }];
     if (change === 'facility') h.plan = planAt(facility({ id: 'another-station', structure: null, systemId: 30002537 }));
     if (change === 'activity') structure = { ...structure, activityId: 8 };
     if (change === 'system') h.plan = planAt(facility({ systemId: 30004759 }));

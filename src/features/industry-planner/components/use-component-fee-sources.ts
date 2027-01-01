@@ -9,7 +9,7 @@ import type { BlueprintStructure, SystemJobCostIndex } from '../types';
 import { useResourceRead } from '@/lib/use-resource-read';
 import { readCostIndices } from './read-cost-indices';
 
-type ComponentFeeInputs = NonNullable<NonNullable<AssembleOptions['fee']>['components']>;
+export type ComponentFeeInputs = NonNullable<NonNullable<AssembleOptions['fee']>['components']>;
 
 /** Each read remembers the retry it answered, so a fresh retry is not shown as failed before it ends. */
 interface ReadIndices {

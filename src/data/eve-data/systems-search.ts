@@ -14,7 +14,6 @@ export interface SystemSearchEntry {
 }
 
 async function atlasSystems() {
-  if (!assetHint('universe')) return null;
   try {
     const { universeAssetsResource } = await import('./universe-assets-client');
     const { systems } = await universeAssetsResource.load();
@@ -29,7 +28,8 @@ async function readSystemIndex(): Promise<{
   readonly systems: SystemSearchEntry[];
   readonly byId: ReadonlyMap<number, SystemSearchEntry>;
 }> {
-  const { systems } = await atlasSystems() ?? await readCatalogue(
+  const atlas = assetHint('universe') ? await atlasSystems() : null;
+  const { systems } = atlas ?? await readCatalogue(
     'systems',
     version => apiFetchData(versionedSystemsEndpoint, 'system index', { params: { version } }),
     () => apiFetchData(systemsEndpoint, 'system index'),

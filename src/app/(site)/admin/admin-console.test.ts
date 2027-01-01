@@ -67,7 +67,7 @@ test('renders only a neutral loading label for a non-admin, with or without the 
 
   const markup = await renderConsole();
 
-  expect(markup).toContain('Loading…');
+  expect(markup).toContain('Loading admin console');
   for (const adminText of [
     'Admin sections',
     'data-admin-layout',

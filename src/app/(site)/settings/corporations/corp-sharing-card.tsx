@@ -15,7 +15,7 @@ const SHARING_FAILURE_COPY = {
   fallback: 'Sharing not changed',
 } satisfies FailureCopy<FailedOutcome<typeof setCorpDataSharingEndpoint>>;
 
-type SharingChanged = (id: number, enabled: boolean) => void;
+export type SharingChanged = (id: number, enabled: boolean) => void;
 
 export function CorpSharingCard({
   directorCorps,

@@ -57,6 +57,7 @@ const seedOwners = new WeakMap<object, ReadIdentity>();
 
 function seedRead<T extends LiveResponse>(
   seed: DatasetSeed<T>,
+  now: number,
   identity: ReadIdentity,
   memory: RememberedRead<RememberedEntry<T>>,
 ): boolean {
@@ -67,7 +68,7 @@ function seedRead<T extends LiveResponse>(
   const held = memory.get();
   if (held && held.response !== seed.response) return false;
   // Router history can replay an earlier RSC payload. Fall back to a live read in that case.
-  if (Math.abs(Date.now() - seed.readAt) > 30_000) return false;
+  if (Math.abs(now - seed.readAt) > 30_000) return false;
   if (!held) memory.set({ key: '', response: seed.response }, identity);
   return !seed.needsRefresh && seed.response.refreshing === false;
 }
@@ -167,7 +168,7 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
 
   useEffect(() => {
     if (identity === null) return;
-    if (seed && seedRead(seed, identity, memory) && !isCold(seed.response, coldKey as TKey)) return;
+    if (seed && seedRead(seed, Date.now(), identity, memory) && !isCold(seed.response, coldKey as TKey)) return;
     let cancelled = false;
     let attempt = 0;
     let retried = false;

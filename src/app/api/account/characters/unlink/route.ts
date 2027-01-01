@@ -1,4 +1,3 @@
-import { isAPIError } from 'better-auth/api';
 import { headers } from 'next/headers';
 import type { NextRequest } from 'next/server';
 import { runMutationRoute } from '@/app/api/mutation-route';
@@ -9,7 +8,7 @@ import { apiFailure, apiResponse, problemResponse, seeOther } from '@/transport/
 import { identityProjectionRunners } from '@/composition/map-access-identity';
 import { characterIdFormSchema, unlinkCharacterEndpoint, type CharacterLinkNotice } from '@/platform/auth/api-contract';
 import { auth } from '@/composition/auth';
-import { unlinkCharacter } from '@/platform/auth/character-unlink';
+import { isAccountAlreadyRemoved, unlinkCharacter } from '@/platform/auth/character-unlink';
 import { listCharacterLinks, notLinkedFailure } from '@/platform/auth/linked-characters';
 import { expireCachedSession } from '@/composition/cached-session';
 import { checkSession } from '@/composition/route-guards';
@@ -66,7 +65,7 @@ export async function POST(request: NextRequest): Promise<Response> {
               headers: await headers(),
             });
           } catch (error) {
-            if (isAPIError(error) && error.body?.code === 'ACCOUNT_NOT_FOUND') return false;
+            if (isAccountAlreadyRemoved(error)) return false;
             throw error;
           }
           removed = true;

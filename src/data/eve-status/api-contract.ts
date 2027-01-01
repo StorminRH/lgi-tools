@@ -2,11 +2,11 @@ import { z } from 'zod';
 import { defineEndpoint, jsonBody } from '@/transport/endpoint';
 import type { ServerStatus } from './types';
 
-export const statusSchema: z.ZodType<ServerStatus> = z.union([
+export const statusSchema = z.union([
   z.object({ state: z.enum(['online', 'vip']), players: z.number(), startedAt: z.string().nullable() }),
   z.object({ state: z.literal('offline') }),
   z.object({ state: z.literal('unknown') }),
-]);
+]) satisfies z.ZodType<ServerStatus>;
 
 export const statusEndpoint = defineEndpoint({
   method: 'GET',

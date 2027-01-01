@@ -5,7 +5,7 @@ import { ProfileWorkspace } from '@/components/composition/industry-workspace/Pr
 import { useCorpJobsLive } from '@/features/industry-jobs/use-corp-jobs-live';
 import { useJobsLive } from '@/features/industry-jobs/use-jobs-live';
 
-interface LandingProps {
+export interface LandingProps {
   characterIds: number[];
   corpEligibleCharacterIds: number[];
   skillEligibleCharacterIds: number[];

@@ -1,7 +1,7 @@
 import type { SystemDirectoryAsset, SystemDirectoryEntry } from './universe-assets';
 import { WORMHOLE_EFFECTS } from './wormhole-contract';
 
-type SystemRow = [number, string, number, number | null, number | null, number | null];
+export type SystemRow = [number, string, number, number | null, number | null, number | null];
 export interface CompactDirectory {
   version: string;
   regions: string[];

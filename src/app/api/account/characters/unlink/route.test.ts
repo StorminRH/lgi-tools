@@ -1,4 +1,4 @@
-import { APIError } from 'better-auth/api';
+import { APIError } from 'better-call';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   capabilityOutcomeMock,

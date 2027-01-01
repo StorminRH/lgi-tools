@@ -120,3 +120,14 @@ describe('indexedFuzzySearch', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 });
+
+it('reuses prepared labels and preserves the original order at an indexed tie', async () => {
+  const rows = Array.from({ length: 32 }, (_, index) => ({ id: String(index), label: 'Tritanium' }));
+  const label = vi.fn((item: Item) => item.label);
+  const search = indexedFuzzySearch({ load: async () => rows, label, toResult });
+  for (const term of ['tri', 'trit']) {
+    const matches = await search(term, { session: null, isAdmin: false, recents: [] });
+    expect(matches.map(row => row.id)).toEqual(rows.slice(0, 20).map(row => row.id));
+  }
+  expect(label).toHaveBeenCalledTimes(rows.length);
+});
