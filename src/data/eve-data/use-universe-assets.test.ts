@@ -16,11 +16,11 @@ const codex = {
 
 function universe(endpoint: { path: string }) {
   if (endpoint.path === '/api/universe/assets') return Promise.resolve(manifest);
-  if (endpoint.path.endsWith('/systems')) {
+  if (endpoint.path.endsWith('/directory')) {
     return Promise.resolve({
       ok: true,
       status: 200,
-      data: { version: 'v1', systems: [{ id: 30000142, name: 'Jita', regionName: 'The Forge', whClassId: 7, security: 0.9 }] },
+      data: { version: 'v1', regions: ['The Forge'], rows: [[30000142, 'Jita', 0, 7, 0.9, null]] },
     });
   }
   return Promise.resolve({ ok: true, status: 200, data: { version: 'v1', adjacency: [[30000142, [30000144]]] } });

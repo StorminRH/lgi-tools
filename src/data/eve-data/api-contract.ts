@@ -1,3 +1,4 @@
+import { isCompactDirectory, type CompactDirectory } from './compact-directory';
 import { z } from 'zod';
 import { int4IdSchema, positiveIdSchema } from '@/lib/id-schemas';
 import {
@@ -332,6 +333,17 @@ export const versionedGroupsEndpoint = defineEndpoint({
   params: universeAssetVersionParamsSchema,
   responses: {
     200: jsonBody(z.object({ groups: z.array(skillCatalogGroupSchema) }).extend({ version: z.string() })),
+    404: problem('asset_version_not_found'),
+  },
+});
+
+export const compactDirectoryEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/api/universe/assets/[version]/directory',
+  request: null,
+  params: universeAssetVersionParamsSchema,
+  responses: {
+    200: jsonBody(z.custom<CompactDirectory>(isCompactDirectory)),
     404: problem('asset_version_not_found'),
   },
 });

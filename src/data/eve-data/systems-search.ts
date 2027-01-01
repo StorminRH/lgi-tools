@@ -3,7 +3,7 @@ import { apiFetchData } from '@/transport/api-fetch-data';
 import { fuzzyMatch } from '@/platform/search/match';
 import type { SearchSource } from '@/platform/search';
 import { indexedFuzzySearch } from '@/platform/search/rank';
-import { readCatalogue } from '@/data/eve-data/catalogue-client';
+import { assetHint, readCatalogue } from '@/data/eve-data/catalogue-client';
 import { systemsEndpoint, versionedSystemsEndpoint } from './api-contract';
 import { formatSecurityStatus } from './security';
 
@@ -13,11 +13,23 @@ export interface SystemSearchEntry {
   security: number | null;
 }
 
+async function atlasSystems() {
+  if (!assetHint('universe')) return null;
+  try {
+    const { universeAssetsResource } = await import('./universe-assets-client');
+    const { systems } = await universeAssetsResource.load();
+    return { systems: [...systems].sort((a, b) => a.name.localeCompare(b.name)) };
+  } catch {
+    // A failed adjacency read must not disable the system picker.
+    return null;
+  }
+}
+
 async function readSystemIndex(): Promise<{
   readonly systems: SystemSearchEntry[];
   readonly byId: ReadonlyMap<number, SystemSearchEntry>;
 }> {
-  const { systems } = await readCatalogue(
+  const { systems } = await atlasSystems() ?? await readCatalogue(
     'systems',
     version => apiFetchData(versionedSystemsEndpoint, 'system index', { params: { version } }),
     () => apiFetchData(systemsEndpoint, 'system index'),

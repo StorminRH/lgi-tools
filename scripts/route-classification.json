@@ -184,6 +184,8 @@
     "/api/universe/assets/[version]/blueprints": "dynamic",
     "/api/universe/assets/[version]/stations": "dynamic",
     "/api/universe/assets/[version]/system-search": "dynamic",
-    "/api/universe/assets/[version]/skills": "dynamic"
+    "/api/universe/assets/[version]/skills": "dynamic",
+    "/api/universe/assets/[version]/directory": "dynamic",
+    "/api/universe/assets/[version]/statics": "dynamic"
   }
 }

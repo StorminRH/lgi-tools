@@ -71,7 +71,7 @@ export async function AtlasBound({
 
   const session = atlasAccountSession(gate);
   const [siteIndex, chromeSnapshot] = await Promise.all([
-    loadScannerCatalogue(),
+    mapSelected && gate?.ok ? loadScannerCatalogue() : [],
     gate === null ? Promise.resolve(UNAVAILABLE_CHROME) : loadMapChromeData(gate.session.user.id),
   ]);
   const chromeData = chromeSnapshot.data;

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { defineEndpoint, jsonBody } from '@/transport/endpoint';
+import { defineEndpoint, jsonBody, problem } from '@/transport/endpoint';
 
 const snapshotActionSchema = z.object({
   action: z.enum(['promote', 'reject']),
@@ -56,5 +56,19 @@ export const systemStaticsEndpoint = defineEndpoint({
   params: systemStaticsParamsSchema,
   responses: {
     200: jsonBody(systemStaticsResponseSchema),
+  },
+});
+
+export const staticsAssetEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/api/universe/assets/[version]/statics',
+  request: null,
+  params: z.object({ version: z.string().min(1).max(64) }),
+  responses: {
+    200: jsonBody(z.object({
+      version: z.string(),
+      systems: z.array(z.tuple([z.number().int().positive(), z.array(z.string())])),
+    })),
+    404: problem('asset_version_not_found'),
   },
 });
