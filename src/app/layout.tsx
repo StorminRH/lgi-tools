@@ -9,7 +9,6 @@ import { AuthProvider } from "@/platform/auth/components/AuthProvider";
 import { LoadingToastProvider } from "@/components/ui/loading-toast";
 import { readOr } from "./(site)/read-or";
 import { cachedAnnouncement } from "@/data/announcements/queries";
-import { requestNow } from "@/lib/request-now";
 import { AnnouncementVisit } from "@/components/composition/AnnouncementVisit";
 import { Toaster } from "@/components/ui/toast";
 import { PreferencesProvider } from "@/components/PreferencesProvider";
@@ -72,9 +71,8 @@ export const viewport: Viewport = {
 // Stream only availability. No visit request or receipt when the slot is empty,
 // and no audience-restricted message text in the shared page shell.
 async function AnnouncementSlot() {
-  const now = await requestNow();
   const post = await readOr("Announcement unavailable", cachedAnnouncement, null);
-  if (!post || post.expiresAt <= now) return null;
+  if (!post) return null;
   return <AnnouncementVisit revision={post.revision} audience={post.audience} expiresAt={post.expiresAt} />;
 }
 

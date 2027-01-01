@@ -1,0 +1,12 @@
+import { connection } from 'next/server';
+import { STATUS_CACHE_CONTROL, statusEndpoint } from '@/data/eve-status/api-contract';
+import { getServerStatusOnView } from '@/data/eve-status/on-view';
+import { apiResponse, withCacheControl } from '@/transport/api-response';
+
+// authz: public
+// input: none
+export async function GET() {
+  await connection();
+  const status = await getServerStatusOnView();
+  return withCacheControl(apiResponse(statusEndpoint, 200, status), STATUS_CACHE_CONTROL);
+}

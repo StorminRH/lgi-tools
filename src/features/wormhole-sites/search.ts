@@ -1,3 +1,4 @@
+import { loadSiteSearchIndex } from './search-index';
 import type { SearchSource } from '@/platform/search';
 import { rankFuzzyResults } from '@/platform/search/rank';
 import { formatIskCompact } from '@/lib/format/isk';
@@ -6,16 +7,6 @@ import { CLASS_TONE, SITE_TYPE_LABEL } from './components/wormhole-styles';
 import { wormholeClassRank } from './site-class';
 import { WORMHOLE_CLASSES } from './site-taxonomy';
 import { primarySiteIsk } from './site-type';
-
-let SITE_INDEX: SiteSearchEntry[] = [];
-
-/**
- * GlobalSearch is the only writer: it sends the sheet-priced index on every
- * route, so search shows the same ISK on /atlas as everywhere else.
- */
-export function setSiteSearchIndex(entries: SiteSearchEntry[]): void {
-  SITE_INDEX = entries;
-}
 
 function iconTone(entry: SiteSearchEntry): string {
   return entry.wormholeClass ? CLASS_TONE[entry.wormholeClass] : 'neutral';
@@ -39,7 +30,7 @@ export const sitesSearchSource: SearchSource = {
   limit: SITE_LIMIT,
   async search(query) {
     return rankFuzzyResults(
-      SITE_INDEX,
+      await loadSiteSearchIndex(),
       query,
       (entry) => entry.name,
       (entry, match) => ({

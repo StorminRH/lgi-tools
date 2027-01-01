@@ -1,3 +1,4 @@
+import '@/features/wormhole-sites/components/SitesFilterLayout.css';
 import { Suspense, ViewTransition } from 'react';
 import { Banner } from '@/components/ui/banner';
 import { OVERVIEW_MOTION } from '@/components/ui/focus-motion';

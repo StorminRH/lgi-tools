@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 import { filesMatching, listSourceFiles, stripComments } from '@/lib/__tests__/source-scan';
 
-test('globals.css imports each owner stylesheet once', () => {
+test('shared and route entries import each owner stylesheet exactly once', () => {
   const root = 'src/app';
   const entry = `${root}/globals.css`;
   const stylesheets = listSourceFiles({
@@ -13,6 +13,14 @@ test('globals.css imports each owner stylesheet once', () => {
   }).filter((file) => file !== entry);
   const imports = [...readFileSync(entry, 'utf8').matchAll(/@import\s+["'](\.[^"']+\.css)["']/g)]
     .map((match) => path.join(root, match[1]!));
+
+  for (const file of listSourceFiles({ roots: [root], extensions: ['layout.tsx', 'page.tsx'] })) {
+    if (file === 'src/app/layout.tsx') continue;
+    const source = stripComments(readFileSync(file, 'utf8'));
+    for (const [, name] of source.matchAll(/import\s+["']([@.][^"']+\.css)["']/g)) {
+      imports.push(name!.startsWith('@/') ? 'src/' + name!.slice(2) : path.join(path.dirname(file), name!));
+    }
+  }
 
   expect(imports.sort()).toEqual(stylesheets.sort());
   for (const file of stylesheets) {

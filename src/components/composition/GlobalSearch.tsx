@@ -5,8 +5,7 @@ import { useRouter } from 'next/navigation';
 import { searchAll, type SearchResult } from '@/platform/search';
 import { useSourceSearch } from '@/platform/search/use-source-search';
 import { SEARCH_SOURCES } from '@/composition/search/register-all';
-import { setSiteSearchIndex } from '@/features/wormhole-sites/search';
-import type { SiteSearchEntry } from '@/features/wormhole-sites/queries';
+import { loadSiteSearchIndex } from '@/features/wormhole-sites/search-index';
 import { pushRecent, useSearchRecents } from '@/features/search-recents/storage';
 import { useAuth } from '@/platform/auth/components/AuthProvider';
 import { cn } from '@/components/ui/cn';
@@ -22,12 +21,11 @@ import { searchIconClass, searchRowImage, searchRowKey, searchRowsByKey, splitMa
 export type Props = {
   active: boolean;
   onActiveChange: (active: boolean) => void;
-  siteIndex: SiteSearchEntry[];
 };
 
 const DEBOUNCE_MS = 120;
 
-export function GlobalSearch({ active, onActiveChange, siteIndex }: Props) {
+export function GlobalSearch({ active, onActiveChange }: Props) {
   const { session, isAdmin } = useAuth();
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -38,10 +36,6 @@ export function GlobalSearch({ active, onActiveChange, siteIndex }: Props) {
     [session, isAdmin, recents],
   );
   const sections = useSourceSearch(value, search, DEBOUNCE_MS);
-
-  useEffect(() => {
-    setSiteSearchIndex(siteIndex);
-  }, [siteIndex]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -105,7 +99,10 @@ export function GlobalSearch({ active, onActiveChange, siteIndex }: Props) {
           trailing={<SearchHints active={active} />}
           type="text"
           placeholder="Search tools, sites, resources…"
-          onFocus={() => onActiveChange(true)}
+          onFocus={() => {
+            onActiveChange(true);
+            void loadSiteSearchIndex();
+          }}
         />
 
         {open && (
