@@ -14,15 +14,22 @@ vi.mock('@/lib/client-store', async (importOriginal) => ({
 }));
 vi.mock('@/components/use-system-search', () => ({ useSystemsById: () => null }));
 
+import type { FacilityPick } from './facilities-model';
 import { FacilitiesPanel } from './FacilitiesPanel';
 import { cancelNewStructure, settleNewStructure, useNewStructureRequest } from './structures-panel';
 
 const SAVED = { id: 'saved-custom-id', name: 'New Raitaru', systemId: 30000142, groupId: 1404 };
 
-function* elements(node: unknown): Generator<ReactElement<{ children?: unknown; onNewStructure?: () => void }>> {
+interface PickerProps {
+  children?: unknown;
+  onNewStructure?: () => void;
+  describe?: (pick: FacilityPick) => ReactElement;
+}
+
+function* elements(node: unknown): Generator<ReactElement<PickerProps>> {
   if (Array.isArray(node)) {
     for (const child of node) yield* elements(child);
-  } else if (isValidElement<{ children?: unknown; onNewStructure?: () => void }>(node)) {
+  } else if (isValidElement<PickerProps>(node)) {
     yield node;
     yield* elements(node.props.children);
   }
@@ -72,4 +79,22 @@ test('owner cleanup cancels the request before a late save after route hide or p
   expect(useNewStructureRequest()).toBeNull();
   settleNewStructure(token, SAVED);
   expect(onEdit).not.toHaveBeenCalled();
+});
+
+test('the facility picker uses system labels supplied with the available options', () => {
+  const hulls = [{ typeId: 35827, name: 'Sotiyo' }];
+  const tree = rt.render(FacilitiesPanel, { doc: emptyProfileDocument(), onEdit: vi.fn(), structures: [], hulls });
+  const describe = [...elements(tree)].find(element => element.props.describe)?.props.describe;
+  const station = { id: 60003760, name: 'Jita IV', systemId: 30000142, security: 0.9 };
+  expect(describe?.({ kind: 'station', station }).props).toEqual({ kind: 'NPC station', system: null });
+  expect(describe?.({ kind: 'station', station: { ...station, systemName: 'Jita' } }).props)
+    .toEqual({ kind: 'NPC station', system: { name: 'Jita', security: 0.9 } });
+  const system = { id: 30000142, name: 'Jita', security: 0.9 };
+  expect(describe?.({
+    kind: 'structure',
+    structure: {
+      ...SAVED, system, source: 'custom', structureTypeId: 35827, hostsCapitals: true, targetFilterSets: [],
+      modifiers: [], enteredBonuses: null, securityClass: null, taxPct: 1,
+    },
+  }).props).toEqual({ kind: 'Sotiyo', system });
 });
