@@ -1,3 +1,4 @@
+import { indexByIdentity } from '@/lib/array';
 import { formatIskShort } from '@/lib/format/isk';
 import { displayableResources } from '../resource-display';
 import { peakDps } from '../site-search';
@@ -21,13 +22,5 @@ function summary(site: SiteDetail) {
   };
 }
 
-const summaries = new WeakMap<SiteDetail, ReturnType<typeof summary>>();
-
 /** The immutable card data shared by the header and disclosure button. */
-export function deriveSiteCardHeaderView(site: SiteDetail) {
-  const cached = summaries.get(site);
-  if (cached) return cached;
-  const value = summary(site);
-  summaries.set(site, value);
-  return value;
-}
+export const deriveSiteCardHeaderView = indexByIdentity(summary);

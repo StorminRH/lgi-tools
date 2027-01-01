@@ -15,7 +15,7 @@ import { CharacterActionForm } from '@/components/composition/account/CharacterA
 import { EVE_AUTHORIZED_APPS_URL } from '@/platform/auth/eve-sso-constants';
 import { listLinkedCharacters, type LinkedCharacter } from '@/platform/auth/linked-characters';
 import { deriveLinkedCharacterStatus } from '@/platform/auth/scope-health';
-import { LINK_ERROR_MESSAGES } from '@/composition/auth-error';
+import { CHARACTER_ACTION_MESSAGES, LINK_ERROR_MESSAGES } from '@/composition/auth-error';
 import { resolveNotice } from '@/lib/error-copy';
 import type { BetterAuthLinkError, CharacterLinkNotice } from '@/platform/auth/api-contract';
 import { QuietSectionHead } from '@/components/ui/section-head';
@@ -23,8 +23,7 @@ import { eyebrow } from '@/components/ui/type-roles';
 
 const ERROR_MESSAGES = {
   ...LINK_ERROR_MESSAGES,
-  last_character: "You can't unlink your only character.",
-  not_linked: "That character isn't linked to your account.",
+  ...CHARACTER_ACTION_MESSAGES,
   unlink_failed: 'Could not remove that character. Please try again.',
 } satisfies Record<CharacterLinkNotice | BetterAuthLinkError, string>;
 

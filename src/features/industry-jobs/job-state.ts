@@ -1,16 +1,12 @@
+import { indexByIdentity } from '@/lib/array';
 import { clampPct } from '@/lib/math';
 import type { IndustryJob, JobStatus } from './esi-projection';
 
-const times = new WeakMap<IndustryJob, { start: number; end: number }>();
-
 /** An immutable row lives for the whole refresh interval, across many ticks. */
-export function jobTimes(job: IndustryJob) {
-  const known = times.get(job);
-  if (known) return known;
-  const parsed = { start: Date.parse(job.start_date), end: Date.parse(job.end_date) };
-  times.set(job, parsed);
-  return parsed;
-}
+export const jobTimes = indexByIdentity((job: IndustryJob) => ({
+  start: Date.parse(job.start_date),
+  end: Date.parse(job.end_date),
+}));
 
 export function deriveJobStatus(status: JobStatus, endDate: string | number, nowMs: number): JobStatus {
   if (status !== 'active') return status;

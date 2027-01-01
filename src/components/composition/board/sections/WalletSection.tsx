@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo } from 'react';
-import { DAY_MS } from '@/lib/iso-date';
 import { SectionPanel } from '@/components/ui/section-panel';
 import { StaticTable, type StaticTableColumn } from '@/components/ui/static-table';
 import type { BoardCharacter, BoardHistoryDay, BoardJournalData } from '@/composition/board/api-contract';
@@ -10,7 +9,7 @@ import { formatSigned } from '@/lib/format/number';
 import { formatUtcDate, stripUtcYear } from '@/lib/format/time';
 import { BalanceTrend } from '../BalanceTrend';
 import { FlowLine } from '../board-bits';
-import { pilotWorthSeries, readyData, recentJournal } from '../board-view-model';
+import { pilotWorthSeries, readyData, recentJournal, startOfUtcDay } from '../board-view-model';
 import { SectionBody, SectionNote } from '../SectionBody';
 import { WorthChart, WorthHeadline } from '../WorthChart';
 
@@ -60,7 +59,7 @@ export function WalletSection({
 }) {
   const { wallet, journal } = character;
   const worth = readyData(character.netWorth)?.total ?? null;
-  const day = Math.floor(now / DAY_MS) * DAY_MS;
+  const day = startOfUtcDay(now);
   const series = useMemo(() => worth === null ? [] : pilotWorthSeries(history, character, day), [history, character, day, worth]);
   return (
     <SectionPanel title="Wallet" className={className}>

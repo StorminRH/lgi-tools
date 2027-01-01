@@ -1,7 +1,6 @@
 import { connection } from 'next/server';
 import { universeAssetManifestEndpoint } from '@/data/eve-data/api-contract';
-import { composeUniverseAssetVersion } from '@/data/eve-data/universe-assets';
-import { getCachedSdeVersion } from '@/data/eve-data/meta';
+import { getCachedUniverseVersion } from '@/data/eve-data/universe-assets';
 import { dependencyUnavailableFailure } from '@/lib/failure';
 import {
   apiResponse,
@@ -12,7 +11,7 @@ import {
 // input: none
 export async function GET(): Promise<Response> {
   await connection();
-  const { version, installedRelease, assetIdentity } = await getCachedSdeVersion();
+  const version = await getCachedUniverseVersion();
   const response = version === null
     ? apiResponse(
         universeAssetManifestEndpoint,
@@ -23,6 +22,6 @@ export async function GET(): Promise<Response> {
           { detail: 'Universe assets are unavailable until the SDE is ingested.' },
         ),
       )
-    : apiResponse(universeAssetManifestEndpoint, 200, { version: composeUniverseAssetVersion(version, installedRelease, assetIdentity) });
+    : apiResponse(universeAssetManifestEndpoint, 200, { version });
   return withCacheControl(response, 'no-store');
 }

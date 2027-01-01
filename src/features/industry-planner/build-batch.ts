@@ -1,3 +1,4 @@
+import { indexByIdentity } from '@/lib/array';
 import type { TreeNode } from '@/data/eve-data/types';
 import { roundTo } from '@/lib/math';
 import { efficiencyFactor } from './efficiency';
@@ -10,12 +11,7 @@ interface Recipe {
 
 // Prepared trees are immutable. Share only the graph, never a build's
 // mutable quantities or efficiency settings.
-const recipesByTree = new WeakMap<TreeNode[], Map<number, Recipe>>();
-const orderByRecipes = new WeakMap<Map<number, Recipe>, number[]>();
-
-function flattenRecipes(tree: TreeNode[]): Map<number, Recipe> {
-  const existing = recipesByTree.get(tree);
-  if (existing) return existing;
+const flattenRecipes = indexByIdentity((tree: TreeNode[]) => {
   const recipes = new Map<number, Recipe>();
   const collect = (nodes: TreeNode[]) => {
     for (const node of nodes) {
@@ -30,9 +26,8 @@ function flattenRecipes(tree: TreeNode[]): Map<number, Recipe> {
     }
   };
   collect(tree);
-  recipesByTree.set(tree, recipes);
   return recipes;
-}
+});
 
 export function collectRawTypeIds(tree: TreeNode[]): number[] {
   const recipes = flattenRecipes(tree);
@@ -84,16 +79,12 @@ function topologicalDemand(recipes: Map<number, Recipe>): {
   return { demand, raws, addDemand, ordered: recipeOrder(recipes) };
 }
 
-function recipeOrder(recipes: Map<number, Recipe>) {
-  const cached = orderByRecipes.get(recipes);
-  if (cached) return cached;
+const recipeOrder = indexByIdentity((recipes: Map<number, Recipe>) => {
   const heights = recipeHeights(recipes);
-  const ordered = [...recipes.keys()].sort(
+  return [...recipes.keys()].sort(
     (a, b) => (heights.get(b) ?? 0) - (heights.get(a) ?? 0),
   );
-  orderByRecipes.set(recipes, ordered);
-  return ordered;
-}
+});
 
 function recipeHeights(recipes: Map<number, Recipe>): Map<number, number> {
   const heights = new Map<number, number>();

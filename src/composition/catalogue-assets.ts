@@ -1,13 +1,11 @@
 import { getSystemStatics } from '@/data/wh-statics/queries';
 import { WH_STATICS_TAG } from '@/data/wh-statics/constants';
-import { getCachedSdeVersion } from '@/data/eve-data/meta';
-import { composeUniverseAssetVersion } from '@/data/eve-data/universe-assets';
 import { createHash } from 'node:crypto';
 import { cacheLife, cacheTag } from 'next/cache';
 import { SDE_CACHE_TAG } from '@/data/eve-data/constants';
 import { getSkillCatalog } from '@/data/eve-data/character-facts';
 import { getManufacturingStationIndex } from '@/data/eve-data/queries';
-import { getSystemSearchIndex } from '@/data/eve-data/universe-assets';
+import { getCachedUniverseVersion, getSystemSearchIndex } from '@/data/eve-data/universe-assets';
 import { getBlueprintSearchIndex } from '@/features/industry-planner/queries';
 
 // Address the actual bytes. Station names, for example, can differ between
@@ -62,8 +60,6 @@ export async function atlasVersions() {
   'use cache';
   cacheLife('max');
   cacheTag(SDE_CACHE_TAG, WH_STATICS_TAG);
-  const [meta, statics] = await Promise.all([getCachedSdeVersion(), staticsVersion()]);
-  const universe = meta.version === null ? null
-    : composeUniverseAssetVersion(meta.version, meta.installedRelease, meta.assetIdentity);
+  const [universe, statics] = await Promise.all([getCachedUniverseVersion(), staticsVersion()]);
   return { universe, statics };
 }

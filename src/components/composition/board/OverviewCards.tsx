@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo } from 'react';
-import { DAY_MS } from '@/lib/iso-date';
 import { DistributionBars } from '@/components/ui/distribution-bars';
 import { SectionPanel } from '@/components/ui/section-panel';
 import { StatFigure } from '@/components/ui/stat-figure';
@@ -15,6 +14,7 @@ import {
   combinedFlow,
   industryTotals,
   netWorthTotals,
+  startOfUtcDay,
   worthShares,
 } from './board-view-model';
 import { WorthChart, WorthHeadline } from './WorthChart';
@@ -58,7 +58,7 @@ function WealthCard({
   const { worth, liquid } = useMemo(() => netWorthTotals(characters), [characters]);
   const shares = useMemo(() => worthShares(characters), [characters]);
   const flow = combinedFlow(characters, now);
-  const day = Math.floor(now / DAY_MS) * DAY_MS;
+  const day = startOfUtcDay(now);
   const series = useMemo(() => worth === null ? [] : accountWorthSeries(history, characters, day), [history, characters, day, worth]);
   const lead = worth ?? liquid;
   return (

@@ -12,7 +12,7 @@ import { isAccountAlreadyRemoved, unlinkCharacter } from '@/platform/auth/charac
 import { listCharacterLinks, notLinkedFailure } from '@/platform/auth/linked-characters';
 import { expireCachedSession } from '@/composition/cached-session';
 import { checkSession } from '@/composition/route-guards';
-import { parseFormBody, readJsonBody } from '@/transport/route-body';
+import { hasJsonBody, parseFormBody, readJsonBody } from '@/transport/route-body';
 
 const CHARACTERS_PAGE = '/settings/characters';
 
@@ -30,7 +30,7 @@ function notice(request: Request, json: boolean, error: CharacterLinkNotice, fai
 
 // authz: auth
 export async function POST(request: NextRequest): Promise<Response> {
-  const json = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() === 'application/json';
+  const json = hasJsonBody(request);
   return runMutationRoute(request, {
     endpoint: json ? unlinkCharacterEndpoint : undefined,
     capability: 'account.unlink-character',

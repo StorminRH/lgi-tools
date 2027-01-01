@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { ActionForm } from '@/components/ui/action-form';
+import { CHARACTER_ACTION_MESSAGES } from '@/composition/auth-error';
 import { toast } from '@/components/ui/toast';
 import { switchCharacterEndpoint, unlinkCharacterEndpoint } from '@/platform/auth/api-contract';
 import { authClient } from '@/platform/auth/auth-client';
@@ -34,8 +35,7 @@ export function CharacterActionForm({
         toast.error(failureMessage(result, {
           fallback: unlink ? 'Could not remove that character.' : 'Could not change your active character.',
           codes: {
-            last_character: "You can't unlink your only character.",
-            not_linked: "That character isn't linked to your account.",
+            ...CHARACTER_ACTION_MESSAGES,
             unlink_cleanup_failed: 'Character removed, but some cleanup failed.',
           },
         }));
@@ -54,7 +54,7 @@ export function CharacterActionForm({
       action={endpoint.path}
       fields={{ characterId }}
       disabled={disabled || busy}
-      disabledReason={disabled ? "You can't unlink your only character." : undefined}
+      disabledReason={disabled ? CHARACTER_ACTION_MESSAGES.last_character : undefined}
       onSubmit={submit}
       className="whitespace-nowrap"
     >
