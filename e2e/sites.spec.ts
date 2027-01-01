@@ -811,8 +811,11 @@ test('a table row hidden just as its resources come into view still asks once it
 
 test('a guide names the tab, and a link back to the list closes it', { tag: '@webkit' }, async ({ page }) => {
   await page.goto('/sites');
+  // Exercise title and history on a filtered list. The animation test below
+  // covers transitions and scroll restoration on the complete catalogue.
+  await page.getByRole('searchbox', { name: 'Search sites' }).fill('Solar Cell');
+  await expect(page.locator('[data-site-card]')).toHaveCount(1);
   const card = await stackedCard(page, 21);
-  await card.scrollIntoViewIfNeeded();
   const list = 'Wormhole Sites — Live Jita Loot & Resource Values | LGI.tools';
   const guide = page.locator('[data-presentation="standalone"]').filter({ visible: true });
   const sitesLink = page.getByRole('link', { name: 'Wormhole Sites' }).first();
