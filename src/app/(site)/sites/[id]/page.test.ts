@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { siteDetail } from '@/features/wormhole-sites/__tests__/site-fixtures';
+import SitesLayout from '../layout';
 import SiteDetailPage, { generateMetadata, SiteDetailContent } from './page';
 
 const mocks = vi.hoisted(() => ({
@@ -96,7 +97,7 @@ test('site detail keeps params under Suspense then hosts the standalone card', a
     params: Promise.resolve({ id: '1' }),
     searchParams: Promise.resolve({}),
   });
-  const shellHtml = renderToStaticMarkup(shell);
+  const shellHtml = renderToStaticMarkup(SitesLayout({ children: shell }));
   expect(shellHtml).toContain('Loading site');
   expect(mocks.getPricedSiteDetail).not.toHaveBeenCalled();
 
@@ -104,7 +105,7 @@ test('site detail keeps params under Suspense then hosts the standalone card', a
     params: Promise.resolve({ id: '1' }),
     searchParams: Promise.resolve({}),
   });
-  const html = renderToStaticMarkup(tree);
+  const html = renderToStaticMarkup(SitesLayout({ children: tree }));
 
   expect(html).toContain('data-presentation="standalone"');
   expect(html).toContain('Forgotten Perimeter Coronation Platform');
