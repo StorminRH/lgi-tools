@@ -2,9 +2,9 @@ import { apiFetch } from '@/transport/api-client';
 import { sitesEndpoint } from './api-contract';
 import type { SiteSearchEntry } from './queries';
 
-// Global search waits for all sources. Bound the shared warmup even if the
-// user keeps changing the query while the index is unavailable.
-const INDEX_TIMEOUT_MS = 1_000;
+// Other sections render independently. Let slow reads finish and release
+// a hung shared request so a later focus or query can retry.
+const INDEX_TIMEOUT_MS = 30_000;
 let index: Promise<SiteSearchEntry[]> | undefined;
 
 // Focus and the first keystroke share a read. A failed warmup can retry.

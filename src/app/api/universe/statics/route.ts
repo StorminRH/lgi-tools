@@ -1,5 +1,5 @@
 import { connection } from 'next/server';
-import { atlasVersions } from '@/composition/catalogue-assets';
+import { staticsVersion } from '@/composition/catalogue-assets';
 import { staticsVersionEndpoint } from '@/data/wh-statics/api-contract';
 import { apiResponse, withCacheControl } from '@/transport/api-response';
 
@@ -7,6 +7,6 @@ import { apiResponse, withCacheControl } from '@/transport/api-response';
 // input: none
 export async function GET() {
   await connection();
-  const { statics } = await atlasVersions();
-  return withCacheControl(apiResponse(staticsVersionEndpoint, 200, { version: statics }), 'no-store');
+  const version = await staticsVersion();
+  return withCacheControl(apiResponse(staticsVersionEndpoint, 200, { version }), 'no-store');
 }

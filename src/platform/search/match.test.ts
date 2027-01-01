@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fuzzyMatch, matchesAllWords } from './match';
+import { allWordsMatcher, fuzzyMatch, matchesAllWords } from './match';
 
 describe('fuzzyMatch', () => {
   it('returns a zero-score sentinel for empty query', () => {
@@ -59,4 +59,10 @@ describe('matchesAllWords', () => {
     expect(matchesAllWords(name, 'jita amarr')).toBe(false);
     expect(matchesAllWords(name, 'jitanavy')).toBe(false);
   });
+});
+
+it('prepares one all-words predicate for every name in a catalogue', () => {
+  const names = ['Jita Navy', 'Jita Plant', 'Navy Station in JITA'];
+  expect(names.filter(allWordsMatcher('  navy   Jita '))).toEqual(['Jita Navy', 'Navy Station in JITA']);
+  expect(names.filter(allWordsMatcher('  '))).toEqual(names);
 });

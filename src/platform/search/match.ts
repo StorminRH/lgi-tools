@@ -24,9 +24,14 @@ export function fuzzyMatch(query: string, target: string): FuzzyMatch | null {
  * query check for it first.
  */
 export function matchesAllWords(name: string, query: string): boolean {
-  const lower = name.toLowerCase();
-  return query
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => lower.includes(word));
+  return allWordsMatcher(query)(name);
+}
+
+/** Prepare the same check once when filtering an entire catalogue. */
+export function allWordsMatcher(query: string): (name: string) => boolean {
+  const words = query.toLowerCase().split(/\s+/);
+  return (name) => {
+    const lower = name.toLowerCase();
+    return words.every((word) => lower.includes(word));
+  };
 }

@@ -60,9 +60,18 @@ test('all pickers share the immutable snapshot and retry on a promoted version',
     // The document stays mounted with v1, even after a second promotion.
     vi.advanceTimersByTime(1);
     const current = { ok: true, data: { version: 'v2' } } as never;
-    apiFetchMock.mockResolvedValueOnce(current)
+    const check = Promise.withResolvers<typeof current>();
+    apiFetchMock.mockReturnValueOnce(check.promise)
       .mockResolvedValueOnce({ ok: true, data: { version: 'v2', systems: [[1, ['C']]] } } as never);
-    expect(await Promise.all([loadSystemStatics(1), loadSystemStatics(2)])).toEqual([['C'], []]);
+    const first = vi.fn();
+    const second = vi.fn();
+    const pending = Promise.all([loadSystemStatics(1, first), loadSystemStatics(2, second)]);
+    expect(first).toHaveBeenCalledWith(['A']);
+    expect(second).toHaveBeenCalledWith([]);
+    expect(apiFetchMock).toHaveBeenCalledTimes(2);
+    expect(apiFetchMock.mock.calls[1]?.[1]).toMatchObject({ signal: expect.any(AbortSignal) });
+    check.resolve(current);
+    expect(await pending).toEqual([['C'], []]);
     expect(apiFetchMock).toHaveBeenCalledTimes(3);
     vi.advanceTimersByTime(60_000);
     apiFetchMock.mockResolvedValueOnce(current);

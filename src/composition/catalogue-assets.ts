@@ -50,12 +50,20 @@ export async function loadStaticsAsset() {
   return versioned({ systems: systems.map(({ systemId, codes }): [number, string[]] => [systemId, [...codes]]) });
 }
 
+// The open-tab check depends only on promotions, never the SDE release.
+export async function staticsVersion() {
+  'use cache';
+  cacheLife('max');
+  cacheTag(WH_STATICS_TAG);
+  return (await loadStaticsAsset()).version;
+}
+
 export async function atlasVersions() {
   'use cache';
   cacheLife('max');
   cacheTag(SDE_CACHE_TAG, WH_STATICS_TAG);
-  const [meta, statics] = await Promise.all([getCachedSdeVersion(), loadStaticsAsset()]);
+  const [meta, statics] = await Promise.all([getCachedSdeVersion(), staticsVersion()]);
   const universe = meta.version === null ? null
     : composeUniverseAssetVersion(meta.version, meta.installedRelease, meta.assetIdentity);
-  return { universe, statics: statics.version };
+  return { universe, statics };
 }

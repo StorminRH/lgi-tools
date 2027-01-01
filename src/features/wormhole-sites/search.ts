@@ -28,9 +28,11 @@ export const sitesSearchSource: SearchSource = {
   id: 'sites',
   name: 'Sites',
   limit: SITE_LIMIT,
-  async search(query) {
+  async search(query, ctx) {
+    const index = await loadSiteSearchIndex();
+    if (ctx.signal?.aborted) return [];
     return rankFuzzyResults(
-      await loadSiteSearchIndex(),
+      index,
       query,
       (entry) => entry.name,
       (entry, match) => ({

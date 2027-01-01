@@ -1,4 +1,5 @@
 import { createClientResource } from '@/lib/client-resource';
+import { allWordsMatcher } from '@/platform/search/match';
 import { apiFetchData } from '@/transport/api-fetch-data';
 import { readCatalogue } from '@/data/eve-data/catalogue-client';
 import { stationsEndpoint, versionedStationsEndpoint } from './api-contract';
@@ -32,11 +33,8 @@ export function matchStations(
 ): StationSearchEntry[] {
   const q = query.trim().toLowerCase();
   if (q.length === 0) return [];
-  const words = q.split(/\s+/);
-  const hits = stations.filter((s) => {
-    const name = s.name.toLowerCase();
-    return words.every((word) => name.includes(word));
-  });
+  const matches = allWordsMatcher(q);
+  const hits = stations.filter((s) => matches(s.name));
   const leads = (s: StationSearchEntry) => (s.name.toLowerCase().startsWith(q) ? 0 : 1);
   return hits.sort((a, b) => leads(a) - leads(b)).slice(0, limit);
 }

@@ -2,8 +2,8 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { searchAll, type SearchResult } from '@/platform/search';
-import { useSourceSearch } from '@/platform/search/use-source-search';
+import { searchAll, type SearchResult, type SearchSection } from '@/platform/search';
+import { useSourceSearch, type SearchRun } from '@/platform/search/use-source-search';
 import { SEARCH_SOURCES } from '@/composition/search/register-all';
 import { loadSiteSearchIndex } from '@/features/wormhole-sites/search-index';
 import { pushRecent, useSearchRecents } from '@/features/search-recents/storage';
@@ -31,8 +31,8 @@ export function GlobalSearch({ active, onActiveChange }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [value, setValue] = useState('');
   const recents = useSearchRecents();
-  const search = useCallback(
-    (query: string, signal: AbortSignal) => searchAll(SEARCH_SOURCES, query, { session, isAdmin, recents, signal }),
+  const search = useCallback<SearchRun<SearchSection[]>>(
+    (query, signal, publish) => searchAll(SEARCH_SOURCES, query, { session, isAdmin, recents, signal }, publish),
     [session, isAdmin, recents],
   );
   const sections = useSourceSearch(value, search, DEBOUNCE_MS);

@@ -16,30 +16,35 @@ Object.freeze(NO_HITS);
 const REUSE_MS = 15_000;
 const MAX_RECENT = 8;
 
+export type SearchRun<R> = (
+  query: string,
+  signal: AbortSignal,
+  publish: (partial: R) => void,
+) => Promise<R>;
+
 interface RecentAnswer<R> extends SearchAnswer<R> {
   readonly expires: number;
-  readonly source: (query: string, signal: AbortSignal) => Promise<R>;
+  readonly source: SearchRun<R>;
 }
 
 /**
  * The latest settled answer for a field as it is typed, tagged with the query
  * it answered, so a caller can tell whether it answers what the field holds
- * now. The search runs once the query has held for `debounceMs`; a newer run
- * aborts the one still in flight, and so does unmounting. A search that
- * rejects, or settles after its run was aborted, leaves the previous answer.
- * Remote typeaheads opt into immediate cancellation and recent answer reuse by
+ * now. A query waits for the debounce before running and stops publishing
+ * as soon as the user edits it or leaves. Partial results update the field
+ * while slower sources finish, but only the final answer can be reused.
+ * Remote typeaheads opt into recent answer reuse by
  * supplying a stable result predicate. `pasted` says the query arrived whole
  * instead of a keystroke at a time, so its search does not wait.
  */
 export function useSearchAnswer<R>(
   query: string,
-  search: (query: string, signal: AbortSignal) => Promise<R>,
+  search: SearchRun<R>,
   debounceMs: number,
   reusable?: (result: R) => boolean,
   pasted = false,
 ): SearchAnswer<R> | null {
   const [answer, setAnswer] = useState<SearchAnswer<R> | null>(null);
-  const ctrlRef = useRef<AbortController | null>(null);
 
   const recent = useRef<RecentAnswer<R>[]>([]);
   // Read as the query changes. The next keystroke clears it, which must not restart this search.
@@ -49,15 +54,16 @@ export function useSearchAnswer<R>(
     const hit = reusable && recent.current.find(
       (entry) => entry.source === search && entry.query === query && entry.expires > Date.now(),
     );
+    const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      ctrlRef.current?.abort();
       if (hit) {
         setAnswer({ query, result: hit.result });
         return;
       }
-      const ctrl = new AbortController();
-      ctrlRef.current = ctrl;
-      void search(query, ctrl.signal).then(
+      const publish = (result: R) => {
+        if (!ctrl.signal.aborted) setAnswer({ query, result });
+      };
+      void search(query, ctrl.signal, publish).then(
         (result) => {
           if (ctrl.signal.aborted) return;
           if (reusable?.(result)) {
@@ -71,11 +77,9 @@ export function useSearchAnswer<R>(
     }, hit ? 0 : typingDelay());
     return () => {
       clearTimeout(timer);
-      if (reusable) ctrlRef.current?.abort();
+      ctrl.abort();
     };
   }, [query, search, debounceMs, reusable]);
-
-  useEffect(() => () => ctrlRef.current?.abort(), []);
 
   return answer;
 }
@@ -87,7 +91,7 @@ export function useSearchAnswer<R>(
  */
 export function useSourceSearch<T>(
   query: string,
-  search: (query: string, signal: AbortSignal) => Promise<T[]>,
+  search: SearchRun<T[]>,
   debounceMs: number,
 ): T[] {
   return useSearchAnswer(query, search, debounceMs)?.result ?? NO_HITS;

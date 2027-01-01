@@ -33,6 +33,67 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+function withStation(revision: number, systemId: number, systemName?: string) {
+  const profile = row(revision);
+  profile.document.facilities.push({
+    kind: 'station', id: 'station', name: 'Station', categories: [], systemId,
+    system: systemName ? { id: systemId, name: systemName, security: 0.9 } : undefined,
+  });
+  return profile;
+}
+
+test('a rename with missing system facts keeps the build location until the queued read recovers', async () => {
+  const initial = withStation(1, 42, 'Jita');
+  const renamed = { ...withStation(2, 42), name: 'New name' };
+  const recovery = deferred<ProfilesResult>();
+  const list = vi.fn(() => recovery.promise);
+  const states: ProfileSyncState[] = [];
+  const sync = createProfileSync({
+    initial: [initial], list,
+    update: async () => ({ ok: true, data: { profiles: [renamed] } }),
+    publish: state => states.push(state), notify: vi.fn(),
+  });
+  sync.save('p1', { name: renamed.name, document: initial.document });
+  await vi.waitFor(() => expect(list).toHaveBeenCalledOnce());
+  expect(states.at(-1)?.profiles).toEqual([{ ...renamed, document: initial.document }]);
+  expect(renamed.document.facilities[0]?.system).toBeUndefined();
+  const fresh = { ...withStation(2, 42, 'Updated system'), name: renamed.name };
+  recovery.resolve({ ok: true, data: { profiles: [fresh] } });
+  await vi.waitFor(() => expect(states.at(-1)?.profiles).toEqual([fresh]));
+});
+
+test('a partial mutation response preserves matching systems only, including when the recheck fails', async () => {
+  const initial = withStation(1, 42, 'Jita');
+  const changed = withStation(2, 43);
+  const copy = { ...withStation(1, 42), id: 'copy' };
+  const resolved = { ...withStation(1, 45, 'Amarr'), id: 'resolved' };
+  const list = vi.fn(async (): Promise<ProfilesResult> => ({ ok: false }));
+  const states: ProfileSyncState[] = [];
+  const sync = createProfileSync({
+    initial: [initial], list, update: async () => networkDown(),
+    publish: state => states.push(state), notify: vi.fn(),
+  });
+  const result = await sync.request(async () => ({
+    ok: true as const, data: { profiles: [changed, copy, resolved], id: copy.id },
+  }));
+  expect(result.data.id).toBe('copy');
+  await vi.waitFor(() => expect(states.at(-1)?.listFailed).toBe(true));
+  expect(states.at(-1)?.profiles).toEqual([changed, { ...copy, document: initial.document }, resolved]);
+  expect(list).toHaveBeenCalledOnce();
+});
+
+test('a complete write uses its own labels and does not schedule another list read', async () => {
+  const fresh = withStation(2, 42, 'New');
+  const list = vi.fn(async (): Promise<ProfilesResult> => ({ ok: false }));
+  const publish = vi.fn();
+  const sync = createProfileSync({
+    initial: [withStation(1, 42, 'Old')], list, update: async () => networkDown(), publish, notify: vi.fn(),
+  });
+  await sync.request(async () => ({ ok: true as const, data: { profiles: [fresh] } }));
+  expect(publish).toHaveBeenCalledExactlyOnceWith({ profiles: [fresh], listFailed: false });
+  expect(list).not.toHaveBeenCalled();
+});
+
 test('quick edits save in order against the revision each save returns', async () => {
   const states: ProfileSyncState[] = [];
   const sent: { expectedRevision: number; name: string }[] = [];

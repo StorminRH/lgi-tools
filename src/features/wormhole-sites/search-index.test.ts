@@ -6,30 +6,40 @@ import { loadSiteSearchIndex } from './search-index';
 const read = vi.hoisted(() => vi.fn());
 vi.mock('@/transport/api-client', () => ({ apiFetch: read }));
 
-test('a stalled focus warmup releases local results at its deadline and the next search retries', async () => {
-  const controller = new AbortController();
-  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
-  const tool = { id: 'atlas', kind: 'tool', label: 'Atlas', href: '/atlas' };
-  read.mockImplementationOnce((_, { signal }: { signal: AbortSignal }) =>
-    new Promise(resolve => {
-      signal.addEventListener('abort', () => resolve({ ok: false, aborted: true }), { once: true });
-    }));
+test('local hits arrive immediately and a healthy slow Sites warmup adds hits without a new query', async () => {
+  vi.useFakeTimers();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
+  });
   try {
+    read.mockResolvedValueOnce({ ok: false, aborted: true });
+    expect(await loadSiteSearchIndex()).toEqual([]);
+
+    const slow = Promise.withResolvers<unknown>();
+    read.mockReturnValueOnce(slow.promise);
     const warmup = loadSiteSearchIndex();
+    const tool = { id: 'atlas', kind: 'tool', label: 'Atlas', href: '/atlas' };
+    const progress = vi.fn();
     const results = searchAll([
       sitesSearchSource, { id: 'tools', name: 'Tools', search: async () => [tool] },
-    ], 'atlas', { session: null, isAdmin: false, recents: [] });
-    expect(timeout).toHaveBeenCalledExactlyOnceWith(1_000);
-    controller.abort();
-    expect(await warmup).toEqual([]);
-    expect(await results).toEqual([{ name: 'Tools', results: [tool] }]);
+    ], 'atlas', { session: null, isAdmin: false, recents: [] }, progress);
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(progress).toHaveBeenCalledExactlyOnceWith([{ name: 'Tools', results: [tool] }]);
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(read.mock.lastCall?.[1].signal.aborted).toBe(false);
+    slow.resolve({
+      ok: true,
+      data: [{ id: 1, name: 'Atlas', siteType: 'gas', wormholeClass: null, blueLootIsk: null, sheetResourceValueIsk: 42 }],
+    });
+    expect((await results).map(section => section.name)).toEqual(['Sites', 'Tools']);
+    expect(await warmup).toMatchObject([{ id: 1, resourceValueIsk: 42 }]);
+    expect(loadSiteSearchIndex()).toBe(warmup);
+    expect(read).toHaveBeenCalledTimes(2);
   } finally {
     timeout.mockRestore();
+    vi.useRealTimers();
   }
-  read.mockResolvedValueOnce({ ok: true, data: [{ id: 1, sheetResourceValueIsk: 42 }] });
-  const first = loadSiteSearchIndex();
-  expect(loadSiteSearchIndex()).toBe(first);
-  expect(await first).toEqual([{ id: 1, resourceValueIsk: 42 }]);
-  expect(loadSiteSearchIndex()).toBe(first);
-  expect(read).toHaveBeenCalledTimes(2);
 });

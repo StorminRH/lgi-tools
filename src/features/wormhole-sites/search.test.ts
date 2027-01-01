@@ -36,6 +36,14 @@ describe('sitesSearchSource', () => {
     });
   });
 
+  it('skips ranking after the query is cancelled during a shared warmup', async () => {
+    setSiteSearchIndex([entry({ id: 1, name: 'Vault' })]);
+    const controller = new AbortController();
+    const results = sitesSearchSource.search('Vault', { ...ctx, signal: controller.signal });
+    controller.abort();
+    expect(await results).toEqual([]);
+  });
+
   it('breaks equal-score ties by class C1→C6 then primary ISK desc', async () => {
     setSiteSearchIndex([
       entry({ id: 1, name: 'Vault', wormholeClass: 'C5', blueLootIsk: 999 }),

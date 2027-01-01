@@ -1,5 +1,6 @@
 import type { FailedOutcome } from '@/transport/failure-copy';
 import type { IndustryProfileRow, updateIndustryProfileEndpoint } from './api-contract';
+import type { ProfileFacility } from './profile-document';
 import { overlayPending, type PendingEdit, saveFailureMessage } from './profile-view';
 
 /** A call that answers with the account's rows; a failed one says nothing more to the queue. */
@@ -19,6 +20,29 @@ export interface ProfileSync {
   refresh: () => Promise<void>;
   request: <T extends ProfilesResult>(call: () => Promise<T>) => Promise<T>;
   save: (id: string, edit: PendingEdit) => void;
+}
+
+function missingSystem(facility: ProfileFacility): facility is ProfileFacility & { systemId: number; system?: undefined } {
+  return facility.systemId !== null && facility.system === undefined;
+}
+
+// A successful write can omit the system lookup. Carry over only public
+// facts for the exact same system, never a facility's old assignment.
+function withKnownSystems(previous: IndustryProfileRow[], next: IndustryProfileRow[]) {
+  const systems = new Map<number, NonNullable<ProfileFacility['system']>>();
+  for (const row of previous) {
+    for (const { systemId, system } of row.document.facilities) {
+      if (system && system.id === systemId) systems.set(systemId, system);
+    }
+  }
+  return next.map(row => {
+    const facilities = row.document.facilities.map(facility => {
+      if (!missingSystem(facility)) return facility;
+      const system = systems.get(facility.systemId);
+      return system ? { ...facility, system } : facility;
+    });
+    return { ...row, document: { ...row.document, facilities } };
+  });
 }
 
 export function createProfileSync(deps: {
@@ -69,13 +93,21 @@ export function createProfileSync(deps: {
     else emit();
   };
 
+  const acceptWrite = (next: IndustryProfileRow[]) => {
+    if (!next.some(row => row.document.facilities.some(missingSystem))) return accept(next);
+    accept(withKnownSystems(rows ?? [], next));
+    // Return the saved revision immediately. Only a write can schedule this
+    // recovery read, so a system absent from the SDE cannot cause a loop.
+    void enqueue(read);
+  };
+
   return {
     refresh: () => enqueue(read),
     request: (call) => enqueue(async () => {
       if (!isCurrent()) throw new Error('Profile session changed');
       const res = await call();
       if (!isCurrent()) throw new Error('Profile session changed');
-      if (res.ok) accept(res.data.profiles);
+      if (res.ok) acceptWrite(res.data.profiles);
       return res;
     }),
     save: (id, edit) => {
@@ -101,7 +133,7 @@ export function createProfileSync(deps: {
           const queued = pending.get(id);
           if (queued?.expectedRevision === next.expectedRevision) queued.expectedRevision += 1;
         }
-        accept(res.data.profiles);
+        acceptWrite(res.data.profiles);
       });
     },
   };

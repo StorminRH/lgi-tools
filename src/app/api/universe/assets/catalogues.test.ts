@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { atlasVersions, catalogueVersions } from '@/composition/catalogue-assets';
+import { atlasVersions, catalogueVersions, staticsVersion } from '@/composition/catalogue-assets';
 import { GET as directory } from './[version]/directory/route';
 import { GET as blueprints } from './[version]/blueprints/route';
 import { GET as stations } from './[version]/stations/route';
@@ -7,7 +7,10 @@ import { GET as systems } from './[version]/system-search/route';
 import { GET as skills } from './[version]/skills/route';
 import { GET as statics } from './[version]/statics/route';
 
-const data = vi.hoisted(() => ({ stations: vi.fn(async (): Promise<object[]> => []) }));
+const data = vi.hoisted(() => ({
+  stations: vi.fn(async (): Promise<object[]> => []),
+  sde: vi.fn(async () => ({ version: '777' })),
+}));
 vi.mock('next/cache', () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
 vi.mock('@/data/eve-data/queries', () => ({ getManufacturingStationIndex: data.stations }));
 vi.mock('@/data/eve-data/character-facts', () => ({ getSkillCatalog: async () => [] }));
@@ -15,7 +18,7 @@ vi.mock('@/features/industry-planner/queries', () => ({ getBlueprintSearchIndex:
 vi.mock('@/data/wh-statics/queries', () => ({
   getSystemStatics: async () => ({ systems: [{ systemId: 31000001, codes: ['B274'] }] }),
 }));
-vi.mock('@/data/eve-data/meta', () => ({ getCachedSdeVersion: async () => ({ version: '777' }) }));
+vi.mock('@/data/eve-data/meta', () => ({ getCachedSdeVersion: data.sde }));
 vi.mock('@/data/eve-data/universe-assets', async load => ({
   ...await load<typeof import('@/data/eve-data/universe-assets')>(),
   getSystemSearchIndex: async () => [],
@@ -25,6 +28,13 @@ vi.mock('@/data/eve-data/universe-assets', async load => ({
 function request(get: typeof stations, version: string) {
   return get(new Request('http://localhost'), { params: Promise.resolve({ version }) });
 }
+
+test('the statics digest is available independently of SDE metadata', async () => {
+  data.sde.mockClear();
+  const version = await staticsVersion();
+  expect(data.sde).not.toHaveBeenCalled();
+  expect((await request(statics, version)).status).toBe(200);
+});
 
 test('the shell advertises only current immutable URLs and a station rename invalidates its own address', async () => {
   const seed = await catalogueVersions();
