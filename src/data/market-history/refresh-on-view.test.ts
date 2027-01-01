@@ -193,6 +193,28 @@ describe('getLiveHistory — stale gate', () => {
     expect(metrics).toEqual({ requested: 2, freshEsi: 0, warmStored: 1, staleStored: 1, missing: 0 });
   });
 
+  it.each([true, false])('checks for new expirations during the read with budget exhausted %s', async (budgetExhausted) => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(EXPIRES);
+    try {
+      expiries({ 34: EXPIRES, 35: EXPIRES + 1, 36: EXPIRES + 60_000 });
+      getStoredHistoryMock.mockImplementationOnce(async () => {
+        clock.mockReturnValue(EXPIRES + 2);
+        return new Map([[35, series('2026-06-10', 5)]]);
+      });
+      fetchHistoryFromSourceMock.mockResolvedValueOnce({ results: [], budgetExhausted });
+      if (!budgetExhausted) fetchHistoryFromSourceMock.mockResolvedValueOnce({
+        results: [{ typeId: 35, rows: series('2026-06-13', 5), meta: meta(35, EXPIRES + 60_000), source: 'esi' }],
+        budgetExhausted: false,
+      });
+      const { inputs, degraded } = await getLiveHistory([34, 35, 36]);
+      expect(fetchHistoryFromSourceMock.mock.calls).toEqual(budgetExhausted ? [[[34]]] : [[[34]], [[35]]]);
+      expect(inputs.get(35)?.expiresAt).toBe(budgetExhausted ? null : EXPIRES + 60_000);
+      expect(degraded.budgetExhausted).toBe(budgetExhausted);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('falls back to the stored series when a stale type fails to fetch', async () => {
     expiries({ 34: Date.now() - 1000 });
     getStoredHistoryMock.mockResolvedValue(new Map([[34, series('2026-06-10', 5)]]));

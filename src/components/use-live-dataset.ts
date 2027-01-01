@@ -86,7 +86,9 @@ async function seedStatus<T extends LiveResponse>(
   const initial = seed.response.refreshing;
   if (initial === 'paused' || (!initial && !seed.needsRefresh)) return initial;
   const current = await refresh(identity);
-  return current === null ? null : current || initial;
+  // A structure-only refresh deliberately reports false to avoid polling
+  // unresolved names indefinitely. Reconcile this first draw once anyway.
+  return current === null || current === 'paused' ? current : true;
 }
 
 interface RememberedEntry<TResponse> {
@@ -236,7 +238,10 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
       }
       memory.set({ key: entryKey, response: result.data, liveKey: coldKey }, identity);
       setFailure(null);
-      reconcile(result.data);
+      // Structure-only work can first start when maintenance ends. The
+      // answer that starts it still contains the old names.
+      const resumed = paused && seed?.needsRefresh && !seed.response.refreshing;
+      reconcile(resumed && !result.data.refreshing ? { ...result.data, refreshing: true } : result.data);
     };
 
     // A valid first draw already contains the rows. Some endpoints can

@@ -52,14 +52,23 @@ export async function getLiveHistory(
   const now = Date.now();
   const staleIds = ids.filter((_id, i) => isExpired(expiries[i] ?? null, now));
 
-  const [stored, { results, budgetExhausted }] = await Promise.all([
+  const [stored, initial] = await Promise.all([
     getStoredHistory(ids),
     staleIds.length > 0 ? fetchHistoryFromSource(staleIds) : { results: [], budgetExhausted: false },
   ]);
-  degraded.budgetExhausted = budgetExhausted;
+  // This view refreshes only once. Include keys that expired while the
+  // stored series was loading, without repeating any initial calls.
+  const settled = Date.now();
+  const elapsed = ids.filter((_id, i) => {
+    const stamp = expiries[i] ?? null;
+    return !isExpired(stamp, now) && isExpired(stamp, settled);
+  });
+  const extra = elapsed.length && !initial.budgetExhausted ? await fetchHistoryFromSource(elapsed) : null;
+  const results = extra ? [...initial.results, ...extra.results] : initial.results;
+  degraded.budgetExhausted = initial.budgetExhausted || extra?.budgetExhausted === true;
   degraded.fetched = results.length;
 
-  const inputs = historyInputs(ids, expiries, stored, results, metrics, now);
+  const inputs = historyInputs(ids, expiries, stored, results, metrics, Date.now());
 
   if (results.length > 0) {
     after(() => runWriteBehind(SCOPE, results.length, () => persistAll(results), onWriteBehind));

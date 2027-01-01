@@ -167,7 +167,7 @@ async function withStructurePass(
   if (due.includes(sheet)) return due;
   const ids = owners.filter((owner) => canSyncSection('structures', owner)).map((owner) => owner.characterId);
   if (ids.length === 0) return due;
-  const sheets = await readSheets(ids);
+  const sheets = await readSheets(ids).catch(() => null);
   if (sheets === null) return due;
   const now = new Date();
   try {
@@ -183,10 +183,10 @@ async function scheduleDue(
   due: Dataset[],
   owners: readonly EnumeratedOwner[],
   readSheets: ReadSheets,
-): Promise<Dataset[]> {
+): Promise<Dataset[] | 'paused'> {
   const run = await withStructurePass(due, owners, readSheets);
   // An otherwise fresh board has not checked the maintenance pause yet.
-  if (due.length === 0 && run.length > 0 && await refreshStateOf(true) === 'paused') return [];
+  if (due.length === 0 && run.length > 0 && await refreshStateOf(true) === 'paused') return 'paused';
   if (run.length > 0) after(() => refreshPlan(userId, run));
   return run;
 }
@@ -202,11 +202,11 @@ async function scheduleRefresh(
   planned: Promise<Dataset[]>,
   state: Promise<RefreshState>,
   readSheets: ReadSheets,
-): Promise<Dataset[]> {
+): Promise<Dataset[] | 'paused'> {
   let due: Dataset[];
   try {
     due = await planned;
-    if ((await state) === 'paused') return [];
+    if ((await state) === 'paused') return 'paused';
     return await scheduleDue(userId, due, owners, readSheets);
   } catch {
     after(() => refreshBoardDatasets(userId));
@@ -242,9 +242,13 @@ export async function getBoardFreshnessOnView(userId: string, metrics: BoardMetr
   const owners = await timed('rosterMs', () => listCharactersWithHealth(userId));
   const due = await timed('freshnessMs', () => planRefresh(owners));
   const refreshing = await refreshStateOf(due.length > 0);
-  const run = refreshing === 'paused' ? [] : await scheduleDue(userId, due, owners, getCharacterSheets);
-  metrics.dueDatasets = run.map(({ name }) => name);
-  return refreshing;
+  const run = refreshing === 'paused' ? 'paused' : await scheduleDue(userId, due, owners, getCharacterSheets);
+  return recordPlan(metrics, run, refreshing);
+}
+
+function recordPlan(metrics: BoardMetrics, run: Dataset[] | 'paused', refreshing: RefreshState): RefreshState {
+  metrics.dueDatasets = run === 'paused' ? [] : run.map(({ name }) => name);
+  return run === 'paused' ? 'paused' : refreshing;
 }
 
 async function readBoard(
@@ -261,10 +265,7 @@ async function readBoard(
   const namesReady = pilots.then((read) => timed('namesMs', () => resolveNameBook(collectNameIds(read))));
   const planned = timed('freshnessMs', () => planRefresh(owners));
   const state = planned.then((due) => refreshStateOf(due.length > 0));
-  const readSheets = () => rows.then(
-    (raws) => new Map(raws.map((raw) => [raw.identity.characterId, raw.sheet])),
-    () => null,
-  );
+  const readSheets = () => rows.then((raws) => new Map(raws.map((raw) => [raw.identity.characterId, raw.sheet])));
   const scheduled = schedule?.(userId, owners, planned, state, readSheets);
   // A failed read hands the pending refresh decision to after(), so due work
   // still runs without holding the error response. `scheduled` never rejects.
@@ -278,8 +279,8 @@ async function readBoard(
     throw error;
   });
   const due = await (scheduled ?? withStructurePass(await planned, owners, readSheets));
-  metrics.dueDatasets = due.map(({ name }) => name);
-  return { ...assembleBoard(raws, names, Date.now(), history.map(toHistoryDay)), refreshing };
+  const status = recordPlan(metrics, due, refreshing);
+  return { ...assembleBoard(raws, names, Date.now(), history.map(toHistoryDay)), refreshing: status };
 }
 
 export function getBoardForUserOnView(userId: string, metrics: BoardMetrics = {}): Promise<BoardResponse> {

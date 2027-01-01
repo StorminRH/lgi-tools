@@ -502,6 +502,27 @@ describe('lightweight first-draw refresh', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('reads updated structure names once even when no expiry was due', async () => {
+    const check = vi.fn().mockResolvedValue(false);
+    h.apiFetch.mockResolvedValue(ok(3));
+    useLiveDataset(endpoint, true, neverCold, undefined, { ...firstDraw(false), needsRefresh: true }, check);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(check).toHaveBeenCalledOnce();
+    expect(remembered()).toEqual(ok(3).data);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('reads names once after a structure-only refresh resumes from maintenance', async () => {
+    h.apiFetch.mockResolvedValueOnce(ok(2)).mockResolvedValueOnce(ok(3));
+    useLiveDataset(endpoint, true, neverCold, undefined, { ...firstDraw(false), needsRefresh: true }, async () => 'paused');
+    await flush();
+    await vi.advanceTimersToNextTimerAsync();
+    expect(remembered()).toEqual(ok(2).data);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(remembered()).toEqual(ok(3).data);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('delays reconciliation of missing rows without starting a refresh for unexpired keys', async () => {
     const check = vi.fn();
     h.apiFetch.mockResolvedValue(ok(2));
