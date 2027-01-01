@@ -6,7 +6,8 @@ import { formatIsk } from '@/lib/format/isk';
 import { stripUtcYear } from '@/lib/format/time';
 import { balanceChart } from './board-view-model';
 
-const TrendChart = dynamic(() => import('@/components/ui/trend-chart').then((m) => m.TrendChart), {
+const loadTrendChart = () => import('@/components/ui/trend-chart').then((m) => m.TrendChart);
+const TrendChart = dynamic(loadTrendChart, {
   ssr: false,
 });
 
@@ -23,7 +24,7 @@ export function BalanceTrend({
   const chart = balanceChart(series);
   if (chart.points.length < 2) return null;
   return (
-    <Measured>
+    <Measured height={height} preload={loadTrendChart}>
       {(width) => (
         <TrendChart
           data={chart.points}

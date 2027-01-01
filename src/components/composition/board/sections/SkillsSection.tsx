@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { entryTimes } from '@/features/skill-queue/progress';
 import { Collapsible } from '@/components/ui/collapsible';
 import { cn } from '@/components/ui/cn';
 import { Dot } from '@/components/ui/dot';
@@ -21,7 +23,14 @@ export function SkillsSection({
   now: number;
   className?: string;
 }) {
-  const effective = section.state === 'ready' ? effectiveSkills(section.data, now) : null;
+  const skills = section.state === 'ready' ? section.data : null;
+  // Grouping only changes when a queue entry finishes or ESI sends a new sheet.
+  const lastFinish = skills?.queue.reduce((last, entry) => {
+    const { finish } = entryTimes(entry);
+    return finish !== null && finish <= now ? Math.max(last, finish) : last;
+  }, -Infinity) ?? -Infinity;
+  const effective = useMemo(() => skills && effectiveSkills(skills, lastFinish), [skills, lastFinish]);
+  const groups = useMemo(() => effective && catalog ? groupSkills(effective, catalog) : [], [effective, catalog]);
   return (
     <SectionPanel
       title="Skills"
@@ -33,9 +42,9 @@ export function SkillsSection({
       className={className}
     >
       <SectionBody section={section}>
-        {(skills) => catalog === null ? <SectionNote>Loading skills…</SectionNote> : (
+        {() => catalog === null ? <SectionNote>Loading skills…</SectionNote> : (
           <div className="grid md:grid-cols-2 md:gap-x-px">
-            {groupSkills(effectiveSkills(skills, now), catalog).map((group) => (
+            {groups.map((group) => (
               <SkillGroup key={group.groupId} group={group} />
             ))}
           </div>
