@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => ({
   notFound: () => mocks.notFound(),
+  unstable_rethrow: () => {},
   useRouter: () => ({ replace: vi.fn() }),
 }));
 
@@ -113,15 +114,38 @@ test('site detail keeps params under Suspense then hosts the standalone card', a
   expect(mocks.getPricedSiteDetail).toHaveBeenCalledWith(1);
 });
 
-test('the price strip resolves while only the back link waits on filters', async () => {
+test('the ready guide and related sites do not wait on the price strip or back link', async () => {
+  mocks.freshness.mockReturnValueOnce(new Promise(() => {}));
   const tree = await SiteDetailContent({
     params: Promise.resolve({ id: '1' }),
     searchParams: new Promise(() => {}),
   });
-  expect(mocks.freshness).toHaveBeenCalledExactlyOnceWith([30370]);
   const html = renderToStaticMarkup(tree);
   expect(html).toContain('Last price update');
   expect(html).toContain('href="/sites"');
+  expect(html).toContain('data-presentation="standalone"');
+  expect(html).toContain('data-related-sites');
+  await Promise.resolve();
+  expect(mocks.freshness).toHaveBeenCalledExactlyOnceWith([30370]);
+});
+
+test('a failed timestamp degrades to an undated price strip without losing the guide', async () => {
+  const error = new Error('market read failed');
+  mocks.freshness.mockRejectedValueOnce(error);
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const stream = await renderToReadableStream(await SiteDetailContent({
+      params: Promise.resolve({ id: '1' }), searchParams: Promise.resolve({}),
+    }));
+    await stream.allReady;
+    const html = await new Response(stream).text();
+    expect(log).toHaveBeenCalledWith('[sites] price timestamp unavailable', error);
+    expect(html).toContain('Last price update');
+    expect(html).toContain('data-presentation="standalone"');
+    expect(html).not.toContain('Switched to client rendering');
+  } finally {
+    log.mockRestore();
+  }
 });
 
 test('a resolved site prefetch streams the real price strip without reading the server clock', async () => {

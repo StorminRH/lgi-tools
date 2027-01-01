@@ -277,7 +277,7 @@ describe.skipIf(!harness.reachable)(
         systemCount: 2,
         assignmentCount: 2,
       });
-      expect(cacheMocks.revalidateTag).toHaveBeenCalledWith('wh-statics', 'max');
+      expect(cacheMocks.revalidateTag).toHaveBeenCalledWith('wh-statics', { expire: 0 });
       expect(
         await harness.db
           .select()

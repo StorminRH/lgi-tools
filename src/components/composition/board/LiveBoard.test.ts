@@ -22,6 +22,7 @@ import { LiveBoard } from './LiveBoard';
 function live(overrides: Partial<ReturnType<typeof useBoardLive>>) {
   h.live.mockReturnValue({
     response: null,
+    liveKey: undefined,
     now: FIXTURE_NOW,
     loading: false,
     failed: false,
@@ -57,6 +58,20 @@ test('a failed board read offers an in-place retry, then the board shows the emp
   const ready = LiveBoard({ mainId: 7 });
   expect(ready.type).toBe(HomeBoardView);
   expect(ready.props).toEqual({ board, catalog: DEMO_SKILL_CATALOG, now: FIXTURE_NOW, mainId: 7 });
+});
+
+test('when both live reads fail, the server draw stays visible with an in-place retry', () => {
+  const board = buildDemoBoard(FIXTURE_NOW, 'full');
+  const retry = vi.fn();
+  live({ response: board, failed: true, retry });
+  const result = LiveBoard({ mainId: 7 }) as ReactElement<{
+    children: [ReactElement<{ board: unknown }>, ReactElement<{ onRetry: () => void }>];
+  }>;
+  const [visible, action] = result.props.children;
+  expect(visible.props.board).toBe(board);
+  expect(renderToStaticMarkup(action)).toContain('aria-label="Retry refreshing your characters"');
+  action.props.onRetry();
+  expect(retry).toHaveBeenCalledOnce();
 });
 
 test.each([false, true])('the pilots render without a catalogue while it loads or retries (failed: %s)', (failed) => {

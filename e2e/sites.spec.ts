@@ -392,6 +392,23 @@ test('a card slides open and moves only the cards in its own column', { tag: '@w
   await expect.poll(tops).toEqual(before);
 });
 
+test('Tab follows the sorted cards across both columns', { tag: '@webkit' }, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/sites');
+  const cards = page.locator('[data-stacked]').first().locator('> [data-site-card]');
+  await expect(cards.nth(3)).toBeVisible();
+  for (let i = 0; i < 3; i++) {
+    const link = cards.nth(i).locator('[data-guide-link]');
+    await link.focus();
+    await page.keyboard.press('Tab');
+    await expect(cards.nth(i + 1).locator('summary').first()).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    // WebKit can skip links in its default keyboard navigation mode.
+    // In either mode the reverse step must return to the previous card.
+    await expect(cards.nth(i).locator(':focus')).toHaveCount(1);
+  }
+});
+
 test('a single column keeps the sort order and open waves when resized', { tag: '@webkit' }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/sites');

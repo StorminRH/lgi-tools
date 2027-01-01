@@ -93,23 +93,24 @@ describe('map chrome data', () => {
     expect(mocks.getAuthorizedMapGrantsForMaps).toHaveBeenCalledWith('user', expect.anything(), ['a']);
   });
 
-  it('shows stored canvas names immediately and refreshes only expired names after the response', async () => {
+  it('flags only expired or missing canvas names for resolution in New Map', async () => {
     mocks.getUserAffiliations.mockResolvedValue([
       affiliation(42, 99, new Date()),
       affiliation(43, 100, new Date()),
+      affiliation(44, 101, new Date()),
     ]);
     mocks.readCachedEntityNames.mockResolvedValue({
-      names: { 99: 'Current', 100: 'Old name' }, pending: [100],
+      names: { 99: 'Current', 100: 'Old name' }, pending: [100, 101],
     });
     const canvas = await listMapChromeData('user', true);
-    expect(mocks.readCachedEntityNames).toHaveBeenCalledExactlyOnceWith([99, 100]);
+    expect(mocks.readCachedEntityNames).toHaveBeenCalledExactlyOnceWith([99, 100, 101]);
     expect(canvas.corporations).toEqual([
       { corporationId: 99, name: 'Current' },
-      { corporationId: 100, name: 'Old name' },
+      { corporationId: 100, name: 'Old name', namePending: true },
+      { corporationId: 101, name: 'Corporation 101', namePending: true },
     ]);
     expect(mocks.resolveEntityNames).not.toHaveBeenCalled();
-    for (const [run] of mocks.after.mock.calls) await run();
-    expect(mocks.resolveEntityNames).toHaveBeenCalledExactlyOnceWith([100], { interactive: false });
+    expect(mocks.after).toHaveBeenCalledExactlyOnceWith(mocks.reconcileAffiliationAccessOnVisit);
   });
 
   it('leaves a fresh negative name cached on the canvas', async () => {

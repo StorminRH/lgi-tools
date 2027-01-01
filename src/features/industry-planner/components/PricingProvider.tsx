@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react';
-import { useRefreshOnView } from '@/data/market-prices/use-refresh-on-view';
+import { useRefreshOnView, type RefreshedPrice } from '@/data/market-prices/use-refresh-on-view';
 import { useRefreshHistoryOnView } from '@/data/market-history/use-refresh-on-view';
 import type { MarketHistoryInputs } from '@/data/market-history/types';
 import type { AdjustedPriceOf } from '@/data/industry-math/fees';
@@ -254,6 +254,19 @@ function useSeededAdjustedPrices() {
   return { adjustedPriceOf, adjustedPricesPending: adjustedPrices === null, seedAdjustedPrices };
 }
 
+// A reactivated planner checks expired quotes again. Keep the last quote
+// for each type until its replacement arrives, even if a batch fails.
+function usePlannerPrices(typeIds: number[]) {
+  const [prices, setPrices] = useState(() => new Map<number, RefreshedPrice>());
+  const { refreshing } = useRefreshOnView(typeIds, {
+    enabled: true,
+    onBatch(batch) {
+      setPrices(previous => previous.size === 0 ? batch : new Map([...previous, ...batch]));
+    },
+  });
+  return { prices, refreshing };
+}
+
 function usePriceClock(
   structure: BlueprintStructure,
   inputs: PricingInputs,
@@ -268,7 +281,7 @@ function usePriceClock(
   const seed = useCallback((value: BlueprintPricing | null) => {
     setInitial(current => capturePriceSeed(current, value));
   }, []);
-  const { prices, refreshing } = useRefreshOnView(inputs.toRefresh, { enabled: true });
+  const { prices, refreshing } = usePlannerPrices(inputs.toRefresh);
   useLoadingToast(refreshing);
   const { location, reactionLocation, selectedStructure, reactionStructure, structureFactors,
     runs, ledgerMeOpts, ledger, costBasis } = inputs;

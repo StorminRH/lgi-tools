@@ -47,11 +47,10 @@ function groupBlocksByMap(
 
 async function canvasCorporations(ids: readonly number[]) {
   const { names, pending } = await readCachedEntityNames(ids);
-  if (pending.length > 0) {
-    after(async () => { await resolveEntityNames(pending, { interactive: false }); });
-  }
+  const unresolved = new Set(pending);
   return ids.map(corporationId => ({
     corporationId,
+    ...(unresolved.has(corporationId) ? { namePending: true } : {}),
     name: nameOrUnresolved(names, corporationId, 'corporation'),
   }));
 }

@@ -75,6 +75,8 @@ function seedRead<T extends LiveResponse>(
 
 interface RememberedEntry<TResponse> {
   key: string;
+  /** A seed can draw rows, but only the live endpoint can start refresh work. */
+  liveKey?: ColdKey;
   response: TResponse;
 }
 
@@ -130,13 +132,13 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
   isCold?: (response: TResponse, key: TKey) => boolean,
   reconcileSchedule?: readonly number[],
   seed?: DatasetSeed<TResponse>,
-): { response: TResponse | null } & Omit<LiveDatasetState, 'names' | 'now'>;
+): { response: TResponse | null; liveKey: ColdKey | undefined } & Omit<LiveDatasetState, 'names' | 'now'>;
 export function useLiveDataset<TResponse extends LiveResponse, TRequest extends z.ZodTypeAny, TKey extends ColdKey = true>(
   read: LivePost<TRequest, TResponse>,
   coldKey?: TKey,
   isCold?: (response: TResponse, key: TKey) => boolean,
   reconcileSchedule?: readonly number[],
-): { response: TResponse | null } & Omit<LiveDatasetState, 'names' | 'now'>;
+): { response: TResponse | null; liveKey: ColdKey | undefined } & Omit<LiveDatasetState, 'names' | 'now'>;
 export function useLiveDataset<TResponse extends LiveResponse, TKey extends ColdKey>(
   read: LiveRead<TResponse>,
   // Besides a refresh under way, what else keeps the data cold: a dataset
@@ -147,7 +149,7 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
   // it is an effect dependency.
   reconcileSchedule: readonly number[] = RECONCILE_SCHEDULE,
   seed?: DatasetSeed<TResponse>,
-): { response: TResponse | null } & Omit<LiveDatasetState, 'names' | 'now'> {
+): { response: TResponse | null; liveKey: ColdKey | undefined } & Omit<LiveDatasetState, 'names' | 'now'> {
   // The last response outlives this component, so a page that mounts again
   // draws it at once and refreshes quietly. Once data is on screen, a later
   // failure keeps it instead of replacing it with the failure line.
@@ -188,7 +190,7 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
         schedule(pausedRecheckDelay());
         return;
       }
-      const step = loadFailureStep(loaded, retried);
+      const step = loadFailureStep(loaded && held.liveKey !== undefined, retried);
       if (step === 'retry') {
         retried = true;
         schedule(RETRY_DELAY_MS);
@@ -205,7 +207,7 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
         onFailure();
         return;
       }
-      memory.set({ key: entryKey, response: result.data }, identity);
+      memory.set({ key: entryKey, response: result.data, liveKey: coldKey }, identity);
       setFailure(null);
       const delay = reconcileDelay(attempt, result.data, coldKey as TKey, isCold, reconcileSchedule);
       if (delay !== null) {
@@ -227,5 +229,11 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
     setAttempts((n) => n + 1);
   }, []);
 
-  return { response, loading: response === null && !failed, failed, retry };
+  return {
+    response,
+    liveKey: entry?.key === entryKey ? entry.liveKey : undefined,
+    loading: response === null && !failed,
+    failed,
+    retry,
+  };
 }

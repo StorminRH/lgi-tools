@@ -42,6 +42,7 @@ const corporationSummarySchema = corpStructurePageViewSchema.omit({ structures: 
 export type CorporationSummary = z.infer<typeof corporationSummarySchema>;
 const corporationsResponseSchema = z.object({
   corporations: z.array(corporationSummarySchema),
+  affiliationsPending: z.boolean().optional(),
   refreshing: refreshStateSchema,
 });
 export type CorporationsResponse = z.infer<typeof corporationsResponseSchema>;

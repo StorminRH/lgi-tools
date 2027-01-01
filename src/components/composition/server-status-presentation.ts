@@ -28,7 +28,7 @@ export function statusSnapshot(
   chip: StatusSnapshot | null,
   details: (StatusSnapshot & { sections: EveStatusSection[] }) | null,
 ) {
-  if (details && (!chip || details.asOf >= chip.asOf)) return details;
+  if (details && (!chip || (details.status.state !== 'unknown' && details.asOf >= chip.asOf))) return details;
   const status: ServerStatus = chip?.status ?? { state: 'unknown' };
   const sections = details?.sections.map(section =>
     section.heading === 'Tranquility' ? { ...section, rows: tranquilityRows(status) } : section);

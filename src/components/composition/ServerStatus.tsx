@@ -7,7 +7,8 @@ import { navigationMenuLink } from '@/components/ui/navigation-menu';
 import { Popover } from '@/components/ui/popover';
 import { StatusDot } from '@/components/ui/status-dot';
 import { createClientResource, useClientResource } from '@/lib/client-resource';
-import { statusEndpoint, statusDetailsEndpoint } from '@/data/eve-status/api-contract';
+import { statusChip } from '@/data/eve-status/client';
+import { statusDetailsEndpoint } from '@/data/eve-status/api-contract';
 import { apiFetchData } from '@/transport/api-fetch-data';
 import { EveStatusPanel, EveStatusPanelFallback } from './EveStatusPanel';
 import type { ServerStatus as ServerStatusValue } from '@/data/eve-status/types';
@@ -57,11 +58,6 @@ function ServerStatusFallback() {
   );
 }
 
-const chip = createClientResource(
-  () => apiFetchData(statusEndpoint, 'Tranquility status'),
-  { revalidateOnMount: true },
-);
-
 const details = createClientResource(
   () => apiFetchData(statusDetailsEndpoint, 'EVE status'),
   { revalidateOnMount: true },
@@ -69,7 +65,7 @@ const details = createClientResource(
 
 export function NavServerStatus() {
   const [open, setOpen] = useState(false);
-  const { value, failed } = useClientResource(chip);
+  const { value, failed } = useClientResource(statusChip);
   const panel = useClientResource(details, open);
   if (!value && !failed) return <ServerStatusFallback />;
   const current = statusSnapshot(value, panel.value);

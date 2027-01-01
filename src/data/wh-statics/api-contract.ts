@@ -59,6 +59,13 @@ export const systemStaticsEndpoint = defineEndpoint({
   },
 });
 
+export const staticsVersionEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/api/universe/statics',
+  request: null,
+  responses: { 200: jsonBody(z.object({ version: z.string().min(1).max(64) })) },
+});
+
 export const staticsAssetEndpoint = defineEndpoint({
   method: 'GET',
   path: '/api/universe/assets/[version]/statics',

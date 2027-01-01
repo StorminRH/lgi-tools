@@ -24,6 +24,7 @@ import { selectRelatedSites } from '@/features/wormhole-sites/related-sites';
 import { buildPageMetadata } from '@/lib/page-metadata';
 import { withSearchParams } from '@/lib/search-params';
 import { buildBreadcrumbList } from '@/lib/structured-data';
+import { readOr } from '../../read-or';
 
 export async function generateStaticParams(): Promise<{ id: string }[]> {
   const sites = await getSiteSearchIndex();
@@ -68,6 +69,15 @@ async function BackToSitesLink({
   return <BackLink href={href} />;
 }
 
+async function GuideMeta({ source }: { source: string }) {
+  const freshness = await readOr(
+    '[sites] price timestamp unavailable',
+    async () => getCachedPricesFreshness(await sitePriceTypeIds()),
+    null,
+  );
+  return <SiteMetaStrip source={source} lastPriceUpdate={freshness?.lastUpdatedAt ?? null} />;
+}
+
 function SiteDetailFallback() {
   return (
     <SkeletonGroup label="Loading site" className="flex w-full flex-col items-center gap-4 pb-20">
@@ -88,11 +98,7 @@ export async function SiteDetailContent({
   const result = await loadNumericRouteEntity(params, getPricedSiteDetail);
   if (!result) notFound();
   const { id, entity: site } = result;
-  const [catalogue, { lastUpdatedAt }] = await Promise.all([
-    getSiteSearchIndex(),
-    sitePriceTypeIds().then(getCachedPricesFreshness),
-  ]);
-  const relatedSites = selectRelatedSites(catalogue, id);
+  const relatedSites = selectRelatedSites(await getSiteSearchIndex(), id);
 
   const breadcrumbJsonLd = buildBreadcrumbList([
     { name: 'Wormhole Sites', path: '/sites' },
@@ -109,7 +115,9 @@ export async function SiteDetailContent({
         </Suspense>
       </div>
       <div className="w-full mb-4">
-        <SiteMetaStrip source={site.sourceTab} lastPriceUpdate={lastUpdatedAt} />
+        <Suspense fallback={<SiteMetaStrip source={site.sourceTab} lastPriceUpdate={null} />}>
+          <GuideMeta source={site.sourceTab} />
+        </Suspense>
       </div>
       <div className="w-full">
         <div className="mx-auto w-full max-w-[56rem]">

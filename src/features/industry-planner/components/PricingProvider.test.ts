@@ -141,6 +141,9 @@ describe('PricingProvider', () => {
       }),
     );
 
-    expect(h.useRefreshOnView).toHaveBeenLastCalledWith([34, 35, 200, 500], { enabled: true });
+    expect(h.useRefreshOnView).toHaveBeenLastCalledWith([34, 35, 200, 500], {
+      enabled: true,
+      onBatch: expect.any(Function),
+    });
   });
 });

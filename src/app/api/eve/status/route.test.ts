@@ -26,3 +26,14 @@ test('only the panel asks for SDE and ESI health and both public responses expir
     expect(response.headers.get('cache-control')).toContain('s-maxage=30');
   }
 });
+
+test('a cold unknown answer never hides the background refresh behind the CDN', async () => {
+  status.state = 'unknown';
+  try {
+    for (const response of [await GET(), await details()]) {
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    }
+  } finally {
+    status.state = 'offline';
+  }
+});

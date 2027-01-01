@@ -45,6 +45,7 @@ test('loads statics, shares one in-flight read, retries a failure, and refetches
 });
 
 test('all pickers share the immutable snapshot and retry on a promoted version', async () => {
+  vi.useFakeTimers();
   let content = 'v1';
   vi.stubGlobal('document', { querySelector: () => ({ content }) });
   try {
@@ -52,10 +53,36 @@ test('all pickers share the immutable snapshot and retry on a promoted version',
     apiFetchMock.mockResolvedValueOnce({ ok: true, data: { version: content, systems: [[1, ['A']]] } } as never);
     expect(await Promise.all([loadSystemStatics(1), loadSystemStatics(2)])).toEqual([['A'], []]);
     expect(apiFetchMock).toHaveBeenCalledOnce();
-    content = 'v2';
+    vi.advanceTimersByTime(59_999);
+    expect(await loadSystemStatics(1)).toEqual(['A']);
+    expect(apiFetchMock).toHaveBeenCalledOnce();
+
+    // The document stays mounted with v1, even after a second promotion.
+    vi.advanceTimersByTime(1);
+    const current = { ok: true, data: { version: 'v2' } } as never;
+    apiFetchMock.mockResolvedValueOnce(current)
+      .mockResolvedValueOnce({ ok: true, data: { version: 'v2', systems: [[1, ['C']]] } } as never);
+    expect(await Promise.all([loadSystemStatics(1), loadSystemStatics(2)])).toEqual([['C'], []]);
+    expect(apiFetchMock).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(60_000);
+    apiFetchMock.mockResolvedValueOnce(current);
+    expect(await loadSystemStatics(1)).toEqual(['C']);
+    expect(apiFetchMock).toHaveBeenCalledTimes(4);
+
+    content = 'v3';
     apiFetchMock.mockResolvedValueOnce(offline).mockResolvedValueOnce(promoted(['B']));
     expect(await loadSystemStatics(1)).toEqual(['B']);
+
+    // A promotion between the digest read and asset fetch must not pin a
+    // rejected promise. The next picker can fetch the newer version.
+    apiFetchMock.mockResolvedValueOnce({ ok: true, data: { version: 'v3' } } as never)
+      .mockResolvedValueOnce(offline).mockResolvedValueOnce(promoted(['D']));
+    expect(await loadSystemStatics(1)).toEqual(['D']);
+    apiFetchMock.mockResolvedValueOnce({ ok: true, data: { version: 'v4' } } as never)
+      .mockResolvedValueOnce({ ok: true, data: { version: 'v4', systems: [[1, ['E']]] } } as never);
+    expect(await loadSystemStatics(1)).toEqual(['E']);
   } finally {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });

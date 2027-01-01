@@ -1,7 +1,7 @@
 import { connection } from 'next/server';
 import { getEsiHealth } from '@/composition/esi-health';
 import { eveStatusSections } from '@/composition/eve-status-sections';
-import { STATUS_CACHE_CONTROL, statusDetailsEndpoint } from '@/data/eve-status/api-contract';
+import { statusCacheControl, statusDetailsEndpoint } from '@/data/eve-status/api-contract';
 import { getPublicServerStatus } from '@/data/eve-status/on-view';
 import { getIngestedSdeBuild } from '@/data/eve-status/queries';
 import { apiResponse, withCacheControl } from '@/transport/api-response';
@@ -13,5 +13,5 @@ export async function GET() {
   const asOf = Date.now();
   const [status, sde, esi] = await Promise.all([getPublicServerStatus(), getIngestedSdeBuild(), getEsiHealth()]);
   const sections = eveStatusSections({ status, sde, esi });
-  return withCacheControl(apiResponse(statusDetailsEndpoint, 200, { status, asOf, sections }), STATUS_CACHE_CONTROL);
+  return withCacheControl(apiResponse(statusDetailsEndpoint, 200, { status, asOf, sections }), statusCacheControl(status));
 }

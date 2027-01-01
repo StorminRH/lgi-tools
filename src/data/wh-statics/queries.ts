@@ -368,7 +368,7 @@ export async function promoteSnapshot(
       assignmentCount: snapshot.entries.length,
     };
   });
-  revalidateTag(WH_STATICS_TAG, 'max');
+  revalidateTag(WH_STATICS_TAG, { expire: 0 });
   return result;
 }
 

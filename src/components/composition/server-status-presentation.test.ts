@@ -95,6 +95,8 @@ test('the chip and panel use the most recent status in either cache order', () =
   const details = { status: ONLINE, asOf: 2, sections: eveStatusSections({ status: ONLINE, sde: SDE, esi: HEALTHY }) };
   expect(statusSnapshot({ status, asOf: 1 }, details)).toBe(details);
   expect(statusSnapshot(null, details)).toBe(details);
+  const unavailable = { ...details, status: { state: 'unknown' } as const };
+  expect(statusSnapshot({ status, asOf: 1 }, unavailable).status).toBe(status);
   expect(statusSnapshot(null, null).status.state).toBe('unknown');
   const result = statusSnapshot({ status, asOf: 3 }, details);
   expect(result.status).toBe(status);

@@ -34,4 +34,6 @@ export const statusDetailsEndpoint = defineEndpoint({
   responses: { 200: jsonBody(snapshot.extend({ sections: z.array(section) })) },
 });
 
-export const STATUS_CACHE_CONTROL = 'public, max-age=30, s-maxage=30, stale-while-revalidate=60';
+export function statusCacheControl(status: ServerStatus) {
+  return status.state === 'unknown' ? 'no-store' : 'public, max-age=30, s-maxage=30, stale-while-revalidate=60';
+}

@@ -149,8 +149,8 @@ async function corporationSummary(
   viewer: CorpViewer,
   check: typeof structuresDue,
 ): Promise<CorporationsResponse> {
-  const members = viewer.corporations;
-  if (members.length === 0) return { corporations: [], refreshing: false };
+  const { corporations: members, affiliationsPending } = viewer;
+  if (members.length === 0) return { corporations: [], refreshing: false, affiliationsPending };
   const visible = members.filter((corp) => corp.grant.structures !== 'none');
   const [counts, names, refreshing] = await Promise.all([
     countCorpStructures(visible.map((corp) => corp.corporationId)),
@@ -161,7 +161,7 @@ async function corporationSummary(
     ...membership(corp, names),
     structureCount: corp.grant.structures === 'none' ? null : counts.get(corp.corporationId) ?? 0,
   }));
-  return { corporations, refreshing };
+  return { corporations, refreshing, affiliationsPending };
 }
 
 /** Renders only inspect freshness. The route handler owns refreshes that clear tags. */

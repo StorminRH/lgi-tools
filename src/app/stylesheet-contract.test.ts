@@ -29,6 +29,14 @@ test('shared and route entries import each owner stylesheet exactly once', () =>
   }
 });
 
+test('direct visits share the overview, member and guide transitions', () => {
+  expect(readFileSync('src/app/globals.css', 'utf8')).toContain('@import "../components/ui/focus-motion.css"');
+  const motion = readFileSync('src/components/ui/focus-motion.css', 'utf8');
+  expect(motion).toContain('::view-transition-group(.morph)');
+  expect(motion).toContain('::view-transition-new(.board-sheet-in)');
+  expect(motion).toContain('::view-transition-new(.board-panels-in)');
+});
+
 // A backdrop-filter that writes the saturation or the 14px chip blur as a
 // literal skips the :root --glass-* knobs, so retuning them leaves it behind.
 const LITERAL_GLASS_KNOB = /backdrop-filter\s*:[^;}]*(?:saturate\(\s*[\d.]|blur\(\s*14px\s*\))/;

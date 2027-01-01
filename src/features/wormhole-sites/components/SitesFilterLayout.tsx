@@ -1,6 +1,6 @@
 'use client';
 
-import { Activity, memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, ViewTransition, type ReactNode } from 'react';
+import { Activity, memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, ViewTransition } from 'react';
 import { usePreference, usePreferencesReady } from '@/components/PreferencesProvider';
 import { backAction, Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -40,13 +40,6 @@ function useFilteredRowUrl(rows: SiteDetail[], guide: SiteDetail | null) {
   }, [shown, guided]);
 }
 
-function CardGrid({ ids, children }: { ids: string; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  // Redistribute only when the visible order changes, never during a slide.
-  useLayoutEffect(() => (ref.current ? stackCards(ref.current) : undefined), [ids]);
-  return <div ref={ref} data-card-grid>{children}</div>;
-}
-
 const CardGroups = memo(function CardGroups({ results, matches, visit, open, onTotal }: {
   results: SiteDetail[];
   matches?: TextMatch;
@@ -61,7 +54,16 @@ const CardGroups = memo(function CardGroups({ results, matches, visit, open, onT
     if (ready) restoreReturnedRow(new Set());
   }, [ready]);
   const groups = useMemo(() => groupBy(results, site => site.siteType), [results]);
-  return SITE_TYPE_DISPLAY_ORDER.map(type => {
+  const root = useRef<HTMLDivElement>(null);
+  const stack = useRef<ReturnType<typeof stackCards> | null>(null);
+  useLayoutEffect(() => {
+    if (!root.current) return;
+    const layout = stackCards(root.current);
+    stack.current = layout;
+    return () => layout.dispose();
+  }, []);
+  useLayoutEffect(() => stack.current?.sync(), [groups]);
+  return <div ref={root}>{SITE_TYPE_DISPLAY_ORDER.map(type => {
     const group = groups.get(type);
     if (!group) return null;
     return (
@@ -73,14 +75,14 @@ const CardGroups = memo(function CardGroups({ results, matches, visit, open, onT
           <span className="h-px flex-1 bg-border" />
           <span className="text-small text-muted">{isWaveDrivenSiteType(type) ? 'Blue loot · ISK' : 'Resource value · ISK'}</span>
         </div>
-        <CardGrid ids={group.map(site => site.id).join(',')}>
+        <div data-card-grid>
           {group.map(site => (
             <SiteCard key={site.id} site={site} matches={matches} onVisit={visit} onGuide={open} onTotal={onTotal} />
           ))}
-        </CardGrid>
+        </div>
       </section>
     );
-  });
+  })}</div>;
 });
 
 function useRevealSite(waiting: boolean) {

@@ -195,6 +195,26 @@ test('gives the structures drawer each corp with the viewer grant, and schedules
   expect(mocks.refreshDue).toHaveBeenCalledTimes(2);
 });
 
+test('keeps transient affiliation misses cold until the live read verifies memberships', async () => {
+  setup();
+  const pending = { corporations: [], characters: [], affiliationsPending: true };
+  mocks.readCorpViewer.mockResolvedValueOnce(pending);
+  mocks.resolveCorpViewer.mockResolvedValueOnce(pending);
+  const empty = { corporations: [], refreshing: false, affiliationsPending: true };
+  expect(await getCorporationsFirstDraw('user-1')).toEqual(empty);
+  expect(await getCorporationsOnView('user-1')).toEqual(empty);
+  expect(mocks.countCorpStructures).not.toHaveBeenCalled();
+  expect(mocks.after).not.toHaveBeenCalled();
+
+  mocks.countCorpStructures.mockResolvedValue(new Map());
+  mocks.resolveCorpViewer.mockResolvedValueOnce({
+    corporations: [viewerCorp(SHARED_CORP, 'on', [])], characters: [], affiliationsPending: false,
+  });
+  const recovered = await getCorporationsOnView('user-1');
+  expect(recovered.affiliationsPending).toBe(false);
+  expect(recovered.corporations[0]?.corporationId).toBe(SHARED_CORP);
+});
+
 test('renders only permitted counts, and starts due refreshes from the handler alone', async () => {
   setup();
   viewWithThreeCorps();
