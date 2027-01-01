@@ -38,10 +38,10 @@ async function loadScannerCatalogue(): Promise<readonly SiteSearchEntry[]> {
   );
 }
 
-function loadMapChromeData(userId: string) {
+function loadMapChromeData(userId: string, canvas: boolean) {
   return readOr(
     '[map] map listing unavailable; retry required',
-    async () => ({ data: await listMapChromeData(userId), listingAvailable: true }) as const,
+    async () => ({ data: await listMapChromeData(userId, canvas), listingAvailable: true }) as const,
     UNAVAILABLE_CHROME,
   );
 }
@@ -72,7 +72,7 @@ export async function AtlasBound({
   const session = atlasAccountSession(gate);
   const [siteIndex, chromeSnapshot] = await Promise.all([
     mapSelected && gate?.ok ? loadScannerCatalogue() : [],
-    gate === null ? Promise.resolve(UNAVAILABLE_CHROME) : loadMapChromeData(gate.session.user.id),
+    gate === null ? Promise.resolve(UNAVAILABLE_CHROME) : loadMapChromeData(gate.session.user.id, mapSelected),
   ]);
   const chromeData = chromeSnapshot.data;
   const showCanvas = mapSelected && gate?.ok === true;

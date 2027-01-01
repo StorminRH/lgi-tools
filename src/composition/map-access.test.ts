@@ -38,6 +38,7 @@ vi.mock('@/data/eve-data/entity-names', () => ({
 
 import {
   listMapChromeData,
+  mapEditorData,
   resolveMapPrincipals,
 } from './map-access';
 
@@ -74,6 +75,21 @@ beforeEach(() => {
 });
 
 describe('map chrome data', () => {
+  it('skips Trash and editor reads on the canvas, then checks authority before loading access rows', async () => {
+    mocks.listAuthorizedMapsForPrincipals.mockResolvedValue([
+      { id: 'a', name: 'Alpha', role: 'admin' }, { id: 'b', name: 'Bravo', role: 'viewer' },
+    ]);
+    const canvas = await listMapChromeData('user', true);
+    expect(canvas.maps).toHaveLength(2);
+    expect(mocks.listDeletedRestorableMapsForPrincipals).not.toHaveBeenCalled();
+    expect(await mapEditorData('user', 'b')).toBeNull();
+    expect(mocks.getAuthorizedMapBlocksForMaps).not.toHaveBeenCalled();
+    expect(mocks.getAuthorizedMapGrantsForMaps).not.toHaveBeenCalled();
+    expect(mocks.resolveEntityNames).not.toHaveBeenCalled();
+    expect(await mapEditorData('user', 'a')).toEqual({ corporations: [], grants: [], blocks: [] });
+    expect(mocks.getAuthorizedMapGrantsForMaps).toHaveBeenCalledWith('user', expect.anything(), ['a']);
+  });
+
   it('uses one fresh principal set for the authorized list, corporations, and batched admin grants', async () => {
     mocks.getUserAffiliations.mockResolvedValue([
       affiliation(42, 99, new Date()),

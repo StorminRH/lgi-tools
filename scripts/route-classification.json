@@ -186,6 +186,7 @@
     "/api/universe/assets/[version]/system-search": "dynamic",
     "/api/universe/assets/[version]/skills": "dynamic",
     "/api/universe/assets/[version]/directory": "dynamic",
-    "/api/universe/assets/[version]/statics": "dynamic"
+    "/api/universe/assets/[version]/statics": "dynamic",
+    "/api/maps/editor/[mapId]": "dynamic"
   }
 }

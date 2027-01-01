@@ -61,6 +61,20 @@ describe('fetchConvexAccessToken', () => {
     vi.unstubAllGlobals();
   });
 
+  it('shares a warmup and discards an outstanding mint on logout', async () => {
+    let finish!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
+    const auth = await import('./auth-client');
+    const warm = auth.fetchConvexAccessToken();
+    const second = auth.fetchConvexAccessToken();
+    auth.clearCachedConvexAccessToken();
+    finish(Response.json({ token: 'stale' }));
+    expect(await Promise.all([warm, second])).toEqual([null, null]);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    fetchMock.mockResolvedValueOnce(Response.json({ token: 'new' }));
+    expect(await auth.fetchConvexAccessToken()).toBe('new');
+  });
+
   it('mints from /token, reuses until forced refresh or logout, and returns null on anon or transport failure', async () => {
     const exp = Math.floor(Date.now() / 1000) + 3600;
     const first = `hdr.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.sig`;
