@@ -1,7 +1,7 @@
-import type { SiteDetail } from './api-contract';
+import type { ApiSiteDetail } from './api-contract';
 
 /** Keep the API and stored data complete. Pages need the effective price and group totals only. */
-export function siteForDisplay({ iskPerEhp: _rate, resources, waves, ...site }: SiteDetail) {
+export function siteForDisplay({ iskPerEhp: _rate, resources, waves, ...site }: ApiSiteDetail) {
   return {
     ...site,
     resources: resources.map(({

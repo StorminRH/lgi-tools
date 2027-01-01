@@ -16,7 +16,7 @@ import { livePricedTypeIds, overlayLivePrices } from './live-prices';
 import { liveRecipesForSearch } from './live-recipes-for-search';
 import { siteClassSet } from './site-filter';
 import type { SiteLiveRecipe } from './site-name-lookup';
-import type { Npc, SiteDetail, SiteResource, Wave } from './api-contract';
+import type { ApiNpc, ApiSiteDetail, ApiSiteResource, ApiWave } from './api-contract';
 import type { SiteListItem, WormholeClass, SiteType } from './types';
 
 const SITE_LIST_COLUMNS = {
@@ -80,7 +80,7 @@ type WaveRow = {
   waveLabel: string;
 };
 
-function mergeNpc(base: NpcRow, stats: EncounterStats | undefined): Npc {
+function mergeNpc(base: NpcRow, stats: EncounterStats | undefined): ApiNpc {
   const { waveId: _waveId, typeId: _typeId, ...rest } = base;
   if (!stats) {
     return { ...rest, scram: null, web: null, neut: null, rrep: null,
@@ -109,8 +109,8 @@ function aggregateWave(
   row: WaveRow,
   npcRows: NpcRow[],
   statsByType: Map<number, EncounterStats>,
-): Wave {
-  const enriched: Npc[] = npcRows.map((n) => mergeNpc(n, statsByType.get(n.typeId)));
+): ApiWave {
+  const enriched: ApiNpc[] = npcRows.map((n) => mergeNpc(n, statsByType.get(n.typeId)));
 
   const contributing = npcRows
     .map((n) => ({ stats: statsByType.get(n.typeId), quantity: n.quantity }))
@@ -149,7 +149,7 @@ async function readTypesWithVolume(resources: readonly { typeId: number | null }
  * Builds each site's waves (NPCs enriched with combat stats) and unpriced
  * resources, in siteRows order. An empty list makes no further reads.
  */
-async function assembleSiteDetails(siteRows: SiteListItem[]): Promise<SiteDetail[]> {
+async function assembleSiteDetails(siteRows: SiteListItem[]): Promise<ApiSiteDetail[]> {
   if (siteRows.length === 0) return [];
   const siteIds = siteRows.map((s) => s.id);
 
@@ -187,7 +187,7 @@ async function assembleSiteDetails(siteRows: SiteListItem[]): Promise<SiteDetail
   const resourcesBySiteId = groupBy(
     resourceRows,
     (r) => r.siteId,
-    ({ siteId: _siteId, ...resource }): SiteResource => ({
+    ({ siteId: _siteId, ...resource }): ApiSiteResource => ({
       ...resource,
       liveIsk: null,
       effectiveIsk: resource.totalIsk,
@@ -216,7 +216,7 @@ export async function listSites(filters: {
 }
 
 /** Every site with its waves and unpriced resources: SDE and sheet data alone. */
-export async function listSiteDetails(): Promise<SiteDetail[]> {
+export async function listSiteDetails(): Promise<ApiSiteDetail[]> {
   'use cache: remote';
   cacheLife('max');
   cacheTag(SDE_CACHE_TAG);
@@ -276,7 +276,7 @@ export async function getScannerSiteIndex(): Promise<SiteSearchEntry[]> {
  * those has nearly always expired, and the entry would be rebuilt on every
  * request.
  */
-export async function listPricedSiteDetails(): Promise<SiteDetail[]> {
+export async function listPricedSiteDetails(): Promise<ApiSiteDetail[]> {
   'use cache: remote';
   cacheLife('max');
   cacheTag(WH_SITE_PRICES_TAG, SDE_CACHE_TAG);
@@ -289,7 +289,7 @@ export async function listPricedSiteDetails(): Promise<SiteDetail[]> {
  * reads the priced copy, so its page depends on the SDE alone and no price
  * write rebuilds it.
  */
-export async function getPricedSiteDetail(id: number): Promise<SiteDetail | null> {
+export async function getPricedSiteDetail(id: number): Promise<ApiSiteDetail | null> {
   const raw = (await listSiteDetails()).find((site) => site.id === id);
   if (!raw) return null;
   if (livePricedTypeIds([raw]).length === 0) return raw;

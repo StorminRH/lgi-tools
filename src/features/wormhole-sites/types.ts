@@ -1,4 +1,4 @@
-import type { SiteDetail as ApiSiteDetail } from './api-contract';
+import type { ApiSiteDetail } from './api-contract';
 import type { siteForDisplay } from './site-presentation';
 
 export type { SiteType, WormholeClass } from './site-taxonomy';

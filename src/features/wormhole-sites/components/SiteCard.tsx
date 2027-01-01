@@ -39,7 +39,7 @@ async function scrollOnceOpen(details: HTMLDetailsElement) {
   }
 }
 
-export type CardActions = {
+type CardActions = {
   site: SiteDetail;
   matches?: TextMatch;
   onVisit?: (id: number) => void;

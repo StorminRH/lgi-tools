@@ -98,10 +98,10 @@ export const siteDetailSchema = z.object({
   resources: z.array(siteResourceSchema),
 });
 
-export type Npc = z.infer<typeof npcSchema>;
-export type Wave = z.infer<typeof waveSchema>;
-export type SiteResource = z.infer<typeof siteResourceSchema>;
-export type SiteDetail = z.infer<typeof siteDetailSchema>;
+export type ApiNpc = z.infer<typeof npcSchema>;
+export type ApiWave = z.infer<typeof waveSchema>;
+export type ApiSiteResource = z.infer<typeof siteResourceSchema>;
+export type ApiSiteDetail = z.infer<typeof siteDetailSchema>;
 
 /** The list is sheet data, which moves only when it is imported. */
 export const SITE_LIST_CACHE_CONTROL = 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';

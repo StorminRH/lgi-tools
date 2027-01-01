@@ -1,5 +1,5 @@
 import { formatQuantity } from '@/lib/format/number';
-import type { Npc as ApiNpc } from './api-contract';
+import type { ApiNpc } from './api-contract';
 import type { Npc, Wave } from './types';
 
 export function optionalNpc(npc: Npc): boolean {

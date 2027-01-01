@@ -1,5 +1,5 @@
 import { waveEwar } from './ewar';
-import type { Npc, SiteDetail, SiteResource, Wave } from './api-contract';
+import type { ApiNpc, ApiSiteDetail, ApiSiteResource, ApiWave } from './api-contract';
 
 let nextId = 1;
 const id = () => nextId++;
@@ -31,7 +31,7 @@ function npc(
     rr,
     trigger,
   }: NpcArgs,
-): Npc {
+): ApiNpc {
   return {
     id: id(),
     orderInWave: order,
@@ -57,8 +57,8 @@ function wave(
   waveNumber: number,
   label: string,
   dpsTotal: number,
-  npcs: Npc[],
-): Wave {
+  npcs: ApiNpc[],
+): ApiWave {
   return {
     id: id(),
     waveNumber,
@@ -73,11 +73,11 @@ function wave(
 
 function resource(
   order: number,
-  kind: SiteResource['resourceKind'],
+  kind: ApiSiteResource['resourceKind'],
   name: string,
   totalIsk: number,
-  extras: Partial<Pick<SiteResource, 'units' | 'volumeM3' | 'iskPerM3'>> = {},
-): SiteResource {
+  extras: Partial<Pick<ApiSiteResource, 'units' | 'volumeM3' | 'iskPerM3'>> = {},
+): ApiSiteResource {
   return {
     id: id(),
     orderInSite: order,
@@ -94,7 +94,7 @@ function resource(
   };
 }
 
-const combatC1: SiteDetail = {
+const combatC1: ApiSiteDetail = {
   id: id(),
   name: 'Perimeter Ambush Point',
   siteType: 'combat',
@@ -122,7 +122,7 @@ const combatC1: SiteDetail = {
   resources: [],
 };
 
-const combatC3: SiteDetail = {
+const combatC3: ApiSiteDetail = {
   id: id(),
   name: 'Frontier Barracks',
   siteType: 'combat',
@@ -145,7 +145,7 @@ const combatC3: SiteDetail = {
   resources: [],
 };
 
-const combatC5: SiteDetail = {
+const combatC5: ApiSiteDetail = {
   id: id(),
   name: 'Oruze Construct',
   siteType: 'combat',
@@ -169,7 +169,7 @@ const combatC5: SiteDetail = {
   resources: [],
 };
 
-const oreC2: SiteDetail = {
+const oreC2: ApiSiteDetail = {
   id: id(),
   name: 'Ordinary Perimeter Deposit',
   siteType: 'ore',
@@ -186,7 +186,7 @@ const oreC2: SiteDetail = {
   ],
 };
 
-const oreC3: SiteDetail = {
+const oreC3: ApiSiteDetail = {
   id: id(),
   name: 'Unusual Core Deposit',
   siteType: 'ore',
@@ -209,7 +209,7 @@ const oreC3: SiteDetail = {
   ],
 };
 
-const gasC2: SiteDetail = {
+const gasC2: ApiSiteDetail = {
   id: id(),
   name: 'Ordinary Perimeter Reservoir',
   siteType: 'gas',
@@ -231,7 +231,7 @@ const gasC2: SiteDetail = {
   ],
 };
 
-const gasC4: SiteDetail = {
+const gasC4: ApiSiteDetail = {
   id: id(),
   name: 'Vital Core Reservoir',
   siteType: 'gas',
@@ -253,7 +253,7 @@ const gasC4: SiteDetail = {
   ],
 };
 
-const relicC1: SiteDetail = {
+const relicC1: ApiSiteDetail = {
   id: id(),
   name: 'Crumbling Frontier Ruins',
   siteType: 'relic',
@@ -271,7 +271,7 @@ const relicC1: SiteDetail = {
   ],
 };
 
-const relicC3: SiteDetail = {
+const relicC3: ApiSiteDetail = {
   id: id(),
   name: 'Forgotten Perimeter Coronation Platform',
   siteType: 'relic',
@@ -295,7 +295,7 @@ const relicC3: SiteDetail = {
   ],
 };
 
-const dataC1: SiteDetail = {
+const dataC1: ApiSiteDetail = {
   id: id(),
   name: 'Unsecured Frontier Receiver',
   siteType: 'data',
@@ -314,7 +314,7 @@ const dataC1: SiteDetail = {
   ],
 };
 
-const dataC4: SiteDetail = {
+const dataC4: ApiSiteDetail = {
   id: id(),
   name: 'Unsecured Perimeter Transponder Farm',
   siteType: 'data',
@@ -337,7 +337,7 @@ const dataC4: SiteDetail = {
   ],
 };
 
-export const MOCK_SITES: SiteDetail[] = [
+export const MOCK_SITES: ApiSiteDetail[] = [
   combatC1,
   combatC3,
   combatC5,

@@ -3,12 +3,10 @@
 import { useCallback, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { getOrInsertComputed } from '@/lib/array';
 
-type Listener = () => void;
-
 export interface KeyedStore<K, V> {
   readonly get: (key: K) => V | undefined;
   readonly getInitial: (key: K) => V | undefined;
-  readonly subscribe: (key: K, listener: Listener) => () => void;
+  readonly subscribe: (key: K, listener: () => void) => () => void;
 }
 
 export function createKeyedStore<K, V>(
@@ -16,13 +14,13 @@ export function createKeyedStore<K, V>(
   equal: (a: V, b: V) => boolean = Object.is,
 ) {
   const current = new Map(initial);
-  const listeners = new Map<K, Set<Listener>>();
+  const listeners = new Map<K, Set<() => void>>();
 
   return {
     get: (key: K) => current.get(key),
     getInitial: (key: K) => initial.get(key),
-    subscribe(key: K, listener: Listener) {
-      const group = getOrInsertComputed(listeners, key, () => new Set<Listener>());
+    subscribe(key: K, listener: () => void) {
+      const group = getOrInsertComputed(listeners, key, () => new Set<() => void>());
       group.add(listener);
       return () => {
         group.delete(listener);
@@ -62,7 +60,7 @@ export function useKeyedStore<K, V>(
 
 export function useKeyedValue<K, V>(store: KeyedStore<K, V> | null, key: K) {
   const subscribe = useCallback(
-    (notify: Listener) => store?.subscribe(key, notify) ?? (() => {}),
+    (notify: () => void) => store?.subscribe(key, notify) ?? (() => {}),
     [store, key],
   );
   const snapshot = () => store?.get(key);

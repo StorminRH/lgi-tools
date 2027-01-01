@@ -7,6 +7,8 @@ vi.mock('react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react')>()),
   useMemo: <T>(factory: () => T) => factory(),
   useCallback: <T>(callback: T) => callback,
+  useRef: <T>(current: T) => ({ current }),
+  useLayoutEffect: (effect: () => void) => effect(),
 }));
 
 import { ChainSurface } from './ChainSurface';
