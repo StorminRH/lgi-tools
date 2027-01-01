@@ -25,9 +25,13 @@ const CRON_ROUTES = new Set([
   'cron/refresh-wh-statics/route.ts',
 ]);
 
-const FORM_ROUTES = new Set([
+const CHARACTER_FORMS = new Set([
   'account/active-character/route.ts',
   'account/characters/unlink/route.ts',
+]);
+
+const FORM_ROUTES = new Set([
+  ...CHARACTER_FORMS,
   'admin/characters/reassign/route.ts',
   'admin/characters/unlink/route.ts',
   'admin/role/route.ts',
@@ -47,7 +51,7 @@ const FIRST_PARTY_ROUTE_FILES = ALL_ROUTE_FILES.filter(
 );
 const V2_ROUTE_FILES = FIRST_PARTY_ROUTE_FILES.filter((file) => {
   const route = relative(API_DIR, file);
-  return !CRON_ROUTES.has(route) && !FORM_ROUTES.has(route);
+  return CHARACTER_FORMS.has(route) || (!CRON_ROUTES.has(route) && !FORM_ROUTES.has(route));
 });
 
 function sourceFile(source: string): ts.SourceFile {
