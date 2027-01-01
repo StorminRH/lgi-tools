@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { setWorkDeferrer } from '@/lib/deferred-work';
 import type { AnyPgDb } from '@/lib/db-types';
 import type { JumpResolverDependencies } from './resolver';
 import { resolveJumpRequest } from './resolver';
@@ -262,7 +263,34 @@ describe('jump resolver composition', () => {
       database,
       USER,
       { mapId: MAP, systemIds: [ORIGIN, DESTINATION] },
+      { jump: { codex: [C247], observations: [] } },
     );
+  });
+
+  it('defers automatic observations and clears migrated keys before inserting the jump', async () => {
+    onTestFinished(() => setWorkDeferrer(null));
+    const after: Array<() => Promise<void>> = [];
+    setWorkDeferrer((task) => {
+      after.push(task);
+      return true;
+    });
+    const order: string[] = [];
+    h.resolveSignatureElimination.mockImplementationOnce(async (_db, _user, _request, { jump }) => {
+      jump.observations.push(async () => {
+        await Promise.resolve();
+        order.push('reconcile');
+      });
+    });
+    h.insertWhObservation.mockImplementationOnce(async () => { order.push('insert'); });
+    await expect(resolveJumpRequest(
+      database, USER, { kind: 'doorbell', mapId: MAP, characterId: CHARACTER }, dependencies,
+    )).resolves.toEqual({ status: 'processed', outcome: 'authored', emitted: false });
+    expect(h.authorJump).toHaveBeenCalledOnce();
+    expect(h.resolveSignatureElimination).toHaveBeenCalledOnce();
+    expect(order).toEqual([]);
+    expect(after).toHaveLength(1);
+    await after[0]!();
+    expect(order).toEqual(['reconcile', 'insert']);
   });
 
   it('skips both elimination reads on an empty pair and emits from the original geography', async () => {
@@ -423,6 +451,7 @@ describe('jump resolver composition', () => {
       database,
       USER,
       { mapId: MAP, systemIds: [ORIGIN, DESTINATION] },
+      { jump: undefined },
     );
     expect(h.insertWhObservation).toHaveBeenCalledWith(
       database,

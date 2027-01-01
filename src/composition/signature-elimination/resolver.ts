@@ -26,6 +26,11 @@ import {
   type EliminationWriteOutcome,
 } from './convex-door';
 
+export interface JumpElimination {
+  readonly codex: readonly WormholeCodexEntry[];
+  readonly observations: Array<() => Promise<void>>;
+}
+
 export interface SignatureEliminationDependencies {
   readonly readEliminationEvidence: typeof readEliminationEvidence;
   readonly applyEliminationDeductions: typeof applyEliminationDeductions;
@@ -136,6 +141,42 @@ async function logIdentifications(
   await dependencies.reconcileWhObservations(database, { upserts, deleteKeys });
 }
 
+async function recordObservations(
+  database: AnyPgDb,
+  systemId: number,
+  signatures: EliminationEvidence['signatures'],
+  deductions: readonly EliminationDeduction[],
+  outcomes: readonly EliminationWriteOutcome[],
+  codex: readonly WormholeCodexEntry[],
+  dependencies: SignatureEliminationDependencies,
+  jump: JumpElimination | undefined,
+): Promise<boolean> {
+  // Explicit edits must correct or remove observations even with no deduction.
+  // Automatic jumps only log the deductions that actually committed.
+  if (jump && deductions.length === 0) return true;
+  const byDeduction = new Map(deductions.map((entry) => [entry.signatureId, entry]));
+  const byOutcome = new Map(outcomes.map((entry) => [entry.signatureId, entry]));
+  const settled: SettledIdentity[] = [];
+  for (const signature of signatures) {
+    const outcome = byOutcome.get(signature.signatureId);
+    if (jump && outcome?.outcome !== 'applied') continue;
+    settled.push(settleIdentity(signature, byDeduction.get(signature.signatureId), outcome));
+  }
+  if (settled.length === 0) return true;
+  const write = () => logIdentifications(database, systemId, settled, codex, dependencies);
+  if (jump) {
+    jump.observations.push(() => write().catch(dependencies.reportEmissionFailure));
+    return true;
+  }
+  try {
+    await write();
+    return true;
+  } catch (cause) {
+    dependencies.reportEmissionFailure(cause);
+    return false;
+  }
+}
+
 async function resolveOneSystem(
   database: AnyPgDb,
   userId: string,
@@ -143,6 +184,7 @@ async function resolveOneSystem(
   systemId: number,
   loadCodex: () => Promise<readonly WormholeCodexEntry[] | null>,
   dependencies: SignatureEliminationDependencies,
+  jump: JumpElimination | undefined,
 ): Promise<SignatureEliminationResponse['results'][number]> {
   const evidence = await dependencies.readEliminationEvidence(
     userId,
@@ -178,26 +220,10 @@ async function resolveOneSystem(
       });
 
   if (codex !== null) {
-    const byDeduction = new Map(deductions.map((entry) => [entry.signatureId, entry]));
-    const byOutcome = new Map(outcomes.map((entry) => [entry.signatureId, entry]));
-    try {
-      await logIdentifications(
-        database,
-        systemId,
-        evidence.signatures.map((signature) =>
-          settleIdentity(
-            signature,
-            byDeduction.get(signature.signatureId),
-            byOutcome.get(signature.signatureId),
-          ),
-        ),
-        codex,
-        dependencies,
-      );
-    } catch (cause) {
-      dependencies.reportEmissionFailure(cause);
-      return { systemId, status: 'observations-unavailable' };
-    }
+    const recorded = await recordObservations(
+      database, systemId, evidence.signatures, deductions, outcomes, codex, dependencies, jump,
+    );
+    if (!recorded) return { systemId, status: 'observations-unavailable' };
   }
 
   if (staticTypeCodes === null || codex === null) {
@@ -216,27 +242,19 @@ export async function resolveSignatureElimination(
   database: AnyPgDb,
   userId: string,
   request: SignatureEliminationRequest,
-  dependencies: SignatureEliminationDependencies = productionDependencies,
+  options: { dependencies?: SignatureEliminationDependencies; jump?: JumpElimination } = {},
 ): Promise<SignatureEliminationResponse> {
-  const results: SignatureEliminationResponse['results'][number][] = [];
+  const { dependencies = productionDependencies, jump } = options;
   let codex: Promise<readonly WormholeCodexEntry[] | null> | undefined;
-  const loadCodex = () => codex ??= readCodex(dependencies);
-  let firstError: unknown;
-  for (const systemId of request.systemIds) {
-    try {
-      const resolved = await resolveOneSystem(
-        database,
-        userId,
-        request.mapId,
-        systemId,
-        loadCodex,
-        dependencies,
-      );
-      results.push(resolved);
-    } catch (cause) {
-      firstError ??= cause;
-    }
-  }
-  if (firstError !== undefined) throw firstError;
+  const loadCodex = () => codex ??= jump ? Promise.resolve(jump.codex) : readCodex(dependencies);
+  // The contract bounds this to two distinct systems. Even if one write
+  // fails, the other must finish before we drain the observation queue.
+  const settled = await Promise.allSettled(request.systemIds.map((systemId) =>
+    resolveOneSystem(database, userId, request.mapId, systemId, loadCodex, dependencies, jump),
+  ));
+  const results = settled.map((item) => {
+    if (item.status === 'rejected') throw item.reason;
+    return item.value;
+  });
   return { results };
 }
