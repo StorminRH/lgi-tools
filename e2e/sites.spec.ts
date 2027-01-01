@@ -673,8 +673,10 @@ test('a card whose refresh fails after its price expired goes back to its stored
   await sortByValue(page);
   const minor = page.locator('[data-site-card="52"]');
   const header = minor.locator('summary').first();
-  const figure = async () => /[\d.]+[MB] ISK/.exec(await header.innerText())![0];
-  const stored = { figure: await figure(), order: await cardOrder(page) };
+  const price = header.locator('[data-price-state="settled"] .price-text');
+  await expect(page.locator('[data-site-finder] [role="status"]')).toHaveText('5 sites');
+  await expect(price).toHaveText(/^[\d.]+[MB] ISK$/);
+  const stored = { figure: (await price.textContent())!, order: await cardOrder(page) };
   await header.click();
   const row = minor.getByRole('row', { name: /C70/ });
   await row.scrollIntoViewIfNeeded();
@@ -692,7 +694,7 @@ test('a card whose refresh fails after its price expired goes back to its stored
   await expect.poll(() => market.requests.length).toBe(2);
   await expect(row.locator('[data-price-state]')).toHaveAttribute('data-price-state', 'settled');
   await expect(row).not.toContainText('360.0B');
-  expect(await figure()).toBe(stored.figure);
+  await expect(price).toHaveText(stored.figure);
   // Token (55) came back with a price it shares with Minor, so only the rest keep their order.
   const others = (ids: number[]) => ids.filter(id => id !== 55);
   expect(others(await cardOrder(page))).toEqual(others(stored.order));
