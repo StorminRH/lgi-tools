@@ -82,6 +82,11 @@ test('all pickers share the immutable snapshot and retry on a promoted version',
     apiFetchMock.mockResolvedValueOnce(offline).mockResolvedValueOnce(promoted(['B']));
     expect(await loadSystemStatics(1)).toEqual(['B']);
 
+    const reopened = vi.fn();
+    apiFetchMock.mockResolvedValueOnce(offline).mockResolvedValueOnce(offline);
+    await expect(loadSystemStatics(1, reopened)).rejects.toThrow();
+    expect(reopened).toHaveBeenCalledWith(['B']);
+
     // A promotion between the digest read and asset fetch must not pin a
     // rejected promise. The next picker can fetch the newer version.
     apiFetchMock.mockResolvedValueOnce({ ok: true, data: { version: 'v3' } } as never)
@@ -90,6 +95,9 @@ test('all pickers share the immutable snapshot and retry on a promoted version',
     apiFetchMock.mockResolvedValueOnce({ ok: true, data: { version: 'v4' } } as never)
       .mockResolvedValueOnce({ ok: true, data: { version: 'v4', systems: [[1, ['E']]] } } as never);
     expect(await loadSystemStatics(1)).toEqual(['E']);
+    const afterPromotion = vi.fn();
+    expect(await loadSystemStatics(1, afterPromotion)).toEqual(['E']);
+    expect(afterPromotion).toHaveBeenCalledWith(['E']);
   } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();

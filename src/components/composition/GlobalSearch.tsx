@@ -53,24 +53,26 @@ export function GlobalSearch({ active, onActiveChange }: Props) {
   const hasResults = sections.length > 0;
   const open = active && hasResults;
 
+  function resetSearch() {
+    setValue('');
+    onActiveChange(false);
+  }
+
+  function dismiss() {
+    resetSearch();
+    inputRef.current?.blur();
+  }
+
   function fireResult(result: SearchResult) {
     if (result.disabled) return;
     pushRecent(result);
-    setValue('');
-    onActiveChange(false);
-    inputRef.current?.blur();
+    dismiss();
     if (result.onSelect) {
       result.onSelect(router);
       return;
     }
     router.push(result.href);
   }
-
-  const dismiss = () => {
-    setValue('');
-    inputRef.current?.blur();
-    onActiveChange(false);
-  };
 
   return (
     <div className="nav-host flex items-stretch">
@@ -99,6 +101,9 @@ export function GlobalSearch({ active, onActiveChange }: Props) {
           trailing={<SearchHints active={active} />}
           type="text"
           placeholder="Search tools, sites, resources…"
+          // Base UI handles dismissal while the popup is open, including option
+          // presses. Between results there is no popup to catch an outside click.
+          onBlur={open ? undefined : resetSearch}
           onFocus={() => {
             onActiveChange(true);
             void loadSiteSearchIndex();

@@ -3,6 +3,8 @@ import type { IndustryProfileRow, updateIndustryProfileEndpoint } from './api-co
 import type { ProfileFacility } from './profile-document';
 import { overlayPending, type PendingEdit, saveFailureMessage } from './profile-view';
 
+const SYSTEM_RECOVERY_TIMEOUT_MS = 8_000;
+
 /** A call that answers with the account's rows; a failed one says nothing more to the queue. */
 export type ProfilesResult = { ok: true; data: { profiles: IndustryProfileRow[] } } | { ok: false };
 
@@ -48,7 +50,9 @@ function withKnownSystems(previous: IndustryProfileRow[], next: IndustryProfileR
 export function createProfileSync(deps: {
   /** Rows already on screen from an earlier read, so edits work before the next one lands. */
   initial?: IndustryProfileRow[] | null;
-  list: () => Promise<ProfilesResult>;
+  list: (signal?: AbortSignal) => Promise<ProfilesResult>;
+  /** Other mounts for this account can replace the remembered list. */
+  remembered?: () => IndustryProfileRow[] | null;
   update: (body: { id: string; expectedRevision: number } & PendingEdit) => Promise<ProfileUpdateResult>;
   publish: (state: ProfileSyncState) => void;
   notify: (message: string) => void;
@@ -60,6 +64,7 @@ export function createProfileSync(deps: {
   const pending = new Map<string, PendingEdit & { expectedRevision: number }>();
   let listFailed = false;
   let tail: Promise<void> = Promise.resolve();
+  let recovery: AbortController | null = null;
 
   const emit = () =>
     isCurrent() && deps.publish({ profiles: rows === null ? null : overlayPending(rows, pending), listFailed });
@@ -70,8 +75,14 @@ export function createProfileSync(deps: {
     return result;
   };
 
+  const cancelRecovery = () => {
+    recovery?.abort();
+    recovery = null;
+  };
+
   const accept = (next: IndustryProfileRow[]) => {
     if (!isCurrent()) return;
+    cancelRecovery();
     rows = next;
     for (const id of pending.keys()) {
       if (!next.some((row) => row.id === id)) pending.delete(id);
@@ -81,6 +92,7 @@ export function createProfileSync(deps: {
 
   const read = async () => {
     if (!isCurrent()) return;
+    cancelRecovery();
     // A read in flight is not a failure yet: the slot loads again until it settles.
     if (listFailed) {
       listFailed = false;
@@ -93,12 +105,27 @@ export function createProfileSync(deps: {
     else emit();
   };
 
+  // Outside the mutation queue. A newer response supersedes this read,
+  // and even a current recovery can supply only matching system facts.
+  const recoverSystems = async (saved: IndustryProfileRow[], held: IndustryProfileRow[]) => {
+    const remembered = deps.remembered?.();
+    const controller = new AbortController();
+    recovery = controller;
+    const timer = setTimeout(() => controller.abort(), SYSTEM_RECOVERY_TIMEOUT_MS);
+    const result = await deps.list(controller.signal).catch(() => null).finally(() => clearTimeout(timer));
+    if (recovery !== controller || !isCurrent() || remembered !== deps.remembered?.()) return;
+    recovery = null;
+    const facts = result?.ok && !controller.signal.aborted ? result.data.profiles : null;
+    listFailed = facts === null;
+    if (facts) rows = withKnownSystems([...held, ...facts], saved);
+    emit();
+  };
+
   const acceptWrite = (next: IndustryProfileRow[]) => {
     if (!next.some(row => row.document.facilities.some(missingSystem))) return accept(next);
-    accept(withKnownSystems(rows ?? [], next));
-    // Return the saved revision immediately. Only a write can schedule this
-    // recovery read, so a system absent from the SDE cannot cause a loop.
-    void enqueue(read);
+    const held = withKnownSystems(rows ?? [], next);
+    accept(held);
+    void recoverSystems(next, held);
   };
 
   return {

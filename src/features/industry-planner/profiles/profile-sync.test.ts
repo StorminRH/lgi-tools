@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { settle } from '@/lib/__tests__/hook-runtime';
 import type { IndustryProfileRow } from './api-contract';
 import { emptyProfileDocument } from './profile-document';
 import { apiProblem, networkDown, protocolFailure } from '@/transport/__tests__/failed-outcomes';
@@ -42,7 +43,7 @@ function withStation(revision: number, systemId: number, systemName?: string) {
   return profile;
 }
 
-test('a rename with missing system facts keeps the build location until the queued read recovers', async () => {
+test('a rename with missing system facts recovers the location without replacing the saved revision', async () => {
   const initial = withStation(1, 42, 'Jita');
   const renamed = { ...withStation(2, 42), name: 'New name' };
   const recovery = deferred<ProfilesResult>();
@@ -58,8 +59,56 @@ test('a rename with missing system facts keeps the build location until the queu
   expect(states.at(-1)?.profiles).toEqual([{ ...renamed, document: initial.document }]);
   expect(renamed.document.facilities[0]?.system).toBeUndefined();
   const fresh = { ...withStation(2, 42, 'Updated system'), name: renamed.name };
-  recovery.resolve({ ok: true, data: { profiles: [fresh] } });
+  recovery.resolve({ ok: true, data: { profiles: [withStation(1, 42, 'Updated system'), row(1, 'Obsolete')] } });
   await vi.waitFor(() => expect(states.at(-1)?.profiles).toEqual([fresh]));
+});
+
+test('a stalled system recovery cannot delay a second save or replace its newer facts', async () => {
+  const initial = withStation(1, 42, 'Old');
+  const first = { ...withStation(2, 42), name: 'First' };
+  const second = { ...withStation(3, 42, 'Latest'), name: 'Second' };
+  const recovery = deferred<ProfilesResult>();
+  const list = vi.fn((_signal?: AbortSignal) => recovery.promise);
+  const states: ProfileSyncState[] = [];
+  const update = vi.fn(async ({ expectedRevision }: { expectedRevision: number }): Promise<ProfileUpdateResult> =>
+    ({ ok: true, data: { profiles: [expectedRevision === 1 ? first : second] } }));
+  const sync = createProfileSync({
+    initial: [initial], list, update, publish: state => states.push(state), notify: vi.fn(),
+  });
+  sync.save('p1', { name: first.name, document: initial.document });
+  await vi.waitFor(() => expect(list).toHaveBeenCalledOnce());
+  const signal = list.mock.calls[0]![0]!;
+  expect(signal.aborted).toBe(false);
+  sync.save('p1', { name: second.name, document: initial.document });
+  await vi.waitFor(() => expect(states.at(-1)?.profiles).toEqual([second]));
+  expect(update.mock.calls.map(([body]) => body.expectedRevision)).toEqual([1, 2]);
+  expect(signal.aborted).toBe(true);
+  recovery.resolve({ ok: true, data: { profiles: [initial] } });
+  await settle();
+  expect(states.at(-1)?.profiles).toEqual([second]);
+});
+
+test('system recovery has one deadline and a late result cannot replace another mount’s list', async () => {
+  vi.useFakeTimers();
+  try {
+    const initial = withStation(1, 42, 'Old');
+    let shared = [initial];
+    const recovery = deferred<ProfilesResult>();
+    const list = vi.fn((_signal?: AbortSignal) => recovery.promise);
+    const publish = vi.fn();
+    const sync = createProfileSync({
+      initial: shared, remembered: () => shared, list, update: async () => networkDown(), publish, notify: vi.fn(),
+    });
+    await sync.request(async () => ({ ok: true as const, data: { profiles: [withStation(2, 42)] } }));
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(list.mock.calls[0]![0]?.aborted).toBe(true);
+    shared = [withStation(3, 44, 'Another system')];
+    recovery.resolve({ ok: true, data: { profiles: [initial] } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(publish).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test('a partial mutation response preserves matching systems only, including when the recheck fails', async () => {

@@ -184,6 +184,47 @@ test('Back through a reloaded guide keeps the newer filter and original sort', {
   await expect(page).toHaveURL('/sites?sort=name&dir=asc');
 });
 
+test('late Sites results stay closed after leaving an empty global search', {
+  tag: ['@webkit', '@touch'],
+}, async ({ page, hasTouch }) => {
+  await page.addInitScript(() => localStorage.setItem('lgi:search:recents', JSON.stringify([
+    { kind: 'site', id: 'site:21', label: 'Solar Cell', href: '/sites/21' },
+  ])));
+  await openTable(page);
+  const release = Promise.withResolvers<void>();
+  await page.route('**/api/sites', async route => {
+    await release.promise;
+    await route.continue();
+  });
+  const index = page.waitForResponse('**/api/sites');
+  const header = page.locator('[data-search-input]').filter({ visible: true });
+  const other = page.getByRole('searchbox', { name: 'Search sites' });
+  const result = page.getByRole('option', { name: /Instrumental Core Reservoir/ });
+  await header.focus();
+  const recent = page.getByRole('option', { name: /Solar Cell/ });
+  await expect(recent).toBeVisible();
+  await header.fill('Instrumental Core Reservoir');
+  await expect(recent).toBeHidden();
+  await expect(header).toBeFocused();
+  if (hasTouch) await other.tap();
+  else await other.click();
+  release.resolve();
+  await (await index).finished();
+  await expect(other).toBeFocused();
+  await expect(header).toHaveValue('');
+  await expect(result).toBeHidden();
+
+  // The shared index still serves a deliberate return to the header.
+  await header.fill('Instrumental Core Reservoir');
+  await expect(result).toBeVisible();
+  if (hasTouch) await result.tap();
+  else {
+    await header.press('ArrowDown');
+    await header.press('Enter');
+  }
+  await expect(page).toHaveURL(/\/sites\/51$/);
+});
+
 async function openDifferentGuideFromTable(page: Page) {
   await openTable(page);
   const search = page.getByRole('searchbox', { name: 'Search sites' });

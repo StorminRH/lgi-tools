@@ -6,6 +6,7 @@ import { staticsAssetEndpoint, staticsVersionEndpoint, systemStaticsEndpoint } f
 
 const READ_TIMEOUT_MS = 10_000;
 let held: ReadonlyMap<number, readonly string[]> | undefined;
+const replacements = new Map<number, readonly string[]>();
 let snapshot: { version: string; index: Promise<Map<number, string[]>> } | undefined;
 
 async function readSnapshot(version: string) {
@@ -38,7 +39,10 @@ async function loadIndex(hint: string) {
   const pending = snapshot.index;
   try {
     const index = await pending;
-    if (snapshot?.index === pending) held = index;
+    if (snapshot?.index === pending) {
+      held = index;
+      replacements.clear();
+    }
     return index;
   } catch (error) {
     if (snapshot?.index === pending) {
@@ -56,16 +60,22 @@ async function fetchSystemStatics(systemId: number): Promise<readonly string[]> 
     const index = await loadIndex(hint).catch(() => undefined);
     if (index) return index.get(systemId) ?? [];
   }
+  const previous = held;
   const { statics } = await apiFetchData(systemStaticsEndpoint, 'system statics', {
-    params: { systemId }, signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+    params: { systemId }, signal: AbortSignal.timeout(READ_TIMEOUT_MS), cache: 'no-store',
   });
+  // A different picker may have loaded a new complete snapshot while this
+  // request was in flight. Never overlay that snapshot with a late answer.
+  if (held && previous !== held) return held.get(systemId) ?? [];
+  if (hint) replacements.set(systemId, statics);
   return statics;
 }
 
 const readSystem = singleFlight(fetchSystemStatics);
 
-/** Paint the last complete snapshot even while a shared promotion check is pending. */
+/** Use the latest successful lookup while a shared promotion check is pending. */
 export function loadSystemStatics(systemId: number, onHeld?: (codes: readonly string[]) => void) {
-  if (held) onHeld?.(held.get(systemId) ?? []);
+  const codes = replacements.get(systemId) ?? held?.get(systemId);
+  if (codes || held) onHeld?.(codes ?? []);
   return readSystem(systemId);
 }
