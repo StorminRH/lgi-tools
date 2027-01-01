@@ -1,5 +1,6 @@
 'use client';
 
+import { assetHint } from '@/data/eve-data/catalogue-client';
 import { singleFlight } from '@/lib/memoize';
 import { apiFetchData } from '@/transport/api-fetch-data';
 import { staticsAssetEndpoint, staticsVersionEndpoint, systemStaticsEndpoint } from './api-contract';
@@ -54,8 +55,7 @@ async function loadIndex(hint: string) {
 }
 
 async function fetchSystemStatics(systemId: number): Promise<readonly string[]> {
-  const hint = typeof document === 'undefined' ? undefined
-    : document.querySelector<HTMLMetaElement>('meta[name="lgi-statics"]')?.content;
+  const hint = assetHint('statics');
   if (hint) {
     const index = await loadIndex(hint).catch(() => undefined);
     if (index) return index.get(systemId) ?? [];
