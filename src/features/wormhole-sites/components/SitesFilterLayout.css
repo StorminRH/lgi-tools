@@ -11,6 +11,9 @@
   box-shadow: inset 0 0 0 1px var(--color-isk-sub);
 }
 [data-card-grid] {
+  /* History restores a scroll offset. Do not move it again when a skipped
+     card above the viewport swaps its intrinsic estimate for actual height. */
+  overflow-anchor: none;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
