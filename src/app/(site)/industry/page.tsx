@@ -1,5 +1,4 @@
 import { Suspense } from 'react';
-import { IndustrySection } from '@/components/composition/industry-workspace/IndustryShell';
 import { WorkspaceSkeleton } from '@/components/composition/industry-workspace/WorkspaceStates';
 import { getStructureTypes } from '@/data/eve-data/queries';
 import { buildPageMetadata } from '@/lib/page-metadata';
@@ -28,11 +27,11 @@ async function Workspace() {
 
 export default function IndustryProfilesPage() {
   return (
-    <IndustrySection>
+    <div>
       <h1 className="sr-only">Industry</h1>
       <Suspense fallback={<WorkspaceSkeleton />}>
         <Workspace />
       </Suspense>
-    </IndustrySection>
+    </div>
   );
 }

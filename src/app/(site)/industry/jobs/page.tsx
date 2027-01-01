@@ -1,5 +1,4 @@
 import { Suspense } from 'react';
-import { IndustrySection } from '@/components/composition/industry-workspace/IndustryShell';
 import { buildPageMetadata } from '@/lib/page-metadata';
 import { JobsContent, JobsLoading } from './JobsContent';
 
@@ -11,11 +10,11 @@ export const metadata = buildPageMetadata({
 
 export default function IndustryJobsPage() {
   return (
-    <IndustrySection>
+    <div>
       <h1 className="sr-only">Active jobs</h1>
       <Suspense fallback={<JobsLoading />}>
         <JobsContent />
       </Suspense>
-    </IndustrySection>
+    </div>
   );
 }
