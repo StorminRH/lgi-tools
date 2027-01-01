@@ -9,7 +9,7 @@ import { runWriteBehind, type WriteBehindResult } from '@/lib/write-behind';
 import { persistPrices } from './ingest';
 import { MARKET_PRICES_TAG, priceKey } from './keys';
 import { getPrices } from './queries';
-import { fetchPricesPerType, type ReadPriced, type SourcePrices } from './source';
+import { fetchPricesPerType, type SourcePrices } from './source';
 import type { MarketPrice, RawMarketPrice } from './types';
 
 export interface LivePricesMetrics {
@@ -125,17 +125,13 @@ export async function getLivePrices(
   // commits their expiry, so a seed read after the expiries is at least as
   // fresh as they say. Read together, an old row could pass as fresh.
   const expiries = await storedExpiries(ids.map(priceKey));
+  // Conditional validation must start after this snapshot. A late writer
+  // seen by both reads must not inherit an unrelated 304's new expiry.
+  const seed = await getPrices(ids);
   const now = Date.now();
   const dueIds = ids.filter((_id, i) => isExpired(expiries[i] ?? null, now));
-  const pendingSeed = getPrices(ids);
-  const readPriced: ReadPriced = async (paused) => {
-    const rows = await pendingSeed;
-    return new Set(paused.filter((id) => hasPrice(rows.get(id))));
-  };
-  const [seed, live] = await Promise.all([
-    pendingSeed,
-    dueIds.length > 0 ? fetchPricesPerType(dueIds, readPriced) : NOTHING_FETCHED,
-  ]);
+  const priced = new Set(dueIds.filter((id) => hasPrice(seed.get(id))));
+  const live = dueIds.length > 0 ? await fetchPricesPerType(dueIds, priced) : NOTHING_FETCHED;
 
   const prices = new Map<number, MarketPrice>();
   // A current key with no seed also needs a second look at the winning

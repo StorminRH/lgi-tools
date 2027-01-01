@@ -191,6 +191,7 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
     let cancelled = false;
     let attempt = 0;
     let retried = false;
+    let paused = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const schedule = (delay: number) => {
@@ -203,7 +204,7 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
       const held = memory.get();
       const loaded = held?.key === entryKey;
       // The checks run for as long as a pause does, so one lost on the way must not end them.
-      if (loaded && held.response.refreshing === 'paused') {
+      if (paused || (loaded && held.response.refreshing === 'paused')) {
         schedule(pausedRecheckDelay());
         return;
       }
@@ -216,6 +217,15 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
       }
     };
 
+    const reconcile = (data: TResponse) => {
+      paused = data.refreshing === 'paused';
+      const delay = reconcileDelay(attempt, data, coldKey as TKey, isCold, reconcileSchedule);
+      if (delay === null) return;
+      // Maintenance rechecks don't spend the regular polling budget.
+      attempt = paused ? 0 : attempt + 1;
+      schedule(delay);
+    };
+
     const load = async () => {
       const shared = shareInFlight(inFlightFor(identity), requestKey(path, entryKey, coldKey), fetchLive);
       const result = (await shared) as Awaited<ReturnType<typeof fetchLive>>;
@@ -226,12 +236,7 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
       }
       memory.set({ key: entryKey, response: result.data, liveKey: coldKey }, identity);
       setFailure(null);
-      const delay = reconcileDelay(attempt, result.data, coldKey as TKey, isCold, reconcileSchedule);
-      if (delay !== null) {
-        // The schedule starts afresh once ESI is back, whatever was spent before the pause.
-        attempt = result.data.refreshing === 'paused' ? 0 : attempt + 1;
-        schedule(delay);
-      }
+      reconcile(result.data);
     };
 
     // A valid first draw already contains the rows. Some endpoints can
@@ -246,8 +251,7 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
       const status = await seedStatus(seed, identity, refreshSeed);
       if (cancelled || !isCurrentReadIdentity(identity)) return;
       if (status === null) return load();
-      if (status === 'paused') schedule(pausedRecheckDelay());
-      else if (status || isCold(first, coldKey as TKey)) schedule(reconcileSchedule[0] ?? RETRY_DELAY_MS);
+      reconcile({ ...first, refreshing: status });
     };
     void start();
     return () => {

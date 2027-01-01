@@ -524,6 +524,35 @@ describe('lightweight first-draw refresh', () => {
     expect(remembered()).toEqual(ok(2).data);
   });
 
+  it('retains a newly reported pause across failed full reads and resumes the normal schedule', async () => {
+    h.apiFetch.mockResolvedValueOnce(serverError).mockResolvedValueOnce(serverError)
+      .mockResolvedValueOnce(ok(2, true)).mockResolvedValueOnce(ok(3));
+    useLiveDataset(endpoint, true, neverCold, undefined, firstDraw(), async () => 'paused');
+    await flush();
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(h.apiFetch).toHaveBeenCalledTimes(i);
+      await vi.advanceTimersToNextTimerAsync();
+    }
+    expect(remembered()).toEqual(ok(2, true).data);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(remembered()).toEqual(ok(3).data);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('charges each seed reconciliation to the shared backoff exactly once', async () => {
+    h.apiFetch.mockResolvedValue(ok(2, true));
+    useLiveDataset(endpoint, true, neverCold, undefined, firstDraw(), async () => true);
+    let calls = 0;
+    for (const delay of [4_000, 8_000, 15_000, 30_000, 60_000]) {
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(h.apiFetch).toHaveBeenCalledTimes(calls);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(h.apiFetch).toHaveBeenCalledTimes(++calls);
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('falls back to the live reader and its retry on check failure', async () => {
     h.apiFetch.mockResolvedValueOnce(serverError).mockResolvedValueOnce(ok(2));
     useLiveDataset(endpoint, true, neverCold, undefined, firstDraw(), async () => null);
