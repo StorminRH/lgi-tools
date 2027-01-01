@@ -75,7 +75,7 @@ function SitesCatalogueFallback() {
 export default function SitesPage() {
   return (
     <ViewTransition {...OVERVIEW_MOTION} default="none">
-      <PageShell mode="workspace">
+      <PageShell mode="workspace" className="min-h-svh">
         <Suspense fallback={<SitesCatalogueFallback />}>
           <SitesCatalogue />
         </Suspense>

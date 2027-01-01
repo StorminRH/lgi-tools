@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { IntentPrefetchLink } from '@/components/intent-prefetch-link';
 import { AppHeaderShell } from './AppHeaderShell';
 import { floatSurface } from '@/components/ui/card';
 import { cn } from '@/components/ui/cn';
@@ -12,7 +12,7 @@ export function AppHeader() {
       )}
     >
       <div className="flex items-center shrink-0 pr-1">
-        <Link
+        <IntentPrefetchLink
           href="/"
           className="font-data font-extrabold text-lead tracking-copy uppercase text-name inline-flex items-center"
         >
@@ -20,7 +20,7 @@ export function AppHeader() {
           <span className="px-[2px]">LGI</span>
           <span className="text-isk">]</span>
           <span className="text-muted font-normal">.tools</span>
-        </Link>
+        </IntentPrefetchLink>
       </div>
       <AppHeaderShell />
     </header>
