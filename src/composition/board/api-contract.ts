@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ATTRIBUTE_KEYS } from '@/data/eve-data/character-attributes';
 import { SECURITY_CLASSES } from '@/data/eve-data/security';
 import { skillQueueEntrySchema } from '@/features/skill-queue/esi-projection';
-import { defineEndpoint, jsonBody } from '@/transport/endpoint';
+import { defineEndpoint, jsonBody, problem } from '@/transport/endpoint';
 
 export const BOARD_GAPS = [
   'skills',
@@ -181,5 +181,16 @@ export const boardEndpoint = defineEndpoint({
   request: null,
   responses: {
     200: jsonBody(boardResponseSchema),
+  },
+});
+
+/** The page already supplied the rows. Only the refresh decision crosses the wire. */
+export const boardFreshnessEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/api/account/board/freshness',
+  request: null,
+  responses: {
+    200: jsonBody(refreshStateSchema),
+    401: problem('unauthenticated'),
   },
 });

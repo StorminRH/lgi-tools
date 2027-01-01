@@ -481,3 +481,79 @@ describe('useLiveDataset request sharing', () => {
     expect(setFailed()).toHaveBeenCalledWith(h.identity);
   });
 });
+
+describe('lightweight first-draw refresh', () => {
+  function firstDraw(refreshing: RefreshState = true) {
+    return {
+      owner: { userId: 'account-a', characterId: 7 },
+      response: ok(1, refreshing).data, readAt: Date.now(), needsRefresh: refreshing !== false,
+    };
+  }
+
+  it.each([true, false])('waits for updated rows even if work finished during the freshness check (%s)', async (status) => {
+    const check = vi.fn().mockResolvedValue(status);
+    h.apiFetch.mockResolvedValue(ok(9));
+    useLiveDataset(endpoint, true, neverCold, undefined, firstDraw(), check);
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(check).toHaveBeenCalledExactlyOnceWith(h.identity);
+    expect(h.apiFetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(remembered()).toEqual(ok(9).data);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('delays reconciliation of missing rows without starting a refresh for unexpired keys', async () => {
+    const check = vi.fn();
+    h.apiFetch.mockResolvedValue(ok(2));
+    useLiveDataset(endpoint, true, (data) => data.rows < 2, undefined, firstDraw(false), check);
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(check).not.toHaveBeenCalled();
+    expect(h.apiFetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(remembered()).toEqual(ok(2).data);
+  });
+
+  it.each([true, 'paused'] as const)('keeps the maintenance backoff with seed state %s', async (status) => {
+    const check = vi.fn().mockResolvedValue('paused');
+    h.apiFetch.mockResolvedValue(ok(2));
+    useLiveDataset(endpoint, true, neverCold, undefined, firstDraw(status), check);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(check).toHaveBeenCalledTimes(status === true ? 1 : 0);
+    expect(h.apiFetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(remembered()).toEqual(ok(2).data);
+  });
+
+  it('falls back to the live reader and its retry on check failure', async () => {
+    h.apiFetch.mockResolvedValueOnce(serverError).mockResolvedValueOnce(ok(2));
+    useLiveDataset(endpoint, true, neverCold, undefined, firstDraw(), async () => null);
+    await flush();
+    expect(h.apiFetch).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(remembered()).toEqual(ok(2).data);
+  });
+
+  it.each(['old', 'different pilot', 'manual retry'])('reads in full for %s', async (reason) => {
+    const seed = firstDraw();
+    if (reason === 'old') seed.readAt -= 60_000;
+    if (reason === 'different pilot') seed.owner.characterId++;
+    if (reason === 'manual retry') h.state.push(null, 1);
+    const check = vi.fn();
+    h.apiFetch.mockResolvedValue(ok(3));
+    useLiveDataset(endpoint, true, neverCold, undefined, seed, check);
+    await flush();
+    expect(check).not.toHaveBeenCalled();
+    expect(remembered()).toEqual(ok(3).data);
+  });
+
+  it.each(['unmount', 'identity change'])('ignores a late check after %s', async (reason) => {
+    const check = Promise.withResolvers<RefreshState | null>();
+    useLiveDataset(endpoint, true, neverCold, undefined, firstDraw(), () => check.promise);
+    if (reason === 'unmount') h.cleanups[0]!();
+    else h.identity = null;
+    check.resolve(null);
+    await flush();
+    expect(h.apiFetch).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

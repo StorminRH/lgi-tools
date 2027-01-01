@@ -50,7 +50,7 @@ vi.mock('@/composition/sync/industry-jobs-sync', () => ({ refreshJobsOnView: vi.
 vi.mock('@/composition/sync/character-sheet-sync', () => ({ refreshCharacterSheetsOnView: mocks.refreshSheets }));
 vi.mock('@/composition/sync/owned-assets-sync', () => ({ refreshCharacterAssetsOnView: vi.fn() }));
 
-import { type BoardMetrics, getBoardFirstDraw, getBoardForUserOnView, recordNetWorthSnapshot } from './board-view';
+import { type BoardMetrics, getBoardFirstDraw, getBoardForUserOnView, getBoardFreshnessOnView, recordNetWorthSnapshot } from './board-view';
 
 const harness = await createDbTestHarness({
   schema: 'test_board_view',
@@ -375,6 +375,29 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     expect(mocks.after).not.toHaveBeenCalled();
   });
 
+  it('starts overdue work with just roster and expiry reads when the sheet is already due', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementationOnce(async (keys) => keys.map(() => null));
+    const sheets = vi.spyOn(sheetQueries, 'getCharacterSheets');
+    const skills = vi.spyOn(skillQueries, 'getSkillRowsForCharacters');
+    const history = vi.spyOn(netWorthQueries, 'getNetWorthHistory');
+    mocks.resolveEntityNames.mockClear();
+    mocks.after.mockClear();
+    mocks.refreshSheets.mockClear();
+    try {
+      const metrics: BoardMetrics = {};
+      await expect(getBoardFreshnessOnView(USER_ID, metrics)).resolves.toBe(true);
+      expect(metrics.dueDatasets).toContain('sheet');
+      expect(expiry).toHaveBeenCalledOnce();
+      for (const read of [sheets, skills, history, mocks.resolveEntityNames]) expect(read).not.toHaveBeenCalled();
+      expect(mocks.after).toHaveBeenCalledOnce();
+      expect(mocks.refreshSheets).not.toHaveBeenCalled();
+      await drainAfter();
+      expect(mocks.refreshSheets).toHaveBeenCalledExactlyOnceWith(USER_ID);
+    } finally {
+      for (const spy of [expiry, sheets, skills, history]) spy.mockRestore();
+    }
+  });
+
   it('does no background work for fresh keys and schedules just the expired dataset', async () => {
     const expiry = vi.spyOn(store, 'storedExpiries');
     try {
@@ -443,7 +466,7 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
   });
 
   it('starts no dataset refresh while ESI is paused, only the status check', async () => {
-    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementationOnce(async (keys) => keys.map(() => null));
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementation(async (keys) => keys.map(() => null));
     mocks.after.mockClear();
     await setEsiPause(60);
     try {
@@ -453,6 +476,11 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
       expect(board.refreshing).toBe('paused');
       expect(metrics).toMatchObject({ dueDatasets: [] });
       expect(mocks.after).toHaveBeenCalledTimes(1);
+      mocks.after.mockClear();
+      const check: BoardMetrics = {};
+      await expect(getBoardFreshnessOnView(USER_ID, check)).resolves.toBe('paused');
+      expect(check.dueDatasets).toEqual([]);
+      expect(mocks.after).toHaveBeenCalledOnce();
     } finally {
       await setEsiPause(null);
       expiry.mockRestore();
@@ -737,6 +765,11 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
       expect(mocks.after).toHaveBeenCalledTimes(due ? 1 : 0);
       if (due) await (mocks.after.mock.lastCall?.[0] as () => Promise<unknown>)();
       expect(mocks.refreshSheets).toHaveBeenCalledTimes(due ? 1 : 0);
+      mocks.after.mockClear();
+      const check: BoardMetrics = {};
+      await expect(getBoardFreshnessOnView(userId, check)).resolves.toBe(false);
+      expect(check.dueDatasets).toEqual(metrics.dueDatasets);
+      expect(mocks.after).toHaveBeenCalledTimes(due ? 1 : 0);
     } finally {
       expiry.mockRestore();
     }
