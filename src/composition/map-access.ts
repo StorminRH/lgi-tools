@@ -1,4 +1,3 @@
-import { readStoredEntityNames } from '@/data/eve-data/entity-names-store';
 import { after } from 'next/server';
 import { reconcileAffiliationAccessOnVisit } from './map-affiliation-access';
 import type {
@@ -15,7 +14,7 @@ import {
   type DeletedRestorableMapRow,
 } from '@/data/maps/queries';
 import { resolveUserCorpAccess } from '@/composition/corp-access';
-import { resolveEntityNames } from '@/data/eve-data/entity-names';
+import { readCachedEntityNames, resolveEntityNames } from '@/data/eve-data/entity-names';
 import type { MapPrincipals } from '@/data/maps/access';
 import { nameOrUnresolved } from '@/lib/format/names';
 
@@ -47,13 +46,13 @@ function groupBlocksByMap(
 }
 
 async function canvasCorporations(ids: readonly number[]) {
-  const stored = await readStoredEntityNames(ids).catch(() => new Map<number, { name: string | null }>());
-  if (ids.some(id => !stored.get(id)?.name)) {
-    after(async () => { await resolveEntityNames([...ids], { interactive: false }); });
+  const { names, pending } = await readCachedEntityNames(ids);
+  if (pending.length > 0) {
+    after(async () => { await resolveEntityNames(pending, { interactive: false }); });
   }
   return ids.map(corporationId => ({
     corporationId,
-    name: stored.get(corporationId)?.name ?? nameOrUnresolved({}, corporationId, 'corporation'),
+    name: nameOrUnresolved(names, corporationId, 'corporation'),
   }));
 }
 

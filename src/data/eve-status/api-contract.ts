@@ -8,11 +8,14 @@ export const statusSchema = z.union([
   z.object({ state: z.literal('unknown') }),
 ]) satisfies z.ZodType<ServerStatus>;
 
+const snapshot = z.object({ status: statusSchema, asOf: z.number() });
+export type StatusSnapshot = z.infer<typeof snapshot>;
+
 export const statusEndpoint = defineEndpoint({
   method: 'GET',
   path: '/api/eve/status',
   request: null,
-  responses: { 200: jsonBody(statusSchema) },
+  responses: { 200: jsonBody(snapshot) },
 });
 
 const section = z.object({
@@ -28,7 +31,7 @@ export const statusDetailsEndpoint = defineEndpoint({
   method: 'GET',
   path: '/api/eve/status/details',
   request: null,
-  responses: { 200: jsonBody(z.array(section)) },
+  responses: { 200: jsonBody(snapshot.extend({ sections: z.array(section) })) },
 });
 
 export const STATUS_CACHE_CONTROL = 'public, max-age=30, s-maxage=30, stale-while-revalidate=60';

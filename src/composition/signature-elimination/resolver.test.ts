@@ -39,7 +39,7 @@ const codex = {
 const h = {
   readEliminationEvidence: vi.fn(),
   applyEliminationDeductions: vi.fn(),
-  getStaticTypeCodes: vi.fn(),
+  readCurrentStatics: vi.fn(),
   getWormholeCodex: vi.fn(),
   eliminateSignatures,
   reconcileWhObservations: vi.fn(),
@@ -87,7 +87,9 @@ beforeEach(() => {
   h.applyEliminationDeductions.mockReset().mockResolvedValue([
     { signatureId: 'AAA-111', outcome: 'applied', observationKey: 'hole-key' },
   ]);
-  h.getStaticTypeCodes.mockReset().mockResolvedValue(['B274']);
+  h.readCurrentStatics.mockReset().mockResolvedValue(new Map([
+    [SYSTEM, ['B274']], [31_000_002, ['B274']],
+  ]));
   h.getWormholeCodex.mockReset().mockResolvedValue(codex);
   h.reconcileWhObservations.mockReset().mockResolvedValue(undefined);
   h.now.mockReset().mockReturnValue(OBSERVED_AT);
@@ -218,13 +220,13 @@ describe('signature elimination composition', () => {
   });
 
   it('degrades unavailable statics, still logs human ids, and reports corpus failure without failing apply', async () => {
-    h.getStaticTypeCodes.mockRejectedValueOnce(new Error('offline'));
+    h.readCurrentStatics.mockRejectedValueOnce(new Error('offline'));
     await expect(
       resolveSignatureElimination(database, 'user-1', request, { dependencies }),
     ).resolves.toEqual({ results: [{ systemId: SYSTEM, status: 'statics-unavailable' }] });
     expect(h.applyEliminationDeductions).not.toHaveBeenCalled();
 
-    h.getStaticTypeCodes.mockResolvedValueOnce([]);
+    h.readCurrentStatics.mockResolvedValueOnce(new Map());
     await expect(
       resolveSignatureElimination(database, 'user-1', request, { dependencies }),
     ).resolves.toEqual({ results: [{ systemId: SYSTEM, status: 'statics-unavailable' }] });
@@ -239,7 +241,7 @@ describe('signature elimination composition', () => {
       })],
       connections: [],
     });
-    h.getStaticTypeCodes.mockResolvedValueOnce([]);
+    h.readCurrentStatics.mockResolvedValueOnce(new Map());
     await expect(
       resolveSignatureElimination(database, 'user-1', request, { dependencies }),
     ).resolves.toEqual({ results: [{ systemId: SYSTEM, status: 'statics-unavailable' }] });
@@ -290,7 +292,7 @@ describe('signature elimination composition', () => {
     await expect(
       resolveSignatureElimination(database, 'user-1', request, { dependencies }),
     ).resolves.toEqual({ results: [{ systemId: SYSTEM, status: 'quiet' }] });
-    expect(h.getStaticTypeCodes).not.toHaveBeenCalled();
+    expect(h.readCurrentStatics).not.toHaveBeenCalled();
     expect(h.getWormholeCodex).not.toHaveBeenCalled();
 
     h.applyEliminationDeductions.mockResolvedValueOnce([
@@ -301,25 +303,24 @@ describe('signature elimination composition', () => {
     ).resolves.toEqual({ results: [{ systemId: SYSTEM, status: 'quiet' }] });
   });
 
-  it('queues only committed jump deductions and handles logging failures after the response', async () => {
-    const observations: Array<() => Promise<void>> = [];
-    const options = { dependencies, jump: { codex: codex.types, observations } };
-    h.getStaticTypeCodes.mockResolvedValueOnce([]);
+  it('uses jump assets and logs only committed deductions before returning', async () => {
+    const statics = new Map<number, string[]>();
+    const options = { dependencies, jump: { codex: codex.types, statics } };
     await resolveSignatureElimination(database, 'user-1', request, options);
+    statics.set(SYSTEM, ['B274']);
     h.applyEliminationDeductions.mockResolvedValueOnce([
       { signatureId: 'AAA-111', outcome: 'stale', observationKey: 'hole-key' },
     ]);
     await resolveSignatureElimination(database, 'user-1', request, options);
-    expect(observations).toHaveLength(0);
-
-    const response = await resolveSignatureElimination(database, 'user-1', request, options);
-    expect(response.results[0]?.status).toBe('applied');
-    expect(h.getWormholeCodex).not.toHaveBeenCalled();
     expect(h.reconcileWhObservations).not.toHaveBeenCalled();
-    expect(observations).toHaveLength(1);
+
     const failure = new Error('neon down');
     h.reconcileWhObservations.mockRejectedValueOnce(failure);
-    await observations[0]!();
+    const response = await resolveSignatureElimination(database, 'user-1', request, options);
+    expect(response.results[0]?.status).toBe('observations-unavailable');
+    expect(h.getWormholeCodex).not.toHaveBeenCalled();
+    expect(h.readCurrentStatics).not.toHaveBeenCalled();
+    expect(h.reconcileWhObservations).toHaveBeenCalledOnce();
     expect(h.reportEmissionFailure).toHaveBeenCalledWith(failure);
   });
 
@@ -332,7 +333,7 @@ describe('signature elimination composition', () => {
     expect((await pending).results.map((row) => row.systemId)).toEqual([SYSTEM, far]);
   });
 
-  it('loads the wormhole codex once for a two-system request', async () => {
+  it('shares one current static census and codex for a two-system request', async () => {
     const far = 31_000_002;
     h.readEliminationEvidence
       .mockResolvedValueOnce({
@@ -367,7 +368,7 @@ describe('signature elimination composition', () => {
     });
     expect(h.getWormholeCodex).toHaveBeenCalledOnce();
     expect(h.readEliminationEvidence).toHaveBeenCalledTimes(2);
-    expect(h.getStaticTypeCodes).toHaveBeenCalledTimes(2);
+    expect(h.readCurrentStatics).toHaveBeenCalledExactlyOnceWith(database, [SYSTEM, far]);
   });
 
   it('reuses the codex and processes the second system after the first write fails', async () => {

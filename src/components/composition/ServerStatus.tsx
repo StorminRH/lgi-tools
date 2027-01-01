@@ -1,7 +1,7 @@
 'use client';
 
-import type { ReactNode } from 'react';
-import { serverStatusPresentation } from '@/components/composition/server-status-presentation';
+import { useState, type ReactNode } from 'react';
+import { serverStatusPresentation, statusSnapshot } from '@/components/composition/server-status-presentation';
 import { cn } from '@/components/ui/cn';
 import { navigationMenuLink } from '@/components/ui/navigation-menu';
 import { Popover } from '@/components/ui/popover';
@@ -28,15 +28,18 @@ function StatusText({ state, value }: { state: ServerStatusValue['state']; value
 /** Tranquility at a glance; the rest of EVE's status opens from it. */
 export function ServerStatus({
   status,
+  onOpenChange,
   children,
 }: {
   status: ServerStatusValue;
+  onOpenChange?: (open: boolean) => void;
   children?: ReactNode;
 }) {
   const { value, ariaLabel } = serverStatusPresentation(status);
   return (
     <Popover
       label={ariaLabel}
+      onOpenChange={onOpenChange}
       align="end"
       triggerClassName={STATUS_TEXT_CLASS}
       trigger={<StatusText state={status.state} value={value} />}
@@ -64,19 +67,16 @@ const details = createClientResource(
   { revalidateOnMount: true },
 );
 
-// The portal mounts its children only when the user opens the popover.
-function StatusDetails() {
-  const { value, failed } = useClientResource(details);
-  if (value) return <EveStatusPanel sections={value} />;
-  return failed ? <span>Status unavailable</span> : <EveStatusPanelFallback />;
-}
-
 export function NavServerStatus() {
+  const [open, setOpen] = useState(false);
   const { value, failed } = useClientResource(chip);
+  const panel = useClientResource(details, open);
   if (!value && !failed) return <ServerStatusFallback />;
+  const current = statusSnapshot(value, panel.value);
   return (
-    <ServerStatus status={value ?? { state: 'unknown' }}>
-      <StatusDetails />
+    <ServerStatus status={current.status} onOpenChange={setOpen}>
+      {current.sections ? <EveStatusPanel sections={current.sections} />
+        : panel.failed ? <span>Status unavailable</span> : <EveStatusPanelFallback />}
     </ServerStatus>
   );
 }

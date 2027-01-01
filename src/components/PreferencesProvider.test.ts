@@ -119,3 +119,16 @@ test('a write to a different key preserves a validated array snapshot', async ()
   set(sitesView, 'table');
   expect(usePreference(industryFavoriteBlueprints)[0]).toBe(snapshot);
 });
+
+test('a character strip without a surface has a stable read-only fallback', async () => {
+  const { render, storage, usePreference } = await loadPreferences(null);
+  const { stripDimmedDef } = await import('@/lib/preferences');
+  const def = stripDimmedDef();
+  const set = render();
+  expect(usePreference(def)[0]).toBe(def.fallback);
+  h.identity = { userId: 'u1', characterId: 1 };
+  set(def, [42]);
+  expect(usePreference(def)[0]).toBe(def.fallback);
+  expect(storage.size).toBe(0);
+  expect(h.apiFetch).not.toHaveBeenCalled();
+});

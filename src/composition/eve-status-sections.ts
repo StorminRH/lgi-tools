@@ -26,7 +26,7 @@ const TQ_STATE: Record<ServerStatus['state'], Pick<EveStatusRow, 'value' | 'leve
   unknown: { value: 'Unknown', level: 'neutral' },
 };
 
-function tranquilityRows(status: ServerStatus): EveStatusRow[] {
+export function tranquilityRows(status: ServerStatus): EveStatusRow[] {
   const rows: EveStatusRow[] = [{ label: 'Status', ...TQ_STATE[status.state] }];
   if (isLive(status)) {
     rows.push({ label: 'Players', value: formatQuantity(status.players), level: 'green' });

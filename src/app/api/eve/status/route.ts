@@ -7,6 +7,7 @@ import { apiResponse, withCacheControl } from '@/transport/api-response';
 // input: none
 export async function GET() {
   await connection();
+  const asOf = Date.now();
   const status = await getPublicServerStatus();
-  return withCacheControl(apiResponse(statusEndpoint, 200, status), STATUS_CACHE_CONTROL);
+  return withCacheControl(apiResponse(statusEndpoint, 200, { status, asOf }), STATUS_CACHE_CONTROL);
 }

@@ -17,6 +17,8 @@ import {
   type PreferenceDef,
 } from '@/lib/preferences';
 
+// An optional surface may have no registered preference. Its fallback is read-only.
+const unregistered = createClientStore<unknown>(undefined);
 const readyStore = createClientStore(false);
 const stores = new Map(PREFERENCES.map(def => [def.key, createClientStore<unknown>(undefined)]));
 
@@ -70,9 +72,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   }, [loading, userId]);
 
   const set = useCallback(function set<T>(def: PreferenceDef<T>, value: T): void {
+    const store = stores.get(def.key);
+    if (!store) return;
     const parsed = def.schema.safeParse(value);
     if (!parsed.success) return;
-    stores.get(def.key)?.set(parsed.data);
+    store.set(parsed.data);
     writeLocalPreference(def, parsed.data);
     if (currentReadIdentity() !== null) {
       void apiFetch(putPreferenceEndpoint, { body: { key: def.key, value: parsed.data } }).then((result) => {
@@ -92,7 +96,7 @@ export function usePreferencesReady(): boolean {
 export function usePreference<T>(def: PreferenceDef<T>): readonly [T, (value: T) => void] {
   const set = useContext(PreferencesContext);
   // Local and server reads validate before publishing, as does the setter.
-  const raw = useClientStore(stores.get(def.key)!) as T | undefined;
+  const raw = useClientStore(stores.get(def.key) ?? unregistered) as T | undefined;
   const value = raw === undefined ? def.fallback : raw;
   const setValue = useCallback((next: T) => set?.(def, next), [set, def]);
   return [value, setValue] as const;

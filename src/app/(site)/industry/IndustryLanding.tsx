@@ -7,7 +7,7 @@ import { useJobsLive } from '@/features/industry-jobs/use-jobs-live';
 
 export interface LandingProps {
   characterIds: number[];
-  corpEligibleCharacterIds: number[];
+  corpEligibleCharacterIds: number[] | null;
   skillEligibleCharacterIds: number[];
   hulls: HullName[];
 }
@@ -21,7 +21,7 @@ const NO_CORP_JOBS = { corporations: [], loading: false, failed: false };
 
 export function IndustryLanding(props: LandingProps) {
   const jobs = useJobsLive(props.characterIds);
-  return props.corpEligibleCharacterIds.length > 0
+  return props.corpEligibleCharacterIds?.length !== 0
     ? <WithCorporationJobs props={props} jobs={jobs} />
     : <ProfileWorkspace {...props} jobs={jobs} corp={NO_CORP_JOBS} corpEligible={false} />;
 }

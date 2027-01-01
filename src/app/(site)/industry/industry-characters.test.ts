@@ -87,10 +87,10 @@ test('lists every pilot and which of them can sync personal and corporation jobs
   expect(await jobCharacterIds()).toEqual({ jobIds: [100, 300], corpIds: [100], skillIds: [300] });
 });
 
-test('jobCharacterIds logs a failed read and gives none instead of failing the section', async () => {
+test('jobCharacterIds logs a failed read and leaves corporation eligibility unknown', async () => {
   getSessionMock.mockResolvedValue(sessionFixture());
   const err = new Error('neon: connection terminated');
   listLinkedCharactersMock.mockRejectedValue(err);
-  expect(await jobCharacterIds()).toEqual({ jobIds: [], corpIds: [], skillIds: [] });
+  expect(await jobCharacterIds()).toEqual({ jobIds: [], corpIds: null, skillIds: [] });
   expect(errorSpy.mock.calls).toEqual([['[industry/industry-characters] failed to resolve linked characters', err]]);
 });

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { indexByIdentity } from '@/lib/array';
-import { deferWork } from '@/lib/deferred-work';
 import type { AnyPgDb } from '@/lib/db-types';
 import { systemSecurityClass } from '@/data/eve-data/security';
 import {
@@ -26,7 +25,7 @@ import {
   deleteWhObservation,
   insertWhObservation,
 } from '@/data/wh-observations/queries';
-import { getStaticTypeCodes } from '@/data/wh-statics/system-lookup';
+import { readCurrentStatics } from '@/data/wh-statics/queries';
 import type {
   JumpResolverRequest,
   JumpResolverResponse,
@@ -60,7 +59,7 @@ export interface JumpResolverDependencies {
   readonly getAdjacencyGraph: () => Promise<AdjacencyAsset>;
   readonly getWormholeCodex: () => Promise<WormholeCodexAsset>;
   readonly readUniverseSnapshot: typeof readUniverseSnapshot;
-  readonly getStaticTypeCodes: typeof getStaticTypeCodes;
+  readonly readCurrentStatics: typeof readCurrentStatics;
   readonly readShipMassByType: typeof readShipMassByType;
   readonly insertWhObservation: typeof insertWhObservation;
   readonly deleteWhObservation: typeof deleteWhObservation;
@@ -80,7 +79,7 @@ const productionDependencies: JumpResolverDependencies = {
   getAdjacencyGraph,
   getWormholeCodex,
   readUniverseSnapshot,
-  getStaticTypeCodes,
+  readCurrentStatics,
   readShipMassByType,
   insertWhObservation,
   deleteWhObservation,
@@ -348,15 +347,15 @@ async function readJumpShipEvidence(
   database: AnyPgDb,
   transition: ReadyTransitionEvidence['transition'],
   dependencies: JumpResolverDependencies,
-): Promise<{ staticTypeCodes: readonly string[]; observedShipMassKg: number | null } | null> {
+): Promise<{ statics: JumpElimination['statics']; observedShipMassKg: number | null } | null> {
   try {
-    const [staticTypeCodes, observedShipMassKg] = await Promise.all([
-      dependencies.getStaticTypeCodes(transition.fromSolarSystemId),
+    const [statics, observedShipMassKg] = await Promise.all([
+      dependencies.readCurrentStatics(database, [transition.fromSolarSystemId, transition.toSolarSystemId]),
       transition.shipTypeId === null
         ? Promise.resolve(null)
         : dependencies.readShipMassByType(database, transition.shipTypeId),
     ]);
-    return { staticTypeCodes, observedShipMassKg };
+    return { statics, observedShipMassKg };
   } catch {
     return null;
   }
@@ -368,6 +367,7 @@ async function settleAuthoredJump(
   mapId: string,
   resolved: AuthorJumpResult,
   geography: DoorbellGeography,
+  statics: JumpElimination['statics'],
   dependencies: JumpResolverDependencies,
 ): Promise<JumpResolverResponse> {
   if (resolved.status === 'stale') {
@@ -381,23 +381,18 @@ async function settleAuthoredJump(
   if (resolved.emission.toSystemId === null) {
     return { status: 'processed', outcome: resolved.status, emitted: false };
   }
-  const jump: JumpElimination = { codex: geography.codex.types, observations: [] };
+  // Signature migration can clear the same key this jump is about to set.
+  // Finish both writes in order before a follow-up correction can reuse it.
   if (!resolved.noPendingSignatures) {
-    await eliminateAfterCommit(database, userId, mapId, resolved.emission, dependencies, jump);
-  }
-  const tier = resolved.emission.destinationProvenance;
-  // A signature migration can clear the same key the jump is about to set.
-  // Drain both in order via one Next after() callback. Only inline fallback
-  // can truthfully report an emission already completed at response time.
-  let emitted = false;
-  if (tier !== null || jump.observations.length > 0) {
-    await deferWork(async () => {
-      await Promise.all(jump.observations.map((write) => write()));
-      if (tier !== null) {
-        emitted = await emitAfterCommit(database, resolved.emission, tier, dependencies, geography);
-      }
+    await eliminateAfterCommit(database, userId, mapId, resolved.emission, dependencies, {
+      codex: geography.codex.types,
+      statics,
     });
   }
+  const tier = resolved.emission.destinationProvenance;
+  const emitted = tier === null
+    ? false
+    : await emitAfterCommit(database, resolved.emission, tier, dependencies, geography);
   return { status: 'processed', outcome: resolved.status, emitted };
 }
 
@@ -422,7 +417,7 @@ async function resolveDoorbell(
 
   const shipEvidence = await readJumpShipEvidence(database, transition, dependencies);
   if (shipEvidence === null) return retry('neon-evidence');
-  const { staticTypeCodes, observedShipMassKg } = shipEvidence;
+  const { statics, observedShipMassKg } = shipEvidence;
 
   const matched = matchJump({
     origin,
@@ -430,7 +425,7 @@ async function resolveDoorbell(
     observedShipMassKg,
     candidates: evidence.candidates,
     scannedTypeCodes: evidence.scannedTypeCodes,
-    staticTypeCodes,
+    staticTypeCodes: statics.get(transition.fromSolarSystemId) ?? [],
     codex: geography.codex.types,
   });
   const candidateIds = evidence.candidates.map((candidate) => candidate.id);
@@ -456,7 +451,7 @@ async function resolveDoorbell(
   } catch {
     return retry('convex-resolve');
   }
-  return settleAuthoredJump(database, userId, request.mapId, resolved, geography, dependencies);
+  return settleAuthoredJump(database, userId, request.mapId, resolved, geography, statics, dependencies);
 }
 
 async function resolveConfirmation(

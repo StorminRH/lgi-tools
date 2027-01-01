@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { EsiHealth } from '@/composition/esi-health';
 import { eveStatusSections } from '@/composition/eve-status-sections';
-import { serverStatusPresentation } from './server-status-presentation';
+import { serverStatusPresentation, statusSnapshot } from './server-status-presentation';
 
 const ONLINE = {
   state: 'online',
@@ -88,4 +88,16 @@ test('release status supersedes build ordering after the HTTP migration', () => 
   }))['Static data']?.[0];
   expect(build(true, '3570100')).toBe('Build: 3569502 (green)');
   expect(build(false, '3569502')).toBe('Build: 3569502 · behind (amber)');
+});
+
+test('the chip and panel use the most recent status in either cache order', () => {
+  const status = { state: 'offline' } as const;
+  const details = { status: ONLINE, asOf: 2, sections: eveStatusSections({ status: ONLINE, sde: SDE, esi: HEALTHY }) };
+  expect(statusSnapshot({ status, asOf: 1 }, details)).toBe(details);
+  expect(statusSnapshot(null, details)).toBe(details);
+  expect(statusSnapshot(null, null).status.state).toBe('unknown');
+  const result = statusSnapshot({ status, asOf: 3 }, details);
+  expect(result.status).toBe(status);
+  expect(values(result.sections!).Tranquility).toEqual(['Status: Offline (red)']);
+  expect(result.sections?.slice(1)).toEqual(details.sections.slice(1));
 });

@@ -12,13 +12,16 @@ vi.mock('@/composition/esi-health', () => ({ getEsiHealth: health }));
 
 test('only the panel asks for SDE and ESI health and both public responses expire quickly', async () => {
   const chip = await GET();
-  expect(await chip.json()).toEqual(status);
+  expect(await chip.json()).toEqual({ status, asOf: expect.any(Number) });
   expect(sde).not.toHaveBeenCalled();
   expect(health).not.toHaveBeenCalled();
   const panel = await details();
   expect(sde).toHaveBeenCalledOnce();
   expect(health).toHaveBeenCalledOnce();
-  expect(await panel.json()).toHaveLength(3);
+  const data = await panel.json();
+  expect(data.status).toEqual(status);
+  expect(data.sections).toHaveLength(3);
+  expect(data.sections[0].rows[0].value).toBe('Offline');
   for (const response of [chip, panel]) {
     expect(response.headers.get('cache-control')).toContain('s-maxage=30');
   }

@@ -18,7 +18,7 @@ import {
   reconcileWhObservations,
   type WhObservationInput,
 } from '@/data/wh-observations/queries';
-import { getStaticTypeCodes } from '@/data/wh-statics/system-lookup';
+import { readCurrentStatics } from '@/data/wh-statics/queries';
 import {
   applyEliminationDeductions,
   readEliminationEvidence,
@@ -28,13 +28,13 @@ import {
 
 export interface JumpElimination {
   readonly codex: readonly WormholeCodexEntry[];
-  readonly observations: Array<() => Promise<void>>;
+  readonly statics: ReadonlyMap<number, readonly string[]>;
 }
 
 export interface SignatureEliminationDependencies {
   readonly readEliminationEvidence: typeof readEliminationEvidence;
   readonly applyEliminationDeductions: typeof applyEliminationDeductions;
-  readonly getStaticTypeCodes: typeof getStaticTypeCodes;
+  readonly readCurrentStatics: typeof readCurrentStatics;
   readonly getWormholeCodex: typeof getWormholeCodex;
   readonly eliminateSignatures: typeof eliminateSignatures;
   readonly reconcileWhObservations: typeof reconcileWhObservations;
@@ -45,7 +45,7 @@ export interface SignatureEliminationDependencies {
 const productionDependencies: SignatureEliminationDependencies = {
   readEliminationEvidence,
   applyEliminationDeductions,
-  getStaticTypeCodes,
+  readCurrentStatics,
   getWormholeCodex,
   eliminateSignatures,
   reconcileWhObservations,
@@ -65,16 +65,16 @@ async function readCodex(
   }
 }
 
-async function readStaticTypeCodes(
-  systemId: number,
+async function readEliminationAssets(
+  database: AnyPgDb,
+  systemIds: readonly number[],
   dependencies: SignatureEliminationDependencies,
-): Promise<readonly string[] | null> {
-  try {
-    const staticTypeCodes = await dependencies.getStaticTypeCodes(systemId);
-    return staticTypeCodes.length === 0 ? null : staticTypeCodes;
-  } catch {
-    return null;
-  }
+) {
+  const [codex, statics] = await Promise.all([
+    readCodex(dependencies),
+    dependencies.readCurrentStatics(database, systemIds).catch(() => null),
+  ]);
+  return { codex, statics };
 }
 
 function quiet(systemId: number): SignatureEliminationResponse['results'][number] {
@@ -163,13 +163,8 @@ async function recordObservations(
     settled.push(settleIdentity(signature, byDeduction.get(signature.signatureId), outcome));
   }
   if (settled.length === 0) return true;
-  const write = () => logIdentifications(database, systemId, settled, codex, dependencies);
-  if (jump) {
-    jump.observations.push(() => write().catch(dependencies.reportEmissionFailure));
-    return true;
-  }
   try {
-    await write();
+    await logIdentifications(database, systemId, settled, codex, dependencies);
     return true;
   } catch (cause) {
     dependencies.reportEmissionFailure(cause);
@@ -182,7 +177,7 @@ async function resolveOneSystem(
   userId: string,
   mapId: string,
   systemId: number,
-  loadCodex: () => Promise<readonly WormholeCodexEntry[] | null>,
+  loadAssets: () => ReturnType<typeof readEliminationAssets>,
   dependencies: SignatureEliminationDependencies,
   jump: JumpElimination | undefined,
 ): Promise<SignatureEliminationResponse['results'][number]> {
@@ -193,10 +188,9 @@ async function resolveOneSystem(
   );
   if (!evidence.canEdit) return quiet(systemId);
 
-  const [codex, staticTypeCodes] = await Promise.all([
-    loadCodex(),
-    readStaticTypeCodes(systemId, dependencies),
-  ]);
+  const { codex, statics } = await loadAssets();
+  const codes = statics?.get(systemId);
+  const staticTypeCodes = codes?.length ? codes : null;
 
   const deductions = staticTypeCodes === null || codex === null
     ? []
@@ -245,12 +239,14 @@ export async function resolveSignatureElimination(
   options: { dependencies?: SignatureEliminationDependencies; jump?: JumpElimination } = {},
 ): Promise<SignatureEliminationResponse> {
   const { dependencies = productionDependencies, jump } = options;
-  let codex: Promise<readonly WormholeCodexEntry[] | null> | undefined;
-  const loadCodex = () => codex ??= jump ? Promise.resolve(jump.codex) : readCodex(dependencies);
+  let assets: ReturnType<typeof readEliminationAssets> | undefined;
+  const loadAssets = () => assets ??= jump
+    ? Promise.resolve(jump)
+    : readEliminationAssets(database, request.systemIds, dependencies);
   // The contract bounds this to two distinct systems. Even if one write
-  // fails, the other must finish before we drain the observation queue.
+  // fails, finish the other before the jump logs its own observation.
   const settled = await Promise.allSettled(request.systemIds.map((systemId) =>
-    resolveOneSystem(database, userId, request.mapId, systemId, loadCodex, dependencies, jump),
+    resolveOneSystem(database, userId, request.mapId, systemId, loadAssets, dependencies, jump),
   ));
   const results = settled.map((item) => {
     if (item.status === 'rejected') throw item.reason;

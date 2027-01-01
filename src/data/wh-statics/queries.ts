@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm';
 import { cacheLife, cacheTag, revalidateTag } from 'next/cache';
 import { db } from '@/db';
+import { groupBy } from '@/lib/array';
 import { deleteInBatches, retentionCutoff, type BatchedDeleteResult } from '@/lib/batched-delete';
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
@@ -313,6 +314,22 @@ export async function readSystemStatics(
     }
   }
   return { version: rows[0]?.feedVersion ?? '', systems };
+}
+
+/**
+ * Persisted Atlas decisions need the latest promoted census. Read both ends
+ * in one statement so a promotion cannot split them across snapshots.
+ */
+export async function readCurrentStatics(
+  database: AnyPgDb,
+  systemIds: readonly number[],
+): Promise<ReadonlyMap<number, readonly string[]>> {
+  const rows = await database
+    .select({ systemId: whSystemStatics.systemId, code: whSystemStatics.code })
+    .from(whSystemStatics)
+    .where(inArray(whSystemStatics.systemId, [...systemIds]))
+    .orderBy(asc(whSystemStatics.systemId), asc(whSystemStatics.code));
+  return groupBy(rows, (row) => row.systemId, (row) => row.code);
 }
 
 export async function getSystemStatics(): Promise<PromotedStatics> {

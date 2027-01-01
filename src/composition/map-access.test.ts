@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   listDeletedRestorableMapsForPrincipals: vi.fn(),
   getUserAffiliations: vi.fn(),
   refreshAffiliationsWithOutcome: vi.fn(),
+  readCachedEntityNames: vi.fn(),
   resolveEntityNames: vi.fn(),
 }));
 
@@ -33,6 +34,7 @@ vi.mock('@/platform/auth/affiliation', () => ({
   refreshAffiliationsWithOutcome: mocks.refreshAffiliationsWithOutcome,
 }));
 vi.mock('@/data/eve-data/entity-names', () => ({
+  readCachedEntityNames: mocks.readCachedEntityNames,
   resolveEntityNames: mocks.resolveEntityNames,
 }));
 
@@ -71,6 +73,7 @@ beforeEach(() => {
   mocks.getAuthorizedMapBlocksForMaps.mockResolvedValue([]);
   mocks.listAuthorizedMapsForPrincipals.mockResolvedValue([]);
   mocks.listDeletedRestorableMapsForPrincipals.mockResolvedValue([]);
+  mocks.readCachedEntityNames.mockResolvedValue({ names: {}, pending: [] });
   mocks.resolveEntityNames.mockResolvedValue({});
 });
 
@@ -88,6 +91,32 @@ describe('map chrome data', () => {
     expect(mocks.resolveEntityNames).not.toHaveBeenCalled();
     expect(await mapEditorData('user', 'a')).toEqual({ corporations: [], grants: [], blocks: [] });
     expect(mocks.getAuthorizedMapGrantsForMaps).toHaveBeenCalledWith('user', expect.anything(), ['a']);
+  });
+
+  it('shows stored canvas names immediately and refreshes only expired names after the response', async () => {
+    mocks.getUserAffiliations.mockResolvedValue([
+      affiliation(42, 99, new Date()),
+      affiliation(43, 100, new Date()),
+    ]);
+    mocks.readCachedEntityNames.mockResolvedValue({
+      names: { 99: 'Current', 100: 'Old name' }, pending: [100],
+    });
+    const canvas = await listMapChromeData('user', true);
+    expect(mocks.readCachedEntityNames).toHaveBeenCalledExactlyOnceWith([99, 100]);
+    expect(canvas.corporations).toEqual([
+      { corporationId: 99, name: 'Current' },
+      { corporationId: 100, name: 'Old name' },
+    ]);
+    expect(mocks.resolveEntityNames).not.toHaveBeenCalled();
+    for (const [run] of mocks.after.mock.calls) await run();
+    expect(mocks.resolveEntityNames).toHaveBeenCalledExactlyOnceWith([100], { interactive: false });
+  });
+
+  it('leaves a fresh negative name cached on the canvas', async () => {
+    mocks.getUserAffiliations.mockResolvedValue([affiliation(42, 99, new Date())]);
+    const canvas = await listMapChromeData('user', true);
+    expect(canvas.corporations).toEqual([{ corporationId: 99, name: 'Corporation 99' }]);
+    expect(mocks.after).toHaveBeenCalledExactlyOnceWith(mocks.reconcileAffiliationAccessOnVisit);
   });
 
   it('uses one fresh principal set for the authorized list, corporations, and batched admin grants', async () => {
