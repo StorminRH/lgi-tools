@@ -1,7 +1,8 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { sameItems } from '@/lib/array';
+import { createKeyedStore } from '../lib/keyed-store';
 import {
   glanceMarkIndex,
-  sameGlanceMarkIndex,
   type SignatureWindowRow,
 } from '../signatures/signature-model';
 import { intelCategoryBlocks, intelLocationKind } from './intel-model';
@@ -38,16 +39,30 @@ test('glance indexes compare by marks, not identity', () => {
     { systemId: 2, group: 'Ore Site' }, { systemId: 1, group: 'Data Site' },
     { systemId: 3, group: 'Wormhole' },
   ]);
-  expect(sameGlanceMarkIndex(base, same)).toBe(true);
-  expect(sameGlanceMarkIndex(base, glanceMarkIndex([{ systemId: 1, group: 'Relic Site' }]))).toBe(false);
-  expect(sameGlanceMarkIndex(base, glanceMarkIndex([
-    { systemId: 1, group: 'Combat Site' }, { systemId: 2, group: 'Gas Site' },
-  ]))).toBe(false);
-  expect(sameGlanceMarkIndex(base, glanceMarkIndex([
-    { systemId: 1, group: 'Relic Site' }, { systemId: 3, group: 'Gas Site' },
-  ]))).toBe(false);
-  expect(sameGlanceMarkIndex(base, glanceMarkIndex([
+  const store = createKeyedStore(base, sameItems);
+  const first = vi.fn();
+  const second = vi.fn(() => store.get(3));
+  const stop = store.subscribe(1, first);
+  store.subscribe(2, second);
+  store.publish(same);
+  expect(store.get(1)).toBe(base.get(1));
+  expect(first).not.toHaveBeenCalled();
+  expect(second).not.toHaveBeenCalled();
+
+  store.publish(glanceMarkIndex([
+    { systemId: 1, group: 'Data Site' }, { systemId: 3, group: 'Gas Site' },
+  ]));
+  expect(first).not.toHaveBeenCalled();
+  expect(second).toHaveReturnedWith(['harvestables']);
+  expect(store.get(2)).toBeUndefined();
+  expect(store.getInitial(2)).toBe(base.get(2));
+
+  store.publish(glanceMarkIndex([
     { systemId: 1, group: 'Relic Site' }, { systemId: 1, group: 'Combat Site' },
-    { systemId: 2, group: 'Gas Site' },
-  ]))).toBe(false);
+  ]));
+  expect(first).toHaveBeenCalledOnce();
+  stop();
+  store.publish(base);
+  expect(first).toHaveBeenCalledOnce();
+  expect(second).toHaveBeenCalledTimes(2);
 });

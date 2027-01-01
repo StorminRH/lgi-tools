@@ -1,4 +1,5 @@
 import { securityBand } from '@/data/eve-data/security';
+import { WORMHOLE_EFFECTS } from '@/data/eve-data/wormhole-contract';
 import { SYSTEM_DISC_SIZE } from '../disc-chrome';
 import { STILL_WORMHOLE, stepWormholeMotion, wormholeNeedsFrame } from './motion';
 import { acquireWormholePainter } from './painter';
@@ -31,9 +32,22 @@ function applyFrame(canvas: HTMLCanvasElement) {
   canvas.parentElement?.style.setProperty('--wormhole-sphere', `${SYSTEM_DISC_SIZE}px`);
 }
 
-function applyAppearance(canvas: HTMLCanvasElement, inputs: WormholeInputs) {
+function readTints(canvas: HTMLCanvasElement) {
   const style = window.getComputedStyle(canvas);
-  const appearance = discBodyAppearance(inputs.body, (token) => style.getPropertyValue(token));
+  const tokens = [
+    ...WORMHOLE_EFFECTS.map((effect) => `--color-effect-${effect}`),
+    ...Array.from({ length: 11 }, (_, i) => `--color-sec-${securityBand(i / 10)}`),
+  ];
+  const tints = new Map(tokens.map((token) => [token, style.getPropertyValue(token)]));
+  return (token: string) => tints.get(token) ?? '';
+}
+
+function applyAppearance(
+  canvas: HTMLCanvasElement,
+  inputs: WormholeInputs,
+  tint: (token: string) => string,
+) {
+  const appearance = discBodyAppearance(inputs.body, tint);
   const wrapper = canvas.parentElement;
   const colors = { ...appearance.palette, tint: appearance.tint };
   for (const key of ['core', 'accent', 'halo', 'dark', 'tint'] as const) {
@@ -43,14 +57,47 @@ function applyAppearance(canvas: HTMLCanvasElement, inputs: WormholeInputs) {
   return { ...appearance, seed: wormholeSeed(inputs.seed ?? '') };
 }
 
+function createHostGroup(first: HTMLCanvasElement) {
+  const tint = readTints(first);
+  const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const hosts = new Map<Element, (visible?: boolean) => void>();
+  const refresh = () => hosts.forEach((sync) => sync());
+  const observer = new IntersectionObserver((entries) => {
+    const latest = new Map(entries.map((entry) => [entry.target, entry.isIntersecting]));
+    latest.forEach((visible, target) => hosts.get(target)?.(visible));
+  });
+  media.addEventListener('change', refresh);
+  document.addEventListener('visibilitychange', refresh);
+
+  return {
+    tint,
+    media,
+    watch(canvas: HTMLCanvasElement, sync: (visible?: boolean) => void) {
+      hosts.set(canvas, sync);
+      observer.observe(canvas);
+      return () => {
+        hosts.delete(canvas);
+        observer.unobserve(canvas);
+        if (hosts.size > 0) return;
+        observer.disconnect();
+        media.removeEventListener('change', refresh);
+        document.removeEventListener('visibilitychange', refresh);
+        group = undefined;
+      };
+    },
+  };
+}
+
+let group: ReturnType<typeof createHostGroup> | undefined;
+
 /** Owns browser resources; never schedules frames for an idle/offscreen node. */
 export function createWormholeHost(canvas: HTMLCanvasElement, initial: WormholeInputs) {
   const painter = acquireWormholePainter();
   const context = canvas.getContext('2d');
-  const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const shared = group ??= createHostGroup(canvas);
   let inputs = initial;
   applyFrame(canvas);
-  let appearance = applyAppearance(canvas, inputs);
+  let appearance = applyAppearance(canvas, inputs, shared.tint);
   let motion = STILL_WORMHOLE;
   let visible = false;
   let destroyed = false;
@@ -59,7 +106,7 @@ export function createWormholeHost(canvas: HTMLCanvasElement, initial: WormholeI
   let recoverAttempts = 0;
   let last = 0;
 
-  function paused() { return inputs.paused === true || media.matches || document.hidden || !visible; }
+  function paused() { return inputs.paused === true || shared.media.matches || document.hidden || !visible; }
   function cancelRecover() { window.clearTimeout(recover); recover = 0; }
   function scheduleRecover() {
     if (recover !== 0 || destroyed || paused() || recoverAttempts >= 4) return;
@@ -109,28 +156,24 @@ export function createWormholeHost(canvas: HTMLCanvasElement, initial: WormholeI
       frame = window.requestAnimationFrame(tick);
     }
   }
-  const observer = new IntersectionObserver((entries) => {
-    visible = entries.at(-1)?.isIntersecting ?? false;
+  const stop = shared.watch(canvas, (intersecting) => {
+    visible = intersecting ?? visible;
     synchronize();
   });
-  observer.observe(canvas);
-  media.addEventListener('change', synchronize);
-  document.addEventListener('visibilitychange', synchronize);
 
   return {
     update(next: WormholeInputs) {
       const previous = inputs;
       inputs = { ...inputs, ...next };
-      if (appearanceChanged(previous, inputs)) appearance = applyAppearance(canvas, inputs);
+      if (appearanceChanged(previous, inputs)) appearance = applyAppearance(canvas, inputs, shared.tint);
       synchronize();
     },
     dispose() {
+      if (destroyed) return;
       destroyed = true;
       cancel();
       cancelRecover();
-      observer.disconnect();
-      media.removeEventListener('change', synchronize);
-      document.removeEventListener('visibilitychange', synchronize);
+      stop();
       painter.release();
     },
   };

@@ -72,7 +72,8 @@ test('nodes acquire lazily and reuse one bounded WebGL surface until the last re
   expect(second.paint(env.context, paint)).toBe(true);
   expect(env.createElement).toHaveBeenCalledOnce();
   expect(env.source.getContext).toHaveBeenCalledOnce();
-  expect(env.source).toMatchObject({ width: 256, height: 256 });
+  expect(env.source).toMatchObject({ width: 146, height: 120 });
+  expect(env.gl.viewport).toHaveBeenCalledExactlyOnceWith(0, 0, 146, 120);
   first.release(); first.release();
   expect(env.loseContext).not.toHaveBeenCalled();
   expect(first.paint(env.context, paint)).toBe(false);

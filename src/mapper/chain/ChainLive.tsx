@@ -1,5 +1,6 @@
 'use client';
 
+import { createContext, useContext, useMemo, type ComponentProps } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { HomePrompt } from '../authoring/HomePrompt';
 import { MapAuthoringOverlay } from '../authoring/MapAuthoringOverlay';
@@ -15,7 +16,7 @@ import { OutboundArrowProvider } from '../tracking/OutboundArrowProvider';
 import { MapPresenceProvider } from '../tracking/PresenceProvider';
 import { TrackingHeartbeat } from '../tracking/TrackingControls';
 import { DockCharacterPicker } from '../tracking/DockCharacterPicker';
-import { useTrackedCharacterTargets } from '../tracking/use-tracked-system';
+import { useTrackedCharacterTargets, type DockCharacterSelection } from '../tracking/use-tracked-system';
 import { MapWindowLayer } from '../windows/MapWindowLayer';
 import { persistentWindowSystemId } from '../windows/window-model';
 import { MotionLayer } from './MotionLayer';
@@ -26,6 +27,48 @@ import { useChainDials } from './use-chain-dials';
 import { useChainFocusMenus } from './use-chain-focus-menus';
 import { useChainNodeSync } from './use-chain-node-sync';
 import { useMapChain } from './use-map-chain';
+
+const TrackedDockContext = createContext<{
+  readonly systemId: number | null;
+  readonly selection: DockCharacterSelection;
+} | null>(null);
+
+// Keep the expensive flow subtree as stable children when only tracking changes.
+function TrackedSignatureProvider({
+  rootSystemId,
+  children,
+  ...props
+}: Omit<ComponentProps<typeof SignatureProvider>, 'scannerSystemId' | 'pasteTarget' | 'onScannerChosen'> & {
+  readonly rootSystemId: number | null;
+}) {
+  const { dock, paste, setScanner } = useTrackedCharacterTargets(props.mapId);
+  const systemId = persistentWindowSystemId(dock.target, rootSystemId);
+  const selection = useMemo(() => ({ systemId, selection: dock }), [systemId, dock]);
+  return (
+    <SignatureProvider
+      {...props}
+      scannerSystemId={systemId}
+      pasteTarget={paste}
+      onScannerChosen={setScanner}
+    >
+      <TrackedDockContext value={selection}>
+        {children}
+      </TrackedDockContext>
+    </SignatureProvider>
+  );
+}
+
+function TrackedWindows(props: Pick<ComponentProps<typeof MapWindowLayer>, 'onDeselect' | 'onPreviewOpen'>) {
+  const dock = useContext(TrackedDockContext);
+  if (dock === null) return null;
+  return (
+    <MapWindowLayer
+      {...props}
+      dockSystemId={dock.systemId}
+      dockTitleLead={<DockCharacterPicker selection={dock.selection} />}
+    />
+  );
+}
 
 export function ChainLive({ mapId }: { readonly mapId: string }) {
   const {
@@ -95,8 +138,6 @@ export function ChainLive({ mapId }: { readonly mapId: string }) {
 
   const showHomePrompt =
     canEdit === true && systemsComplete && liveSystemCount === 0;
-  const tracked = useTrackedCharacterTargets(mapId);
-  const windowSystemId = persistentWindowSystemId(tracked.dock.target, rootSystemId);
 
   if (access === false) return <NoMapAccess />;
 
@@ -106,11 +147,9 @@ export function ChainLive({ mapId }: { readonly mapId: string }) {
       data-map-can-edit={canEdit === true ? 'true' : 'false'}
     >
       <MapPresenceProvider mapId={mapId}>
-        <SignatureProvider
+        <TrackedSignatureProvider
           mapId={mapId}
-          scannerSystemId={windowSystemId}
-          pasteTarget={tracked.paste}
-          onScannerChosen={tracked.setScanner}
+          rootSystemId={rootSystemId}
           canEdit={canEdit === true}
           connectionDetails={connectionDetails}
           unresolvedHoles={unresolvedHoles}
@@ -160,9 +199,7 @@ export function ChainLive({ mapId }: { readonly mapId: string }) {
               />
             </MotionLayer>
           </OutboundArrowProvider>
-          <MapWindowLayer
-            dockSystemId={windowSystemId}
-            dockTitleLead={<DockCharacterPicker selection={tracked.dock} />}
+          <TrackedWindows
             onDeselect={deselectNodes}
             onPreviewOpen={menus.closePanel}
           />
@@ -201,7 +238,7 @@ export function ChainLive({ mapId }: { readonly mapId: string }) {
             </>
           ) : null}
           </ReactFlowProvider>
-        </SignatureProvider>
+        </TrackedSignatureProvider>
         {showHomePrompt ? (
           <HomePrompt
             mapId={mapId}

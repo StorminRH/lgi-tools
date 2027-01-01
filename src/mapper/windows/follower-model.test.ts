@@ -285,7 +285,13 @@ function testScheduler() {
 
 describe('node follower store lifecycle', () => {
   it('arms immediately, coalesces updates, and stops after dispose', () => {
+    const measureLayer = vi.fn(() => 800);
+    const measureCard = vi.fn(() => 288);
+    const card = cardElement();
+    Object.defineProperty(card, 'offsetWidth', { get: measureCard });
+    const animations = vi.spyOn(card, 'getAnimations');
     let current = state();
+    Object.defineProperty(current.domNode, 'clientWidth', { get: measureLayer });
     const listeners = new Set<(next: FollowerState, previous: FollowerState) => void>();
     const { frames, scheduler } = testScheduler();
     const write = vi.fn<(payload: FollowerWrite) => void>();
@@ -298,7 +304,7 @@ describe('node follower store lifecycle', () => {
         },
       },
       '2',
-      cardElement(),
+      card,
       write,
       scheduler,
       noopSizeObserver,
@@ -312,6 +318,9 @@ describe('node follower store lifecycle', () => {
     frames.clear();
     expect(write).toHaveBeenCalledTimes(2);
 
+    expect(measureCard).toHaveBeenCalledOnce();
+    expect(measureLayer).toHaveBeenCalledOnce();
+    expect(animations).not.toHaveBeenCalled();
     dispose();
     const beforeDisposedUpdate = current;
     current = { ...current, transform: [120, 50, 2] };

@@ -11,7 +11,7 @@ import { SCAN_REFUSAL_CODE } from '@/data/maps/scan-errors';
 import { signatureKind } from '@/data/maps/signature-lifecycle';
 import { isTombstoned } from '@/data/maps/chain-contract';
 import { hallwayDoorTypes, type ConnectionDoorSide } from '@/data/maps/connection-hallway';
-import { getOrInsertComputed, sameItems } from '@/lib/array';
+import { getOrInsertComputed } from '@/lib/array';
 import { readConvexError } from '@/lib/convex-error';
 import { resolveNotice } from '@/lib/error-copy';
 import { lifetimeUpperBoundLabel } from '../authoring/connection-intelligence';
@@ -226,18 +226,6 @@ export function glanceMarkIndex(
     );
   }
   return index;
-}
-
-export function sameGlanceMarkIndex(
-  left: ReadonlyMap<number, readonly GlanceBucket[]>,
-  right: ReadonlyMap<number, readonly GlanceBucket[]>,
-): boolean {
-  if (left.size !== right.size) return false;
-  for (const [systemId, buckets] of left) {
-    const other = right.get(systemId);
-    if (other === undefined || !sameItems(buckets, other)) return false;
-  }
-  return true;
 }
 
 export function groupSignatureSections(

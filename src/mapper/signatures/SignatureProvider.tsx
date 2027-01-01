@@ -87,6 +87,11 @@ export function SignatureProvider({
     clockActive: rows.length > 0 || panelTarget !== null,
   });
 
+  const originLeadConnections = useMemo(() => [...connectionDetails.values()], [connectionDetails]);
+  const connectionSetters = useMemo(
+    () => bindConnectionSetters(mapId, authoring),
+    [mapId, authoring],
+  );
   const signatureData = useMemo(
     () => ({
       mapId, scannerSystemId, scannerRows: rows, connectionDetails, unresolvedHoles,
@@ -115,8 +120,8 @@ export function SignatureProvider({
         onCancelPendingPaste={cancelPendingPaste}
         onIdentify={identifyRow}
         onOpenTarget={onPanelTargetChange}
-        originLeadConnections={[...connectionDetails.values()]}
-        bindConnectionSetters={bindConnectionSetters(mapId, authoring)}
+        originLeadConnections={originLeadConnections}
+        bindConnectionSetters={connectionSetters}
       />
       <ActiveScannerPanel
         mapId={mapId}

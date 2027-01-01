@@ -188,18 +188,15 @@ function resetHostMocks(): void {
 }
 
 test(
-  'chain host shows an empty canvas with no subscription until Convex holds an identity, then subscribes to its map',
+  'chain host waits for identity before mounting React Flow and subscribing to the map',
   async () => {
     resetHostMocks();
     mocks.authed = false;
 
     const unauthed = await renderHost();
-    const props = mocks.reactFlow.mock.calls[0]?.[0] as Record<string, unknown>;
-
     expect(mocks.useMapChain).not.toHaveBeenCalled();
-    expect(unauthed).toContain('data-react-flow');
-    expect(props.nodes).toEqual([]);
-    expect(props.edges).toEqual([]);
+    expect(mocks.reactFlow).not.toHaveBeenCalled();
+    expect(unauthed).toContain('aria-busy="true"');
 
     resetHostMocks();
     await renderHost();

@@ -42,10 +42,11 @@ function linkProgram(gl: WebGLRenderingContext): WebGLProgram | null {
   return null;
 }
 
-function createPainter(): Painter | null {
+function createPainter(target: HTMLCanvasElement): Painter | null {
   const source = document.createElement('canvas');
   // One bounded GPU surface for the entire map, copied to each node's 2D canvas.
-  source.width = source.height = 256;
+  source.width = Math.min(256, target.width);
+  source.height = Math.min(256, target.height);
   const gl = source.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false });
   if (gl === null) return null;
   const program = linkProgram(gl);
@@ -62,7 +63,7 @@ function createPainter(): Painter | null {
   const position = gl.getAttribLocation(program, 'p');
   gl.enableVertexAttribArray(position);
   gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
-  gl.viewport(0, 0, 256, 256);
+  gl.viewport(0, 0, source.width, source.height);
   const scalar = {
     time: gl.getUniformLocation(program, 'clock'),
     age: gl.getUniformLocation(program, 'rippleAge'),
@@ -107,7 +108,7 @@ export function acquireWormholePainter() {
     paint(target: CanvasRenderingContext2D, input: WormholePaint): boolean {
       if (released) return false;
       if (shared === undefined) {
-        const created = createPainter();
+        const created = createPainter(target.canvas);
         if (created === null) return false;
         shared = created;
       }
