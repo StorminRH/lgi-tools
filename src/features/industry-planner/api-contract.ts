@@ -1,3 +1,4 @@
+import { universeAssetVersionParamsSchema } from '@/data/eve-data/api-contract';
 import { refreshStateSchema } from '@/lib/live-dataset';
 import { z } from 'zod';
 import { enteredBonusesSchema } from '@/data/industry-math/entered-bonuses';
@@ -26,14 +27,15 @@ import type {
   SystemJobCostIndex,
 } from './types';
 
-export const blueprintIndexEntrySchema = z.object({
-  blueprintTypeId: z.number(),
-  productTypeId: z.number(),
-  name: z.string(),
-}) satisfies z.ZodType<BlueprintIndexEntry>;
+function isBlueprint(row: unknown): row is BlueprintIndexEntry {
+  return typeof row === 'object' && row !== null
+    && 'blueprintTypeId' in row && Number.isFinite(row.blueprintTypeId)
+    && 'productTypeId' in row && Number.isFinite(row.productTypeId)
+    && 'name' in row && typeof row.name === 'string';
+}
 
 const blueprintsResponseSchema = z.object({
-  blueprints: z.array(blueprintIndexEntrySchema),
+  blueprints: z.custom<BlueprintIndexEntry[]>(rows => Array.isArray(rows) && rows.every(isBlueprint)),
 });
 export const blueprintsEndpoint = defineEndpoint({
   method: 'GET',
@@ -306,5 +308,16 @@ export const deleteSavedPlanEndpoint = defineEndpoint({
     400: problem('invalid_json', 'invalid_body'),
     401: problem('unauthenticated'),
     403: problem('cross_origin'),
+  },
+});
+
+export const versionedBlueprintsEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/api/universe/assets/[version]/blueprints',
+  request: null,
+  params: universeAssetVersionParamsSchema,
+  responses: {
+    200: jsonBody(blueprintsResponseSchema.extend({ version: z.string() })),
+    404: problem('asset_version_not_found'),
   },
 });

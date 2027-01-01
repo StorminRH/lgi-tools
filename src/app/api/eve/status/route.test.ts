@@ -1,0 +1,25 @@
+import { expect, test, vi } from 'vitest';
+import { GET } from './route';
+import { GET as details } from './details/route';
+
+const status = vi.hoisted(() => ({ state: 'offline' }));
+const sde = vi.hoisted(() => vi.fn(async () => null));
+const health = vi.hoisted(() => vi.fn(async () => ({ budget: { state: 'unknown' }, availability: { state: 'idle' } })));
+vi.mock('next/server', () => ({ connection: async () => {} }));
+vi.mock('@/data/eve-status/on-view', () => ({ getServerStatusOnView: async () => status }));
+vi.mock('@/data/eve-status/queries', () => ({ getNavServerStatus: async () => ({ status }), getIngestedSdeBuild: sde }));
+vi.mock('@/composition/esi-health', () => ({ getEsiHealth: health }));
+
+test('only the panel asks for SDE and ESI health and both public responses expire quickly', async () => {
+  const chip = await GET();
+  expect(await chip.json()).toEqual(status);
+  expect(sde).not.toHaveBeenCalled();
+  expect(health).not.toHaveBeenCalled();
+  const panel = await details();
+  expect(sde).toHaveBeenCalledOnce();
+  expect(health).toHaveBeenCalledOnce();
+  expect(await panel.json()).toHaveLength(3);
+  for (const response of [chip, panel]) {
+    expect(response.headers.get('cache-control')).toContain('s-maxage=30');
+  }
+});

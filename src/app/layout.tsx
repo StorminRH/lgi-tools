@@ -8,6 +8,7 @@ import { TelemetryReporter } from "@/components/composition/TelemetryReporter";
 import { AuthProvider } from "@/platform/auth/components/AuthProvider";
 import { LoadingToastProvider } from "@/components/ui/loading-toast";
 import { readOr } from "./(site)/read-or";
+import { catalogueVersions } from "@/composition/catalogue-assets";
 import { cachedAnnouncement } from "@/data/announcements/queries";
 import { AnnouncementVisit } from "@/components/composition/AnnouncementVisit";
 import { Toaster } from "@/components/ui/toast";
@@ -68,6 +69,14 @@ export const viewport: Viewport = {
   interactiveWidget: "overlays-content",
 };
 
+async function CatalogueVersions() {
+  const versions = await readOr("Catalogue versions unavailable", catalogueVersions, null);
+  if (!versions) return null;
+  return Object.entries(versions).map(([key, version]) => (
+    <meta key={key} name={`lgi-${key}`} content={version} />
+  ));
+}
+
 // Stream only availability. No visit request or receipt when the slot is empty,
 // and no audience-restricted message text in the shared page shell.
 async function AnnouncementSlot() {
@@ -89,6 +98,9 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col">
         <div className="page-backdrop" aria-hidden="true" />
         <div className="page-grain" aria-hidden="true" />
+        <Suspense fallback={null}>
+          <CatalogueVersions />
+        </Suspense>
         <AuthProvider>
           <Suspense fallback={null}>
             <AnnouncementSlot />

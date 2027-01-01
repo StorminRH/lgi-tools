@@ -111,14 +111,14 @@ export type CronRefreshSdeResponse =
       marketPrices: { total: number; priced: number };
     };
 
-export const systemSearchEntrySchema = z.object({
-  id: z.number(),
-  name: z.string(),
-  security: z.number().nullable(),
-}) satisfies z.ZodType<SystemSearchEntry>;
+function isSystem(row: unknown): row is SystemSearchEntry {
+  return typeof row === 'object' && row !== null && 'id' in row && Number.isFinite(row.id)
+    && 'name' in row && typeof row.name === 'string'
+    && 'security' in row && (row.security === null || Number.isFinite(row.security));
+}
 
 const systemsResponseSchema = z.object({
-  systems: z.array(systemSearchEntrySchema),
+  systems: z.custom<SystemSearchEntry[]>(rows => Array.isArray(rows) && rows.every(isSystem)),
 });
 export const systemsEndpoint = defineEndpoint({
   method: 'GET',
@@ -146,20 +146,19 @@ export const skillCatalogEndpoint = defineEndpoint({
   },
 });
 
-const stationSearchEntrySchema = z.object({
-  id: z.number(),
-  name: z.string(),
-  systemId: z.number(),
-  systemName: z.string().optional(),
-  security: z.number().nullable(),
-}) satisfies z.ZodType<StationSearchEntry>;
+function isStation(row: unknown): row is StationSearchEntry {
+  return isSystem(row) && 'systemId' in row && Number.isFinite(row.systemId)
+    && (!('systemName' in row) || typeof row.systemName === 'string');
+}
+
+const stationsSchema = z.custom<StationSearchEntry[]>(rows => Array.isArray(rows) && rows.every(isStation));
 
 export const stationsEndpoint = defineEndpoint({
   method: 'GET',
   path: '/api/industry/stations',
   request: null,
   responses: {
-    200: jsonBody(z.object({ stations: z.array(stationSearchEntrySchema) })),
+    200: jsonBody(z.object({ stations: stationsSchema })),
   },
 });
 
@@ -168,7 +167,7 @@ const universeAssetVersionSchema = z.string().min(1).max(64);
 export const UNIVERSE_ASSET_CACHE_CONTROL =
   'public, max-age=31536000, immutable';
 
-const universeAssetVersionParamsSchema = z.object({
+export const universeAssetVersionParamsSchema = z.object({
   version: universeAssetVersionSchema,
 });
 
@@ -300,6 +299,39 @@ export const wormholeCodexEndpoint = defineEndpoint({
   params: universeAssetVersionParamsSchema,
   responses: {
     200: jsonBody(wormholeCodexResponseSchema),
+    404: problem('asset_version_not_found'),
+  },
+});
+
+export const versionedStationsEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/api/universe/assets/[version]/stations',
+  request: null,
+  params: universeAssetVersionParamsSchema,
+  responses: {
+    200: jsonBody(z.object({ stations: stationsSchema }).extend({ version: z.string() })),
+    404: problem('asset_version_not_found'),
+  },
+});
+
+export const versionedSystemsEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/api/universe/assets/[version]/system-search',
+  request: null,
+  params: universeAssetVersionParamsSchema,
+  responses: {
+    200: jsonBody(systemsResponseSchema.extend({ version: z.string() })),
+    404: problem('asset_version_not_found'),
+  },
+});
+
+export const versionedGroupsEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/api/universe/assets/[version]/skills',
+  request: null,
+  params: universeAssetVersionParamsSchema,
+  responses: {
+    200: jsonBody(z.object({ groups: z.array(skillCatalogGroupSchema) }).extend({ version: z.string() })),
     404: problem('asset_version_not_found'),
   },
 });

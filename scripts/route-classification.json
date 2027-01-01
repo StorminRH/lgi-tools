@@ -180,6 +180,10 @@
     "/api/eve/status": "dynamic",
     "/api/eve/status/details": "dynamic",
     "/api/account/corporations": "dynamic",
-    "/api/account/structures/manager": "dynamic"
+    "/api/account/structures/manager": "dynamic",
+    "/api/universe/assets/[version]/blueprints": "dynamic",
+    "/api/universe/assets/[version]/stations": "dynamic",
+    "/api/universe/assets/[version]/system-search": "dynamic",
+    "/api/universe/assets/[version]/skills": "dynamic"
   }
 }
