@@ -45,7 +45,9 @@ function bestMatches<T>(query: string, targets: SnapshotKey<IndexedItem<T>>) {
   const cap = INDEXED_RESULT_CAP;
   const first = fuzzysort.go(query, targets, { limit: cap + 1, threshold: 0 });
   const matches = first.length > cap && first[cap]!.score === first[cap - 1]!.score
-    ? fuzzysort.go(query, targets, { limit: 0, threshold: 0 })
+    // Include every boundary tie without sorting thousands of weaker hits.
+    // Allow for rounding when fuzzysort converts the score back to its scale.
+    ? fuzzysort.go(query, targets, { limit: 0, threshold: Math.max(0, first[cap]!.score - 1e-10) })
     : first;
   return [...matches].sort((a, b) => b.score - a.score || a.obj.index - b.obj.index).slice(0, cap);
 }
