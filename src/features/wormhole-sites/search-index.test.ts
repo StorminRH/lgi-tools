@@ -36,7 +36,7 @@ test('local hits arrive immediately and a healthy slow Sites warmup adds hits wi
     });
     expect((await results).map(section => section.name)).toEqual(['Sites', 'Tools']);
     expect(await warmup).toMatchObject([{ id: 1, resourceValueIsk: 42 }]);
-    expect(loadSiteSearchIndex()).toBe(warmup);
+    expect(await loadSiteSearchIndex()).toBe(await warmup);
     expect(read).toHaveBeenCalledTimes(2);
   } finally {
     timeout.mockRestore();
