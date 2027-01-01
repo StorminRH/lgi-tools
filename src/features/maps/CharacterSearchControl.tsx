@@ -77,8 +77,8 @@ async function searchCharacters(
   );
 }
 
-function hasMatches(answer: CharacterSearchState | null): boolean {
-  return answer !== null && !answer.failed && answer.results.length > 0;
+function canReuseAnswer(answer: CharacterSearchState | null): boolean {
+  return answer !== null && !answer.failed;
 }
 
 function useCharacterSearch(selectedKeys: ReadonlySet<string>) {
@@ -86,7 +86,7 @@ function useCharacterSearch(selectedKeys: ReadonlySet<string>) {
   // The search the popup was last closed on: it stays closed until the search changes or the field asks to open.
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const search = normalizedQuery(query);
-  const answer = useSearchAnswer(search, searchCharacters, SEARCH_DEBOUNCE_MS, hasMatches, pasted);
+  const answer = useSearchAnswer(search, searchCharacters, SEARCH_DEBOUNCE_MS, canReuseAnswer, pasted);
   const { busy, failed, mode, results } = characterSearchView(search, answer);
 
   const available = results.filter(

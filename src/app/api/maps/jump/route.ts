@@ -18,11 +18,14 @@ export async function POST(request: Request): Promise<Response> {
     endpoint: jumpResolverEndpoint,
     authorize: checkUserId,
     parse: (incoming) => readJsonBody(incoming, jumpResolverRequestSchema),
-    handle: async ({ userId }, body) =>
-      apiResponse(
-        jumpResolverEndpoint,
-        200,
-        await resolveJumpRequest(db, userId, body),
-      ),
+    handle: async ({ userId }, body) => {
+      const started = performance.now();
+      const result = await resolveJumpRequest(db, userId, body);
+      const elapsed = performance.now() - started;
+      const response = apiResponse(jumpResolverEndpoint, 200, result);
+      // Keep skipped jumps separate from work that reached the resolver's write path.
+      response.headers.append('Server-Timing', `jump-${body.kind}-${result.status};dur=${elapsed.toFixed(1)}`);
+      return response;
+    },
   });
 }

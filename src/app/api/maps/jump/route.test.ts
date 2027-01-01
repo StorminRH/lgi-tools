@@ -52,6 +52,7 @@ describe('POST /api/maps/jump', () => {
       }),
     );
     expect(forged.status).toBe(400);
+    expect(forged.headers.get('Server-Timing')).toBeNull();
     expect(problemBodySchema.parse(await forged.json())).toMatchObject({
       code: 'invalid_body',
     });
@@ -65,6 +66,7 @@ describe('POST /api/maps/jump', () => {
       postJson(ROUTE, { kind: 'doorbell', mapId: MAP_ID, characterId: 90_000_001 }),
     );
     expect(anonymous.status).toBe(401);
+    expect(anonymous.headers.get('Server-Timing')).toBeNull();
     expect(h.resolveJumpRequest).not.toHaveBeenCalled();
 
     const body = {
@@ -74,6 +76,7 @@ describe('POST /api/maps/jump', () => {
     };
     const ok = await POST(postJson(ROUTE, body));
     expect(ok.status).toBe(200);
+    expect(ok.headers.get('Server-Timing')).toMatch(/^jump-typed-hole-processed;dur=\d+\.\d$/);
     expect(await ok.json()).toEqual({
       status: 'processed',
       outcome: 'authored',
