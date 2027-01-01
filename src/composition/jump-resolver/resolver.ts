@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { indexByIdentity } from '@/lib/array';
 import type { AnyPgDb } from '@/lib/db-types';
 import { systemSecurityClass } from '@/data/eve-data/security';
 import {
@@ -24,7 +25,7 @@ import {
   deleteWhObservation,
   insertWhObservation,
 } from '@/data/wh-observations/queries';
-import { readSystemStaticsForSystem } from '@/data/wh-statics/queries';
+import { getStaticTypeCodes } from '@/data/wh-statics/system-lookup';
 import type {
   JumpResolverRequest,
   JumpResolverResponse,
@@ -58,7 +59,7 @@ export interface JumpResolverDependencies {
   readonly getAdjacencyGraph: () => Promise<AdjacencyAsset>;
   readonly getWormholeCodex: () => Promise<WormholeCodexAsset>;
   readonly readUniverseSnapshot: typeof readUniverseSnapshot;
-  readonly readSystemStaticsForSystem: typeof readSystemStaticsForSystem;
+  readonly getStaticTypeCodes: typeof getStaticTypeCodes;
   readonly readShipMassByType: typeof readShipMassByType;
   readonly insertWhObservation: typeof insertWhObservation;
   readonly deleteWhObservation: typeof deleteWhObservation;
@@ -78,7 +79,7 @@ const productionDependencies: JumpResolverDependencies = {
   getAdjacencyGraph,
   getWormholeCodex,
   readUniverseSnapshot,
-  readSystemStaticsForSystem,
+  getStaticTypeCodes,
   readShipMassByType,
   insertWhObservation,
   deleteWhObservation,
@@ -150,11 +151,16 @@ async function readReadyTransition(
   };
 }
 
+const systemIndex = indexByIdentity((systems: SystemDirectoryAsset['systems']) =>
+  new Map(systems.map((system) => [system.id, system])),
+);
+const adjacencyIndex = indexByIdentity((adjacency: AdjacencyAsset['adjacency']) => new Map(adjacency));
+
 function systemFacts(
   systems: SystemDirectoryAsset,
   systemId: number,
 ) {
-  const row = systems.systems.find((system) => system.id === systemId);
+  const row = systemIndex(systems.systems).get(systemId);
   return row === undefined
     ? null
     : { wormholeClassId: row.whClassId, securityStatus: row.security };
@@ -165,7 +171,7 @@ function gateLinked(
   fromSystemId: number,
   toSystemId: number,
 ): boolean {
-  const neighbours = adjacency.adjacency.find(([id]) => id === fromSystemId)?.[1];
+  const neighbours = adjacencyIndex(adjacency.adjacency).get(fromSystemId);
   return neighbours?.includes(toSystemId) ?? false;
 }
 
@@ -339,13 +345,10 @@ async function readJumpShipEvidence(
   database: AnyPgDb,
   transition: ReadyTransitionEvidence['transition'],
   dependencies: JumpResolverDependencies,
-): Promise<{ staticTypeCodes: string[]; observedShipMassKg: number | null } | null> {
+): Promise<{ staticTypeCodes: readonly string[]; observedShipMassKg: number | null } | null> {
   try {
     const [staticTypeCodes, observedShipMassKg] = await Promise.all([
-      dependencies.readSystemStaticsForSystem(
-        database,
-        transition.fromSolarSystemId,
-      ),
+      dependencies.getStaticTypeCodes(transition.fromSolarSystemId),
       transition.shipTypeId === null
         ? Promise.resolve(null)
         : dependencies.readShipMassByType(database, transition.shipTypeId),

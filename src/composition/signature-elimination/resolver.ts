@@ -18,7 +18,7 @@ import {
   reconcileWhObservations,
   type WhObservationInput,
 } from '@/data/wh-observations/queries';
-import { readSystemStaticsForSystem } from '@/data/wh-statics/queries';
+import { getStaticTypeCodes } from '@/data/wh-statics/system-lookup';
 import {
   applyEliminationDeductions,
   readEliminationEvidence,
@@ -29,7 +29,7 @@ import {
 export interface SignatureEliminationDependencies {
   readonly readEliminationEvidence: typeof readEliminationEvidence;
   readonly applyEliminationDeductions: typeof applyEliminationDeductions;
-  readonly readSystemStaticsForSystem: typeof readSystemStaticsForSystem;
+  readonly getStaticTypeCodes: typeof getStaticTypeCodes;
   readonly getWormholeCodex: typeof getWormholeCodex;
   readonly eliminateSignatures: typeof eliminateSignatures;
   readonly reconcileWhObservations: typeof reconcileWhObservations;
@@ -40,7 +40,7 @@ export interface SignatureEliminationDependencies {
 const productionDependencies: SignatureEliminationDependencies = {
   readEliminationEvidence,
   applyEliminationDeductions,
-  readSystemStaticsForSystem,
+  getStaticTypeCodes,
   getWormholeCodex,
   eliminateSignatures,
   reconcileWhObservations,
@@ -61,15 +61,11 @@ async function readCodex(
 }
 
 async function readStaticTypeCodes(
-  database: AnyPgDb,
   systemId: number,
   dependencies: SignatureEliminationDependencies,
 ): Promise<readonly string[] | null> {
   try {
-    const staticTypeCodes = await dependencies.readSystemStaticsForSystem(
-      database,
-      systemId,
-    );
+    const staticTypeCodes = await dependencies.getStaticTypeCodes(systemId);
     return staticTypeCodes.length === 0 ? null : staticTypeCodes;
   } catch {
     return null;
@@ -157,7 +153,7 @@ async function resolveOneSystem(
 
   const [codex, staticTypeCodes] = await Promise.all([
     loadCodex(),
-    readStaticTypeCodes(database, systemId, dependencies),
+    readStaticTypeCodes(systemId, dependencies),
   ]);
 
   const deductions = staticTypeCodes === null || codex === null

@@ -25,6 +25,7 @@ describe('GET /api/universe/statics/[systemId]', () => {
       params: Promise.resolve({ systemId: '31000001' }),
     });
     expect(matching.status).toBe(200);
+    expect(matching.headers.get('Cache-Control')).toBe('public, max-age=60');
     await expect(matching.json()).resolves.toEqual({
       statics: ['B274', 'N770'],
     });

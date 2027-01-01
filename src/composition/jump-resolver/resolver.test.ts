@@ -60,7 +60,7 @@ const h = {
   getAdjacencyGraph: vi.fn(),
   getWormholeCodex: vi.fn(),
   readUniverseSnapshot: vi.fn(),
-  readSystemStaticsForSystem: vi.fn(),
+  getStaticTypeCodes: vi.fn(),
   readShipMassByType: vi.fn(),
   insertWhObservation: vi.fn(),
   deleteWhObservation: vi.fn(),
@@ -115,7 +115,7 @@ beforeEach(() => {
   h.getSystemDirectory.mockResolvedValue(systems);
   h.getAdjacencyGraph.mockResolvedValue({ version: 'test', adjacency: [] });
   h.getWormholeCodex.mockResolvedValue({ version: 'test', types: [C247] });
-  h.readSystemStaticsForSystem.mockResolvedValue([]);
+  h.getStaticTypeCodes.mockResolvedValue([]);
   h.readShipMassByType.mockResolvedValue(12_000_000);
   h.insertWhObservation.mockResolvedValue({});
   h.newObservationKey.mockReturnValue('observation-key');
@@ -286,7 +286,7 @@ describe('jump resolver composition', () => {
         }],
       }),
     );
-    h.readSystemStaticsForSystem.mockResolvedValueOnce(['C247']);
+    h.getStaticTypeCodes.mockResolvedValueOnce(['C247']);
     const verified = await resolveJumpRequest(
       database,
       USER,
@@ -317,7 +317,7 @@ describe('jump resolver composition', () => {
         ],
       }),
     );
-    h.readSystemStaticsForSystem.mockResolvedValueOnce([]);
+    h.getStaticTypeCodes.mockResolvedValueOnce([]);
     h.authorJump.mockResolvedValueOnce({
       status: 'authored',
       emission: { ...emission, destinationProvenance: 'assumed' },
@@ -482,7 +482,7 @@ describe('jump resolver composition', () => {
         candidates: [{ id: 'connection-9', wormholeTypeCode: 'C247', sizeClass: 'L' }],
       }),
     );
-    h.readSystemStaticsForSystem.mockResolvedValueOnce(['C247']);
+    h.getStaticTypeCodes.mockResolvedValueOnce(['C247']);
     h.authorJump.mockResolvedValueOnce({
       status: 'converged',
       emission: { ...emission, destinationProvenance: 'assumed' },
@@ -505,7 +505,7 @@ describe('jump resolver composition', () => {
         candidates: [{ id: 'connection-9', wormholeTypeCode: 'C247', sizeClass: 'L' }],
       }),
     );
-    h.readSystemStaticsForSystem.mockResolvedValueOnce(['C247']);
+    h.getStaticTypeCodes.mockResolvedValueOnce(['C247']);
     h.authorJump.mockResolvedValueOnce({
       status: 'converged',
       emission: { ...emission, destinationProvenance: 'human' },

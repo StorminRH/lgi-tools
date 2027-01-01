@@ -83,3 +83,17 @@ export function getOrInsertComputed<K, V>(map: Map<K, V>, key: K, compute: (key:
   map.set(key, value);
   return value;
 }
+
+/** Index each immutable snapshot once, without retaining superseded snapshots. */
+export function indexByIdentity<T extends object, I extends object>(
+  build: (snapshot: T) => I,
+): (snapshot: T) => I {
+  const indexes = new WeakMap<T, I>();
+  return (snapshot) => {
+    const held = indexes.get(snapshot);
+    if (held !== undefined) return held;
+    const index = build(snapshot);
+    indexes.set(snapshot, index);
+    return index;
+  };
+}
