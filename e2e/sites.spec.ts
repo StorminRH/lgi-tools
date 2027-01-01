@@ -60,6 +60,7 @@ test('mobile resource search keeps prices visible while toggling defenders', { t
   await page.goto('/sites');
   const search = page.getByRole('searchbox', { name: 'Search sites' });
   await search.fill('C320');
+  await expect(page.locator('[data-site-finder] [role="status"]')).toHaveText('2 sites');
   const card = page.locator('[data-site-card="51"]');
   const title = card.getByText('Instrumental Core Reservoir');
   if (hasTouch) await title.tap();

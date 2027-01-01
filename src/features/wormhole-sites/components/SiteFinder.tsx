@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { floatSurface } from '@/components/ui/card';
 import { ChipToggleGroup, ToggleRow } from '@/components/ui/chip-toggle';
@@ -78,7 +78,14 @@ function SiteSearch({ filters, change, paste, results, resultQuery, reveal }: Fi
     if (results.length === 1 && results[0]) reveal(results[0].id);
   }, [filters.query, resultQuery, results, reveal]);
   const ref = useRef<HTMLInputElement>(null);
+  // The static input accepts keystrokes before React attaches onChange.
+  // Adopt that value on hydration so the list agrees with the visible text.
+  const adoptSearch = useEffectEvent(() => {
+    const query = ref.current?.value;
+    if (query && !filters.query) change({ query });
+  });
   useEffect(() => {
+    adoptSearch();
     function shortcut(event: KeyboardEvent) {
       if (!isSearchShortcut(event) || isPopupOpen()) return;
       event.preventDefault();
