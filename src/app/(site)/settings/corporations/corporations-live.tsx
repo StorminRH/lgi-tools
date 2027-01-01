@@ -1,14 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Pill } from '@/components/ui/pill';
 import { EntityRow } from '@/components/ui/row';
 import { SectionPanel } from '@/components/ui/section-panel';
 import { inlineLink } from '@/components/ui/text-link';
-import type { CorpStructurePageView } from '@/features/owned-structures/types';
-import { useCorpStructuresLive } from '@/features/owned-structures/use-corp-structures-live';
+import { type DatasetSeed, useLiveDataset } from '@/components/use-live-dataset';
+import { type CorporationsResponse, corporationsEndpoint } from '@/features/owned-structures/api-contract';
+import { refreshCorpStructures } from '@/features/owned-structures/use-corp-structures-live';
+import { sameReadIdentity, useReadIdentity } from '@/platform/auth/read-identity';
+import { useAuth } from '@/platform/auth/components/AuthProvider';
 import { formatCount } from '@/lib/format/number';
 import { CorpSharingCard } from './corp-sharing-card';
 import { type CorporationMembershipView, type CorporationsView, deriveCorporationsView } from './corporations-view';
@@ -61,14 +64,36 @@ function MembershipsCard({ view }: { view: CorporationsView }) {
   );
 }
 
-/** The memberships and sharing cards over the server's first draw, with newer corp data streaming in. */
-export function CorporationsLive({ initial }: { initial: CorpStructurePageView[] }) {
-  const { corporations } = useCorpStructuresLive(initial);
-  const view = useMemo(() => deriveCorporationsView(corporations), [corporations]);
+/** A successful switch updates the membership pill and switch together until the count read settles. */
+export function CorporationsLive({ initial }: { initial: DatasetSeed<CorporationsResponse> }) {
+  const identity = useReadIdentity();
+  const { loading } = useAuth();
+  const [revision, setRevision] = useState(0);
+  const { response } = useLiveDataset(corporationsEndpoint, revision, undefined, undefined, revision ? undefined : initial);
+  const source = response ?? (loading || sameReadIdentity(identity, initial.owner) ? initial.response : null);
+  const [changed, setChanged] = useState<{ source: typeof source; toggles: Map<number, boolean> } | null>(null);
+  const view = useMemo(() => {
+    const rows = source?.corporations ?? [];
+    if (changed?.source !== source) return deriveCorporationsView(rows);
+    return deriveCorporationsView(rows.map((corp) => {
+      const enabled = changed.toggles.get(corp.corporationId);
+      return enabled === undefined ? corp : { ...corp, sharing: enabled ? 'on' : 'off' };
+    }));
+  }, [source, changed]);
+
+  function updateSharing(id: number, enabled: boolean) {
+    setChanged((current) => ({
+      source,
+      toggles: new Map(current?.source === source ? current.toggles : []).set(id, enabled),
+    }));
+    setRevision((n) => n + 1);
+    refreshCorpStructures();
+  }
+
   return (
     <>
       {view.memberships.length > 0 ? (
-        <CorpSharingCard directorCorps={view.directorCorps} memberCorps={view.memberCorps} />
+        <CorpSharingCard directorCorps={view.directorCorps} memberCorps={view.memberCorps} onChanged={updateSharing} />
       ) : null}
       <MembershipsCard view={view} />
     </>

@@ -1,12 +1,14 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, test, vi } from 'vitest';
-import type { CorpStructurePageView } from '@/features/owned-structures/types';
+import type { CorporationSummary } from '@/features/owned-structures/api-contract';
 
-const live = vi.hoisted(() => ({ corps: null as CorpStructurePageView[] | null }));
-vi.mock('@/features/owned-structures/use-corp-structures-live', () => ({
-  useCorpStructuresLive: (initial: CorpStructurePageView[]) => ({ corporations: live.corps ?? initial, failed: false, retry: vi.fn() }),
+const live = vi.hoisted(() => ({ corps: null as CorporationSummary[] | null }));
+vi.mock('@/features/owned-structures/use-corp-structures-live', () => ({ refreshCorpStructures: vi.fn() }));
+vi.mock('@/components/use-live-dataset', () => ({
+  useLiveDataset: () => ({ response: live.corps ? { corporations: live.corps } : null }),
 }));
+vi.mock('@/platform/auth/components/AuthProvider', () => ({ useAuth: () => ({ loading: true }) }));
 vi.mock('./corp-sharing-card', () => ({
   CorpSharingCard: ({ directorCorps }: { directorCorps: { corporationName: string }[] }) =>
     createElement('div', null, `Sharing: ${directorCorps.map((corp) => corp.corporationName).join(', ')}`),
@@ -14,18 +16,24 @@ vi.mock('./corp-sharing-card', () => ({
 
 import { CorporationsLive } from './corporations-live';
 
-const corp = (corporationId: number, over: Partial<CorpStructurePageView> = {}): CorpStructurePageView => ({
+const corp = (corporationId: number, over: Partial<CorporationSummary> = {}): CorporationSummary => ({
   corporationId,
   corporationName: `Corp ${corporationId}`,
   structureAccess: 'manage',
   canManageSharing: true,
   sharing: 'on',
-  structures: [],
-  lastRefreshedAt: null,
+  structureCount: 4,
   ...over,
 });
 
-const render = (initial: CorpStructurePageView[]) => renderToStaticMarkup(createElement(CorporationsLive, { initial }));
+const render = (initial: CorporationSummary[]) => renderToStaticMarkup(createElement(CorporationsLive, {
+  initial: {
+    owner: { userId: 'user-a', characterId: 10 },
+    response: { corporations: initial, refreshing: false },
+    readAt: 0,
+    needsRefresh: false,
+  },
+}));
 
 beforeEach(() => {
   live.corps = null;
@@ -37,6 +45,7 @@ test('draws the server render until the live read lands, then the newer membersh
   expect(first).toContain('Corp 1');
   expect(first).toContain('Sharing: Corp 1');
   expect(first).toContain('Director');
+  expect(first).toContain('4 structures');
 
   live.corps = [corp(1, { canManageSharing: false, structureAccess: 'use', sharing: 'off' }), corp(2)];
   const streamed = render([corp(1)]);

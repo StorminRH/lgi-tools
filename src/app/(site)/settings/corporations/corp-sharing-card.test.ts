@@ -58,10 +58,12 @@ import { CorpSharingCard } from './corp-sharing-card';
 
 const corp = { corporationId: 98000001, corporationName: 'Signal Cartel', sharingEnabled: true };
 
-function render() {
+const onChanged = vi.fn();
+
+function render(sharingEnabled = true) {
   return rt.render(
     renderToStaticMarkup,
-    createElement(CorpSharingCard, { directorCorps: [corp], memberCorps: [] }),
+    createElement(CorpSharingCard, { directorCorps: [{ ...corp, sharingEnabled }], memberCorps: [], onChanged }),
   );
 }
 
@@ -91,7 +93,8 @@ test('switching sharing off asks first, then stops sharing and closes once the r
 
   respond({ ok: true, data: {} });
   await settle();
-  html = render();
+  expect(onChanged).toHaveBeenCalledExactlyOnceWith(corp.corporationId, false);
+  html = render(false);
   expect(ui.confirm).toMatchObject({ open: false, busy: false });
   expect(html).toContain('aria-checked="false"');
   expect(html).not.toContain('role="dialog"');
@@ -104,7 +107,7 @@ test('a refused switch stays put and the toast says it did not change', async ()
   api.apiFetch.mockReset();
   const off = { ...corp, sharingEnabled: false };
   const renderOff = () =>
-    rt.render(renderToStaticMarkup, createElement(CorpSharingCard, { directorCorps: [off], memberCorps: [] }));
+    rt.render(renderToStaticMarkup, createElement(CorpSharingCard, { directorCorps: [off], memberCorps: [], onChanged }));
   renderOff();
 
   api.apiFetch.mockResolvedValueOnce(apiProblem(403, 'not_director'));
