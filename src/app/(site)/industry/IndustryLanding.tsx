@@ -5,30 +5,23 @@ import { ProfileWorkspace } from '@/components/composition/industry-workspace/Pr
 import { useCorpJobsLive } from '@/features/industry-jobs/use-corp-jobs-live';
 import { useJobsLive } from '@/features/industry-jobs/use-jobs-live';
 
-/**
- * The industry landing: the production profile workspace. The personal and
- * corporation job feeds that its slot usage reads are fetched once here.
- */
-export function IndustryLanding({
-  characterIds,
-  corpEligibleCharacterIds,
-  skillEligibleCharacterIds,
-  hulls,
-}: {
+interface LandingProps {
   characterIds: number[];
   corpEligibleCharacterIds: number[];
   skillEligibleCharacterIds: number[];
   hulls: HullName[];
-}) {
-  const jobsLive = useJobsLive(characterIds);
-  const corpLive = useCorpJobsLive(corpEligibleCharacterIds);
-  return (
-    <ProfileWorkspace
-      jobs={jobsLive}
-      corp={corpLive}
-      corpEligible={corpEligibleCharacterIds.length > 0}
-      skillEligibleCharacterIds={skillEligibleCharacterIds}
-      hulls={hulls}
-    />
-  );
+}
+
+function WithCorporationJobs({ props, jobs }: { props: LandingProps; jobs: ReturnType<typeof useJobsLive> }) {
+  const corp = useCorpJobsLive(props.corpEligibleCharacterIds);
+  return <ProfileWorkspace {...props} jobs={jobs} corp={corp} corpEligible />;
+}
+
+const NO_CORP_JOBS = { corporations: [], loading: false, failed: false };
+
+export function IndustryLanding(props: LandingProps) {
+  const jobs = useJobsLive(props.characterIds);
+  return props.corpEligibleCharacterIds.length > 0
+    ? <WithCorporationJobs props={props} jobs={jobs} />
+    : <ProfileWorkspace {...props} jobs={jobs} corp={NO_CORP_JOBS} corpEligible={false} />;
 }

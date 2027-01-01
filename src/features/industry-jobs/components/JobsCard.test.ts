@@ -72,3 +72,12 @@ test('stands in for missing rows by load state, or lets the notice speak alone',
 
   expect(renderToStaticMarkup(createElement(JobsCardSkeleton))).toContain('aria-label="Loading jobs"');
 });
+
+test('large corporation boards retain a full summary while initially drawing 50 jobs', () => {
+  const jobs = Array.from({ length: 150 }, (_, job_id) => industryJob({ job_id }));
+  const runnerFor = vi.fn(() => 'Alt');
+  const html = render({ data: { jobs }, runnerFor });
+  expect(html).toContain('150 jobs');
+  expect(html).toContain('Show all 150 jobs');
+  expect(runnerFor).toHaveBeenCalledTimes(50);
+});
