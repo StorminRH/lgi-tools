@@ -1,4 +1,4 @@
-import { groupBy, sortedUniqueIds } from '@/lib/array';
+import { groupBy } from '@/lib/array';
 
 export type PresenceStatusWord = 'Docked' | 'In space';
 
@@ -64,7 +64,7 @@ export function derivePresence(input: PresenceInput): ReadonlyMap<number, System
   return presence;
 }
 
-export interface TrackingPayload {
+interface TrackingPayload {
   readonly tracked: readonly TrackedPresenceRow[];
   readonly ownTrackedCharacterIds: readonly number[];
 }
@@ -73,24 +73,11 @@ export interface CoveragePayload {
   readonly coverage: readonly { characterId: number; covered: boolean }[];
 }
 
-export type CoverageQueryArgs = { mapId: string; characterIds: number[] } | 'skip';
-
 export function holdDefined<T>(
   previous: T | undefined,
   next: T | undefined,
 ): T | undefined {
   return next !== undefined ? next : previous;
-}
-
-export function coverageQueryArgs(
-  mapId: string,
-  tracking: TrackingPayload | undefined,
-): CoverageQueryArgs {
-  if (tracking === undefined) return 'skip';
-  return {
-    mapId,
-    characterIds: sortedUniqueIds(tracking.tracked.map((row) => row.characterId)),
-  };
 }
 
 export function coverageIndex(payload: CoveragePayload | undefined): ReadonlyMap<number, boolean> {

@@ -3,6 +3,7 @@ import { isTombstoned } from '@/data/maps/chain-contract';
 import { isPositiveSafeInteger } from '@/lib/id-schemas';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import { uniqueByUserCharacter } from './lib/indexedQuery';
+import { deleteCharacterCache } from './lib/locationCaches';
 import { clearCoverageForUser, findCoverage } from './lib/locationCoverage';
 import { findSystem, requireSystemId } from './lib/mapSystemLookup';
 import { readMapTracking, requireMapTrackingSpace } from './lib/mapTrackingCapacity';
@@ -176,14 +177,15 @@ export const seedTrackedLocationFixture = internalMutation({
       prevFresh: false,
       transitionObservedAt: args.transitionObservedAt,
       observedAt: args.transitionObservedAt,
-      etagLocation: null,
-      etagShip: null,
+      etagLocation: undefined,
+      etagShip: undefined,
     };
     const locationId = location?._id
       ?? await ctx.db.insert('characterLocation', source);
     if (location !== null) {
       await ctx.db.patch('characterLocation', location._id, source);
     }
+    await deleteCharacterCache(ctx, 'characterLocationEtags', args.userId, args.characterId);
     await stampSubjectFreshness(
       ctx,
       args.userId,
@@ -255,8 +257,10 @@ export const advanceTrackedLocationFixture = internalMutation({
       prevFresh: args.prevFresh,
       transitionObservedAt: args.transitionObservedAt,
       observedAt: args.transitionObservedAt,
-      etagLocation: null,
+      etagLocation: undefined,
+      etagShip: undefined,
     });
+    await deleteCharacterCache(ctx, 'characterLocationEtags', args.userId, args.characterId);
     await stampSubjectFreshness(
       ctx,
       args.userId,

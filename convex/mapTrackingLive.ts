@@ -94,35 +94,33 @@ export const coverage = query({
   handler: async (ctx, args) => {
     const { mapId } = args;
     const characterIds = args.characterIds ?? args.identities?.map(({ characterId }) => characterId);
-    if (characterIds === undefined || (args.characterIds !== undefined && args.identities !== undefined)) {
+    if (args.characterIds !== undefined && args.identities !== undefined) {
       throw new ConvexError({
         code: 'INVALID_COVERAGE_ARGS',
-        detail: 'Provide exactly one of characterIds or identities.',
+        detail: 'Provide at most one of characterIds or identities.',
       });
     }
     const principal = await tryMapAccess(ctx, mapId, 'view');
     if (principal === null) {
       return { coverage: [] as { characterId: number; covered: boolean }[] };
     }
-    if (characterIds.length > TRACKED_CHARACTERS_PER_MAP_CAP) {
+    if (characterIds !== undefined && characterIds.length > TRACKED_CHARACTERS_PER_MAP_CAP) {
       throw new ConvexError({
         code: 'TRACKING_SCAN_LIMIT',
         detail: `Coverage characters exceed the ${TRACKED_CHARACTERS_PER_MAP_CAP}-row tracked-presence bound.`,
       });
     }
 
-    const unique = sortedUniqueIds(characterIds);
-    const requested = new Set(unique);
-    const trackedByCharacter = groupBy(
-      (await readMapTracking(ctx, mapId)).filter((row) => requested.has(row.characterId)),
-      (row) => row.characterId,
-    );
+    // Modern clients subscribe concurrently with forMap. Older clients still
+    // request a subset and expect explicit false entries for untracked ids.
+    const trackedByCharacter = groupBy(await readMapTracking(ctx, mapId), (row) => row.characterId);
+    const unique = sortedUniqueIds(characterIds ?? trackedByCharacter.keys());
     const coverageRows = await Promise.all(unique.map(async (characterId) => ({
       characterId,
       covered: await characterCovered(ctx, trackedByCharacter.get(characterId) ?? []),
     })));
     return {
-      coverage: args.characterIds !== undefined
+      coverage: args.identities === undefined
         ? coverageRows
         : coverageRows.map((row) => ({ userId: LEGACY_TRACKER_KEY, ...row })),
     };

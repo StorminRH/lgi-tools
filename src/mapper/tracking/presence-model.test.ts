@@ -2,7 +2,6 @@ import { expect, test } from 'vitest';
 import { unresolvedName } from '@/lib/format/names';
 import {
   coverageIndex,
-  coverageQueryArgs,
   derivePresence,
   derivePresenceFromPayload,
   friendlyRows,
@@ -159,14 +158,4 @@ test('holdDefined keeps the last defined payload and stays cold when both are mi
   expect(holdDefined(undefined, payload)).toBe(payload);
   expect(holdDefined(payload, undefined)).toBe(payload);
   expect(holdDefined(payload, later)).toBe(later);
-});
-
-test('coverage query args skip until forMap names characters, then sort and dedupe them', () => {
-  expect(coverageQueryArgs('map-a', undefined)).toBe('skip');
-  expect(
-    coverageQueryArgs('map-a', {
-      ownTrackedCharacterIds: [2],
-      tracked: [row({ characterId: 2 }), row({ characterId: 9 }), row({ characterId: 1 }), row({ characterId: 9 })],
-    }),
-  ).toEqual({ mapId: 'map-a', characterIds: [1, 2, 9] });
 });

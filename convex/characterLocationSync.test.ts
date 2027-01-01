@@ -54,7 +54,7 @@ const RL = {
 };
 
 function stubFetch(opts: {
-  token?: () => Response;
+  token?: () => Response | Promise<Response>;
   esi?: (url: string) => Response | Promise<Response>;
 }) {
   const fn = vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
@@ -282,6 +282,9 @@ test('writes a fresh 200 location + ship for a tracked character', async () => {
     shipTypeId: SHIP_A,
     prevSolarSystemId: null,
     prevFresh: false,
+  });
+  expect(doc).not.toHaveProperty('etagLocation');
+  expect(await t.run((ctx) => ctx.db.query('characterLocationEtags').unique())).toMatchObject({
     etagLocation: 'loc1',
     etagShip: 'ship1',
   });
@@ -378,6 +381,9 @@ test('fetches ship and stamps prev on a system change', async () => {
     shipTypeId: SHIP_B,
     prevSolarSystemId: SYSTEM_A,
     prevFresh: true,
+  });
+  expect(doc).not.toHaveProperty('etagLocation');
+  expect(await t.run((ctx) => ctx.db.query('characterLocationEtags').unique())).toMatchObject({
     etagLocation: 'loc2',
     etagShip: 'ship2',
   });
@@ -425,6 +431,9 @@ test('does not fetch ship on a same-system dock change', async () => {
     shipTypeId: SHIP_A,
     prevSolarSystemId: 30_000_001,
     prevFresh: true,
+  });
+  expect(doc).not.toHaveProperty('etagLocation');
+  expect(await t.run((ctx) => ctx.db.query('characterLocationEtags').unique())).toMatchObject({
     etagLocation: 'loc3',
     etagShip: 'ship0',
   });
@@ -785,7 +794,7 @@ test('persists vended leases via finishSync when a later character throws', asyn
   expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/esi_down/));
 });
 
-test('stops at budget exhaustion and hands the partial run to finishSync', async () => {
+test('settles in-flight pilots and stops dispatching batches at budget exhaustion', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   __setScoreboardForTests({
     ...permissiveScoreboard,
@@ -795,10 +804,11 @@ test('stops at budget exhaustion and hands the partial run to finishSync', async
   });
   const t = await testConvex();
   await seedSyncState(t);
-  await seedTracking(t, 101);
-  await seedTracking(t, 102);
-  await seedOnline(t, {}, 101);
-  await seedOnline(t, {}, 102);
+  const tracked = [101, 102, 103, 104];
+  for (const characterId of tracked) {
+    await seedTracking(t, characterId);
+    await seedOnline(t, {}, characterId);
+  }
   const fetchFn = stubFetch({
     esi: (url) => {
       throw new Error(`unexpected esi ${url}`);
@@ -808,17 +818,18 @@ test('stops at budget exhaustion and hands the partial run to finishSync', async
   await run(t);
 
   const tokenCalls = fetchFn.mock.calls.filter(([u]) => String(u).endsWith('/eve-token'));
-  expect(tokenCalls).toHaveLength(1);
+  expect(tokenCalls).toHaveLength(3);
   expect(finishArgs().outcome).toMatchObject({
     kind: 'success',
-    trackedCharacterIds: [101, 102],
-    results: [expect.objectContaining({ characterId: 101, error: 'budget_exhausted' })],
+    trackedCharacterIds: tracked,
+    results: tracked.slice(0, 3).map((characterId) =>
+      expect.objectContaining({ characterId, error: 'budget_exhausted' })),
     runError: 'budget_exhausted:rate_limited',
   });
   expect(await readDoc(t, 101)).toBeNull();
   expect(await readSyncState(t)).toMatchObject({
     minExpiresAt: null,
-    syncedCharacterIds: [101, 102],
+    syncedCharacterIds: tracked,
     coveredCharacterIds: [],
   });
   expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/budget_exhausted/));
@@ -834,9 +845,14 @@ test('issues exactly one syncInputs query and one finishSync mutation per run', 
     await seedOnline(t, {}, characterId);
   }
   let tokenRequests = 0;
+  let inFlight = 0;
+  let peak = 0;
   stubFetch({
-    token: () => {
+    token: async () => {
       tokenRequests += 1;
+      peak = Math.max(peak, ++inFlight);
+      await Promise.resolve();
+      inFlight -= 1;
       return Response.json({ accessToken: 'tok', expiresAt: TOKEN_EXP });
     },
     esi: (url) => {
@@ -849,6 +865,7 @@ test('issues exactly one syncInputs query and one finishSync mutation per run', 
   await run(t);
 
   expect(tokenRequests).toBe(33);
+  expect(peak).toBe(3);
   expect(calls.map((call) => call.name)).toEqual([
     'characterLocationReads:syncInputs',
     'characterLocationApply:finishSync',

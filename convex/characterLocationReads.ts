@@ -41,23 +41,28 @@ export const syncInputs = internalQuery({
       uniqueByUserCharacter(ctx, 'characterLocation', userId, characterId),
       uniqueByUserCharacter(ctx, 'characterLocationOnline', userId, characterId),
       uniqueByUserCharacter(ctx, 'characterLocationAccess', userId, characterId),
+      uniqueByUserCharacter(ctx, 'characterLocationEtags', userId, characterId),
     ])));
-    const locations: Doc<'characterLocation'>[] = [];
+    const locations = [];
     const online: Doc<'characterLocationOnline'>[] = [];
     const leases: Doc<'characterLocationAccess'>[] = [];
-    for (const [location, probe, lease] of perPilot) {
-      if (location !== null) locations.push(location);
+    for (const [location, probe, lease, metadata] of perPilot) {
+      if (location !== null) {
+        // A null validator in the new row deliberately clears the legacy one.
+        const validators = metadata ?? location;
+        locations.push({
+          characterId: location.characterId,
+          solarSystemId: location.solarSystemId,
+          etagLocation: validators.etagLocation ?? null,
+          etagShip: validators.etagShip ?? null,
+        });
+      }
       if (probe !== null) online.push(probe);
       if (lease !== null) leases.push(lease);
     }
     return {
       trackedIds,
-      locations: locations.map((doc) => ({
-        characterId: doc.characterId,
-        solarSystemId: doc.solarSystemId,
-        etagLocation: doc.etagLocation,
-        etagShip: doc.etagShip,
-      })),
+      locations,
       online: online.map((doc) => ({
         characterId: doc.characterId,
         online: doc.online,

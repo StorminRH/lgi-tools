@@ -23,6 +23,7 @@ describe('characterLocationPurge.purgeForUser', () => {
       await ctx.db.insert('characterLocation', locationDoc(USER, CHAR_B));
       await ctx.db.insert('characterLocation', locationDoc(OTHER, CHAR_A));
       for (const [userId, characterId] of [[USER, CHAR_A], [USER, CHAR_B], [OTHER, CHAR_A]] as const) {
+        await ctx.db.insert('characterLocationEtags', { userId, characterId, etagLocation: 'loc', etagShip: null });
         await ctx.db.insert('characterLocationOnline', {
           userId,
           characterId,
@@ -80,6 +81,8 @@ describe('characterLocationPurge.purgeForUser', () => {
     const remainingOnline = await t.run((ctx) => ctx.db.query('characterLocationOnline').collect());
     const remainingLeases = await t.run((ctx) => ctx.db.query('characterLocationAccess').collect());
     const remainingCovered = await t.run((ctx) => ctx.db.query('characterLocationCovered').collect());
+    expect(await t.run((ctx) => ctx.db.query('characterLocationEtags').unique()))
+      .toMatchObject({ userId: OTHER, characterId: CHAR_A });
     expect(remainingLocations.map((doc) => doc.userId)).toEqual([OTHER]);
     expect(remainingTracking.map((doc) => doc.userId)).toEqual([OTHER]);
     expect(remainingOnline.map((doc) => doc.userId)).toEqual([OTHER]);
@@ -92,6 +95,7 @@ describe('characterLocationPurge.purgeForUser', () => {
       characterId: CHAR_A,
     });
     expect(finalPurge.deletedBookkeeping).toBe(1);
+    expect(await t.run((ctx) => ctx.db.query('characterLocationEtags').unique())).toBeNull();
     const survivors = await t.run((ctx) => ctx.db.query('mapJumpBookkeeping').collect());
     expect(survivors.map((doc) => doc.characterId)).toEqual([90_999_999]);
 
