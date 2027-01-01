@@ -1,7 +1,7 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { useEffect } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/components/ui/cn';
 import { Pill } from '@/components/ui/pill';
@@ -77,7 +77,7 @@ const COLUMNS: SortableColumn<SiteDetail>[] = [
   },
 ];
 
-export function SitesTable({ sites, visibleIds, matches }: {
+export const SitesTable = memo(function SitesTable({ sites, visibleIds, matches }: {
   sites: SiteDetail[];
   visibleIds: ReadonlySet<number>;
   matches?: TextMatch;
@@ -86,7 +86,7 @@ export function SitesTable({ sites, visibleIds, matches }: {
   useEffect(() => restoreReturnedRow(visibleIds), [visibleIds]);
   // Keep filtered rows mounted so expanding a wave survives a filter change.
   const hides = (id: number) => !visibleIds.has(id);
-  const sorted = sortSitesForTable(sites, sortKey, sortDir);
+  const sorted = useMemo(() => sortSitesForTable(sites, sortKey, sortDir), [sites, sortKey, sortDir]);
 
   return (
     <Card className="overflow-hidden">
@@ -139,4 +139,4 @@ export function SitesTable({ sites, visibleIds, matches }: {
       />
     </Card>
   );
-}
+});

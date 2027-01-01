@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { siteDetail, siteResource } from './__tests__/site-fixtures';
-import type { SiteDetail, SiteResource } from './types';
+import type { SiteDetail, SiteResource } from './api-contract';
 
 const h = vi.hoisted(() => ({
   getScalarPrices: vi.fn(),

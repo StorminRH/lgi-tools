@@ -1,13 +1,6 @@
 import { getScalarPrices } from '@/data/market-prices/queries';
-import { eveTag } from '@/lib/esi-datasets/routes';
 import { liveIskFor } from './live-isk';
-import type { SiteDetail } from './types';
-
-/**
- * The stored prices of the types sites are made of. Narrower than
- * MARKET_PRICES_TAG, which every refresh of any blueprint clears.
- */
-export const WH_SITE_PRICES_TAG = eveTag('market_prices_wh_sites');
+import type { SiteDetail } from './api-contract';
 
 /** Every type the sites are priced live by, each once. */
 export function livePricedTypeIds(sites: readonly SiteDetail[]): number[] {

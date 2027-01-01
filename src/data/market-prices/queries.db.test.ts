@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import { BATCH_REFRESH_INTERVAL_MS, BATCH_REFRESH_LEAD_MS } from './constants';
+import { getCachedPricesFreshness } from './cache';
 import { getPrices, listStaleTypeIds } from './queries';
 import { persistPrices, seedPlaceholderPrices } from './ingest';
 import type { RawMarketPrice } from './types';
 import { marketPrices } from './schema';
+
+vi.mock('next/cache', () => ({ cacheTag: vi.fn(), cacheLife: vi.fn() }));
 
 const harness = await createDbTestHarness({
   schema: 'test_market_prices_stale',
@@ -30,6 +33,17 @@ describe.skipIf(!harness.reachable)('listStaleTypeIds executes against Postgres'
     ]);
 
     expect((await listStaleTypeIds(harness.db)).sort()).toEqual([34, 35, 37]);
+  });
+
+  it('site freshness ignores newer prices for unrelated industry items', async () => {
+    const latest = new Date('2026-10-13T12:00:00Z');
+    await harness.db.insert(marketPrices).values([
+      { typeId: 1, updatedAt: new Date(0) },
+      { typeId: 2, updatedAt: latest },
+      { typeId: 3, updatedAt: new Date(latest.getTime() + 60_000) },
+    ]);
+    expect(await getCachedPricesFreshness([1, 2])).toEqual({ lastUpdatedAt: latest });
+    expect(await getCachedPricesFreshness([])).toEqual({ lastUpdatedAt: null });
   });
 
   it('makes late SDE placeholders eligible without invalidating an existing price', async () => {

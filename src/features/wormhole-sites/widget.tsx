@@ -5,6 +5,7 @@ import { Banner } from '@/components/ui/banner';
 import { cn } from '@/components/ui/cn';
 import { OverlayScroll } from '@/components/ui/overlay-scroll';
 import { Skeleton } from '@/components/ui/skeleton';
+import { shareCancellable } from '@/lib/memoize';
 import { apiFetch } from '@/transport/api-client';
 import { siteDetailEndpoint, type SiteDetail } from './api-contract';
 import { SiteCard } from './components/SiteCard';
@@ -27,18 +28,18 @@ type WidgetState =
   | { siteId: number; status: 'ready'; site: SiteDetail }
   | { siteId: number; status: 'error' };
 
-async function loadWidgetState(
-  siteId: number,
-  signal: AbortSignal,
-): Promise<WidgetState> {
-  const result = await apiFetch(siteDetailEndpoint, {
-    params: { id: siteId },
-    signal,
-  });
-  return result.ok
-    ? { siteId, status: 'ready', site: result.data }
-    : { siteId, status: 'error' };
-}
+// Atlas can show several windows for a site. Share their request, then
+// reuse only successful reads for at most the API's browser freshness window.
+const cards = new Map<number, { site: SiteDetail; until: number }>();
+const loadWidgetState = shareCancellable<WidgetState>(async (key, signal) => {
+  const siteId = Number(key);
+  const cached = cards.get(siteId);
+  if (cached && cached.until > Date.now()) return { siteId, status: 'ready', site: cached.site };
+  const result = await apiFetch(siteDetailEndpoint, { params: { id: siteId }, signal });
+  if (!result.ok || signal.aborted) return { siteId, status: 'error' };
+  cards.set(siteId, { site: result.data, until: Date.now() + 60_000 });
+  return { siteId, status: 'ready', site: result.data };
+});
 
 function WidgetContent({ state }: { state: WidgetState }) {
   if (state.status === 'loading') {
@@ -80,7 +81,7 @@ export function SiteCardWidget({
     const controller = new AbortController();
     let ignore = false;
 
-    void loadWidgetState(siteId, controller.signal).then((nextState) => {
+    void loadWidgetState(String(siteId), controller.signal).then((nextState) => {
       if (!ignore) setState(nextState);
     });
 

@@ -1,6 +1,6 @@
 import { readEnv } from '@/lib/env';
 import { siteClassSet } from './site-filter';
-import type { SiteDetail } from './types';
+import type { SiteDetail } from './api-contract';
 
 function samplePairKeys(site: SiteDetail): string[] {
   const classes = siteClassSet(site);

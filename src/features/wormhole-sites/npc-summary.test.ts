@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { siteDetail, siteNpc, siteWave } from './__tests__/site-fixtures';
 import { summariseSiteShipClasses } from './npc-summary';
-import type { Npc, SiteDetail } from './types';
+import type { Npc, SiteDetail } from './api-contract';
 
 function mkNpc(code: string, typeId: number, quantity: number, order = 0): Npc {
   return siteNpc({

@@ -11,11 +11,13 @@ import { dedupe, groupBy } from '@/lib/array';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import { waveEwar } from './ewar';
 import { withGroupDps } from './wave-damage';
-import { livePricedTypeIds, overlayLivePrices, WH_SITE_PRICES_TAG } from './live-prices';
+import { WH_SITE_PRICES_TAG } from '@/data/market-prices/keys';
+import { livePricedTypeIds, overlayLivePrices } from './live-prices';
 import { liveRecipesForSearch } from './live-recipes-for-search';
 import { siteClassSet } from './site-filter';
 import type { SiteLiveRecipe } from './site-name-lookup';
-import type { Npc, SiteDetail, SiteListItem, SiteResource, Wave, WormholeClass, SiteType } from './types';
+import type { Npc, SiteDetail, SiteResource, Wave } from './api-contract';
+import type { SiteListItem, WormholeClass, SiteType } from './types';
 
 const SITE_LIST_COLUMNS = {
   id: sites.id,
@@ -295,13 +297,13 @@ export async function getPricedSiteDetail(id: number): Promise<SiteDetail | null
 }
 
 /** Price writes need only the eligible types, independent of waves and NPCs. */
-async function sitePriceTypeIds(): Promise<number[]> {
+export async function sitePriceTypeIds(): Promise<number[]> {
   'use cache: remote';
   cacheLife('max');
   cacheTag(SDE_CACHE_TAG);
   return withColdStartRetry(async () => {
     const rows = await db.select({ typeId: siteResources.typeId, units: siteResources.units }).from(siteResources);
-    return [...await readTypesWithVolume(rows.filter(row => (row.units ?? 0) > 0))];
+    return [...await readTypesWithVolume(rows.filter(row => (row.units ?? 0) > 0))].sort((a, b) => a - b);
   });
 }
 

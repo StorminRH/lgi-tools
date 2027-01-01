@@ -1,5 +1,5 @@
 import type { SiteSearchEntry } from '../queries';
-import type { Npc, SiteDetail, SiteResource, Wave } from '../types';
+import type { Npc, SiteDetail, SiteResource, Wave } from '../api-contract';
 
 /** An unpriced C5 combat site with no waves or resources. */
 export function siteDetail(over: Partial<SiteDetail> = {}): SiteDetail {

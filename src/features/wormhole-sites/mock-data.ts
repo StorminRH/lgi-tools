@@ -1,5 +1,5 @@
 import { waveEwar } from './ewar';
-import type { Npc, SiteDetail, SiteResource, Wave } from './types';
+import type { Npc, SiteDetail, SiteResource, Wave } from './api-contract';
 
 let nextId = 1;
 const id = () => nextId++;

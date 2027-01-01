@@ -74,3 +74,37 @@ test('the widget loads its site, settles a network failure on the error notice, 
   await settle();
   expect(h.setState).not.toHaveBeenCalled();
 });
+
+test('the same card shares one read, holds successes briefly and lets one reader leave', async () => {
+  const now = vi.spyOn(Date, 'now');
+  try {
+    now.mockReturnValue(1_000);
+    const site = MOCK_SITES[0]!;
+    h.apiFetch.mockResolvedValueOnce({ ok: true, status: 200, data: site });
+    const card = render(10);
+    const leave = card.load();
+    card.load();
+    leave?.();
+    await settle();
+    expect(h.apiFetch).toHaveBeenCalledOnce();
+    expect(h.setState).toHaveBeenCalledExactlyOnceWith({ siteId: 10, status: 'ready', site });
+
+    render(10).load();
+    await settle();
+    expect(h.apiFetch).not.toHaveBeenCalled();
+    expect(h.setState).toHaveBeenCalledExactlyOnceWith({ siteId: 10, status: 'ready', site });
+
+    now.mockReturnValue(61_000);
+    h.apiFetch.mockResolvedValueOnce({ ok: false });
+    render(10).load();
+    await settle();
+    expect(h.setState).toHaveBeenCalledExactlyOnceWith({ siteId: 10, status: 'error' });
+    h.apiFetch.mockResolvedValueOnce({ ok: true, status: 200, data: site });
+    render(10).load();
+    await settle();
+    expect(h.apiFetch).toHaveBeenCalledOnce();
+    expect(h.setState).toHaveBeenCalledExactlyOnceWith({ siteId: 10, status: 'ready', site });
+  } finally {
+    now.mockRestore();
+  }
+});

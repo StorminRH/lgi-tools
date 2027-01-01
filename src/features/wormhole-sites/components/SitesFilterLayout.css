@@ -16,16 +16,19 @@
   align-items: start;
   gap: .875rem;
 }
-/* Each column stacks its own cards, so opening one moves only the cards below it. */
-@media (width >= 52rem) {
-  [data-card-grid][data-stacked] {
-    grid-auto-flow: row dense;
-    grid-auto-rows: 2px;
-    row-gap: 0;
-  }
-  [data-stacked] > :nth-child(odd) { grid-column: 1; }
-  [data-stacked] > :nth-child(even) { grid-column: 2; }
-  [data-stacked] > * { grid-row-end: span var(--card-rows); }
+[data-card-grid]::part(column) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: inherit;
+}
+[data-card-grid] [data-site-card] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 180px;
+}
+[data-sites-row] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 44px;
 }
 [data-card-grid] [data-site-card], [data-sites-row] {
   scroll-margin-top: 13rem;
@@ -48,6 +51,7 @@
   font-size: var(--text-h3);
 }
 @media (width < 52rem) {
+  [data-card-grid]::part(second) { display: none; }
   [data-card-grid] { grid-template-columns: minmax(0, 1fr); }
   [data-card-grid] [data-site-card], [data-sites-row] { scroll-margin-top: 8rem; }
   [data-site-finder] { position: static; }

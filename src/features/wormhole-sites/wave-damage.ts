@@ -1,4 +1,5 @@
 import { formatQuantity } from '@/lib/format/number';
+import type { Npc as ApiNpc } from './api-contract';
 import type { Npc, Wave } from './types';
 
 export function optionalNpc(npc: Npc): boolean {
@@ -21,7 +22,7 @@ function roundUp(groups: Npc[], target: number): Npc[] {
 }
 
 /** Round raw quantity-weighted DPS once. Preserve both ends of the optional spawn range. */
-export function withGroupDps(npcs: Npc[], total: number): Npc[] {
+export function withGroupDps(npcs: ApiNpc[], total: number): ApiNpc[] {
   const core = npcs.filter((npc) => !optionalNpc(npc));
   const lower = Math.round(sumDamage(core));
   const up = new Set([...roundUp(core, lower), ...roundUp(npcs.filter(optionalNpc), total - lower)]);

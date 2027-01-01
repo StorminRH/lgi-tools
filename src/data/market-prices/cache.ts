@@ -1,10 +1,10 @@
-import { desc } from 'drizzle-orm';
+import { desc, inArray } from 'drizzle-orm';
 import { cacheLife, cacheTag } from 'next/cache';
 import { db } from '@/db';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import type { RetryBudget } from '@/lib/retry-budget';
 import { refreshPrices, type RefreshSummary } from './ingest';
-import { MARKET_PRICES_TAG } from './keys';
+import { WH_SITE_PRICES_TAG } from './keys';
 import { listStaleTypeIds } from './queries';
 import { marketPrices } from './schema';
 import type { AnyPgDb, PostgresJsDb } from '@/lib/db-types';
@@ -15,10 +15,12 @@ export type CachedRefreshResult =
 
 async function getPricesFreshness(
   db: AnyPgDb,
+  typeIds?: number[],
 ): Promise<{ lastUpdatedAt: Date | null }> {
   const [row] = await withColdStartRetry(() =>
     db.select({ updatedAt: marketPrices.updatedAt })
       .from(marketPrices)
+      .where(typeIds && inArray(marketPrices.typeId, typeIds))
       .orderBy(desc(marketPrices.updatedAt))
       .limit(1),
   );
@@ -26,18 +28,14 @@ async function getPricesFreshness(
 }
 
 /**
- * When any price was last written, cached across instances until a price
- * write clears the tag. It only aggregates stored rows and never refreshes
- * anything, and every price write (the view's write-behind and the cron
- * sweep) clears MARKET_PRICES_TAG, so the entry cannot outlive the rows it
- * reads. Timing it by the earliest stored order book instead would rebuild
- * it on nearly every request: some type's book has almost always expired.
+ * Shared by every site guide. Prerendering the timestamp under the global
+ * market tag would evict every guide whenever Industry wrote any price.
  */
-export async function getCachedPricesFreshness(): Promise<{ lastUpdatedAt: Date | null }> {
+export async function getCachedPricesFreshness(siteTypeIds: number[]): Promise<{ lastUpdatedAt: Date | null }> {
   'use cache: remote';
   cacheLife('max');
-  cacheTag(MARKET_PRICES_TAG);
-  return getPricesFreshness(db);
+  cacheTag(WH_SITE_PRICES_TAG);
+  return siteTypeIds.length ? getPricesFreshness(db, siteTypeIds) : { lastUpdatedAt: null };
 }
 
 export async function refreshStalePrices(database: PostgresJsDb, retry?: RetryBudget): Promise<CachedRefreshResult> {

@@ -2,7 +2,8 @@ import { beforeAll, expect, test, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import { siteDetail, siteResource, siteWave } from './__tests__/site-fixtures';
 import { npcs, siteResources, sites, waves } from './schema';
-import type { Npc, SiteListItem } from './types';
+import type { Npc } from './api-contract';
+import type { SiteListItem } from './types';
 
 vi.mock('next/cache', () => ({
   cacheLife: vi.fn(),

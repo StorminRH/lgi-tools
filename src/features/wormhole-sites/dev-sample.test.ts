@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { siteDetail } from './__tests__/site-fixtures';
 import { selectDevSampleSites } from './dev-sample';
 import { siteClassSet } from './site-filter';
-import type { SiteDetail } from './types';
+import type { SiteDetail } from './api-contract';
 
 function representativeFixture(): SiteDetail[] {
   return [

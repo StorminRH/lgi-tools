@@ -7,6 +7,7 @@ import SiteDetailPage, { generateMetadata, SiteDetailContent } from './page';
 const mocks = vi.hoisted(() => ({
   getPricedSiteDetail: vi.fn(),
   getSiteSearchIndex: vi.fn(),
+  freshness: vi.fn(async () => ({ lastUpdatedAt: new Date('2026-10-13T12:00:00Z') })),
   selectRelatedSites: vi.fn(),
   notFound: vi.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
@@ -34,6 +35,7 @@ vi.mock('next/link', () => ({
 vi.mock('@/features/wormhole-sites/queries', () => ({
   getPricedSiteDetail: (id: number) => mocks.getPricedSiteDetail(id),
   getSiteSearchIndex: () => mocks.getSiteSearchIndex(),
+  sitePriceTypeIds: async () => [30370],
 }));
 
 vi.mock('@/features/wormhole-sites/related-sites', () => ({
@@ -67,7 +69,7 @@ vi.mock('@/components/composition/JsonLd', () => ({
 }));
 
 vi.mock('@/data/market-prices/cache', () => ({
-  getCachedPricesFreshness: async () => ({ lastUpdatedAt: new Date('2026-10-13T12:00:00Z') }),
+  getCachedPricesFreshness: mocks.freshness,
 }));
 
 const site = siteDetail({
@@ -81,6 +83,7 @@ const site = siteDetail({
 beforeEach(() => {
   mocks.getPricedSiteDetail.mockReset();
   mocks.getSiteSearchIndex.mockReset();
+  mocks.freshness.mockClear();
   mocks.selectRelatedSites.mockReset();
   mocks.notFound.mockClear();
   mocks.getPricedSiteDetail.mockResolvedValue(site);
@@ -107,6 +110,17 @@ test('site detail keeps params under Suspense then hosts the standalone card', a
   expect(html).toContain('Forgotten Perimeter Coronation Platform');
   expect(html).toContain('data-related-sites');
   expect(mocks.getPricedSiteDetail).toHaveBeenCalledWith(1);
+});
+
+test('the price strip resolves while only the back link waits on filters', async () => {
+  const tree = await SiteDetailContent({
+    params: Promise.resolve({ id: '1' }),
+    searchParams: new Promise(() => {}),
+  });
+  expect(mocks.freshness).toHaveBeenCalledExactlyOnceWith([30370]);
+  const html = renderToStaticMarkup(tree);
+  expect(html).toContain('Last price update');
+  expect(html).toContain('href="/sites"');
 });
 
 test('a resolved site prefetch streams the real price strip without reading the server clock', async () => {
