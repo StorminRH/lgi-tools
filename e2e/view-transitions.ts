@@ -1,4 +1,10 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
+
+// A server-rendered anchor can accept a click before the router is ready.
+// Wait for its event handlers when the test specifically needs a client transition.
+export async function expectInteractiveLink(link: Locator) {
+  await expect.poll(() => link.evaluate(node => Object.keys(node).some(key => key.startsWith('__reactProps$')))).toBe(true);
+}
 
 type Recorded = Window & { transitions?: { types: string[]; top: number }[] };
 

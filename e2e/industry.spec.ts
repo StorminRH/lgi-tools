@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectInteractiveLink } from './view-transitions';
 
 for (const focused of [true, false]) {
   test(`blueprint input typed before hydration survives with focus ${focused ? 'inside' : 'outside'} @webkit`, async ({ page }) => {
@@ -53,12 +54,18 @@ test('Industry tabs swap the workspace without blending the two page layouts @we
     };
   });
   await page.goto('/industry/planner');
+  const documents: string[] = [];
+  page.on('request', request => {
+    if (request.resourceType() === 'document') documents.push(request.url());
+  });
   const nav = page.getByRole('navigation', { name: 'Industry workspace sections' });
   for (const name of ['Profiles', 'Active jobs', 'Planner']) {
     await page.locator('html').evaluate(root => root.removeAttribute('data-overlap'));
     const tab = nav.getByRole('link', { name, exact: true });
+    await expectInteractiveLink(tab);
     await tab.click();
     await expect(tab).toHaveAttribute('aria-current', 'page');
+    expect(documents).toEqual([]);
     await expect(page.locator('html')).toHaveAttribute('data-overlap', 'false');
     await expect.poll(() => page.evaluate(() => document.documentElement.matches(':active-view-transition'))).toBe(false);
   }
