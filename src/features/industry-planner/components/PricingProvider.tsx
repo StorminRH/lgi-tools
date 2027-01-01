@@ -123,18 +123,13 @@ function usePlannerPrefs() {
   const setRuns = useCallback((n: number) => {
     setRunsState(Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1);
   }, []);
-  return {
-    costBasis,
-    marginMode,
-    multibuyMode,
-    multibuyUncheckedTiers,
-    runs,
-    setCostBasis,
-    setMarginMode,
-    setMultibuyMode,
-    setMultibuyUncheckedTiers,
-    setRuns,
-  };
+  return useMemo<PlannerConfigValue>(() => ({
+    costBasis, marginMode, multibuyMode, multibuyUncheckedTiers, runs,
+    setCostBasis, setMarginMode, setMultibuyMode, setMultibuyUncheckedTiers, setRuns,
+  }), [
+    costBasis, marginMode, multibuyMode, multibuyUncheckedTiers, runs,
+    setCostBasis, setMarginMode, setMultibuyMode, setMultibuyUncheckedTiers, setRuns,
+  ]);
 }
 
 function usePlannerLocationState(structure: BlueprintStructure) {
@@ -404,20 +399,7 @@ function usePlannerLedger(
   };
 }
 
-export function PricingProvider({
-  structure,
-  pricingPromise,
-  historyPromise,
-  adjustedPricesPromise,
-  children,
-}: {
-  structure: BlueprintStructure;
-  pricingPromise: Promise<BlueprintPricing | null>;
-  historyPromise: Promise<MarketHistoryInputs[]>;
-  /** Must not reject: a failed read resolves to no prices. */
-  adjustedPricesPromise: Promise<TypeAdjustedPrice[]>;
-  children: ReactNode;
-}) {
+function usePricedBuild(structure: BlueprintStructure) {
   const prefs = usePlannerPrefs();
   const [readIndices] = useState(createPlannerIndexReader);
   const locationState = usePlannerLocationState(structure);
@@ -465,6 +447,30 @@ export function PricingProvider({
     buildStructure: locationState.selectedStructure,
     hasBuildLocation: locationState.location !== null,
   });
+  return {
+    prefs, locationState, locationWrites, profile, structureFactors, owned,
+    ledger, clock, market, reactionNetAvailable,
+  };
+}
+
+export function PricingProvider({
+  structure,
+  pricingPromise,
+  historyPromise,
+  adjustedPricesPromise,
+  children,
+}: {
+  structure: BlueprintStructure;
+  pricingPromise: Promise<BlueprintPricing | null>;
+  historyPromise: Promise<MarketHistoryInputs[]>;
+  /** Must not reject: a failed read resolves to no prices. */
+  adjustedPricesPromise: Promise<TypeAdjustedPrice[]>;
+  children: ReactNode;
+}) {
+  const {
+    prefs, locationState, locationWrites, profile, structureFactors, owned,
+    ledger, clock, market, reactionNetAvailable,
+  } = usePricedBuild(structure);
   const marketDataValue = useMemo<MarketDataValue>(
     () => ({
       pricing: clock.pricing,
@@ -474,32 +480,6 @@ export function PricingProvider({
       marketScore: market.marketScore,
     }),
     [clock.pricing, clock.seeded, clock.refreshing, market.marketHistory, market.marketScore],
-  );
-  const plannerConfigValue = useMemo<PlannerConfigValue>(
-    () => ({
-      runs: prefs.runs,
-      setRuns: prefs.setRuns,
-      costBasis: prefs.costBasis,
-      setCostBasis: prefs.setCostBasis,
-      marginMode: prefs.marginMode,
-      setMarginMode: prefs.setMarginMode,
-      multibuyMode: prefs.multibuyMode,
-      setMultibuyMode: prefs.setMultibuyMode,
-      multibuyUncheckedTiers: prefs.multibuyUncheckedTiers,
-      setMultibuyUncheckedTiers: prefs.setMultibuyUncheckedTiers,
-    }),
-    [
-      prefs.runs,
-      prefs.setRuns,
-      prefs.costBasis,
-      prefs.setCostBasis,
-      prefs.marginMode,
-      prefs.setMarginMode,
-      prefs.multibuyMode,
-      prefs.setMultibuyMode,
-      prefs.multibuyUncheckedTiers,
-      prefs.setMultibuyUncheckedTiers,
-    ],
   );
   const buildSetupValue = useMemo<BuildSetupValue>(
     () => ({
@@ -573,7 +553,7 @@ export function PricingProvider({
   return (
     <PlannerContextProviders
       marketData={marketDataValue}
-      plannerConfig={plannerConfigValue}
+      plannerConfig={prefs}
       buildSetup={buildSetupValue}
       buildPlan={buildPlanValue}
     >
