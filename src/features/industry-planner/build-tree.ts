@@ -4,6 +4,23 @@ import { unresolvedName } from '@/lib/format/names';
 import { classifyBuildNode } from './industry-styles';
 import type { BuildNode, BuildNodeDisplay } from './types';
 
+/** Reconstruct the display quantities from the single tree sent to the browser. */
+export function buildQuantities(
+  tree: TreeNode[],
+  product: { typeId: number; quantityPerRun: number },
+  visit?: (node: TreeNode) => void,
+): BuildNode[] {
+  if (tree.length === 0) return [];
+  const walk = (nodes: TreeNode[], parentRuns: number): BuildNode[] =>
+    nodes.map(node => {
+      visit?.(node);
+      const quantity = node.quantity * parentRuns;
+      const inputs = node.producedBy ? walk(node.inputs, quantity / node.producedBy.quantityPerRun) : [];
+      return { typeId: node.typeId, quantity, inputs };
+    });
+  return [{ typeId: product.typeId, quantity: product.quantityPerRun, inputs: walk(tree, 1) }];
+}
+
 export function toBuildTree(args: {
   tree: TreeNode[];
   labels: Map<number, TypeLabel>;
@@ -37,29 +54,11 @@ export function toBuildTree(args: {
     };
   };
 
-  const walk = (nodes: TreeNode[], parentRuns: number): BuildNode[] =>
-    nodes.map((node) => {
-      const absQty = node.quantity * parentRuns;
-      const isRaw = !node.producedBy;
-      const activityId = node.producedBy
-        ? activityByBlueprint.get(node.producedBy.blueprintTypeId)
-        : undefined;
-      recordDisplay(node.typeId, isRaw, activityId);
-      const inputs = node.producedBy
-        ? walk(node.inputs, absQty / node.producedBy.quantityPerRun)
-        : [];
-      return {
-        typeId: node.typeId,
-        quantity: absQty,
-        inputs,
-      };
-    });
-
-  if (tree.length === 0) {
-    return { buildTree: [], buildNodeDisplay: display, rootHeight: 0 };
-  }
-
-  const rootInputs = walk(tree, 1);
+  const buildTree = buildQuantities(tree, product, node => {
+    const activityId = node.producedBy ? activityByBlueprint.get(node.producedBy.blueprintTypeId) : undefined;
+    recordDisplay(node.typeId, !node.producedBy, activityId);
+  });
+  if (buildTree.length === 0) return { buildTree, buildNodeDisplay: display, rootHeight: 0 };
   const rootHeight = 1 + Math.max(...tree.map((n) => heights.get(n.typeId) ?? 0));
   const rl = labels.get(product.typeId);
   const rootCls = classifyBuildNode({
@@ -77,10 +76,5 @@ export function toBuildTree(args: {
     tone: rootCls.tone,
   };
 
-  const root: BuildNode = {
-    typeId: product.typeId,
-    quantity: product.quantityPerRun,
-    inputs: rootInputs,
-  };
-  return { buildTree: [root], buildNodeDisplay: display, rootHeight };
+  return { buildTree, buildNodeDisplay: display, rootHeight };
 }

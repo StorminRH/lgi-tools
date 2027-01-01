@@ -1,6 +1,6 @@
 import type { RefreshedPrice } from '@/data/market-prices/use-refresh-on-view';
 import { describe, expect, it } from 'vitest';
-import { createPriceSnapshot } from './price-snapshot';
+import { capturePriceSeed, priceLookup } from './price-snapshot';
 import type { BlueprintPricing, MaterialCostRow } from './types';
 
 function row(typeId: number, unitBuy: number): MaterialCostRow {
@@ -65,62 +65,33 @@ function live(typeId: number, bestBuy: number): RefreshedPrice {
   };
 }
 
-describe('createPriceSnapshot', () => {
-  it('captures and adopts the first streamed seed only', () => {
-    const snapshot = createPriceSnapshot();
-    const first = pricing([row(34, 4)]);
+describe('planner price snapshots', () => {
+  it('keeps only the first seed, including an unavailable one', () => {
+    const first = capturePriceSeed(undefined, pricing([row(34, 4)]));
     const later = pricing([row(35, 5)]);
-
-    const firstSettlement = snapshot.seed(first);
-    const laterSettlement = snapshot.seed(later);
-
-    expect(firstSettlement.seeded).toBe(true);
-    expect(firstSettlement.settle(null)).toBe(first);
-    expect(laterSettlement.settle(null)).toBe(first);
-    expect(snapshot.lookup(34)?.bestBuy).toBe(4);
-    expect(snapshot.lookup(35)).toBeUndefined();
+    expect(capturePriceSeed(first, later)).toBe(first);
+    expect(first?.get(34)?.bestBuy).toBe(4);
+    expect(first?.get(35)).toBeUndefined();
+    expect(capturePriceSeed(undefined, null)).toBeNull();
+    expect(capturePriceSeed(null, later)).toBeNull();
   });
 
-  it('does not let a late seed clobber an already advanced reactive snapshot', () => {
-    const snapshot = createPriceSnapshot();
-    const initial = pricing([row(34, 4)]);
-    const advanced = pricing([row(34, 8)]);
-
-    expect(snapshot.seed(initial).settle(advanced)).toBe(advanced);
-  });
-
-  it('settles a null seed as unavailable instead of leaving loading unresolved', () => {
-    const settlement = createPriceSnapshot().seed(null);
-
-    expect(settlement.seeded).toBe(true);
-    expect(settlement.settle(null)).toBeNull();
-  });
-
-  it('prefers live rows while preserving the seed for unrefreshed types', () => {
-    const snapshot = createPriceSnapshot();
-    snapshot.seed(pricing([row(34, 4), row(35, 5)]));
-    snapshot.applyBatch(new Map([[34, live(34, 40)]]));
-
-    expect(snapshot.lookup(34)?.bestBuy).toBe(40);
-    expect(snapshot.lookup(35)?.bestBuy).toBe(5);
-  });
-
-  it('replaces the live map because each refresh callback is cumulative', () => {
-    const snapshot = createPriceSnapshot();
-    snapshot.seed(pricing([row(34, 4)]));
-    snapshot.applyBatch(new Map([[34, live(34, 40)]]));
-    snapshot.applyBatch(new Map([[35, live(35, 50)]]));
-
-    expect(snapshot.lookup(34)?.bestBuy).toBe(4);
-    expect(snapshot.lookup(35)?.bestBuy).toBe(50);
-  });
-
-  it('keeps a stable lookup that reads batches applied after the refresh loop starts', () => {
-    const snapshot = createPriceSnapshot();
-    const lookup = snapshot.lookup;
-    snapshot.seed(pricing([row(34, 4)]));
-    snapshot.applyBatch(new Map([[34, live(34, 40)]]));
-
+  it.each(['live', 'seed'])('preserves both sources when %s arrives first', first => {
+    const seed = () => capturePriceSeed(undefined, pricing([row(34, 4), row(35, 5)]))!;
+    const fresh = () => new Map([[34, live(34, 40)]]);
+    const initial = first === 'seed' ? seed() : null;
+    const prices = fresh();
+    const lookup = priceLookup(initial ?? seed(), prices);
     expect(lookup(34)?.bestBuy).toBe(40);
+    expect(lookup(35)?.bestBuy).toBe(5);
+  });
+
+  it('a new cumulative batch leaves earlier render snapshots alone', () => {
+    const seed = capturePriceSeed(undefined, pricing([row(34, 4)]))!;
+    const first = priceLookup(seed, new Map([[34, live(34, 40)]]));
+    const next = priceLookup(seed, new Map([[35, live(35, 50)]]));
+    expect(next(34)?.bestBuy).toBe(4);
+    expect(next(35)?.bestBuy).toBe(50);
+    expect(first(34)?.bestBuy).toBe(40);
   });
 });

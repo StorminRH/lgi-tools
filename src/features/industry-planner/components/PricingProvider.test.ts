@@ -141,6 +141,6 @@ describe('PricingProvider', () => {
       }),
     );
 
-    expect(h.useRefreshOnView.mock.lastCall?.[0]).toEqual([34, 35, 200, 500]);
+    expect(h.useRefreshOnView).toHaveBeenLastCalledWith([34, 35, 200, 500], { enabled: true });
   });
 });

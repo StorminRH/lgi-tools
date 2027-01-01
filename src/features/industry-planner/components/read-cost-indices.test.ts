@@ -40,3 +40,19 @@ test('one planner combines partly overlapping sets and expires cached indices af
     vi.useRealTimers();
   }
 });
+
+test('a reaction joins the in-flight component request even on a later render', async () => {
+  const read = createPlannerIndexReader();
+  const { signal } = new AbortController();
+  const systems = [10, 20].map(systemId => ({ systemId, manufacturing: null, reaction: 0.17 }));
+  const result = Promise.withResolvers<unknown>();
+  h.apiFetch.mockReset().mockReturnValue(result.promise);
+  const components = read([10, 20], signal);
+  await Promise.resolve();
+  expect(h.apiFetch).toHaveBeenCalledOnce();
+  const reaction = read([20], signal);
+  result.resolve({ ok: true, data: { systems } });
+  expect((await reaction)?.get(20)?.reaction).toBe(0.17);
+  await components;
+  expect(h.apiFetch).toHaveBeenCalledOnce();
+});

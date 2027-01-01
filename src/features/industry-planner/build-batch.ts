@@ -8,7 +8,14 @@ interface Recipe {
   inputs: { typeId: number; qty: number }[];
 }
 
+// Prepared trees are immutable. Share only the graph, never a build's
+// mutable quantities or efficiency settings.
+const recipesByTree = new WeakMap<TreeNode[], Map<number, Recipe>>();
+const orderByRecipes = new WeakMap<Map<number, Recipe>, number[]>();
+
 function flattenRecipes(tree: TreeNode[]): Map<number, Recipe> {
+  const existing = recipesByTree.get(tree);
+  if (existing) return existing;
   const recipes = new Map<number, Recipe>();
   const collect = (nodes: TreeNode[]) => {
     for (const node of nodes) {
@@ -23,6 +30,7 @@ function flattenRecipes(tree: TreeNode[]): Map<number, Recipe> {
     }
   };
   collect(tree);
+  recipesByTree.set(tree, recipes);
   return recipes;
 }
 
@@ -67,17 +75,24 @@ function topologicalDemand(recipes: Map<number, Recipe>): {
   addDemand: (typeId: number, qty: number) => void;
   ordered: number[];
 } {
-  const heights = recipeHeights(recipes);
   const demand = new Map<number, number>();
   const raws = new Map<number, number>();
   const addDemand = (typeId: number, qty: number) => {
     if (recipes.has(typeId)) demand.set(typeId, (demand.get(typeId) ?? 0) + qty);
     else raws.set(typeId, (raws.get(typeId) ?? 0) + qty);
   };
+  return { demand, raws, addDemand, ordered: recipeOrder(recipes) };
+}
+
+function recipeOrder(recipes: Map<number, Recipe>) {
+  const cached = orderByRecipes.get(recipes);
+  if (cached) return cached;
+  const heights = recipeHeights(recipes);
   const ordered = [...recipes.keys()].sort(
     (a, b) => (heights.get(b) ?? 0) - (heights.get(a) ?? 0),
   );
-  return { demand, raws, addDemand, ordered };
+  orderByRecipes.set(recipes, ordered);
+  return ordered;
 }
 
 function recipeHeights(recipes: Map<number, Recipe>): Map<number, number> {

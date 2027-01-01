@@ -6,16 +6,12 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
 } from 'react';
-import {
-  useRefreshOnView,
-  type RefreshedPrice,
-} from '@/data/market-prices/use-refresh-on-view';
+import { useRefreshOnView } from '@/data/market-prices/use-refresh-on-view';
 import { useRefreshHistoryOnView } from '@/data/market-history/use-refresh-on-view';
 import type { MarketHistoryInputs } from '@/data/market-history/types';
 import type { AdjustedPriceOf } from '@/data/industry-math/fees';
@@ -42,7 +38,7 @@ import {
   ownedBlueprintsEndpoint,
 } from '../api-contract';
 import { createPlannerIndexReader } from './read-cost-indices';
-import { useComponentFeeSources, type ComponentFeeInputs } from './use-component-fee-sources';
+import { useComponentFeeSources } from './use-component-fee-sources';
 import { useProfileFactors } from './use-planner-profile';
 import type { ProfilePlan } from '../profiles/profile-plan';
 import { usePlannerLocationWrites } from './use-planner-location-writes';
@@ -52,7 +48,7 @@ import { typeNamer } from '../type-name';
 import { toMarketScoreInputs } from '../market-score-inputs';
 import { assemblePricing, pricedTypeIds } from '../build-pricing';
 import { mapOwnedBlueprints, type OwnedBlueprintMaps } from '../owned-blueprint-maps';
-import { createPriceSnapshot, type PriceSnapshot } from '../price-snapshot';
+import { capturePriceSeed, priceLookup } from '../price-snapshot';
 import {
   buildSelectionVacatesReaction,
   isReactionNetAvailable,
@@ -89,8 +85,7 @@ import {
 function PromiseSeeder<T>({ promise, onSeed }: { promise: Promise<T>; onSeed: (value: T) => void }) {
   const resolved = use(promise);
   useEffect(() => {
-    const t = setTimeout(() => onSeed(resolved), 0);
-    return () => clearTimeout(t);
+    onSeed(resolved);
   }, [resolved, onSeed]);
   return null;
 }
@@ -235,10 +230,8 @@ function usePlannerOwnedResources(structure: BlueprintStructure) {
   };
 }
 
-interface PriceAssembleMirrors {
-  readonly adjustedPriceOf: AdjustedPriceOf;
-  readonly adjustedPricesPending: boolean;
-  readonly components: ComponentFeeInputs | null;
+interface PricingInputs {
+  readonly toRefresh: number[];
   readonly costBasis: CostBasis;
   readonly ledger: BatchLedger;
   readonly ledgerMeOpts: MeOptions;
@@ -268,7 +261,7 @@ function useSeededAdjustedPrices() {
 
 function usePriceClock(
   structure: BlueprintStructure,
-  inputs: Omit<PriceAssembleMirrors, 'adjustedPriceOf' | 'adjustedPricesPending' | 'components'>,
+  inputs: PricingInputs,
   plan: ProfilePlan | null,
   locationRead: { refreshKey: number; failed: boolean },
   readIndices: ReturnType<typeof createPlannerIndexReader>,
@@ -276,81 +269,43 @@ function usePriceClock(
   // Pricing owns the per-job fee sources for the profile installing the build.
   const componentFees = useComponentFeeSources(structure, plan, locationRead.refreshKey, readIndices);
   const { adjustedPriceOf, adjustedPricesPending, seedAdjustedPrices } = useSeededAdjustedPrices();
-  const mirrors: PriceAssembleMirrors = {
-    ...inputs,
-    adjustedPriceOf,
-    adjustedPricesPending,
-    components: componentFees.sources,
-  };
-  const [pricing, setPricing] = useState<BlueprintPricing | null>(null);
-  const [seeded, setSeeded] = useState(false);
-  const [priceSnapshot] = useState(() => createPriceSnapshot());
-  const mirrorsRef = useRef(mirrors);
-  const pricingRef = useRef(pricing);
-  useEffect(() => {
-    mirrorsRef.current = mirrors;
-    pricingRef.current = pricing;
-  });
-  const assemble = useCallback(() => {
-    const current = mirrorsRef.current;
-    const sf = current.structureFactors;
-    // No fee until the prices it is valued on land: every item would count as
-    // zero, and net would read higher than it is. Gross shows meanwhile.
-    const fee = current.adjustedPricesPending ? undefined : composeFeeInputs({
-      adjustedPriceOf: current.adjustedPriceOf,
-      location: current.location,
-      reactionLocation: current.reactionLocation,
-      buildStructure: current.selectedStructure,
-      reactionStructure: current.reactionStructure,
-      structureCostBonusPct: sf.structureCostBonusPct,
-      components: current.components ?? undefined,
+  const [initial, setInitial] = useState<ReturnType<typeof capturePriceSeed>>();
+  const seed = useCallback((value: BlueprintPricing | null) => {
+    setInitial(current => capturePriceSeed(current, value));
+  }, []);
+  const { prices, refreshing } = useRefreshOnView(inputs.toRefresh, { enabled: true });
+  useLoadingToast(refreshing);
+  const { location, reactionLocation, selectedStructure, reactionStructure, structureFactors,
+    runs, ledgerMeOpts, ledger, costBasis } = inputs;
+  const components = componentFees.sources;
+  const pricing = useMemo(() => {
+    if (!initial && prices.size === 0) return null;
+    // Until adjusted prices land, a fee would treat every input as free.
+    const fee = adjustedPricesPending ? undefined : composeFeeInputs({
+      adjustedPriceOf,
+      location,
+      reactionLocation,
+      buildStructure: selectedStructure,
+      reactionStructure,
+      structureCostBonusPct: structureFactors.structureCostBonusPct,
+      components: components ?? undefined,
     });
-    setPricing(
-      assemblePricing(structure, priceSnapshot.lookup, {
-        runs: current.runs,
-        fee,
-        meOf: current.ledgerMeOpts.meOf,
-        structureMeFactorOf: current.ledgerMeOpts.structureMeFactorOf,
-        basis: current.costBasis,
-        ledger: current.ledger,
-      }),
-    );
-  }, [structure, priceSnapshot]);
-  const seed = useCallback(
-    (initial: BlueprintPricing | null) => {
-      const settlement = priceSnapshot.seed(initial);
-      setSeeded(settlement.seeded);
-      setPricing(settlement.settle);
-    },
-    [priceSnapshot],
-  );
-  useEffect(() => {
-    if (!seeded || !pricingRef.current) return;
-    const t = setTimeout(() => assemble(), 0);
-    return () => clearTimeout(t);
-  }, [
-    mirrors.runs,
-    mirrors.adjustedPriceOf,
-    mirrors.adjustedPricesPending,
-    mirrors.components,
-    mirrors.location,
-    mirrors.reactionLocation,
-    mirrors.selectedStructure,
-    mirrors.reactionStructure,
-    mirrors.ledger,
-    mirrors.ledgerMeOpts,
-    mirrors.structureFactors,
-    mirrors.costBasis,
-    seeded,
-    assemble,
-  ]);
+    return assemblePricing(structure, priceLookup(initial, prices), {
+      runs,
+      fee,
+      meOf: ledgerMeOpts.meOf,
+      structureMeFactorOf: ledgerMeOpts.structureMeFactorOf,
+      basis: costBasis,
+      ledger,
+    });
+  }, [initial, prices, structure, adjustedPricesPending, adjustedPriceOf, location, reactionLocation,
+    selectedStructure, reactionStructure, structureFactors, components, runs, ledgerMeOpts, costBasis, ledger]);
   return {
-    assemble,
-    priceSnapshot,
+    refreshing,
     pricing,
     seed,
     seedAdjustedPrices,
-    seeded,
+    seeded: initial !== undefined,
     locationFailed: locationRead.failed || componentFees.failed,
     // Fees wait on the job systems' indices and on the prices they are valued on.
     componentFeesPending: componentFees.pending || adjustedPricesPending,
@@ -360,27 +315,12 @@ function usePriceClock(
 function useMarketRefresh(
   structure: BlueprintStructure,
   pricing: BlueprintPricing | null,
-  assemble: () => void,
-  priceSnapshot: PriceSnapshot,
   runs: number,
-  toRefresh: number[],
 ) {
   const [historySeed, seedHistory] = useState<MarketHistoryInputs[]>([]);
   const [liveHistory, setLiveHistory] = useState<Map<number, MarketHistoryInputs>>(
     () => new Map(),
   );
-  const onBatch = useCallback(
-    (refreshed: Map<number, RefreshedPrice>) => {
-      priceSnapshot.applyBatch(refreshed);
-      assemble();
-    },
-    [assemble, priceSnapshot],
-  );
-  const { refreshing } = useRefreshOnView(toRefresh, {
-    enabled: true,
-    onBatch,
-  });
-  useLoadingToast(refreshing);
   // A same-route refresh replaces the streamed snapshot. Live results
   // still take precedence for the products they actually returned.
   const marketHistory = useMemo(() => {
@@ -407,7 +347,7 @@ function useMarketRefresh(
       ),
     [structure, runs, marketHistory, pricing],
   );
-  return { marketHistory, marketScore, seedHistory, refreshing };
+  return { marketHistory, marketScore, seedHistory };
 }
 
 function usePlannerLedger(
@@ -507,6 +447,7 @@ export function PricingProvider({
     profile.skillTimeFactors ?? NO_SKILL_FACTORS,
   );
   const clock = usePriceClock(structure, {
+    toRefresh: owned.toRefresh,
     costBasis: prefs.costBasis,
     ledger: ledger.ledger,
     ledgerMeOpts: ledger.ledgerMeOpts,
@@ -517,14 +458,7 @@ export function PricingProvider({
     selectedStructure: locationState.selectedStructure,
     structureFactors,
   }, profile.plan, { refreshKey: locationWrites.retry, failed: profile.locationFailed }, readIndices);
-  const market = useMarketRefresh(
-    structure,
-    clock.pricing,
-    clock.assemble,
-    clock.priceSnapshot,
-    prefs.runs,
-    owned.toRefresh,
-  );
+  const market = useMarketRefresh(structure, clock.pricing, prefs.runs);
   const reactionNetAvailable = isReactionNetAvailable({
     activityId: structure.activityId,
     reactionLocation: locationState.reactionLocation,
@@ -535,11 +469,11 @@ export function PricingProvider({
     () => ({
       pricing: clock.pricing,
       seeded: clock.seeded,
-      refreshing: market.refreshing,
+      refreshing: clock.refreshing,
       marketHistory: market.marketHistory,
       marketScore: market.marketScore,
     }),
-    [clock.pricing, clock.seeded, market.refreshing, market.marketHistory, market.marketScore],
+    [clock.pricing, clock.seeded, clock.refreshing, market.marketHistory, market.marketScore],
   );
   const plannerConfigValue = useMemo<PlannerConfigValue>(
     () => ({

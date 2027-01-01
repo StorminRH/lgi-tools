@@ -230,35 +230,44 @@ export function ComponentDrawer({
   stack: readonly number[];
   onStackChange: (next: number[]) => void;
 }) {
-  const { ledger, ledgerMeOpts } = useBuildPlan();
-  const { pricing } = useMarketData();
   // Keep the last job on screen while the panel slides away.
   const [shownId, setShownId] = useState<number | null>(null);
   const topId = stack.at(-1) ?? null;
   if (topId !== null && topId !== shownId) setShownId(topId);
-  const unitPriceOf = useMemo(() => unitPriceMap(pricing), [pricing]);
   const id = topId ?? shownId;
-  const sheet =
-    id === null
-      ? null
-      : componentSheet(structure, id, ledger, {
-          unitPriceOf,
-          structureMeFactorOf: ledgerMeOpts.structureMeFactorOf,
-          jobFee: pricing?.net?.componentJobs?.jobs.find((job) => job.typeId === id),
-        });
+  return (
+    <SidePanel
+      open={topId !== null}
+      keepMounted={false}
+      onOpenChange={(open) => !open && onStackChange([])}
+      title={id === null ? '' : typeName(structure, id)}
+    >
+      {id !== null && (
+        <DrawerContents structure={structure} id={id} stack={stack} onStackChange={onStackChange} />
+      )}
+    </SidePanel>
+  );
+}
+
+function DrawerContents({ structure, stack, id, onStackChange }: Parameters<typeof ComponentDrawer>[0] & { id: number }) {
+  const { ledger, ledgerMeOpts } = useBuildPlan();
+  const { pricing } = useMarketData();
+  const unitPriceOf = useMemo(() => unitPriceMap(pricing), [pricing]);
+  const sheet = componentSheet(structure, id, ledger, {
+    unitPriceOf,
+    structureMeFactorOf: ledgerMeOpts.structureMeFactorOf,
+    jobFee: pricing?.net?.componentJobs?.jobs.find((job) => job.typeId === id),
+  });
+  if (!sheet) return null;
   const previousId = stack.length > 1 ? stack[stack.length - 2]! : null;
   const previous = previousId === null ? null : typeName(structure, previousId);
   return (
-    <SidePanel open={stack.length > 0} onOpenChange={(open) => !open && onStackChange([])} title={sheet?.name ?? ''}>
-      {sheet && (
-        <Sheet
-          sheet={sheet}
-          previous={previous}
-          onOpen={(typeId) => onStackChange([...stack, typeId])}
-          onBack={() => onStackChange(stack.slice(0, -1))}
-          onLeave={() => onStackChange([])}
-        />
-      )}
-    </SidePanel>
+    <Sheet
+      sheet={sheet}
+      previous={previous}
+      onOpen={(typeId) => onStackChange([...stack, typeId])}
+      onBack={() => onStackChange(stack.slice(0, -1))}
+      onLeave={() => onStackChange([])}
+    />
   );
 }

@@ -21,7 +21,7 @@ const h = vi.hoisted(() => ({
     [30004759, { id: 30004759, name: '1DQ1-A', security: -0.4 }],
   ]),
 }));
-const rt = await vi.hoisted(async () => (await import('@/lib/__tests__/hook-runtime')).createHookRuntime());
+const rt = await vi.hoisted(async () => (await import('@/lib/__tests__/hook-runtime')).createHookRuntime({ memoizeCallbacks: true }));
 
 vi.mock('react', () => rt.react);
 vi.mock('@/components/PreferencesProvider', () => ({ usePreference: () => [h.profileId, vi.fn()], usePreferencesReady: () => true }));
