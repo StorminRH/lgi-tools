@@ -347,7 +347,7 @@ Implemented on top of [PR #801](https://github.com/StorminRH/lgi-tools/pull/801)
 
 ### Wave 3 — Public pages and signed-in data
 
-- [x] **Public pages**. The TQ chip reads a public status endpoint with a 30-second TTL. Opening the panel starts the separate details read. The browser handles announcement expiry. The route guard expects static contact, legal, changelog, changelog detail, card preview, widget preview, Sites and empty planner pages.
+- [x] **Public pages**. The TQ chip reads a public status endpoint with a 30-second TTL. Opening the panel starts the separate details read. The browser handles announcement expiry. The route guard expects static contact, legal, changelog, each published changelog detail, card preview, widget preview, Sites and empty planner pages. Next.js also builds a partial shell for unknown changelog slugs. The guard checks that shell separately.
 - [x] **Compiler and imports**. Enable the React compiler, the Turbopack Rust compiler and package import optimization for the graph and chart libraries.
 - [x] **Shell**. Load route-specific styles with the routes, including styles needed by direct guide visits. Load the site search index on focus or first query.
 - [x] **Industry**. Opening the structures manager loads its private data. The server supplies system labels and security. Start independent job and price reads early, combine overlapping cost index requests and fold large jobs lists.
