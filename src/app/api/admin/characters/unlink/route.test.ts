@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import {
   capabilityOutcomeMock,
   recordedCapabilityOutcomes,
@@ -58,88 +58,76 @@ function locationOf(res: Response): string {
 
 const TWO_CHARS = [{ characterId: 100 }, { characterId: 200 }];
 
-describe('POST /api/admin/characters/unlink', () => {
-  beforeEach(() => {
-    getSessionMock.mockReset();
-    deleteLinkedCharacterMock.mockReset();
-    listLinkedCharactersMock.mockReset();
-    emitUsageEventMock.mockReset();
-    emitCostMetricMock.mockReset();
+function setup() {
+  getSessionMock.mockReset();
+  deleteLinkedCharacterMock.mockReset();
+  listLinkedCharactersMock.mockReset();
+  emitUsageEventMock.mockReset();
+  emitCostMetricMock.mockReset();
+}
+
+test('refuses non-admins, a malformed form, an unowned character, and the last character', async () => {
+  setup();
+  getSessionMock.mockResolvedValue({ ...ADMIN_SESSION, isAdmin: false });
+  expect(
+    (await POST(postForm(ROUTE, { userId: 'eve-user-2', characterId: '200' }))).status,
+  ).toBe(403);
+
+  getSessionMock.mockResolvedValue(ADMIN_SESSION);
+  expect((await POST(postForm(ROUTE, { userId: 'eve-user-2' }))).status).toBe(400);
+
+  listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
+  const unowned = await POST(postForm(ROUTE, { userId: 'eve-user-2', characterId: '999' }));
+  expect(unowned.status).toBe(303);
+  expect(locationOf(unowned)).toBe('http://localhost:3000/admin/users/eve-user-2?error=not_linked');
+  expect(listLinkedCharactersMock).toHaveBeenCalledExactlyOnceWith('eve-user-2');
+
+  listLinkedCharactersMock.mockResolvedValue([{ characterId: 100 }]);
+  const last = await POST(postForm(ROUTE, { userId: 'eve-user-2', characterId: '100' }));
+  expect(last.status).toBe(303);
+  expect(locationOf(last)).toContain('error=last_character');
+  expect(deleteLinkedCharacterMock).not.toHaveBeenCalled();
+  expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([
+    { outcome: 'forbidden', code: 'forbidden' },
+    { outcome: 'validation', code: 'invalid_form_field' },
+    { outcome: 'not_found', code: 'not_linked' },
+    { outcome: 'validation', code: 'last_character' },
+  ]);
+});
+
+test('reports a concurrent unlink as a conflict, unlinks another user’s character, and expires the admin’s own identity after a self-unlink', async () => {
+  setup();
+  getSessionMock.mockResolvedValue(ADMIN_SESSION);
+  listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
+
+  // A character removed by a concurrent unlink.
+  deleteLinkedCharacterMock.mockResolvedValue(false);
+  const raced = await POST(postForm(ROUTE, { userId: 'eve-user-2', characterId: '200' }));
+  expect(raced.status).toBe(303);
+  expect(locationOf(raced)).toBe('http://localhost:3000/admin/users/eve-user-2?error=unlink_failed');
+  expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([{ outcome: 'conflict', code: 'unlink_failed' }]);
+  expect(emitUsageEventMock).not.toHaveBeenCalled();
+
+  // Another user's character: unlinked through the lifecycle operation, the admin's cookie untouched.
+  emitCostMetricMock.mockReset();
+  deleteLinkedCharacterMock.mockReset();
+  deleteLinkedCharacterMock.mockResolvedValue(true);
+  const other = await POST(postForm(ROUTE, { userId: 'eve-user-2', characterId: '100' }));
+  expect(other.status).toBe(303);
+  expect(other.headers.getSetCookie()).toEqual([]);
+  expect(locationOf(other)).toBe('http://localhost:3000/admin/users/eve-user-2');
+  expect(deleteLinkedCharacterMock).toHaveBeenCalledExactlyOnceWith('eve-user-2', 100, identityProjectionRunners);
+  expect(emitUsageEventMock).toHaveBeenCalledExactlyOnceWith('admin/characters/unlink', {
+    action: 'admin_character_unlink',
+    characterId: ADMIN_SESSION.characterId,
+    metadata: { actorUserId: 'admin-1', targetUserId: 'eve-user-2', characterId: 100 },
   });
+  expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([{ outcome: 'succeeded', code: 'ok' }]);
 
-  it('refuses non-admins, a malformed form, an unowned character, and the last character', async () => {
-    getSessionMock.mockResolvedValue({ ...ADMIN_SESSION, isAdmin: false });
-    expect(
-      (await POST(postForm(ROUTE, { userId: 'eve-user-2', characterId: '200' }))).status,
-    ).toBe(403);
-
-    getSessionMock.mockResolvedValue(ADMIN_SESSION);
-    expect((await POST(postForm(ROUTE, { userId: 'eve-user-2' }))).status).toBe(400);
-
-    listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
-    const unowned = await POST(postForm(ROUTE, { userId: 'eve-user-2', characterId: '999' }));
-    expect(unowned.status).toBe(303);
-    expect(locationOf(unowned)).toBe('http://localhost:3000/admin/users/eve-user-2?error=not_linked');
-    expect(listLinkedCharactersMock).toHaveBeenCalledExactlyOnceWith('eve-user-2');
-
-    listLinkedCharactersMock.mockResolvedValue([{ characterId: 100 }]);
-    const last = await POST(postForm(ROUTE, { userId: 'eve-user-2', characterId: '100' }));
-    expect(last.status).toBe(303);
-    expect(locationOf(last)).toContain('error=last_character');
-    expect(deleteLinkedCharacterMock).not.toHaveBeenCalled();
-    expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([
-      { outcome: 'forbidden', code: 'forbidden' },
-      { outcome: 'validation', code: 'invalid_form_field' },
-      { outcome: 'not_found', code: 'not_linked' },
-      { outcome: 'validation', code: 'last_character' },
-    ]);
-  });
-
-  it('delegates unlink and active-character repair to the lifecycle operation', async () => {
-    getSessionMock.mockResolvedValue(ADMIN_SESSION);
-    listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
-    deleteLinkedCharacterMock.mockResolvedValue(true);
-
-    const active = await POST(postForm(ROUTE, { userId: 'eve-user-2', characterId: '100' }));
-    expect(active.status).toBe(303);
-    expect(active.headers.getSetCookie()).toEqual([]);
-    expect(locationOf(active)).toBe('http://localhost:3000/admin/users/eve-user-2');
-    expect(deleteLinkedCharacterMock).toHaveBeenCalledWith(
-      'eve-user-2',
-      100,
-      identityProjectionRunners,
-    );
-    expect(emitUsageEventMock).toHaveBeenCalledExactlyOnceWith('admin/characters/unlink', {
-      action: 'admin_character_unlink',
-      characterId: ADMIN_SESSION.characterId,
-      metadata: { actorUserId: 'admin-1', targetUserId: 'eve-user-2', characterId: 100 },
-    });
-    expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([{ outcome: 'succeeded', code: 'ok' }]);
-  });
-
-  it('expires the admin’s own cached identity after a self-unlink', async () => {
-    getSessionMock.mockResolvedValue(ADMIN_SESSION);
-    listLinkedCharactersMock.mockResolvedValue([{ characterId: 1 }, { characterId: 200 }]);
-    deleteLinkedCharacterMock.mockResolvedValue(true);
-
-    const res = await POST(postForm(ROUTE, { userId: 'admin-1', characterId: '1' }));
-    expect(res.status).toBe(303);
-    expect(locationOf(res)).toBe('http://localhost:3000/admin/users/admin-1');
-    expect(res.headers.getSetCookie()).toContain('better-auth.session_data=; Max-Age=0; Path=/');
-  });
-
-  it('reports a character removed by a concurrent unlink as a conflict', async () => {
-    getSessionMock.mockResolvedValue(ADMIN_SESSION);
-    listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
-    deleteLinkedCharacterMock.mockResolvedValue(false);
-
-    const raced = await POST(postForm(ROUTE, { userId: 'eve-user-2', characterId: '200' }));
-
-    expect(raced.status).toBe(303);
-    expect(locationOf(raced)).toBe(
-      'http://localhost:3000/admin/users/eve-user-2?error=unlink_failed',
-    );
-    expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([{ outcome: 'conflict', code: 'unlink_failed' }]);
-    expect(emitUsageEventMock).not.toHaveBeenCalled();
-  });
+  // The admin's own character: the cached identity cookie is expired.
+  listLinkedCharactersMock.mockResolvedValue([{ characterId: 1 }, { characterId: 200 }]);
+  const self = await POST(postForm(ROUTE, { userId: 'admin-1', characterId: '1' }));
+  expect(self.status).toBe(303);
+  expect(locationOf(self)).toBe('http://localhost:3000/admin/users/admin-1');
+  expect(self.headers.getSetCookie()).toContain('better-auth.session_data=; Max-Age=0; Path=/');
 });
