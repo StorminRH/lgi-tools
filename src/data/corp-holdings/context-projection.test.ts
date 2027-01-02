@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { item } from './__tests__/asset-item';
 import {
   mergeNames,
   parseAssetNamesBody,
@@ -9,7 +10,7 @@ import {
   unnamedContainerIds,
   unnamedStructureIds,
 } from './context-projection';
-import { buildHoldingIndex, type CorpAssetItem } from './placement';
+import { buildHoldingIndex } from './placement';
 
 const STATION = 60003760;
 const STRUCTURE = 1000000000001;
@@ -19,16 +20,6 @@ const STRUCTURE_OFFICE = 1002;
 const CAN = 3001;
 const INNER_CAN = 3002;
 const CAN_TYPE = 17366;
-
-function item(
-  itemId: number,
-  locationId: number,
-  locationType: CorpAssetItem['locationType'],
-  locationFlag: string,
-  typeId = 34,
-): CorpAssetItem {
-  return { itemId, typeId, locationId, locationType, locationFlag };
-}
 
 const index = buildHoldingIndex([
   item(OFFICE, STATION, 'station', 'OfficeFolder', 27),

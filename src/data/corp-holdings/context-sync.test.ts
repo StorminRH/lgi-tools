@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import { item } from './__tests__/asset-item';
 import type { EsiReadSession } from '@/data/esi-store/session';
 import type { EnumeratedOwner, SingleOwnerRead } from '@/platform/owner-sync';
 import { FAKE_TX, ownerFixture, readSessionFake } from '@/platform/owner-sync/__tests__/owner-fixtures';
 import { buildCorpHoldingContext, type CorpProfile } from './context';
 import { type CorpContextPort, refreshCorpContextForUser } from './context-sync';
-import { buildHoldingIndex, type CorpAssetItem, toHoldingNodes } from './placement';
+import { buildHoldingIndex, toHoldingNodes } from './placement';
 
 const NOW = new Date('2026-09-28T12:00:00Z');
 const CORP = 98000001;
@@ -15,16 +16,6 @@ const OFFICE = 1001;
 const CAN = 3001;
 const NEW_CAN = 3002;
 const CAN_TYPE = 17366;
-
-function item(
-  itemId: number,
-  locationId: number,
-  locationType: CorpAssetItem['locationType'],
-  locationFlag: string,
-  typeId = 34,
-): CorpAssetItem {
-  return { itemId, typeId, locationId, locationType, locationFlag };
-}
 
 const tree = buildHoldingIndex([
   item(OFFICE, STATION, 'station', 'OfficeFolder', 27),

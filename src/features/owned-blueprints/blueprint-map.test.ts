@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { item } from '@/data/corp-holdings/__tests__/asset-item';
 import { buildCorpHoldingContext } from '@/data/corp-holdings/context';
-import { buildHoldingIndex, type CorpAssetItem, toHoldingNodes } from '@/data/corp-holdings/placement';
+import { buildHoldingIndex, toHoldingNodes } from '@/data/corp-holdings/placement';
 import type { CorpRole } from '@/platform/auth/corp-roles';
 import { compileCorpGrant, type CorpGrant } from '@/platform/auth/corp-visibility';
 import {
@@ -33,16 +34,6 @@ const row = (
   ...owner,
   ...location,
 });
-
-function item(
-  itemId: number,
-  locationId: number,
-  locationType: CorpAssetItem['locationType'],
-  locationFlag: string,
-  typeId = 34,
-): CorpAssetItem {
-  return { itemId, typeId, locationId, locationType, locationFlag };
-}
 
 const items = [
   item(OFFICE, STATION, 'station', 'OfficeFolder', 27),

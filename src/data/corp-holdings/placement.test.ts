@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { item } from './__tests__/asset-item';
 import {
   buildHoldingIndex,
   type CorpAssetItem,
@@ -21,16 +22,6 @@ const DELIVERIES_CAN = 3002;
 const SHIP = 4001;
 const SHIP_CAN = 3004;
 const CAN_TYPE = 17366;
-
-function item(
-  itemId: number,
-  locationId: number,
-  locationType: CorpAssetItem['locationType'],
-  locationFlag: string,
-  typeId = 34,
-): CorpAssetItem {
-  return { itemId, typeId, locationId, locationType, locationFlag };
-}
 
 const payload: CorpAssetItem[] = [
   item(OFFICE, STATION, 'station', 'OfficeFolder', 27),
