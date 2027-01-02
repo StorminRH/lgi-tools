@@ -464,6 +464,18 @@ describe('RedisScoreboard', () => {
     expect((await sb.preDispatch(TEST_URL)).blockedRetryAfter).toBe(45);
   });
 
+  it('waits for the longer of simultaneous path and group blocks in both stores', async () => {
+    for (const sb of [redisScoreboard(), createMemoryScoreboard()]) {
+      await sb.report(makeReport({ url: FACILITIES_URL, status: 429, retryAfter: 45 }));
+      await sb.report(makeReport({ url: FACILITIES_URL, status: 200, rlGroup: 'industry' }));
+      await sb.report(makeReport({ url: INDUSTRY_URL, status: 429, retryAfter: 30, rlGroup: 'industry' }));
+      expect((await sb.preDispatch(FACILITIES_URL)).blockedRetryAfter).toBe(45);
+
+      await sb.report(makeReport({ url: INDUSTRY_URL, status: 429, retryAfter: 60, rlGroup: 'industry' }));
+      expect((await sb.preDispatch(FACILITIES_URL)).blockedRetryAfter).toBe(60);
+    }
+  });
+
   it('reserves market-history calls in a shared per-minute count before dispatch, and the answers do not count them again', async () => {
     const sb = redisScoreboard();
     h.execs.count = 0;
