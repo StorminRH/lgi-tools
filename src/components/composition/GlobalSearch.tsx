@@ -18,14 +18,10 @@ import { dataLabel, eyebrow } from '@/components/ui/type-roles';
 import { formatCount } from '@/lib/format/number';
 import { searchIconClass, searchRowImage, searchRowKey, searchRowsByKey, splitMatchRuns } from './global-search-view';
 
-export type Props = {
-  active: boolean;
-  onActiveChange: (active: boolean) => void;
-};
-
 const DEBOUNCE_MS = 120;
 
-export function GlobalSearch({ active, onActiveChange }: Props) {
+export function GlobalSearch() {
+  const [active, setActive] = useState(false);
   const { session, isAdmin } = useAuth();
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -55,7 +51,7 @@ export function GlobalSearch({ active, onActiveChange }: Props) {
 
   function resetSearch() {
     setValue('');
-    onActiveChange(false);
+    setActive(false);
   }
 
   function dismiss() {
@@ -98,14 +94,14 @@ export function GlobalSearch({ active, onActiveChange }: Props) {
           aria-label="Search"
           className="nav-search max-lg:w-full"
           prompt={<SearchIcon size={15} />}
-          trailing={<SearchHints active={active} />}
+          trailing={<Kbd>{active ? 'esc' : '⌘K'}</Kbd>}
           type="text"
           placeholder="Search tools, sites, resources…"
           // Base UI handles dismissal while the popup is open, including option
           // presses. Between results there is no popup to catch an outside click.
           onBlur={open ? undefined : resetSearch}
           onFocus={() => {
-            onActiveChange(true);
+            setActive(true);
             void loadSiteSearchIndex();
           }}
         />
@@ -137,10 +133,6 @@ export function GlobalSearch({ active, onActiveChange }: Props) {
       </Combobox.Root>
     </div>
   );
-}
-
-function SearchHints({ active }: { active: boolean }) {
-  return <Kbd>{active ? 'esc' : '⌘K'}</Kbd>;
 }
 
 function SearchRowIcon({ row }: { row: SearchResult }) {
