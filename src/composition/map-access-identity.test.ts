@@ -66,12 +66,12 @@ import {
 } from './map-access-identity';
 
 const pending = (ids: string[]) => ids.map((mapId) => ({ mapId, version: mapId }));
-const GRANTED = [...Array.from({ length: 101 }, (_, index) => `map-${index}`), 'map-a', 'map-b'];
+const MAP_IDS = Array.from({ length: 101 }, (_, index) => `map-${index}`);
 
 function setup() {
   vi.restoreAllMocks();
   vi.resetAllMocks();
-  mocks.getGrantedMapIdsForCharacter.mockResolvedValue(GRANTED);
+  mocks.getGrantedMapIdsForCharacter.mockResolvedValue(['map-a']);
   mocks.projectMapAccess.mockResolvedValue({
     inserted: 0,
     updated: 0,
@@ -133,13 +133,12 @@ test('a link change reopens tombstoned maps, enqueues affected maps with bounded
   expect(mocks.revalueAfterRosterChange).toHaveBeenCalledWith('from-user');
 
   // Immediate delivery stops at one batch; the queue drain picks up the rest.
-  const ids = Array.from({ length: 101 }, (_, i) => `map-${i}`);
-  mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(ids));
+  mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(MAP_IDS));
   mocks.teardownLocationTracking.mockClear();
   await linkChanged();
   expect(mocks.projectMapAccess).toHaveBeenCalledTimes(100);
   expect(mocks.acknowledgeMapAccessChanges).toHaveBeenCalledWith(
-    ids.slice(0, 100).map((mapId) => ({ mapId, version: mapId })), [],
+    pending(MAP_IDS.slice(0, 100)), [],
   );
   expect(mocks.readPendingMapAccessChanges).toHaveBeenCalled();
   expect(mocks.teardownLocationTracking).toHaveBeenCalledWith('from-user', 42);
@@ -162,12 +161,14 @@ test('a link change reopens tombstoned maps, enqueues affected maps with bounded
   }
 });
 
-test('queues a map that only blocks the character but leaves the claim there for the reprojection', async () => {
+test('queues affected maps before revoking all 101 grants and leaves block-only claims for reprojection', async () => {
   setup();
-  mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(['map-a', 'own-blocking-map']));
-  mocks.getGrantedMapIdsForCharacter.mockResolvedValue(['map-a']);
-  await expect(revokeCharacterMapClaims('creator', 42)).resolves.toEqual(['map-a']);
-  expect(mocks.revokeUserMapClaims).toHaveBeenCalledExactlyOnceWith('creator', ['map-a']);
+  mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(['own-blocking-map', ...MAP_IDS]));
+  mocks.getGrantedMapIdsForCharacter.mockResolvedValue([...MAP_IDS, 'unaffected-map']);
+  await expect(revokeCharacterMapClaims('departing-user', 42)).resolves.toEqual(MAP_IDS);
+  expect(mocks.enqueueAffectedMapAccessChanges).toHaveBeenCalledExactlyOnceWith(42);
+  expect(mocks.enqueueAffectedMapAccessChanges).toHaveBeenCalledBefore(mocks.revokeUserMapClaims);
+  expect(mocks.revokeUserMapClaims).toHaveBeenCalledExactlyOnceWith('departing-user', MAP_IDS);
   expect(mocks.getGrantedMapIdsForCharacter).toHaveBeenCalledWith(42);
 });
 
