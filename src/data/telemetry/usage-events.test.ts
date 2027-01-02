@@ -23,9 +23,10 @@ test('records a usage event now with its character, and swallows a failed write 
   logged.mockRestore();
 });
 
-test('emits a usage event after the response, resolving a lazy input only inside the scheduled task', async () => {
+test('emits a usage event after the response, resolving a lazy input only inside the scheduled task, and logs a failed lazy input without writing', async () => {
   h.after.mockReset();
   h.logUsageEvent.mockReset().mockResolvedValue(undefined);
+  const logged = silenceConsolePrefixes('error', ['[telemetry] telemetry write failed']);
   const readCharacter = vi.fn(async () => ({ action: 'page_view' as const, characterId: 90_000_001, metadata: { path: '/' } }));
 
   emitUsageEvent('eve-token', { action: 'eve_token_refresh_race', characterId: 90_000_002 });
@@ -42,17 +43,13 @@ test('emits a usage event after the response, resolving a lazy input only inside
     [{ action: 'eve_token_refresh_race', characterId: 90_000_002 }],
     [{ action: 'page_view', characterId: 90_000_001, metadata: { path: '/' } }],
   ]);
-});
+  expect(logged).not.toHaveBeenCalled();
 
-test('logs a failed lazy input under the scope and writes nothing', async () => {
-  h.after.mockReset();
-  h.logUsageEvent.mockReset().mockResolvedValue(undefined);
-  const logged = silenceConsolePrefixes('error', ['[telemetry] telemetry write failed']);
   const sessionError = new Error('session unavailable');
-
+  h.logUsageEvent.mockClear();
   emitUsageEvent('telemetry', () => Promise.reject(sessionError));
 
-  await expect(h.after.mock.calls[0]![0]()).resolves.toBeUndefined();
+  await expect(h.after.mock.calls[2]![0]()).resolves.toBeUndefined();
   expect(h.logUsageEvent).not.toHaveBeenCalled();
   expect(logged).toHaveBeenCalledExactlyOnceWith('[telemetry] telemetry write failed', sessionError);
   logged.mockRestore();

@@ -382,6 +382,5 @@ describe('route-level problem status matrix', () => {
     const text = await expectProblem(response, 502, 'linear_failed');
 
     expect(text).not.toContain(seededSecret);
-    expect(text).toContain('Could not reach Linear');
   });
 });

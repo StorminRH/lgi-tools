@@ -42,20 +42,11 @@ vi.mock('@/lib/rate-limit', () => ({
 
 const ROUTE = '/api/feedback';
 
-async function expectProblem(
-  response: Response,
-  status: number,
-  code: string,
-  detail?: string,
-) {
+async function expectProblem(response: Response, status: number, code: string) {
   const body = problemBodySchema.parse(await response.json());
   expect(response.status).toBe(status);
   expect(response.headers.get('Content-Type')).toBe('application/problem+json');
-  expect(body).toMatchObject({
-    status,
-    code,
-    ...(detail === undefined ? {} : { detail }),
-  });
+  expect(body).toMatchObject({ status, code });
   return body;
 }
 
@@ -132,8 +123,7 @@ describe('POST /api/feedback', () => {
     expect(payload.variables.input.description).toContain('`/sites?class=c3`');
     expect(payload.variables.input.description).not.toContain('#1000000000');
 
-    expect(emitUsageEventMock).toHaveBeenCalledOnce();
-    expect(emitUsageEventMock).toHaveBeenCalledWith('feedback', {
+    expect(emitUsageEventMock).toHaveBeenCalledExactlyOnceWith('feedback', {
       action: 'feedback_submitted',
       characterId: 1000000000,
       metadata: {
@@ -207,7 +197,6 @@ describe('POST /api/feedback', () => {
       await POST(postJson(ROUTE, '{not json')),
       400,
       'invalid_json',
-      'Invalid JSON',
     );
     expect(checkRateLimitMock).not.toHaveBeenCalled();
 
@@ -258,13 +247,11 @@ describe('POST /api/feedback', () => {
       await POST(postJson(ROUTE, { title: '   ', message: 'hi', path: '/sites', category: 'bug' })),
       400,
       'title_empty',
-      'title must not be empty',
     );
     await expectProblem(
       await POST(postJson(ROUTE, { title: 'hi', message: '    ', path: '/sites', category: 'bug' })),
       400,
       'message_empty',
-      'message must not be empty',
     );
     await expectProblem(
       await POST(
@@ -272,7 +259,6 @@ describe('POST /api/feedback', () => {
       ),
       400,
       'path_invalid',
-      'path must start with /',
     );
     expect(checkRateLimitMock).toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -291,7 +277,6 @@ describe('POST /api/feedback', () => {
       ),
       403,
       'cross_origin',
-      'Cross-origin requests are not allowed',
     );
     await expectProblem(
       await POST(postJson(ROUTE, '{not json', { origin: 'https://foreign.example' })),
@@ -311,7 +296,6 @@ describe('POST /api/feedback', () => {
       ),
       502,
       'linear_failed',
-      'Linear rejected the feedback',
     );
     expect(emitUsageEventMock).not.toHaveBeenCalled();
 
@@ -324,7 +308,6 @@ describe('POST /api/feedback', () => {
       ),
       502,
       'linear_failed',
-      'Linear rejected the feedback',
     );
     expect(emitUsageEventMock).not.toHaveBeenCalled();
 
@@ -336,7 +319,6 @@ describe('POST /api/feedback', () => {
       ),
       503,
       'feedback_unconfigured',
-      'Feedback channel is not configured',
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });

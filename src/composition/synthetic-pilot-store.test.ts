@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { mapAccess } from '@/data/maps/schema';
 import { user } from '@/db/auth-schema';
 
@@ -73,72 +73,73 @@ vi.mock('@/data/location-tracking/purge', () => ({
 
 import { becomeSyntheticPilot } from './synthetic-pilot-store';
 
-beforeEach(() => {
+/** A fresh local fixture: an admin pilot with one owned map, its claims, tracking and SQL ACL, and two sessions. */
+function setup(origin = 'http://localhost:3000') {
   vi.stubEnv('NODE_ENV', 'test');
   vi.stubEnv('VERCEL_ENV', '');
   vi.stubEnv('LGI_DATABASE_URL', '');
   vi.stubEnv('DATABASE_URL', 'postgres://postgres@localhost:5433/test');
   vi.stubEnv('LOCAL_DB_DRIVER', 'postgres-js');
-  vi.stubEnv('BETTER_AUTH_URL', 'http://localhost:3000');
+  vi.stubEnv('BETTER_AUTH_URL', origin);
   vi.stubEnv('BETTER_AUTH_SECRET', 'synthetic-cleanup-test-secret-32chars');
   vi.stubEnv('SUPERADMIN_CHARACTER_ID', '');
   vi.stubEnv('NEXT_PUBLIC_CONVEX_URL', 'http://localhost:3210');
+  onTestFinished(() => { vi.unstubAllEnvs(); });
   h.failure = '';
   h.remaining = new Set(['chain:owned-map', 'projection:owned-map', 'claims:e2e-pilot', 'location:e2e-pilot', 'sql-acl']);
   h.sessions = new Map([['old-session', 'e2e-pilot'], ['unrelated-session', 'other-user']]);
   h.userRole = 'ADMIN';
   h.userDeleted = false;
   h.remainingAtMint = [];
-  h.select.mockImplementation(() => ({
+  h.select.mockReset().mockImplementation(() => ({
     from: () => ({ where: async () => [] }),
   }));
-  h.delete.mockImplementation((table: unknown) => ({
+  h.delete.mockReset().mockImplementation((table: unknown) => ({
     async where() {
       if (table === mapAccess) h.remaining.delete('sql-acl');
       if (table === user) h.userDeleted = true;
     },
   }));
-  h.insert.mockImplementation((table: unknown) => ({
+  h.insert.mockReset().mockImplementation((table: unknown) => ({
     values(row: { role?: string }) {
       if (table === user) h.userRole = row.role ?? '';
       return { onConflictDoUpdate: async () => undefined };
     },
   }));
-});
+}
 
-afterEach(() => vi.unstubAllEnvs());
+test.each(['chain', 'projection', 'claims', 'location'])(
+  'preserves the user and rejects the mint when %s cleanup fails, then remints once it recovers',
+  async (stage) => {
+    setup();
+    h.failure = stage;
+    await expect(becomeSyntheticPilot()).rejects.toThrow(`${stage} unavailable`);
+    expect([...h.sessions]).toEqual([['unrelated-session', 'other-user']]);
+    expect(h.userDeleted).toBe(false);
+    expect(h.userRole).toBe('ADMIN');
+    expect(h.remaining.has('sql-acl')).toBe(true);
+    expect(h.remaining.has(`${stage}:${stage === 'chain' || stage === 'projection' ? 'owned-map' : 'e2e-pilot'}`)).toBe(true);
 
-describe('synthetic pilot cleanup before remint', () => {
-  it.each(['chain', 'projection', 'claims', 'location'])(
-    'preserves the user and rejects the mint when %s cleanup fails',
-    async (stage) => {
-      h.failure = stage;
-      await expect(becomeSyntheticPilot()).rejects.toThrow(`${stage} unavailable`);
-      expect([...h.sessions]).toEqual([['unrelated-session', 'other-user']]);
-      expect(h.userDeleted).toBe(false);
-      expect(h.userRole).toBe('ADMIN');
-      expect(h.remaining.has('sql-acl')).toBe(true);
-      expect(h.remaining.has(`${stage}:${stage === 'chain' || stage === 'projection' ? 'owned-map' : 'e2e-pilot'}`)).toBe(true);
+    h.failure = '';
+    await becomeSyntheticPilot();
+    expect([...h.remaining]).toEqual([]);
+    expect(h.remainingAtMint).toEqual([]);
+    expect([...h.sessions]).toEqual([
+      ['unrelated-session', 'other-user'],
+      ['new-session', 'e2e-pilot'],
+    ]);
+  },
+);
 
-      h.failure = '';
-      await becomeSyntheticPilot();
-      expect([...h.remaining]).toEqual([]);
-      expect(h.remainingAtMint).toEqual([]);
-      expect([...h.sessions]).toEqual([
-        ['unrelated-session', 'other-user'],
-        ['new-session', 'e2e-pilot'],
-      ]);
-    },
-  );
+test('refuses a hosted HTTPS origin untouched, then on each localhost origin cleans map state before replacing the session', async () => {
+  setup('https://staging.lgi.tools');
+  await expect(becomeSyntheticPilot()).rejects.toThrow('requires BETTER_AUTH_URL on localhost');
+  expect(h.sessions.has('old-session')).toBe(true);
+  expect(h.remaining.size).toBe(5);
+  expect(h.userDeleted).toBe(false);
 
-  it('refuses a hosted HTTPS origin before changing the local fixture', async () => {
-    vi.stubEnv('BETTER_AUTH_URL', 'https://staging.lgi.tools');
-    await expect(becomeSyntheticPilot()).rejects.toThrow('requires BETTER_AUTH_URL on localhost');
-    expect(h.sessions.has('old-session')).toBe(true);
-  });
-
-  it.each(['http://localhost:3000', 'https://localhost:3443'])('cleans map state before replacing the session on %s', async origin => {
-    vi.stubEnv('BETTER_AUTH_URL', origin);
+  for (const origin of ['http://localhost:3000', 'https://localhost:3443']) {
+    setup(origin);
     const issued = await becomeSyntheticPilot();
     expect([...h.remaining]).toEqual([]);
     expect(h.remainingAtMint).toEqual([]);
@@ -152,5 +153,5 @@ describe('synthetic pilot cleanup before remint', () => {
       expect.objectContaining({ name: 'better-auth.session_token', domain: 'localhost', httpOnly: true, sameSite: 'Lax' }),
     ]);
     expect(issued.headers.get('set-cookie')).toContain('better-auth.session_token=new-session.');
-  });
+  }
 });
