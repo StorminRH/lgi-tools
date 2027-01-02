@@ -1,5 +1,6 @@
 import { formatCount, formatQuantity } from '@/lib/format/number';
-import { formatIsoDay, formatRelativeTime } from '@/lib/format/time';
+import { formatRelativeTime } from '@/lib/format/time';
+import { isoDay } from '@/lib/iso-date';
 import type { CronAction } from './cron-stats';
 import type {
   CronOutcomeCount,
@@ -180,7 +181,7 @@ export function deriveGscStatus(input: GscStatusInput): SubsystemStatus {
     now: input.now,
   });
   if (base.level === 'green' && input.lastSyncedAt) {
-    return { ...base, note: `${base.note} · last synced ${formatIsoDay(input.lastSyncedAt)}` };
+    return { ...base, note: `${base.note} · last synced ${isoDay(input.lastSyncedAt)}` };
   }
   return base;
 }
