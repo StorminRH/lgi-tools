@@ -57,50 +57,42 @@ test('createScriptClient hands postgres the caller URL and pool size with the sh
   });
 });
 
-test('requireSoftFailLockClient builds a two-connection client on the unpooled URL', () => {
+test('requireSoftFailLockClient builds a two-connection unpooled client, and exits 0 when there is no usable URL', () => {
   stubDatabaseEnv({
     DATABASE_URL: 'postgres://lgi@ep-app-pooler.example/lgi',
     DATABASE_URL_UNPOOLED: 'postgres://lgi@ep-app.example/lgi',
   });
-
-  const client = requireSoftFailLockClient('Skipping (DATABASE_URL is not set).', 'Skipping:');
-
-  expect(client).toBe(builtClient);
+  expect(requireSoftFailLockClient('Skipping (DATABASE_URL is not set).', 'Skipping:')).toBe(builtClient);
   expect(postgresMock).toHaveBeenCalledExactlyOnceWith('postgres://lgi@ep-app.example/lgi', {
     max: 2,
     connect_timeout: PG_CONNECT_TIMEOUT_SECONDS,
   });
-});
 
-test('requireSoftFailLockClient exits 0 with its message when no database URL is set', () => {
+  // No database URL at all: log the caller's message and skip.
+  postgresMock.mockClear();
   stubDatabaseEnv({});
   const log = silenceConsolePrefixes('log', ['Skipping auto-step']);
   const exit = stopOnExit();
-
   expect(() =>
     requireSoftFailLockClient('Skipping auto-step (DATABASE_URL is not set).', 'Skipping auto-step:'),
   ).toThrow(ExitSignal);
-
   expect(log).toHaveBeenCalledExactlyOnceWith('Skipping auto-step (DATABASE_URL is not set).');
   expect(exit).toHaveBeenCalledExactlyOnceWith(0);
-  expect(postgresMock).not.toHaveBeenCalled();
-});
 
-test('requireSoftFailLockClient exits 0 with its prefix when the only URL is pooled', () => {
+  // Only a pooled URL: no lock client can be built, so report it under the prefix and skip.
+  exit.mockClear();
   stubDatabaseEnv({ DATABASE_URL: 'postgres://lgi@ep-app-pooler.example/lgi' });
   const error = silenceConsolePrefixes('error', ['Skipping auto-step']);
-  const exit = stopOnExit();
-
   expect(() =>
     requireSoftFailLockClient('Skipping auto-step (DATABASE_URL is not set).', 'Skipping auto-step:'),
   ).toThrow(ExitSignal);
-
   expect(error).toHaveBeenCalledExactlyOnceWith('Skipping auto-step:', expect.any(Error));
   expect(exit).toHaveBeenCalledExactlyOnceWith(0);
   expect(postgresMock).not.toHaveBeenCalled();
 });
 
-test('runScript ends the client before exiting 0 when main resolves', async () => {
+test('runScript ends the client before exiting 0, and without a client exits 0 on success and 1 on failure', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   const exit = recordExit();
   const { end, client } = endableClient();
 
@@ -109,6 +101,16 @@ test('runScript ends the client before exiting 0 when main resolves', async () =
   await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(0));
   expect(end).toHaveBeenCalledOnce();
   expect(end.mock.invocationCallOrder[0]).toBeLessThan(exit.mock.invocationCallOrder[0]!);
+
+  exit.mockClear();
+  runScript(() => Promise.resolve());
+  await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(0));
+
+  exit.mockClear();
+  const failure = new Error('warm failed');
+  runScript(() => Promise.reject(failure));
+  await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(1));
+  expect(error).toHaveBeenCalledExactlyOnceWith(failure);
 });
 
 test('runScript logs a failure, ends the client and exits 1, or 0 under softFail', async () => {
@@ -144,21 +146,4 @@ test('runScript exits 1 on a failure its softFail does not accept', async () => 
   exit.mockClear();
   runScript(() => Promise.reject(new Error('carry on')), { softFail });
   await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(0));
-});
-
-test('runScript without a client exits 0 on success and 1 on failure', async () => {
-  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  const exit = recordExit();
-
-  runScript(() => Promise.resolve());
-
-  await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(0));
-
-  exit.mockClear();
-  const failure = new Error('warm failed');
-
-  runScript(() => Promise.reject(failure));
-
-  await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(1));
-  expect(error).toHaveBeenCalledExactlyOnceWith(failure);
 });

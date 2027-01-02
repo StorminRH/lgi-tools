@@ -143,113 +143,6 @@ describe('getFreshAccessTokenForCharacter', () => {
     expect(h.emitDomainEventMock).not.toHaveBeenCalled();
   });
 
-  it('records a first invalid_grant strike while preserving custody', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-07-13T20:00:00.000Z'));
-    h.selectRows = [
-      {
-        id: 'acc1',
-        accessToken: encryptToken('old-access'),
-        refreshToken: encryptToken('old-refresh'),
-        accessTokenExpiresAt: past(),
-        scope: null,
-      },
-    ];
-    h.refreshEveTokenMock.mockResolvedValue({
-      kind: 'dead',
-      failureClass: 'invalid_grant',
-    });
-    h.updateReturning = [{ id: 'acc1' }];
-
-    expect(await getFreshAccessTokenForCharacter(CHAR_ID)).toEqual({ kind: 'upstream_error' });
-    const strike = h.updateSpy.mock.calls[0]![0] as Record<string, unknown>;
-    expect(strike).not.toHaveProperty('accessToken');
-    expect(strike).not.toHaveProperty('refreshToken');
-    expect(strike.refreshTokenInvalidGrantCount).toBe(1);
-    expect(strike.refreshTokenInvalidGrantFirstAt).toEqual(
-      new Date('2026-07-13T20:00:00.000Z'),
-    );
-    expect(h.emitUsageEventMock).toHaveBeenCalledWith('eve-token', {
-      action: 'eve_token_refresh_invalid_grant',
-      characterId: CHAR_ID,
-      metadata: { failureClass: 'invalid_grant' },
-    });
-    expect(h.emitUsageEventMock).toHaveBeenCalledTimes(1);
-    expect(h.emitDomainEventMock).toHaveBeenCalledWith({
-      eventType: 'eve_token_state_changed',
-      metadata: {
-        characterId: CHAR_ID,
-        from: 'usable',
-        to: 'suspect',
-        reason: 'invalid_grant',
-      },
-    });
-  });
-
-  it('suppresses provider calls at 4:59 without emitting refresh-failure telemetry', async () => {
-    const now = new Date('2026-07-13T20:05:00.000Z');
-    vi.useFakeTimers();
-    vi.setSystemTime(now);
-    h.selectRows = [
-      {
-        id: 'acc1',
-        accessToken: encryptToken('still-valid-access'),
-        refreshToken: encryptToken('stored-refresh'),
-        accessTokenExpiresAt: future(),
-        refreshTokenInvalidGrantCount: 1,
-        refreshTokenInvalidGrantFirstAt: new Date(
-          now.getTime() - INVALID_GRANT_CONFIRMATION_GRACE_MS + 1000,
-        ),
-        scope: null,
-      },
-    ];
-
-    expect(await getFreshAccessTokenForCharacter(CHAR_ID)).toEqual({ kind: 'upstream_error' });
-    expect(h.refreshEveTokenMock).not.toHaveBeenCalled();
-    expect(h.updateSpy).not.toHaveBeenCalled();
-    expect(h.emitUsageEventMock).not.toHaveBeenCalled();
-  });
-
-  it('confirms invalid_grant at exactly 5:00 and clears custody', async () => {
-    const now = new Date('2026-07-13T20:05:00.000Z');
-    const firstAt = new Date(now.getTime() - INVALID_GRANT_CONFIRMATION_GRACE_MS);
-    vi.useFakeTimers();
-    vi.setSystemTime(now);
-    h.selectRows = [
-      {
-        id: 'acc1',
-        accessToken: encryptToken('old-access'),
-        refreshToken: encryptToken('old-refresh'),
-        accessTokenExpiresAt: past(),
-        refreshTokenInvalidGrantCount: 1,
-        refreshTokenInvalidGrantFirstAt: firstAt,
-        scope: null,
-      },
-    ];
-    h.refreshEveTokenMock.mockResolvedValue({
-      kind: 'dead',
-      failureClass: 'invalid_grant',
-    });
-
-    expect(await getFreshAccessTokenForCharacter(CHAR_ID)).toEqual({ kind: 'reauth_required' });
-    expect(h.refreshEveTokenMock).toHaveBeenCalledTimes(1);
-    const cleared = h.updateSpy.mock.calls[0]![0] as Record<string, unknown>;
-    expect(cleared.accessToken).toBeNull();
-    expect(cleared.refreshToken).toBeNull();
-    expect(cleared.accessTokenExpiresAt).toBeNull();
-    expect(cleared.refreshTokenInvalidGrantCount).toBe(2);
-    expect(cleared).not.toHaveProperty('refreshTokenInvalidGrantFirstAt');
-    expect(h.emitDomainEventMock).toHaveBeenCalledWith({
-      eventType: 'eve_token_state_changed',
-      metadata: {
-        characterId: CHAR_ID,
-        from: 'suspect',
-        to: 'reauth_required',
-        reason: 'invalid_grant',
-      },
-    });
-  });
-
   it('forces a post-window refresh and resets the strike on success', async () => {
     const now = new Date('2026-07-13T20:05:00.000Z');
     vi.useFakeTimers();
@@ -568,6 +461,67 @@ describe('getFreshAccessTokenForCharacter', () => {
 
 });
 
+
+it('strikes a first invalid_grant, holds EVE off through the grace window, and clears custody once it is confirmed', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-07-13T20:00:00.000Z'));
+  const row: Record<string, unknown> = {
+    id: 'acc1',
+    accessToken: encryptToken('old-access'),
+    refreshToken: encryptToken('old-refresh'),
+    accessTokenExpiresAt: past(),
+    refreshTokenInvalidGrantCount: 0,
+    refreshTokenInvalidGrantFirstAt: null,
+    scope: null,
+  };
+  h.selectRows = [row];
+  const persist = () => Object.assign(row, h.updateSpy.mock.lastCall![0]);
+  h.refreshEveTokenMock.mockResolvedValue({ kind: 'dead', failureClass: 'invalid_grant' });
+
+  // First strike: custody stays, the account turns suspect.
+  expect(await getFreshAccessTokenForCharacter(CHAR_ID)).toEqual({ kind: 'upstream_error' });
+  const strike = h.updateSpy.mock.calls[0]![0] as Record<string, unknown>;
+  expect(strike).not.toHaveProperty('accessToken');
+  expect(strike).not.toHaveProperty('refreshToken');
+  expect(strike.refreshTokenInvalidGrantCount).toBe(1);
+  expect(strike.refreshTokenInvalidGrantFirstAt).toEqual(new Date('2026-07-13T20:00:00.000Z'));
+  expect(h.emitUsageEventMock).toHaveBeenCalledExactlyOnceWith('eve-token', {
+    action: 'eve_token_refresh_invalid_grant',
+    characterId: CHAR_ID,
+    metadata: { failureClass: 'invalid_grant' },
+  });
+  expect(h.emitDomainEventMock).toHaveBeenCalledExactlyOnceWith({
+    eventType: 'eve_token_state_changed',
+    metadata: { characterId: CHAR_ID, from: 'usable', to: 'suspect', reason: 'invalid_grant' },
+  });
+  persist();
+
+  // At 4:59 into the window EVE is not called and nothing is recorded.
+  h.refreshEveTokenMock.mockClear();
+  h.updateSpy.mockClear();
+  h.emitUsageEventMock.mockClear();
+  h.emitDomainEventMock.mockClear();
+  vi.setSystemTime(new Date(Date.parse('2026-07-13T20:00:00.000Z') + INVALID_GRANT_CONFIRMATION_GRACE_MS - 1000));
+  expect(await getFreshAccessTokenForCharacter(CHAR_ID)).toEqual({ kind: 'upstream_error' });
+  expect(h.refreshEveTokenMock).not.toHaveBeenCalled();
+  expect(h.updateSpy).not.toHaveBeenCalled();
+  expect(h.emitUsageEventMock).not.toHaveBeenCalled();
+
+  // At exactly 5:00 a second invalid_grant confirms it and clears custody.
+  vi.setSystemTime(new Date(Date.parse('2026-07-13T20:00:00.000Z') + INVALID_GRANT_CONFIRMATION_GRACE_MS));
+  expect(await getFreshAccessTokenForCharacter(CHAR_ID)).toEqual({ kind: 'reauth_required' });
+  expect(h.refreshEveTokenMock).toHaveBeenCalledTimes(1);
+  const cleared = h.updateSpy.mock.calls[0]![0] as Record<string, unknown>;
+  expect(cleared.accessToken).toBeNull();
+  expect(cleared.refreshToken).toBeNull();
+  expect(cleared.accessTokenExpiresAt).toBeNull();
+  expect(cleared.refreshTokenInvalidGrantCount).toBe(2);
+  expect(cleared).not.toHaveProperty('refreshTokenInvalidGrantFirstAt');
+  expect(h.emitDomainEventMock).toHaveBeenCalledExactlyOnceWith({
+    eventType: 'eve_token_state_changed',
+    metadata: { characterId: CHAR_ID, from: 'suspect', to: 'reauth_required', reason: 'invalid_grant' },
+  });
+});
 
 it('silently verifies a cached credential, backs off during an outage, and recovers without reconnecting', async () => {
   vi.useFakeTimers();

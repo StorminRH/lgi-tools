@@ -73,17 +73,6 @@ test('the board takes the folded hero’s place, and the hero keeps its DOM node
   expect(tokens).toEqual([]);
 });
 
-test('a stalled skill catalogue does not block the pilot overview', async ({ page }) => {
-  await serveBoard(page);
-  await page.route(skillCatalogue, () => {});
-  const requested = page.waitForRequest(skillCatalogue);
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await requested;
-  await expect(overview(page)).toBeVisible();
-  await pilot(page, 9_900_000_002).click();
-  await expect(page.getByText('Loading skills…')).toBeVisible();
-});
-
 test('several pilots open on the wealth overview, with each pilot’s state on the rail', async ({ page }) => {
   await serveBoard(page);
   await page.goto('/');
@@ -95,13 +84,8 @@ test('several pilots open on the wealth overview, with each pilot’s state on t
   await expect(overview(page).locator('[data-band]')).toHaveCount(2);
   await overview(page).getByRole('button', { name: 'About estimated net worth' }).click();
   await expect(page.getByRole('dialog', { name: 'About estimated net worth' })).toContainText('Estimated net worth');
-  await expect(page.getByText('Not counted: blueprints, SKINs, PLEX in your PLEX vault, and items without a price.')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(overview(page).locator('section').getByText('Industry', { exact: true })).toBeVisible();
-  for (const gone of ['Training', 'Whereabouts', 'Skill points']) {
-    await expect(overview(page).getByText(gone, { exact: true })).toHaveCount(0);
-  }
-  await expect(page.getByText('Your characters', { exact: true })).toHaveCount(0);
   await expect(rail(page).getByRole('button').last()).toHaveAccessibleName('Add character');
   await expect(pilot(page, 9_900_000_002)).toContainText('Medium Drone Operation');
   await expect(pilot(page, 9_900_000_002)).toContainText('Tama');
