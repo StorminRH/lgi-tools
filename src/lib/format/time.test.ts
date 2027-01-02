@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatElapsed,
-  formatIsoDay,
   formatRelativeTime,
   formatRemaining,
   formatUtcDate,
@@ -25,9 +24,6 @@ describe('time formatters', () => {
     expect(formatUtcTime('2026-01-02T00:05:00.000+02:00')).toBe('22:05');
     expect(formatUtcTime(null)).toBe('—');
     expect(formatUtcTime(new Date(Number.NaN))).toBe('—');
-    expect(formatIsoDay(new Date('2026-06-19T15:00:00.000Z'))).toBe('2026-06-19');
-    expect(formatIsoDay(Date.parse('2026-06-04T23:59:59.999Z'))).toBe('2026-06-04');
-    expect(() => formatIsoDay(Number.NaN)).toThrow(RangeError);
   });
 
   it('stamps UTC minutes from any date input, labelling the zone unless a header already does', () => {

@@ -9,7 +9,7 @@ import { getSitemapEntries } from '@/composition/sitemap';
 import { getCoverageTrend, getLatestUrlCoverage } from '@/data/gsc/queries';
 import type { GscRange } from '@/data/gsc/types';
 import { formatCount, formatQuantity } from '@/lib/format/number';
-import { formatIsoDay } from '@/lib/format/time';
+import { isoDay } from '@/lib/iso-date';
 import { CardFootnote } from '../CardFootnote';
 import { AdminTrendChart } from '../charts';
 import { deriveGscCoverageView, type GscCoverageRow } from '../gsc-coverage-view';
@@ -43,7 +43,7 @@ function CoverageTable({ rows }: { rows: GscCoverageRow[] }) {
     {
       key: 'crawl',
       label: 'Last crawl',
-      render: (row) => row.lastCrawlTime ? formatIsoDay(row.lastCrawlTime) : 'Unknown',
+      render: (row) => row.lastCrawlTime ? isoDay(row.lastCrawlTime) : 'Unknown',
       className: 'whitespace-nowrap text-muted',
     },
   ] satisfies readonly StaticTableColumn<GscCoverageRow>[];

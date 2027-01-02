@@ -23,7 +23,7 @@ import {
   WRITE_IF_LOWER_LUA,
 } from './keys';
 import { summarizeReports, type ErrorEcho, type ReportBatch } from './report-batch';
-import { effectiveRemaining } from './budget';
+import { effectiveRemaining, longestBlock } from './budget';
 import {
   CALL_COUNT_TTL_SECONDS,
   ERROR_COUNT_TTL_SECONDS,
@@ -73,12 +73,6 @@ function blockRemaining(row: string | null | undefined): number | null {
   const expiry = parseIntOrNull(row ?? null);
   const remaining = expiry === null ? null : expiry - Math.floor(Date.now() / 1000);
   return remaining !== null && remaining > 0 ? remaining : null;
-}
-
-function longestBlock(a: number | null, b: number | null): number | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return Math.max(a, b);
 }
 
 function groupBudgetFrom(group: string | null, rows: Rows | null): GroupBudget | undefined {

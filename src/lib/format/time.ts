@@ -1,5 +1,3 @@
-import { isoDay } from '@/lib/iso-date';
-
 /** A Date, epoch milliseconds, or a parseable date string (an offset-free date-time string reads as local time). */
 export type DateInput = Date | number | string;
 
@@ -39,11 +37,6 @@ const UTC_TIME = new Intl.DateTimeFormat('en-GB', {
 export function formatUtcTime(value: DateInput | null): string {
   const date = toDate(value);
   return date === null ? '—' : UTC_TIME.format(date);
-}
-
-/** `2026-10-09`, the UTC calendar day; throws on an invalid date. */
-export function formatIsoDay(value: Date | number): string {
-  return isoDay(value);
 }
 
 /**

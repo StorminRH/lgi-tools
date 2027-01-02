@@ -4,7 +4,7 @@ import { ReadoutList, ReadoutRow } from '@/components/ui/readout';
 import { getTopGscPages, getTopQueries } from '@/data/gsc/queries';
 import type { GscSitemapStatus } from '@/data/gsc/types';
 import { formatQuantity } from '@/lib/format/number';
-import { formatIsoDay } from '@/lib/format/time';
+import { isoDay } from '@/lib/iso-date';
 import { requestNow } from '@/lib/request-now';
 import type { RangeKey } from '../period';
 import { AdminCard } from '../AdminSection';
@@ -25,7 +25,7 @@ const TERM_READS = { queries: getTopQueries, pages: getTopGscPages };
 // own load, so a failure blanks only the cards that need it.
 async function periodsFor(rangeKey: RangeKey) {
   const latestDay = await getLatestReportDateShared();
-  return searchPeriods(rangeKey, latestDay ?? formatIsoDay(await requestNow()));
+  return searchPeriods(rangeKey, latestDay ?? isoDay(await requestNow()));
 }
 
 export async function loadSearchPerformance(rangeKey: RangeKey) {
