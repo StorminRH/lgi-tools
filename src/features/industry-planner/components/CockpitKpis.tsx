@@ -21,7 +21,7 @@ import {
   type CockpitMarginView,
 } from '../cockpit-kpis-view';
 import { type MarginMode } from '../cockpit-margin';
-import type { CostBasis } from '../cost-basis-view';
+import type { CostBasis } from '@/lib/preferences';
 import { timeLeverRows } from '../time-lever-rows';
 import { typeNamer } from '../type-name';
 import { marginToneClass, type RegionalDiscountCallout } from '../industry-styles';

@@ -7,6 +7,7 @@ import { itemImage } from '@/data/eve-data/type-images';
 import { groupBy } from '@/lib/array';
 import { formatIsk } from '@/lib/format/isk';
 import { formatQuantity } from '@/lib/format/number';
+import { batchedCostOfRows } from '../build-plan-view';
 import type { BlueprintPricing, BlueprintStructure, MaterialCostRow } from '../types';
 import { ItemNameStack, LedgerColumnHead } from './ledger-parts';
 
@@ -33,7 +34,7 @@ function groupByCategory(
       const rows = byCategory
         .get(label)!
         .sort((a, b) => (b.extendedCost ?? 0) - (a.extendedCost ?? 0));
-      return { label, rows, total: rows.reduce((s, r) => s + (r.extendedCost ?? 0), 0) };
+      return { label, rows, total: batchedCostOfRows(rows) };
     });
 }
 

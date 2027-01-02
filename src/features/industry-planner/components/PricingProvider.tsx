@@ -20,7 +20,7 @@ import { useLoadingToast } from '@/components/ui/loading-toast';
 import { usePreference } from '@/components/PreferencesProvider';
 import { useLiveDataset } from '@/components/use-live-dataset';
 import { idsKey } from '@/lib/array';
-import { industryCostBasis } from '@/lib/preferences';
+import { industryCostBasis, type CostBasis } from '@/lib/preferences';
 import {
   collectBlueprintTypeIds,
   computeBatchLedger,
@@ -29,7 +29,6 @@ import {
 } from '../build-batch';
 import { clampMe, clampTe, effectiveEfficiencyOf, resetOverride, setOverride } from '../efficiency';
 import type { MarginMode } from '../cockpit-margin';
-import type { CostBasis } from '../cost-basis-view';
 import type { NetMode } from '../multibuy';
 
 import { computeBuildTimes, type BuildTimes } from '../build-time';

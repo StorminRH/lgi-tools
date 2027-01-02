@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ConsolidatedItem, ConsolidatedTier } from './build-consolidate';
 import {
+  batchedCostOfRows,
   isEfficiencyEligible,
   tierColumnView,
   unitPriceMap,
 } from './build-plan-view';
-import { batchedCostOfRows } from './cost-basis-view';
 import { REACTION_NODE_LABEL } from './industry-styles';
 
 const item = (over: Partial<ConsolidatedItem> & { typeId: number }): ConsolidatedItem => ({
