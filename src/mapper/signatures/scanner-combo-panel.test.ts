@@ -1,5 +1,6 @@
-import { createElement, isValidElement, type ReactElement } from 'react';
+import { createElement, type ReactElement } from 'react';
 import { expect, test, vi } from 'vitest';
+import { elements, type ElementProps as Props } from '@/components/ui/__tests__/elements';
 import * as Combobox from '@/components/ui/combobox';
 import { ScannerCombo } from './scanner-combo-panel';
 
@@ -9,18 +10,7 @@ vi.mock('./scanner-scroll-dismiss', () => ({
   useCloseOnScannerScroll: () => popup,
 }));
 
-type Props = Record<string, unknown> & { children?: unknown };
 type Handler = (...args: never[]) => unknown;
-
-function* elements(node: unknown): Generator<ReactElement<Props>> {
-  if (Array.isArray(node)) {
-    for (const child of node) yield* elements(child);
-    return;
-  }
-  if (!isValidElement<Props>(node)) return;
-  yield node;
-  yield* elements(node.props.children);
-}
 
 const GROUPS = [
   { label: 'Statics', items: [{ value: 'N110', text: 'N110', meta: 'HS' }] },

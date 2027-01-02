@@ -1,20 +1,9 @@
-import { isValidElement, type ReactElement } from 'react';
 import { expect, test, vi } from 'vitest';
+import { elements } from '@/components/ui/__tests__/elements';
 import * as Combobox from '@/components/ui/combobox';
 import { PickField } from './PickField';
 
-type Props = Record<string, unknown> & { children?: unknown };
 type Handler = (...args: never[]) => unknown;
-
-function* elements(node: unknown): Generator<ReactElement<Props>> {
-  if (Array.isArray(node)) {
-    for (const child of node) yield* elements(child);
-    return;
-  }
-  if (!isValidElement<Props>(node)) return;
-  yield node;
-  yield* elements(node.props.children);
-}
 
 test('a press picks the item behind the pressed option even when names repeat, and only typing reaches the field', () => {
   const onValueChange = vi.fn();

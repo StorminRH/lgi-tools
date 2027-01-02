@@ -1,5 +1,5 @@
-import { isValidElement, type ReactElement } from 'react';
 import { expect, test, vi } from 'vitest';
+import { elements } from './__tests__/elements';
 
 // A tiny hook runtime: state and refs persist by call order across renders,
 // and effects run on every render.
@@ -32,19 +32,8 @@ vi.mock('react', async (importOriginal) => ({
 import * as Combobox from './combobox';
 import { TerminalSearch, type TerminalSearchProps } from './terminal-search';
 
-type Props = Record<string, unknown> & { children?: unknown };
 type Handler = (...args: never[]) => unknown;
 type Unknown = { kind: 'unknown'; name: string };
-
-function* elements(node: unknown): Generator<ReactElement<Props>> {
-  if (Array.isArray(node)) {
-    for (const child of node) yield* elements(child);
-    return;
-  }
-  if (!isValidElement<Props>(node)) return;
-  yield node;
-  yield* elements(node.props.children);
-}
 
 test('a picked suggestion submits once, and one that does not parse keeps its error until the next keystroke', async () => {
   const onSubmit = vi.fn();

@@ -7,6 +7,7 @@ import {
   seedEveAccount,
   seedUser,
 } from '@/db/__tests__/support/db-test-harness';
+import { MAP_FOREIGN_KEYS } from './__tests__/foreign-keys';
 import {
   applyAuthorizedMapGrantChange,
   compensateFailedMapCreation,
@@ -39,34 +40,7 @@ const harness = await createDbTestHarness({
       refColumn: 'id',
       onDelete: 'cascade',
     },
-    {
-      table: 'maps',
-      column: 'user_id',
-      refTable: 'user',
-      refColumn: 'id',
-      onDelete: 'cascade',
-    },
-    {
-      table: 'map_access',
-      column: 'map_id',
-      refTable: 'maps',
-      refColumn: 'id',
-      onDelete: 'cascade',
-    },
-    {
-      table: 'map_blocks',
-      column: 'map_id',
-      refTable: 'maps',
-      refColumn: 'id',
-      onDelete: 'cascade',
-    },
-    {
-      table: 'map_block_accounts',
-      column: 'block_id',
-      refTable: 'map_blocks',
-      refColumn: 'id',
-      onDelete: 'cascade',
-    },
+    ...MAP_FOREIGN_KEYS,
   ],
   steerDbProxy: true,
   resetBetweenTests: 'truncate',
