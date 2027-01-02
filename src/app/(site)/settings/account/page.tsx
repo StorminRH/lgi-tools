@@ -8,7 +8,7 @@ import { SectionPanel } from '@/components/ui/section-panel';
 import { Skeleton } from '@/components/ui/skeleton';
 import { inlineLink } from '@/components/ui/text-link';
 import { requireSessionPage } from '@/composition/route-guards';
-import { formatIsoDay } from '@/lib/format/time';
+import { isoDay } from '@/lib/iso-date';
 import { getActiveSessionCount } from '@/platform/auth/admin-users';
 import { listLinkedCharacters } from '@/platform/auth/linked-characters';
 import { QuietSectionHead } from '@/components/ui/section-head';
@@ -53,7 +53,7 @@ async function AccountContent() {
           <span className="font-data">{sessionCount}</span>
         </OverviewRow>
         <OverviewRow label="Account created">
-          <span className="font-data">{formatIsoDay(session.user.createdAt)}</span>
+          <span className="font-data">{isoDay(session.user.createdAt)}</span>
         </OverviewRow>
       </SectionPanel>
 

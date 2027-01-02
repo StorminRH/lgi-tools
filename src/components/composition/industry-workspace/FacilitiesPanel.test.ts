@@ -1,5 +1,6 @@
-import { isValidElement, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { elements } from '@/components/ui/__tests__/elements';
 import { emptyProfileDocument, type ProfileDocument } from '@/features/industry-planner/profiles/profile-document';
 
 const rt = await vi.hoisted(async () => (await import('@/lib/__tests__/hook-runtime')).createHookRuntime());
@@ -26,18 +27,9 @@ interface PickerProps {
   describe?: (pick: FacilityPick) => ReactElement;
 }
 
-function* elements(node: unknown): Generator<ReactElement<PickerProps>> {
-  if (Array.isArray(node)) {
-    for (const child of node) yield* elements(child);
-  } else if (isValidElement<PickerProps>(node)) {
-    yield node;
-    yield* elements(node.props.children);
-  }
-}
-
 function render(doc: ProfileDocument, onEdit: (next: ProfileDocument) => void) {
   const tree = rt.render(FacilitiesPanel, { doc, onEdit, structures: [], hulls: [] });
-  return [...elements(tree)].find((element) => element.props.onNewStructure)?.props.onNewStructure;
+  return [...elements<PickerProps>(tree)].find((element) => element.props.onNewStructure)?.props.onNewStructure;
 }
 
 beforeEach(() => {
@@ -84,7 +76,7 @@ test('owner cleanup cancels the request before a late save after route hide or p
 test('the facility picker uses system labels supplied with the available options', () => {
   const hulls = [{ typeId: 35827, name: 'Sotiyo' }];
   const tree = rt.render(FacilitiesPanel, { doc: emptyProfileDocument(), onEdit: vi.fn(), structures: [], hulls });
-  const describe = [...elements(tree)].find(element => element.props.describe)?.props.describe;
+  const describe = [...elements<PickerProps>(tree)].find(element => element.props.describe)?.props.describe;
   const station = { id: 60003760, name: 'Jita IV', systemId: 30000142, security: 0.9 };
   expect(describe?.({ kind: 'station', station }).props).toEqual({ kind: 'NPC station', system: null });
   expect(describe?.({ kind: 'station', station: { ...station, systemName: 'Jita' } }).props)

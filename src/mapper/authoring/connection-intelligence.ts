@@ -4,28 +4,18 @@ import {
   type ConnectionMassState,
   type MassReport,
 } from '@/data/eve-data/wormhole-contract';
-import type {
-  TypedWormholeCodexEntry,
-  WormholeCodexEntry,
-} from '@/data/eve-data/universe-assets';
+import type { WormholeCodexEntry } from '@/data/eve-data/universe-assets';
 import { lifetimeDeathWindow } from '@/data/maps/connection-hallway';
 import type { ConnectionLifetime } from '@/data/maps/connection-hallway';
 import {
   lifetimeDisplay,
   typedLifetimeWindow,
-  type ConnectionDeathWindow,
+  type LifetimeDisplay,
 } from '@/data/maps/connection-lifetime';
 import { formatQuantity } from '@/lib/format/number';
 import { formatUtcMinute } from '@/lib/format/time';
 import { HOUR_MS } from '@/lib/iso-date';
 import type { ConnectionDetail } from '../chain/connection-detail';
-
-export interface CodexPanelFacts {
-  readonly totalMassKg: number;
-  readonly maxJumpMassKg: number;
-  readonly massRegenKg: number;
-  readonly lifetimeMinutes: number;
-}
 
 export type MassRowDisplay =
   | {
@@ -51,24 +41,6 @@ export type LifetimeRowDisplay =
       readonly title: string;
     }
   | { readonly kind: 'expired'; readonly label: string };
-
-export function isCodexSizeLocked(
-  entry: WormholeCodexEntry | null,
-): entry is TypedWormholeCodexEntry {
-  return isTypedCodexEntry(entry);
-}
-
-export function codexPanelFacts(
-  entry: WormholeCodexEntry | null,
-): CodexPanelFacts | null {
-  if (!isTypedCodexEntry(entry)) return null;
-  return {
-    totalMassKg: entry.totalMass,
-    maxJumpMassKg: entry.maxJumpMass,
-    massRegenKg: entry.massRegen,
-    lifetimeMinutes: entry.lifetimeMinutes,
-  };
-}
 
 export function formatKilograms(kg: number): string {
   const absolute = Math.abs(kg);
@@ -126,12 +98,8 @@ export function massRowDisplay(
 }
 
 type LifetimeSource =
+  | Extract<LifetimeDisplay, { kind: 'range' }>
   | { readonly kind: 'expired' }
-  | {
-      readonly kind: 'range';
-      readonly earliestRemainingMs: number;
-      readonly latestRemainingMs: number;
-    }
   | { readonly kind: 'ceiling'; readonly remainingMs: number; readonly ceilingAt: number }
   | { readonly kind: 'unset' };
 
@@ -147,16 +115,8 @@ function lifetimeSource(
   entry: WormholeCodexEntry | null,
   now: number,
 ): LifetimeSource {
-  const window = storedDeathWindow(connection);
-  if (window !== null) {
-    const display = lifetimeDisplay(window, now);
-    if (display.kind === 'expired') return { kind: 'expired' };
-    return {
-      kind: 'range',
-      earliestRemainingMs: display.earliestRemainingMs,
-      latestRemainingMs: display.latestRemainingMs,
-    };
-  }
+  const window = lifetimeDeathWindow(connection.lifetime);
+  if (window !== null) return lifetimeDisplay(window, now);
   const typed = typedLifetimeWindow(
     connection,
     isTypedCodexEntry(entry) ? entry.lifetimeMinutes : null,
@@ -201,12 +161,6 @@ export function lifetimeUpperBoundLabel(
   if (source.kind === 'range') return formatDurationBound(source.latestRemainingMs);
   if (source.kind === 'ceiling') return formatDurationBound(source.remainingMs);
   return null;
-}
-
-function storedDeathWindow(connection: {
-  readonly lifetime: ConnectionLifetime;
-}): ConnectionDeathWindow | null {
-  return lifetimeDeathWindow(connection.lifetime);
 }
 
 function countdownTitle(earliestMs: number, latestMs: number): string {

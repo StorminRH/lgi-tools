@@ -4,7 +4,7 @@ import { AdminForceLogoutForm } from '@/components/composition/account/AdminForc
 import { AdminReassignCharacterForm } from '@/components/composition/account/AdminReassignCharacterForm';
 import { AdminUnlinkCharacterForm } from '@/components/composition/account/AdminUnlinkCharacterForm';
 import { formatCount } from '@/lib/format/number';
-import { formatIsoDay } from '@/lib/format/time';
+import { isoDay } from '@/lib/iso-date';
 import { superadminCharacterId } from '@/platform/auth/admin-policy';
 import { getActiveSessionCount, getUserById, type AdminUser } from '@/platform/auth/admin-users';
 import {
@@ -86,7 +86,7 @@ function CharacterChips({ character, isActive }: { character: LinkedCharacter; i
   return (
     <>
       <Pill tone="neutral" className="whitespace-nowrap">
-        linked {formatIsoDay(character.linkedAt)}
+        linked {isoDay(character.linkedAt)}
       </Pill>
       {isActive ? <Pill tone="green">Selected</Pill> : null}
       {healthLabel ? (

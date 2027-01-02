@@ -5,6 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { createDbTestHarness, probeHarnessDatabase } from '@/db/__tests__/support/db-test-harness';
+import { MAP_FOREIGN_KEYS } from '@/data/maps/__tests__/foreign-keys';
 
 const schema = 'test_e2e_auth_seed';
 const { baseUrl } = await probeHarnessDatabase();
@@ -14,10 +15,7 @@ const harness = await createDbTestHarness({
   foreignKeys: [
     { table: 'account', column: 'user_id', refTable: 'user', refColumn: 'id', onDelete: 'cascade' },
     { table: 'session', column: 'user_id', refTable: 'user', refColumn: 'id', onDelete: 'cascade' },
-    { table: 'maps', column: 'user_id', refTable: 'user', refColumn: 'id', onDelete: 'cascade' },
-    { table: 'map_access', column: 'map_id', refTable: 'maps', refColumn: 'id', onDelete: 'cascade' },
-    { table: 'map_blocks', column: 'map_id', refTable: 'maps', refColumn: 'id', onDelete: 'cascade' },
-    { table: 'map_block_accounts', column: 'block_id', refTable: 'map_blocks', refColumn: 'id', onDelete: 'cascade' },
+    ...MAP_FOREIGN_KEYS,
   ],
 });
 const execFileAsync = promisify(execFile);

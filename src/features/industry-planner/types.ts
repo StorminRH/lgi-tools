@@ -9,7 +9,7 @@ import type {
 } from '@/data/market-prices/types';
 import type { EsiOwnerType } from '@/platform/owner-sync/owner-type';
 import type { AvailableStructureWire } from './api-contract';
-import type { CostBasis } from './cost-basis-view';
+import type { CostBasis } from '@/lib/preferences';
 
 export type { AvailableStructuresResponse } from './api-contract';
 

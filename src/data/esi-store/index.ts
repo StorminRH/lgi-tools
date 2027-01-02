@@ -32,7 +32,6 @@ import { earliestExpiry, expiryFor, isExpired, unchangedExpiry, type AnswerTimes
 import { esiHalted } from './halt';
 import { resolvePath } from './key';
 import {
-  deleteStoredRows,
   readExpiryRows,
   readStoredRows,
   recordResponses,
@@ -92,11 +91,6 @@ function storedDeclaration(key: EsiStoreKey): EsiRouteDeclaration {
     throw new Error(`ESI route ${key.route} is held by ${declaration.holder}, not ${key.holder.kind}`);
   }
   return declaration;
-}
-
-async function readStoredRow(key: EsiStoreKey): Promise<StoredRow | null> {
-  const [row] = await readStoredRows([key]);
-  return row ?? null;
 }
 
 function unchanged(expiresAt: number | null): StoredUnchanged {
@@ -372,7 +366,7 @@ interface Prepared {
  */
 async function prepareAuthed(key: EsiStoreKey, live = false): Promise<Prepared | StoredUnchanged> {
   const declaration = storedDeclaration(key);
-  const row = await readStoredRow(key);
+  const row = await storedRow(key);
   const checkedAt = Date.now();
   if (!live && !isExpired(row?.expiresAt ?? null, checkedAt)) return unchangedRow(row);
   if (await esiHalted(key, checkedAt)) throw new EsiServerError(503, 'halted for daily downtime');
@@ -435,9 +429,7 @@ export async function readStoredPaged(key: EsiStoreKey, accessToken: string, ini
  * the rows an ETag vouched for (a corp's jobs on `needs_role`), since a
  * later 304 would otherwise stand for data that is no longer there.
  */
-export function forgetStored(keys: readonly EsiStoreKey[]): Promise<void> {
-  return deleteStoredRows(keys);
-}
+export { deleteStoredRows as forgetStored } from './rows';
 
 /** Whether any of `keys` has no stored answer or an expired one. Nothing to refresh is never due. */
 export async function isDue(keys: readonly EsiStoreKey[], now: number = Date.now()): Promise<boolean> {
@@ -484,8 +476,9 @@ export async function storedExpiries(keys: readonly EsiStoreKey[]): Promise<(num
 }
 
 /** One key's row as stored, body included (the keepBody routes read their document from it), or null. */
-export function storedRow(key: EsiStoreKey): Promise<StoredRow | null> {
-  return readStoredRow(key);
+export async function storedRow(key: EsiStoreKey): Promise<StoredRow | null> {
+  const [row] = await readStoredRows([key]);
+  return row ?? null;
 }
 
 /**

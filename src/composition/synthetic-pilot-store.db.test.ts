@@ -5,6 +5,7 @@ import {
   seedEveAccount,
   seedUser,
 } from '@/db/__tests__/support/db-test-harness';
+import { MAP_FOREIGN_KEYS } from '@/data/maps/__tests__/foreign-keys';
 import { account, characters, session as sessions, user } from '@/db/auth-schema';
 import { maps, mapAccess } from '@/data/maps/schema';
 import { SYNTHETIC_PILOT } from '@/platform/auth/synthetic-pilot';
@@ -14,10 +15,7 @@ const harness = await createDbTestHarness({
   schema: 'test_synthetic_pilot_store',
   tables: ['user', 'account', 'session', 'characters', 'maps', 'map_access', 'map_blocks', 'map_block_accounts'],
   foreignKeys: [
-    { table: 'maps', column: 'user_id', refTable: 'user', refColumn: 'id', onDelete: 'cascade' },
-    { table: 'map_access', column: 'map_id', refTable: 'maps', refColumn: 'id', onDelete: 'cascade' },
-    { table: 'map_blocks', column: 'map_id', refTable: 'maps', refColumn: 'id', onDelete: 'cascade' },
-    { table: 'map_block_accounts', column: 'block_id', refTable: 'map_blocks', refColumn: 'id', onDelete: 'cascade' },
+    ...MAP_FOREIGN_KEYS,
     {
       table: 'account',
       column: 'user_id',

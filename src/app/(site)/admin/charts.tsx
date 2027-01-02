@@ -7,8 +7,6 @@ import type { DailyChartSeries } from '@/components/ui/chart/daily-chart-geometr
 import type { ChartTone } from '@/components/ui/tones';
 import type { BarDatum } from '@/components/ui/bar-chart';
 import { formatQuantity } from '@/lib/format/number';
-import { endLabelFor } from './end-label';
-import type { Delta } from './period';
 
 function ChartSkeleton() {
   return <Skeleton label="Loading chart" className="h-32 w-full rounded-card" />;
@@ -47,30 +45,17 @@ export function AdminDailyChart({
   referenceLine,
   eventMarkers,
   endValue,
-  endDelta,
-  unit,
-  invert = false,
-  tone = 'blue',
-  width,
-  height,
   ariaLabel,
 }: DailyChartSeries & {
   endValue?: number;
-  endDelta?: Delta | null;
-  unit: 'percent' | 'count' | 'position';
-  invert?: boolean;
-  tone?: ChartTone;
-  width?: number;
-  height?: number;
   ariaLabel?: string;
 }) {
-  const formatY = formatterFor(unit);
-  const endLabel =
-    endValue === undefined
-      ? undefined
-      : endLabelFor(formatY(endValue), endDelta ?? null, invert);
+  const formatY = formatterFor('count');
+  const endLabel = endValue === undefined
+    ? undefined
+    : { valueText: formatY(endValue), deltaText: null, deltaHex: null };
   return (
-    <Measured width={width} height={height ?? 220} preload={loadAnnotatedDailyChart}>
+    <Measured height={220} preload={loadAnnotatedDailyChart}>
       {(measuredWidth) => (
         <AnnotatedDailyChart
           points={points}
@@ -80,9 +65,8 @@ export function AdminDailyChart({
           referenceLine={referenceLine}
           eventMarkers={eventMarkers}
           endLabel={endLabel}
-          tone={tone}
+          tone="blue"
           width={measuredWidth}
-          height={height}
           formatY={formatY}
           formatTick={(s) => s.slice(5)}
           ariaLabel={ariaLabel}
@@ -97,7 +81,6 @@ export function AdminTrendChart({
   labels,
   unit,
   tone = 'blue',
-  width,
   height,
   ariaLabel,
 }: {
@@ -105,12 +88,11 @@ export function AdminTrendChart({
   labels: string[];
   unit: 'percent' | 'count' | 'position';
   tone?: ChartTone;
-  width?: number;
   height?: number;
   ariaLabel?: string;
 }) {
   return (
-    <Measured width={width} height={height ?? 200} preload={loadTrendChart}>
+    <Measured height={height ?? 200} preload={loadTrendChart}>
       {(measuredWidth) => (
         <TrendChart
           data={points}
@@ -129,25 +111,18 @@ export function AdminTrendChart({
 
 export function AdminBarChart({
   data,
-  tone = 'blue',
-  width,
-  height,
   ariaLabel,
 }: {
   data: BarDatum[];
-  tone?: ChartTone;
-  width?: number;
-  height?: number;
   ariaLabel?: string;
 }) {
   return (
-    <Measured width={width} height={height ?? 150} preload={loadBarChart}>
+    <Measured height={150} preload={loadBarChart}>
       {(measuredWidth) => (
         <BarChart
           data={data}
-          tone={tone}
+          tone="blue"
           width={measuredWidth}
-          height={height}
           formatValue={formatQuantity}
           ariaLabel={ariaLabel}
         />

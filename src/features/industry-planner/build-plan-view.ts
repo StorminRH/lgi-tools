@@ -46,3 +46,7 @@ export function isEfficiencyEligible(
 ): blueprintTypeId is number {
   return blueprintTypeId !== undefined && label !== REACTION_NODE_LABEL;
 }
+
+export function batchedCostOfRows(rows: { extendedCost: number | null }[]): number {
+  return rows.reduce((sum, r) => sum + (r.extendedCost ?? 0), 0);
+}

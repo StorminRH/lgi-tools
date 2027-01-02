@@ -1,4 +1,4 @@
-import { ACTIVITY_NAME_TO_ID } from './constants';
+import { isScienceActivity } from './constants';
 
 export type TypeIconVariant = 'icon' | 'render' | 'bp' | 'bpc';
 
@@ -28,12 +28,7 @@ export function jobImage(
   productTypeId: number | undefined,
   blueprintTypeId: number,
 ): EveImageDescriptor {
-  const blueprintOutput =
-    activityId === ACTIVITY_NAME_TO_ID.research_time ||
-    activityId === ACTIVITY_NAME_TO_ID.research_material ||
-    activityId === ACTIVITY_NAME_TO_ID.copying ||
-    activityId === ACTIVITY_NAME_TO_ID.invention;
-  if (blueprintOutput) {
+  if (isScienceActivity(activityId)) {
     return blueprintImage(productTypeId ?? blueprintTypeId);
   }
   return productTypeId !== undefined

@@ -61,8 +61,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test('finishes an unchanged or unavailable probe before the lock and records each outcome', async () => {
+test('refuses a request without the cron bearer, then finishes an unchanged or unavailable probe before the lock and records each outcome', async () => {
   const GET = await setup();
+  const refused = await GET(
+    new Request('http://localhost:3000/api/cron/refresh-wh-statics'),
+  );
+  expect(refused.status).toBe(401);
+  expect(probeMock).not.toHaveBeenCalled();
+
   const cases = [
     {
       feed: { status: 'unchanged' },
@@ -147,16 +153,6 @@ test('records a changed feed under the lock, passing each recorded outcome throu
 
   expect(await busy.json()).toEqual({ status: 'busy' });
   expect(recordChangedMock).not.toHaveBeenCalled();
-});
-
-test('rejects a request without the cron bearer token', async () => {
-  const GET = await setup();
-  const response = await GET(
-    new Request('http://localhost:3000/api/cron/refresh-wh-statics'),
-  );
-
-  expect(response.status).toBe(401);
-  expect(probeMock).not.toHaveBeenCalled();
 });
 
 test('blocks a repeat when the feed refuses access, and leaves any other refusal to recovery', async () => {

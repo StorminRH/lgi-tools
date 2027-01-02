@@ -24,7 +24,7 @@ function recordingDatabase() {
   return { database, deletes };
 }
 
-test('a character cache contributor claims, follows and deletes every listed table in order', async () => {
+test('a character cache contributor claims, follows and deletes every listed table in order, and names cache tags only when declared', async () => {
   const { database, deletes } = recordingDatabase();
   const ownerWhere = vi.fn(
     (ownerId: number) => sql`(${eq(assets.ownerType, 'character')} and ${eq(assets.ownerId, ownerId)})`,
@@ -59,17 +59,13 @@ test('a character cache contributor claims, follows and deletes every listed tab
     },
     { table: 'character_skill_syncs', sql: '"character_skill_syncs"."character_id" = $1', params: [42] },
   ]);
-});
 
-test('a character cache contributor names the cache tags of the purged character', () => {
-  const { database } = recordingDatabase();
-  const contributor = characterCacheContributor(database, {
+  const tagged = characterCacheContributor(database, {
     name: 'synthetic-cache',
     tables: [{ table: skills, characterId: skills.characterId }],
     cacheTags: (characterId) => [`synthetic-skills:${characterId}`, `synthetic-levels:${characterId}`],
   });
-
-  expect(contributor.cacheTags?.({ kind: 'character', userId: 'u1', characterId: 42 })).toEqual([
+  expect(tagged.cacheTags?.({ kind: 'character', userId: 'u1', characterId: 42 })).toEqual([
     'synthetic-skills:42',
     'synthetic-levels:42',
   ]);

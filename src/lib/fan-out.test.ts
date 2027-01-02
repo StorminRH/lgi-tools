@@ -1,4 +1,4 @@
-import { describe, expect, it, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { settle } from '@/lib/__tests__/hook-runtime';
 import { mapByIdDroppingNulls, mapConcurrent, runUntilDeadline } from './fan-out';
 
@@ -73,144 +73,132 @@ function gatedWorker() {
   };
 }
 
-describe('mapConcurrent', () => {
-  it('keeps at most `limit` calls in flight and returns results in input order', async () => {
-    const pool = gatedWorker();
-    const run = mapConcurrent(['a', 'b', 'c', 'd', 'e'], 2, pool.worker);
-    expect(pool.started).toEqual([0, 1]);
+test('mapConcurrent keeps at most `limit` calls in flight, passes each item with its index, and returns results in input order', async () => {
+  const pool = gatedWorker();
+  const run = mapConcurrent(['a', 'b', 'c', 'd', 'e'], 2, pool.worker);
+  expect(pool.started).toEqual([0, 1]);
 
-    pool.resolve(1);
-    await vi.waitFor(() => expect(pool.started).toEqual([0, 1, 2]));
-    pool.resolve(2);
-    await vi.waitFor(() => expect(pool.started).toEqual([0, 1, 2, 3]));
-    pool.resolve(0);
-    await vi.waitFor(() => expect(pool.started).toEqual([0, 1, 2, 3, 4]));
-    pool.resolve(4);
-    pool.resolve(3);
+  pool.resolve(1);
+  await vi.waitFor(() => expect(pool.started).toEqual([0, 1, 2]));
+  pool.resolve(2);
+  await vi.waitFor(() => expect(pool.started).toEqual([0, 1, 2, 3]));
+  pool.resolve(0);
+  await vi.waitFor(() => expect(pool.started).toEqual([0, 1, 2, 3, 4]));
+  pool.resolve(4);
+  pool.resolve(3);
 
-    expect(await run).toEqual(['done 0', 'done 1', 'done 2', 'done 3', 'done 4']);
-    expect(pool.peak()).toBe(2);
+  expect(await run).toEqual(['done 0', 'done 1', 'done 2', 'done 3', 'done 4']);
+  expect(pool.peak()).toBe(2);
+
+  const seen: [string, number][] = [];
+  const results = await mapConcurrent(['x', 'y'], 4, async (item, index) => {
+    seen.push([item, index]);
+    return `${item}${index}`;
   });
+  expect(results).toEqual(['x0', 'y1']);
+  expect(seen).toEqual([['x', 0], ['y', 1]]);
 
-  it('passes each item with its index to the worker', async () => {
-    const seen: [string, number][] = [];
-    const results = await mapConcurrent(['x', 'y'], 4, async (item, index) => {
-      seen.push([item, index]);
-      return `${item}${index}`;
-    });
-    expect(results).toEqual(['x0', 'y1']);
-    expect(seen).toEqual([['x', 0], ['y', 1]]);
-  });
+  const wide = gatedWorker();
+  const wideRun = mapConcurrent(['a', 'b', 'c'], 10, wide.worker);
+  expect(wide.started).toEqual([0, 1, 2]);
+  wide.resolve(2);
+  wide.resolve(0);
+  wide.resolve(1);
+  expect(await wideRun).toEqual(['done 0', 'done 1', 'done 2']);
 
-  it('returns [] for no items without calling the worker', async () => {
-    const worker = vi.fn(async () => 'unused');
-    expect(await mapConcurrent([], 3, worker)).toEqual([]);
-    expect(worker).not.toHaveBeenCalled();
-  });
+  const unused = vi.fn(async () => 'unused');
+  expect(await mapConcurrent([], 3, unused)).toEqual([]);
+  expect(unused).not.toHaveBeenCalled();
 
-  it('starts every item at once when the limit exceeds the item count', async () => {
-    const pool = gatedWorker();
-    const run = mapConcurrent(['a', 'b', 'c'], 10, pool.worker);
-    expect(pool.started).toEqual([0, 1, 2]);
-    pool.resolve(2);
-    pool.resolve(0);
-    pool.resolve(1);
-    expect(await run).toEqual(['done 0', 'done 1', 'done 2']);
-  });
-
-  it('rethrows the first rejection and claims no item after it', async () => {
-    const pool = gatedWorker();
-    const run = mapConcurrent(['a', 'b', 'c', 'd', 'e'], 2, pool.worker);
-    expect(pool.started).toEqual([0, 1]);
-
-    pool.reject(1, new Error('upstream down'));
-    await expect(run).rejects.toThrow('upstream down');
-
-    pool.resolve(0);
-    await settle();
-    expect(pool.started).toEqual([0, 1]);
-  });
-
-  it('runs one call at a time when the limit is 0 or NaN', async () => {
-    for (const limit of [0, Number.NaN]) {
-      const pool = gatedWorker();
-      const run = mapConcurrent(['a', 'b'], limit, pool.worker);
-      expect(pool.started).toEqual([0]);
-      pool.resolve(0);
-      await vi.waitFor(() => expect(pool.started).toEqual([0, 1]));
-      pool.resolve(1);
-      expect(await run).toEqual(['done 0', 'done 1']);
-    }
-  });
+  for (const limit of [0, Number.NaN]) {
+    const serial = gatedWorker();
+    const serialRun = mapConcurrent(['a', 'b'], limit, serial.worker);
+    expect(serial.started).toEqual([0]);
+    serial.resolve(0);
+    await vi.waitFor(() => expect(serial.started).toEqual([0, 1]));
+    serial.resolve(1);
+    expect(await serialRun).toEqual(['done 0', 'done 1']);
+  }
 });
 
-describe('runUntilDeadline', () => {
-  it('works through every item in order, counting each outcome, and calls onError only for a throw', async () => {
-    const started: string[] = [];
-    const onError = vi.fn();
-    const result = await runUntilDeadline(
-      ['ok', 'quiet', 'refused', 'gone', 'boom', 'last'],
-      Date.now() + 60_000,
-      async (item) => {
-        started.push(item);
-        if (item === 'ok') return 'succeeded';
-        if (item === 'refused') return 'failed';
-        if (item === 'gone') return 'skipped';
-        if (item === 'boom') throw new Error('door down');
-      },
-      onError,
-    );
+test('mapConcurrent rethrows the first rejection and claims no item after it', async () => {
+  const pool = gatedWorker();
+  const run = mapConcurrent(['a', 'b', 'c', 'd', 'e'], 2, pool.worker);
+  expect(pool.started).toEqual([0, 1]);
 
-    expect(result).toEqual({ succeeded: 3, failed: 2, deferred: 0 });
-    expect(started).toEqual(['ok', 'quiet', 'refused', 'gone', 'boom', 'last']);
-    expect(onError).toHaveBeenCalledExactlyOnceWith('boom', new Error('door down'));
-  });
+  pool.reject(1, new Error('upstream down'));
+  await expect(run).rejects.toThrow('upstream down');
 
-  it('starts nothing once the deadline has passed and reports every item deferred', async () => {
-    const work = vi.fn(async () => {});
-    const onError = vi.fn();
-    expect(await runUntilDeadline(['a', 'b'], Date.now() - 1, work, onError))
-      .toEqual({ succeeded: 0, failed: 0, deferred: 2 });
-    expect(await runUntilDeadline([], Date.now() + 60_000, work, onError))
-      .toEqual({ succeeded: 0, failed: 0, deferred: 0 });
-    expect(work).not.toHaveBeenCalled();
-    expect(onError).not.toHaveBeenCalled();
-  });
+  pool.resolve(0);
+  await settle();
+  expect(pool.started).toEqual([0, 1]);
+});
 
-  it('lets the item in flight finish and defers the rest from the first check at or past the deadline', async () => {
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(1_000);
-      const started: number[] = [];
-      const result = await runUntilDeadline([1, 2, 3, 4], 1_100, async (item) => {
-        started.push(item);
-        vi.setSystemTime(1_000 + item * 50);
-      }, vi.fn());
-
-      expect(started).toEqual([1, 2]);
-      expect(result).toEqual({ succeeded: 2, failed: 0, deferred: 2 });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('awaits onError before the next item starts, and a throw from onError stops the run', async () => {
-    const started: string[] = [];
-    let releaseRotate!: () => void;
-    const onError = vi.fn((item: string) => item === 'a'
-      ? new Promise<void>((resolve) => { releaseRotate = resolve; })
-      : Promise.reject(new Error('rotate failed')));
-    const run = runUntilDeadline(['a', 'b', 'c'], Date.now() + 60_000, async (item) => {
+test('runUntilDeadline works through every item in order, counting each outcome, and calls onError only for a throw', async () => {
+  const started: string[] = [];
+  const onError = vi.fn();
+  const result = await runUntilDeadline(
+    ['ok', 'quiet', 'refused', 'gone', 'boom', 'last'],
+    Date.now() + 60_000,
+    async (item) => {
       started.push(item);
-      throw new Error(`${item} failed`);
-    }, onError);
+      if (item === 'ok') return 'succeeded';
+      if (item === 'refused') return 'failed';
+      if (item === 'gone') return 'skipped';
+      if (item === 'boom') throw new Error('door down');
+    },
+    onError,
+  );
 
-    await settle();
-    expect(started).toEqual(['a']);
-    releaseRotate();
+  expect(result).toEqual({ succeeded: 3, failed: 2, deferred: 0 });
+  expect(started).toEqual(['ok', 'quiet', 'refused', 'gone', 'boom', 'last']);
+  expect(onError).toHaveBeenCalledExactlyOnceWith('boom', new Error('door down'));
+});
 
-    await expect(run).rejects.toThrow('rotate failed');
-    expect(started).toEqual(['a', 'b']);
-    expect(onError).toHaveBeenCalledTimes(2);
-  });
+test('runUntilDeadline starts nothing once the deadline has passed and reports every item deferred', async () => {
+  const work = vi.fn(async () => {});
+  const onError = vi.fn();
+  expect(await runUntilDeadline(['a', 'b'], Date.now() - 1, work, onError))
+    .toEqual({ succeeded: 0, failed: 0, deferred: 2 });
+  expect(await runUntilDeadline([], Date.now() + 60_000, work, onError))
+    .toEqual({ succeeded: 0, failed: 0, deferred: 0 });
+  expect(work).not.toHaveBeenCalled();
+  expect(onError).not.toHaveBeenCalled();
+});
+
+test('runUntilDeadline lets the item in flight finish and defers the rest from the first check at or past the deadline', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(1_000);
+    const started: number[] = [];
+    const result = await runUntilDeadline([1, 2, 3, 4], 1_100, async (item) => {
+      started.push(item);
+      vi.setSystemTime(1_000 + item * 50);
+    }, vi.fn());
+
+    expect(started).toEqual([1, 2]);
+    expect(result).toEqual({ succeeded: 2, failed: 0, deferred: 2 });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('runUntilDeadline awaits onError before the next item starts, and a throw from onError stops the run', async () => {
+  const started: string[] = [];
+  let releaseRotate!: () => void;
+  const onError = vi.fn((item: string) => item === 'a'
+    ? new Promise<void>((resolve) => { releaseRotate = resolve; })
+    : Promise.reject(new Error('rotate failed')));
+  const run = runUntilDeadline(['a', 'b', 'c'], Date.now() + 60_000, async (item) => {
+    started.push(item);
+    throw new Error(`${item} failed`);
+  }, onError);
+
+  await settle();
+  expect(started).toEqual(['a']);
+  releaseRotate();
+
+  await expect(run).rejects.toThrow('rotate failed');
+  expect(started).toEqual(['a', 'b']);
+  expect(onError).toHaveBeenCalledTimes(2);
 });

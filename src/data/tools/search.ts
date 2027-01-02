@@ -16,11 +16,11 @@ export const toolsSearchSource: SearchSource = {
         id: `tool:${tool.label}`,
         label: tool.label,
         sub: tool.description,
-        href: tool.href ?? '#',
+        href: tool.href,
         iconText: tool.abbr,
         iconTone: 'green',
         matchIndices: match.matchIndices,
-        disabled: tool.href === null,
+        disabled: false,
       }),
     );
   },

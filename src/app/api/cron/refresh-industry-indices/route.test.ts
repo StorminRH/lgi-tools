@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 import { createReservedConnectionMock } from '@/db/__tests__/support/reserved-connection-mock';
 import { cronRequest, TEST_CRON_SECRET } from '@/lib/__tests__/route-requests';
@@ -37,64 +37,58 @@ const SUMMARY = {
   durationMs: 46,
 };
 
-describe('GET /api/cron/refresh-industry-indices', () => {
-  beforeEach(() => {
-    vi.resetModules();
-    refreshIndustryIndicesMock.mockReset();
-    logUsageEventMock.mockReset().mockResolvedValue(undefined);
-    reserveMock.mockClear();
-    reservedTag.mockClear();
-    vi.stubEnv('CRON_SECRET', TEST_CRON_SECRET);
-    silenceConsolePrefixes('log', ['{"scope":"cron:']);
-  });
-
-  afterEach(() => {
+function setup() {
+  vi.resetModules();
+  refreshIndustryIndicesMock.mockReset();
+  logUsageEventMock.mockReset().mockResolvedValue(undefined);
+  reserveMock.mockClear();
+  reservedTag.mockClear();
+  vi.stubEnv('CRON_SECRET', TEST_CRON_SECRET);
+  silenceConsolePrefixes('log', ['{"scope":"cron:']);
+  onTestFinished(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
+}
 
-  it('rejects a request without the cron bearer token', async () => {
-    const { GET } = await import('./route');
-    const response = await GET(
-      new Request('http://localhost:3000/api/cron/refresh-industry-indices'),
-    );
+test('GET /api/cron/refresh-industry-indices refuses a request without the cron bearer, then returns the dataset summary and records each dataset outcome', async () => {
+  setup();
+  refreshIndustryIndicesMock.mockResolvedValue(SUMMARY);
+  const { GET } = await import('./route');
+  const refused = await GET(
+    new Request('http://localhost:3000/api/cron/refresh-industry-indices'),
+  );
+  expect(refused.status).toBe(401);
+  expect(reserveMock).not.toHaveBeenCalled();
+  expect(refreshIndustryIndicesMock).not.toHaveBeenCalled();
 
-    expect(response.status).toBe(401);
-    expect(reserveMock).not.toHaveBeenCalled();
-    expect(refreshIndustryIndicesMock).not.toHaveBeenCalled();
+  const response = await GET(cronRequest(ROUTE));
+  expect(refreshIndustryIndicesMock).toHaveBeenCalledWith(dbMock, expect.objectContaining({ run: expect.any(Function) }));
+  expect(await response.json()).toEqual({
+    status: 'refreshed',
+    costIndices: { ok: true, written: 7 },
+    adjustedPrices: { ok: true, written: 3 },
   });
-
-  it('returns the dataset summary and records each dataset outcome', async () => {
-    refreshIndustryIndicesMock.mockResolvedValue(SUMMARY);
-    const { GET } = await import('./route');
-    const response = await GET(cronRequest(ROUTE));
-
-    expect(refreshIndustryIndicesMock).toHaveBeenCalledWith(dbMock, expect.objectContaining({ run: expect.any(Function) }));
-    expect(await response.json()).toEqual({
-      status: 'refreshed',
-      costIndices: { ok: true, written: 7 },
-      adjustedPrices: { ok: true, written: 3 },
-    });
-    expect(logUsageEventMock).toHaveBeenCalledWith({
-      action: 'cron_industry_indices',
-      metadata: {
-        outcome: 'refreshed',
-        costIndices: SUMMARY.costIndices,
-        adjustedPrices: SUMMARY.adjustedPrices,
-        durationMs: expect.any(Number),
-      },
-    });
+  expect(logUsageEventMock).toHaveBeenCalledWith({
+    action: 'cron_industry_indices',
+    metadata: {
+      outcome: 'refreshed',
+      costIndices: SUMMARY.costIndices,
+      adjustedPrices: SUMMARY.adjustedPrices,
+      durationMs: expect.any(Number),
+    },
   });
+});
 
-  it('fails the run when one dataset fails, and lets a repeat follow if either can recover', async () => {
-    const error = { reason: 'A service answered HTTP 503', retryable: true };
-    const broken = { ok: false, written: 0, error: { reason: 'Database error 42P01', retryable: false } };
-    refreshIndustryIndicesMock.mockResolvedValue({ costIndices: broken, adjustedPrices: { ok: false, written: 0, error }, durationMs: 46 });
-    const { GET } = await import('./route');
-    expect((await GET(cronRequest(ROUTE))).status).toBe(500);
-    expect(logUsageEventMock).toHaveBeenCalledWith({
-      action: 'cron_industry_indices',
-      metadata: expect.objectContaining({ outcome: 'partial', reason: error.reason }),
-    });
+test('GET /api/cron/refresh-industry-indices fails the run when one dataset fails, and lets a repeat follow if either can recover', async () => {
+  setup();
+  const error = { reason: 'A service answered HTTP 503', retryable: true };
+  const broken = { ok: false, written: 0, error: { reason: 'Database error 42P01', retryable: false } };
+  refreshIndustryIndicesMock.mockResolvedValue({ costIndices: broken, adjustedPrices: { ok: false, written: 0, error }, durationMs: 46 });
+  const { GET } = await import('./route');
+  expect((await GET(cronRequest(ROUTE))).status).toBe(500);
+  expect(logUsageEventMock).toHaveBeenCalledWith({
+    action: 'cron_industry_indices',
+    metadata: expect.objectContaining({ outcome: 'partial', reason: error.reason }),
   });
 });

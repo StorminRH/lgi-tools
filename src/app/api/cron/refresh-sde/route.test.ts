@@ -136,8 +136,13 @@ describe('/api/cron/refresh-sde', () => {
     vi.restoreAllMocks();
   });
 
-  it('expires manual publication caches without contacting CCP or claiming a run', async () => {
+  it('requires cron authorization for manual expiry, then expires manual publication caches without contacting CCP or claiming a run', async () => {
     const { POST } = await import('./route');
+    const refused = await POST(new Request('http://localhost/api/cron/refresh-sde', { method: 'POST' }));
+    expect(refused.status).toBe(401);
+    expect(reserveMock).not.toHaveBeenCalled();
+    expect(readGenerations).not.toHaveBeenCalled();
+
     readGenerations.mockResolvedValueOnce({ generation: '7', invalidated: '6' });
     const res = await POST(new Request(cronRequest(ROUTE), { method: 'POST' }));
     expect(await res.json()).toEqual({ status: 'cache-only' });
@@ -156,14 +161,6 @@ describe('/api/cron/refresh-sde', () => {
     await run();
     expect(revalidateTagMock).toHaveBeenCalledExactlyOnceWith(SDE_VERSION_CACHE_TAG, { expire: 0 });
     expect(afterMock).toHaveBeenCalledOnce();
-  });
-
-  it('requires cron authorization for manual expiry', async () => {
-    const { POST } = await import('./route');
-    const res = await POST(new Request('http://localhost/api/cron/refresh-sde', { method: 'POST' }));
-    expect(res.status).toBe(401);
-    expect(reserveMock).not.toHaveBeenCalled();
-    expect(readGenerations).not.toHaveBeenCalled();
   });
 
   it.each(['up-to-date', 'acknowledged', 'held'])('leaves caches intact when %s', async (status) => {
@@ -236,9 +233,16 @@ describe('/api/cron/refresh-sde', () => {
     expect(revalidateTagMock).not.toHaveBeenCalled();
   });
 
-  it('answers busy without evaluating a manifest or changing published status', async () => {
+  it('rejects a request without the cron bearer before claiming a run, and answers busy without evaluating a manifest or changing published status', async () => {
+    const { GET } = await import('./route');
+    const refused = await GET(new Request('http://localhost:3000/api/cron/refresh-sde'));
+    expect(refused.status).toBe(401);
+    expect(reserveMock).not.toHaveBeenCalled();
+    expect(refreshSdeMock).not.toHaveBeenCalled();
+    expect(attempt).toBeNull();
+
     attempt = runningAttempt();
-    const res = await run();
+    const res = await GET(cronRequest(ROUTE));
     expect((await res.json()).status).toBe('busy');
     expect(readGenerations).not.toHaveBeenCalled();
     expect(refreshSdeMock).not.toHaveBeenCalled();
@@ -344,13 +348,5 @@ describe('/api/cron/refresh-sde', () => {
     expect(await (await recover()).json()).toEqual(SDE_OK);
     expectTelemetry({ outcome: 'reingested', summary: PIPELINE_SUMMARY, attempts: 3, nextOpportunity: '2026-12-21T11:30:00.000Z', retryState: 'Complete' });
     expect(refreshSdeMock).toHaveBeenCalledTimes(3);
-  });
-
-  it('rejects a request without the cron bearer token before claiming a run', async () => {
-    const { GET } = await import('./route');
-    const res = await GET(new Request('http://localhost:3000/api/cron/refresh-sde'));
-    expect(res.status).toBe(401);
-    expect(reserveMock).not.toHaveBeenCalled();
-    expect(refreshSdeMock).not.toHaveBeenCalled();
   });
 });

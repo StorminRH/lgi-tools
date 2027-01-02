@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   deleteMapForUser: vi.fn(),
@@ -23,42 +23,30 @@ import { POST as restoreMap } from './restore/route';
 
 const MAP_ID = '11111111-1111-4111-8111-111111111111';
 
-beforeEach(() => {
+test.each([
+  ['delete', deleteMap, h.deleteMapForUser, 'map_admin_required'],
+  ['restore', restoreMap, h.restoreMapForUser, 'map_restore_unavailable'],
+  ['purge-now', purgeMapNow, h.requestMapPurgeForUser, 'map_creator_required'],
+] as const)('POST /api/maps/%s refuses anonymous and malformed calls, returns its declared denial, and dispatches one map id', async (path, route, owner, code) => {
   h.checkUserId.mockReset().mockResolvedValue({ ok: true, userId: 'user-1' });
-  h.deleteMapForUser.mockReset().mockResolvedValue({ ok: true, projectionPending: false });
-  h.restoreMapForUser.mockReset().mockResolvedValue({ ok: true, projectionPending: false });
-  h.requestMapPurgeForUser.mockReset().mockResolvedValue({ ok: true });
-});
+  owner.mockReset().mockResolvedValue({ ok: true, projectionPending: false });
+  const url = `/api/maps/${path}`;
 
-describe('map lifecycle routes', () => {
-  it.each([
-    ['delete', deleteMap, h.deleteMapForUser],
-    ['restore', restoreMap, h.restoreMapForUser],
-    ['purge-now', purgeMapNow, h.requestMapPurgeForUser],
-  ] as const)('POST /api/maps/%s validates and dispatches one map id', async (path, route, owner) => {
-    const response = await route(postJson(`/api/maps/${path}`, { mapId: MAP_ID }));
-    expect(response.status).toBe(204);
-    expect(owner).toHaveBeenCalledWith('user-1', { mapId: MAP_ID });
+  h.checkUserId.mockResolvedValueOnce({
+    ok: false,
+    failure: { category: 'unauthenticated', code: 'unauthenticated' },
   });
+  expect((await route(postJson(url, { mapId: MAP_ID }))).status).toBe(401);
+  expect((await route(postJson(url, { mapId: 'not-a-uuid' }))).status).toBe(400);
+  expect(owner).not.toHaveBeenCalled();
 
-  it.each([
-    ['delete', deleteMap, h.deleteMapForUser, 'map_admin_required'],
-    ['restore', restoreMap, h.restoreMapForUser, 'map_restore_unavailable'],
-    ['purge-now', purgeMapNow, h.requestMapPurgeForUser, 'map_creator_required'],
-  ] as const)('POST /api/maps/%s returns its declared lifecycle denial', async (path, route, owner, code) => {
-    owner.mockResolvedValueOnce({ ok: false });
-    const response = await route(postJson(`/api/maps/${path}`, { mapId: MAP_ID }));
-    expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toMatchObject({ code });
-  });
+  owner.mockResolvedValueOnce({ ok: false });
+  const denied = await route(postJson(url, { mapId: MAP_ID }));
+  expect(denied.status).toBe(403);
+  await expect(denied.json()).resolves.toMatchObject({ code });
 
-  it('rejects malformed and unauthenticated input before lifecycle work', async () => {
-    expect((await deleteMap(postJson('/api/maps/delete', { mapId: 'not-a-uuid' }))).status).toBe(400);
-    h.checkUserId.mockResolvedValueOnce({
-      ok: false,
-      failure: { category: 'unauthenticated', code: 'unauthenticated' },
-    });
-    expect((await restoreMap(postJson('/api/maps/restore', { mapId: MAP_ID }))).status).toBe(401);
-    expect(h.restoreMapForUser).not.toHaveBeenCalled();
-  });
+  owner.mockClear();
+  const response = await route(postJson(url, { mapId: MAP_ID }));
+  expect(response.status).toBe(204);
+  expect(owner).toHaveBeenCalledExactlyOnceWith('user-1', { mapId: MAP_ID });
 });

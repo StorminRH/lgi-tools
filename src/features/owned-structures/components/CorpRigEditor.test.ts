@@ -1,5 +1,6 @@
-import { isValidElement, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { expect, test, vi } from 'vitest';
+import { elements, type ElementProps as Props } from '@/components/ui/__tests__/elements';
 import { settle } from '@/lib/__tests__/hook-runtime';
 import { apiProblem, networkDown } from '@/transport/__tests__/failed-outcomes';
 import { setCorpStructureRigsEndpoint } from '../api-contract';
@@ -26,19 +27,6 @@ const STRUCTURE: CorpStructurePageStructure = {
   taxPct: 1,
 };
 
-type Props = Record<string, unknown> & { children?: unknown };
-
-function* walk(node: unknown): Generator<Props> {
-  if (Array.isArray(node)) {
-    for (const child of node) yield* walk(child);
-    return;
-  }
-  if (!isValidElement(node)) return;
-  const props = node.props as Props;
-  yield props;
-  yield* walk(props.children);
-}
-
 test('a refused rig save says it did not save, and a save that got no answer asks for a connection check', async () => {
   rt.unmount();
   const onSaved = vi.fn();
@@ -50,7 +38,7 @@ test('a refused rig save says it did not save, and a save that got no answer ask
       onSaved,
       onClose: vi.fn(),
     }) as ReactElement;
-  const find = (test: (props: Props) => boolean) => [...walk(render())].find(test);
+  const find = (test: (props: Props) => boolean) => [...elements(render())].find((node) => test(node.props))?.props;
   const save = () => (find((p) => p.children === 'Save')!.onClick as () => void)();
   const error = () => find((p) => p.label === 'Check')?.children ?? null;
 

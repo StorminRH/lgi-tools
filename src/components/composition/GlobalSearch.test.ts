@@ -28,7 +28,7 @@ vi.mock('@/components/ui/combobox', async (original) => ({
 }));
 
 it('fully prefetches a highlighted destination and ignores commands, disabled rows and cleared highlights', () => {
-  renderToStaticMarkup(createElement(GlobalSearch, { active: true, onActiveChange: vi.fn() }));
+  renderToStaticMarkup(createElement(GlobalSearch));
   for (const key of ['Tools/sites', 'Tools/admin', 'Tools/login', 'Tools/missing', undefined]) {
     search.highlight(key);
   }

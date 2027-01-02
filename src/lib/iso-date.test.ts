@@ -16,6 +16,9 @@ test('isoDay names the UTC calendar day of a Date or epoch ms at both edges of t
   expect(isoDay(new Date('2026-01-02T01:30:00+02:00'))).toBe('2026-01-01');
   expect(isoDay(Date.parse('2026-09-27T23:59:59Z'))).toBe('2026-09-27');
   expect(isoDay(0)).toBe('1970-01-01');
+  expect(isoDay(new Date('2026-06-19T15:00:00.000Z'))).toBe('2026-06-19');
+  expect(isoDay(Date.parse('2026-06-04T23:59:59.999Z'))).toBe('2026-06-04');
+  expect(() => isoDay(Number.NaN)).toThrow(RangeError);
   expect(() => isoDay(new Date('not a date'))).toThrow(RangeError);
 });
 

@@ -61,9 +61,7 @@ next-env.d.ts
 # local verification snapshots (wire-format diffs, not committed)
 .verify-snapshots/
 
-# fallow (codebase-intelligence eval). The regression-count floor lives embedded
-# in .fallowrc.json (regression.baseline), so nothing under .fallow/ needs to be
-# committed — ignore the whole local cache and the CI artifact dirs.
+# Local Fallow cache and CI artifacts
 /.fallow/
 /fallow-out/
 /fallow-backstop/

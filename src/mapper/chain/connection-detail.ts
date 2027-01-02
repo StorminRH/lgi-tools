@@ -39,18 +39,14 @@ function connectionEditorDetail(
     lifetime: row.lifetime,
     resolution: row.resolution,
     tombstone: row.tombstone,
-    firstSeenAt: optionalOrNull(row.firstSeenAt),
-    observedMassKg: optionalOrNull(row.observedMassKg),
-    observedMassAtStateKg: optionalOrNull(row.observedMassAtStateKg),
+    firstSeenAt: row.firstSeenAt ?? null,
+    observedMassKg: row.observedMassKg ?? null,
+    observedMassAtStateKg: row.observedMassAtStateKg ?? null,
     priorMassReports: row.priorMassReports,
     massBaselineUpperKg: row.massBaselineUpperKg,
     ...(row.staticCode === undefined ? {} : { staticCode: row.staticCode }),
     ...(row.seatOrderAt === undefined ? {} : { seatOrderAt: row.seatOrderAt }),
   };
-}
-
-function optionalOrNull<Value>(value: Value | null | undefined): Value | null {
-  return value ?? null;
 }
 
 export function connectionDetailsFromRows(

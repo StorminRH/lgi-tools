@@ -143,7 +143,6 @@ describe('board chrome', () => {
     const railTrack = (html: string) => /lg:grid-cols-\[[^\]]+\]/.exec(html)?.[0];
     expect(railTrack(render('full'))).toMatch(/^lg:grid-cols-/);
     expect(railTrack(live)).toBe(railTrack(render('full')));
-    expect(live).not.toContain('live-ping');
     expect(live).not.toContain('Sample data');
     expect(framed).toContain('Add character');
     expect(renderToStaticMarkup(createElement(HomeSignedInBoard))).toBe('');

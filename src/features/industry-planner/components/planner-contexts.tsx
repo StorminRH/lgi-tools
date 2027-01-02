@@ -6,7 +6,7 @@ import type { MarketScore } from '@/data/industry-math/market-score';
 import type { BatchLedger, MeOptions } from '../build-batch';
 import type { BuildTimes } from '../build-time';
 import type { MarginMode } from '../cockpit-margin';
-import type { CostBasis } from '../cost-basis-view';
+import type { CostBasis } from '@/lib/preferences';
 import type { NetMode } from '../multibuy';
 import type { IndustryProfileRow } from '../profiles/api-contract';
 import type { ProfilePlan } from '../profiles/profile-plan';
