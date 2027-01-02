@@ -20,7 +20,9 @@ pick the runner (`vitest.config.ts` vs `playwright.config.ts`):
 | Playwright (`pnpm test:e2e`) | A very small number of user-critical happy-path journeys through the Next app. See [end-to-end testing](./end-to-end-testing.md). | Edge cases, copy pinning, or anything a faster unit/integration test can cover. |
 
 For a full local run, export the local PostgreSQL `DATABASE_URL` in the shell.
-The advisory-lock concurrency suite checks it before opening a client. Verify
+The advisory-lock concurrency suite checks it before opening a client. Clear
+`LGI_DATABASE_URL`, `LGI_DATABASE_URL_UNPOOLED` and `DATABASE_URL_UNPOOLED`
+or point them at local PostgreSQL too. Check shell and env files. Verify
 that database tests ran with the SDE seed and zero skips. Run one suite at a
 time per database because test schemas have fixed names.
 
