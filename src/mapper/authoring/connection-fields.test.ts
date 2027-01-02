@@ -187,7 +187,7 @@ it('locks type-derived size and Leads to, and offers Delete vs Restore by mode',
   expect(typed).toContain('data-map-connection-codex');
   expect(typed).toContain('data-map-codex-fact="Total mass"');
   expect(typed).toContain('data-map-codex-fact="Jump mass"');
-  expect(typed).toContain('data-map-codex-fact="Lifetime"');
+  expect(typed).toMatch(/data-map-codex-fact="Lifetime"[^>]*>16h</);
   expect(typed).not.toContain('data-map-codex-fact="Size"');
   expect(typed).not.toContain('>Codex<');
   expect(typed).toContain('data-map-connection-size-locked');
@@ -215,6 +215,20 @@ it('locks type-derived size and Leads to, and offers Delete vs Restore by mode',
   expect(k162).not.toContain('data-map-connection-codex');
   expect(k162).toContain('data-select="Size"');
   expect(k162).not.toContain('data-map-connection-size-locked');
+
+  const unknown = renderToStaticMarkup(
+    createElement(ConnectionFields, {
+      connection: { ...CONNECTION, toSystemId: null, from: blankDoor(), shipSize: null },
+      codes: ['B274'],
+      entry: null,
+      now: 1,
+      mode: 'edit',
+      setters: SETTERS,
+    }),
+  );
+  expect(unknown).not.toContain('data-map-connection-codex');
+  expect(unknown).toContain('data-select="Size"');
+  expect(unknown).not.toContain('data-map-connection-size-locked');
 
   const regen = renderToStaticMarkup(
     createElement(ConnectionFields, {

@@ -83,19 +83,13 @@ interface DeathWindowArgs {
   readonly deathLatestAt?: number | null;
 }
 
-function storedDeathWindow(
-  connection: Doc<'mapConnections'>,
-): ConnectionDeathWindow | null {
-  return lifetimeDeathWindow(connection.lifetime);
-}
-
 function resolveDeathWindow(
   connection: Doc<'mapConnections'>,
   proposal: DeathWindowArgs,
 ): ConnectionDeathWindow | null {
   const hasEarliest = proposal.deathEarliestAt !== undefined;
   const hasLatest = proposal.deathLatestAt !== undefined;
-  if (!hasEarliest && !hasLatest) return storedDeathWindow(connection);
+  if (!hasEarliest && !hasLatest) return lifetimeDeathWindow(connection.lifetime);
   if (hasEarliest !== hasLatest) {
     validateDeathWindowInput({
       deathEarliestAt: proposal.deathEarliestAt,
@@ -111,14 +105,14 @@ function resolveDeathWindow(
   const proposed = deathWindowFrom(proposal.deathEarliestAt, proposal.deathLatestAt);
   return proposed === null
     ? null
-    : intersectOrReset(storedDeathWindow(connection), proposed);
+    : intersectOrReset(lifetimeDeathWindow(connection.lifetime), proposed);
 }
 
 function sameDeathWindow(
   connection: Doc<'mapConnections'>,
   window: ConnectionDeathWindow | null,
 ): boolean {
-  const current = storedDeathWindow(connection);
+  const current = lifetimeDeathWindow(connection.lifetime);
   if (current === null && window === null) return true;
   if (current === null || window === null) return false;
   return current.earliestAt === window.earliestAt

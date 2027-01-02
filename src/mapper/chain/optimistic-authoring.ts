@@ -437,12 +437,6 @@ export interface ConnectionWindowSource {
   readonly lifetime: ConnectionLifetime;
 }
 
-function storedWindow(
-  connection: ConnectionWindowSource,
-): ConnectionDeathWindow | null {
-  return lifetimeDeathWindow(connection.lifetime);
-}
-
 function namedTypeCode(connection: {
   readonly from: ConnectionDoorValue;
   readonly to: ConnectionDoorValue;
@@ -454,7 +448,7 @@ export function wormholeTypeWindowProposal(
   connection: ConnectionWindowSource,
   lifetimeMinutes: number | null,
 ): ConnectionDeathWindow | null {
-  const stored = storedWindow(connection);
+  const stored = lifetimeDeathWindow(connection.lifetime);
   const typed = typedLifetimeWindow(connection, lifetimeMinutes);
   return typed === null ? stored : intersectOrReset(stored, typed);
 }
