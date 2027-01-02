@@ -3,10 +3,8 @@ import type { WormholeCodexEntry } from '@/data/eve-data/universe-assets';
 import { withHostNumberLocale } from '@/lib/__tests__/host-locale';
 import { HOUR_MS } from '@/lib/iso-date';
 import {
-  codexPanelFacts,
   formatDurationBound,
   formatKilograms,
-  isCodexSizeLocked,
   lifetimeRowDisplay,
   lifetimeUpperBoundLabel,
   massRowDisplay,
@@ -58,19 +56,7 @@ function withWindow(earliestAt: number, latestAt: number): LifetimeConnection {
 }
 
 describe('connection intelligence', () => {
-  it('locks typed size, bounds mass with travel anchors, and projects lifetime ceilings', () => {
-    expect(isCodexSizeLocked(TYPED)).toBe(true);
-    expect(isCodexSizeLocked(K162)).toBe(false);
-    expect(isCodexSizeLocked(null)).toBe(false);
-    expect(codexPanelFacts(TYPED)).toEqual({
-      totalMassKg: 2_000_000_000,
-      maxJumpMassKg: 375_000_000,
-      massRegenKg: 0,
-      lifetimeMinutes: 960,
-    });
-    expect(codexPanelFacts(K162)).toBeNull();
-    expect(codexPanelFacts(null)).toBeNull();
-
+  it('bounds mass with travel anchors, and projects lifetime ceilings', () => {
     expect(withHostNumberLocale('de-DE', () => massRowDisplay(TYPED, 'stable', null, null))).toEqual({
       kind: 'range',
       minKg: 900_000_000,

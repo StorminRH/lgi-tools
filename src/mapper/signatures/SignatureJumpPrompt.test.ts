@@ -18,6 +18,7 @@ vi.mock('@/components/ui/button', async () => {
 });
 
 const RESOLUTION: JumpResolutionModel = {
+  dismissalKey: 'c1',
   connectionId: 'c1' as Id<'mapConnections'>,
   destination: { label: 'J123456 - C4', tone: 'text-wh-c4' },
   candidates: [
@@ -38,12 +39,31 @@ const RESOLUTION: JumpResolutionModel = {
 
 beforeEach(() => buttonProps.mockClear());
 
+it('closes the unanswered jump without selecting either signature', () => {
+  const onPick = vi.fn();
+  const onDismiss = vi.fn();
+  const connectionId = 'awaiting' as Id<'mapConnections'>;
+  renderToStaticMarkup(createElement(SignatureJumpPrompt, {
+    resolution: { ...RESOLUTION, connectionId, dismissalKey: 'awaiting:10' },
+    onPick,
+    onDismiss,
+  }));
+  const close = buttonProps.mock.calls.find(
+    ([props]) => props['aria-label'] === 'Close wormhole prompt',
+  );
+  expect(close).toBeDefined();
+  close?.[0].onClick();
+  expect(onDismiss).toHaveBeenCalledExactlyOnceWith('awaiting:10');
+  expect(onPick).not.toHaveBeenCalled();
+});
+
 it('shows ordered matcher survivors and dispatches the exact picked button', () => {
   const onPick = vi.fn();
   const markup = renderToStaticMarkup(
     createElement(SignatureJumpPrompt, {
       resolution: RESOLUTION,
       onPick,
+      onDismiss: vi.fn(),
     }),
   );
 

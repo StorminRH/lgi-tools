@@ -1,9 +1,36 @@
 import type { ReactElement, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { requestNow } from '@/lib/request-now';
 import Home from './page';
 
+vi.mock('@/lib/request-now', () => ({ requestNow: vi.fn(async () => Date.parse('2026-09-27T12:00:00Z')) }));
+
 type AsyncElement = ReactElement<object, (props: object) => Promise<ReactNode>>;
+
+async function demoSlot(demo?: string) {
+  const page = Home({ searchParams: Promise.resolve({ demo }) }) as ReactElement<{
+    children: [ReactNode, ReactNode, ReactElement<{ demoSlot: ReactElement<{ children: AsyncElement }> }>];
+  }>;
+  const slot = page.props.children[2].props.demoSlot.props.children;
+  return slot.type(slot.props);
+}
+
+test('only a valid non-production demo builds a board and reads the request clock', async () => {
+  try {
+    vi.stubEnv('VERCEL_ENV', 'production');
+    expect(await demoSlot('full')).toBeNull();
+    vi.stubEnv('VERCEL_ENV', 'development');
+    expect(await demoSlot()).toBeNull();
+    expect(await demoSlot('unknown')).toBeNull();
+    expect(requestNow).not.toHaveBeenCalled();
+    expect(await demoSlot('')).toMatchObject({ props: { demo: true } });
+    expect(await demoSlot('empty')).toMatchObject({ props: { demo: true } });
+    expect(requestNow).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 
 async function renderNotice(params: { [key: string]: string | string[] | undefined }): Promise<string> {
   const page = Home({ searchParams: Promise.resolve(params) }) as ReactElement<{

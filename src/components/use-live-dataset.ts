@@ -8,20 +8,19 @@ import { getOrInsertComputed } from '@/lib/array';
 import { shareInFlight } from '@/lib/memoize';
 import {
   type LiveResponse,
+  type RefreshState,
   loadFailureStep,
   neverCold,
   pausedRecheckDelay,
   RECONCILE_SCHEDULE,
   reconcileDelay,
 } from '@/lib/live-dataset';
-import { useNow } from '@/lib/use-now';
-import { isCurrentReadIdentity, type ReadIdentity, useReadIdentity } from '@/platform/auth/read-identity';
+import { isCurrentReadIdentity, type ReadIdentity, sameReadIdentity, useReadIdentity } from '@/platform/auth/read-identity';
 import { createRememberedRead, type RememberedRead, useRememberedRead } from './remembered-read';
 
-const TICK_MS = 30_000;
 const RETRY_DELAY_MS = 4_000;
 
-/** What every live-dataset hook hands its consumers besides the derived rows. */
+/** Shared state for named datasets that display time-sensitive rows. */
 export interface LiveDatasetState {
   names: Record<string, string>;
   now: number;
@@ -47,8 +46,55 @@ export interface LivePost<TRequest extends z.ZodTypeAny, TResponse extends LiveR
 
 export type LiveRead<TResponse extends LiveResponse> = LiveGet<TResponse> | LivePost<z.ZodTypeAny, TResponse>;
 
+/** A first draw from the current page. Only fresh answers can replace the initial route read. */
+export interface DatasetSeed<TResponse> {
+  owner: ReadIdentity;
+  response: TResponse;
+  readAt: number;
+  needsRefresh: boolean;
+}
+
+export type RefreshSeed = (identity: ReadIdentity) => Promise<RefreshState | null>;
+
+const seedOwners = new WeakMap<object, ReadIdentity>();
+
+function seedRead<T extends LiveResponse>(
+  seed: DatasetSeed<T>,
+  now: number,
+  identity: ReadIdentity,
+  memory: RememberedRead<RememberedEntry<T>>,
+): boolean {
+  if (!sameReadIdentity(seed.owner, identity)) return false;
+  const prior = seedOwners.get(seed);
+  if (prior && prior !== identity) return false;
+  seedOwners.set(seed, identity);
+  const held = memory.get();
+  if (held && held.response !== seed.response) return false;
+  // Router history can replay an earlier RSC payload. Fall back to a live read in that case.
+  if (Math.abs(now - seed.readAt) > 30_000) return false;
+  if (!held) memory.set({ key: '', response: seed.response }, identity);
+  return true;
+}
+
+// Null asks for a full read. A finished refresh may already have replaced
+// the rows from the server render, so keep one scheduled reconciliation.
+async function seedStatus<T extends LiveResponse>(
+  seed: DatasetSeed<T>,
+  identity: ReadIdentity,
+  refresh: RefreshSeed,
+): Promise<RefreshState | null> {
+  const initial = seed.response.refreshing;
+  if (initial === 'paused' || (!initial && !seed.needsRefresh)) return initial;
+  const current = await refresh(identity);
+  // A structure-only refresh deliberately reports false to avoid polling
+  // unresolved names indefinitely. Reconcile this first draw once anyway.
+  return current === null || current === 'paused' ? current : true;
+}
+
 interface RememberedEntry<TResponse> {
   key: string;
+  /** A seed can draw rows, but only the live endpoint can start refresh work. */
+  liveKey?: ColdKey;
   response: TResponse;
 }
 
@@ -103,13 +149,15 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
   coldKey?: TKey,
   isCold?: (response: TResponse, key: TKey) => boolean,
   reconcileSchedule?: readonly number[],
-): { response: TResponse | null } & Omit<LiveDatasetState, 'names'>;
+  seed?: DatasetSeed<TResponse>,
+  refreshSeed?: RefreshSeed,
+): { response: TResponse | null; liveKey: ColdKey | undefined } & Omit<LiveDatasetState, 'names' | 'now'>;
 export function useLiveDataset<TResponse extends LiveResponse, TRequest extends z.ZodTypeAny, TKey extends ColdKey = true>(
   read: LivePost<TRequest, TResponse>,
   coldKey?: TKey,
   isCold?: (response: TResponse, key: TKey) => boolean,
   reconcileSchedule?: readonly number[],
-): { response: TResponse | null } & Omit<LiveDatasetState, 'names'>;
+): { response: TResponse | null; liveKey: ColdKey | undefined } & Omit<LiveDatasetState, 'names' | 'now'>;
 export function useLiveDataset<TResponse extends LiveResponse, TKey extends ColdKey>(
   read: LiveRead<TResponse>,
   // Besides a refresh under way, what else keeps the data cold: a dataset
@@ -119,7 +167,9 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
   // Refetch delays while the data is still cold. Pass a module-level array:
   // it is an effect dependency.
   reconcileSchedule: readonly number[] = RECONCILE_SCHEDULE,
-): { response: TResponse | null } & Omit<LiveDatasetState, 'names'> {
+  seed?: DatasetSeed<TResponse>,
+  refreshSeed?: RefreshSeed,
+): { response: TResponse | null; liveKey: ColdKey | undefined } & Omit<LiveDatasetState, 'names' | 'now'> {
   // The last response outlives this component, so a page that mounts again
   // draws it at once and refreshes quietly. Once data is on screen, a later
   // failure keeps it instead of replacing it with the failure line.
@@ -143,6 +193,7 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
     let cancelled = false;
     let attempt = 0;
     let retried = false;
+    let paused = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const schedule = (delay: number) => {
@@ -155,17 +206,26 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
       const held = memory.get();
       const loaded = held?.key === entryKey;
       // The checks run for as long as a pause does, so one lost on the way must not end them.
-      if (loaded && held.response.refreshing === 'paused') {
+      if (paused || (loaded && held.response.refreshing === 'paused')) {
         schedule(pausedRecheckDelay());
         return;
       }
-      const step = loadFailureStep(loaded, retried);
+      const step = loadFailureStep(loaded && held.liveKey !== undefined, retried);
       if (step === 'retry') {
         retried = true;
         schedule(RETRY_DELAY_MS);
       } else if (step === 'fail') {
         setFailure(identity);
       }
+    };
+
+    const reconcile = (data: TResponse) => {
+      paused = data.refreshing === 'paused';
+      const delay = reconcileDelay(attempt, data, coldKey as TKey, isCold, reconcileSchedule);
+      if (delay === null) return;
+      // Maintenance rechecks don't spend the regular polling budget.
+      attempt = paused ? 0 : attempt + 1;
+      schedule(delay);
     };
 
     const load = async () => {
@@ -176,29 +236,45 @@ export function useLiveDataset<TResponse extends LiveResponse, TKey extends Cold
         onFailure();
         return;
       }
-      memory.set({ key: entryKey, response: result.data }, identity);
+      memory.set({ key: entryKey, response: result.data, liveKey: coldKey }, identity);
       setFailure(null);
-      const delay = reconcileDelay(attempt, result.data, coldKey as TKey, isCold, reconcileSchedule);
-      if (delay !== null) {
-        // The schedule starts afresh once ESI is back, whatever was spent before the pause.
-        attempt = result.data.refreshing === 'paused' ? 0 : attempt + 1;
-        schedule(delay);
-      }
+      // Structure-only work can first start when maintenance ends. The
+      // answer that starts it still contains the old names.
+      const resumed = paused && refreshSeed !== undefined;
+      reconcile(resumed && !result.data.refreshing ? { ...result.data, refreshing: true } : result.data);
     };
 
-    void load();
+    // A valid first draw already contains the rows. Some endpoints can
+    // schedule overdue work without reconstructing that response.
+    const start = async () => {
+      if (!seed || attempts > 0 || !seedRead(seed, Date.now(), identity, memory)) return load();
+      const first = seed.response;
+      if (!refreshSeed) {
+        if (seed.needsRefresh || first.refreshing || isCold(first, coldKey as TKey)) return load();
+        return;
+      }
+      const status = await seedStatus(seed, identity, refreshSeed);
+      if (cancelled || !isCurrentReadIdentity(identity)) return;
+      if (status === null) return load();
+      reconcile({ ...first, refreshing: status });
+    };
+    void start();
     return () => {
       cancelled = true;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [path, entryKey, memory, identity, coldKey, isCold, reconcileSchedule, attempts]);
+  }, [path, entryKey, memory, identity, coldKey, isCold, reconcileSchedule, attempts, seed, refreshSeed]);
 
   const retry = useCallback(() => {
     setFailure(null);
     setAttempts((n) => n + 1);
   }, []);
 
-  const now = useNow(TICK_MS);
-
-  return { response, now, loading: response === null && !failed, failed, retry };
+  return {
+    response,
+    liveKey: entry?.key === entryKey ? entry.liveKey : undefined,
+    loading: response === null && !failed,
+    failed,
+    retry,
+  };
 }

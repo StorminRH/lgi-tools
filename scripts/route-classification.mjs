@@ -30,3 +30,13 @@ export function classifyRoute({ route, prerender, metaFor }) {
   const meta = metaFor(route);
   return meta ? fromMeta(meta) : fromCompute(route, entry.compute);
 }
+
+// The newest version lives at /changelog. Derive the archive from the
+// source files so a missing prerender fails just like a postponed one.
+export function changelogArchivePaths(files) {
+  return files
+    .filter(file => /^v\d+\.\d+\.md$/.test(file))
+    .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))
+    .slice(1)
+    .map(file => `/changelog/${file.slice(0, -3)}`);
+}

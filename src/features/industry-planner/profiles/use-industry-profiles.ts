@@ -41,11 +41,11 @@ export interface IndustryProfilesState extends ProfileSyncState {
 /** A create or duplicate that answered with the rows and the new profile's id. */
 type AddedProfile = { ok: true; data: { profiles: IndustryProfileRow[]; id: string } };
 
-async function listProfiles(): Promise<ProfilesResult> {
+async function listProfiles(signal?: AbortSignal): Promise<ProfilesResult> {
   const res = await readWithRetries(async () => {
-    const attempt = await apiFetch(industryProfilesEndpoint, { cache: 'no-store' });
+    const attempt = await apiFetch(industryProfilesEndpoint, { cache: 'no-store', signal });
     return attempt.ok ? attempt : null;
-  });
+  }, signal);
   return res ?? { ok: false };
 }
 
@@ -73,6 +73,7 @@ export function useIndustryProfiles(enabled: boolean): IndustryProfilesState {
   const sync = useMemo<ProfileSync>(() =>
     createProfileSync({
       initial: identity === null ? null : profilesMemory.get(),
+      remembered: profilesMemory.get,
       list: listProfiles,
       update: updateProfile,
       publish: (next) => {

@@ -9,10 +9,12 @@ export function useSystemStaticCodes(systemId: number): readonly string[] {
   useEffect(() => {
     if (systemId <= 0) return;
     let alive = true;
-    void loadSystemStatics(systemId).then(
-      (codes) => { if (alive) setResult({ systemId, codes }); },
-      () => {},
-    );
+    const show = (codes: readonly string[]) => {
+      if (alive) setResult(previous => previous?.systemId === systemId && previous.codes === codes
+        ? previous
+        : { systemId, codes });
+    };
+    void loadSystemStatics(systemId, show).then(show, () => {});
     return () => { alive = false; };
   }, [systemId]);
   return result?.systemId === systemId ? result.codes : NO_STATIC_CODES;

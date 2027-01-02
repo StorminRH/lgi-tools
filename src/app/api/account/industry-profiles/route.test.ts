@@ -78,6 +78,7 @@ test('creating a profile only accepts linked members and respects the profile ca
     postJson(ROUTE, { name: '  Caps  ', document: emptyProfileDocument([LINKED]) }, SAME_ORIGIN),
   );
   expect(created.status).toBe(201);
+  expect(h.list).toHaveBeenCalledExactlyOnceWith('user-1', 'after-write');
   const body = (await created.json()) as { id: string };
   expect(h.create).toHaveBeenCalledWith('user-1', {
     id: body.id,
@@ -109,6 +110,7 @@ test('duplicating copies the stored document under a new id, or says the source 
     postJson(`${ROUTE}/duplicate`, { id: 'p1', name: 'Caps copy' }, SAME_ORIGIN),
   );
   expect(copied.status).toBe(201);
+  expect(h.list).toHaveBeenCalledExactlyOnceWith('user-1', 'after-write');
   const { id } = (await copied.json()) as { id: string };
   expect(id).not.toBe('p1');
   expect(h.create).toHaveBeenCalledWith('user-1', { id, name: 'Caps copy', document: stored });
@@ -141,6 +143,7 @@ test('updates keep existing unlinked members, refuse new ones and refuse stale r
   h.getDocument.mockResolvedValueOnce(stored);
   h.update.mockResolvedValueOnce(true);
   expect((await UPDATE_POST(edit())).status).toBe(200);
+  expect(h.list).toHaveBeenCalledExactlyOnceWith('user-1', 'after-write');
   expect(h.update).toHaveBeenLastCalledWith('user-1', {
     id: 'p1',
     expectedRevision: 3,
@@ -150,5 +153,6 @@ test('updates keep existing unlinked members, refuse new ones and refuse stale r
 
   const deleted = await DELETE_POST(postJson(`${ROUTE}/delete`, { id: 'p1' }, SAME_ORIGIN));
   expect(deleted.status).toBe(200);
+  expect(h.list).toHaveBeenNthCalledWith(2, 'user-1', 'after-write');
   expect(h.remove).toHaveBeenCalledWith('user-1', 'p1');
 });

@@ -4,6 +4,7 @@ import { db } from '@/db';
 import type { UsageAction } from '@/data/telemetry/types';
 import { emitUsageEvent } from '@/data/telemetry/usage-events';
 import { bestEffort } from '@/lib/best-effort';
+import { endCooldown } from '@/lib/cooldown';
 import {
   refreshEveToken,
   revokeEveRefreshToken,
@@ -11,7 +12,7 @@ import {
 } from './eve-sso';
 import { account } from '@/db/auth-schema';
 import { accountMatch } from './eve-account-shared';
-import { authorizationRetryAt, successfulAuthorization } from './authorization-policy';
+import { authorizationCheckKey, authorizationRetryAt, successfulAuthorization } from './authorization-policy';
 import { decryptToken, encryptToken } from './token-crypto';
 
 const ACCESS_TOKEN_REFRESH_SKEW_MS = 60_000;
@@ -126,9 +127,12 @@ async function recordInvalidGrant(
         eq(account.refreshTokenInvalidGrantCount, confirming ? 1 : 0),
       ),
     )
-    .returning({ id: account.id });
+    .returning({ userId: account.userId });
 
-  if (recorded.length > 0) {
+  const [owner] = recorded;
+  if (owner) {
+    // The owner's next request withdraws shared map access instead of waiting out the check's cooldown.
+    if (confirming) await endCooldown(authorizationCheckKey(owner.userId));
     emitDomainEvent({
       eventType: 'eve_token_state_changed',
       metadata: {

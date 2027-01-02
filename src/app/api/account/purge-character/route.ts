@@ -7,6 +7,7 @@ import {
 } from '@/platform/auth/api-contract';
 import { accountBelongsToUser, notLinkedFailure } from '@/platform/auth/linked-characters';
 import { purgeOwnCharacter } from '@/composition/account-lifecycle/account-purge';
+import { expireCachedSession } from '@/composition/cached-session';
 import { validationFailure } from '@/lib/failure';
 import { checkSession } from '@/composition/route-guards';
 import { rateLimitPreflight } from '@/app/api/rate-limit-preflight';
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         metadata: { scope: 'character' },
       });
 
-      return apiResponse(purgeCharacterEndpoint, 200, result);
+      return expireCachedSession(request, apiResponse(purgeCharacterEndpoint, 200, result));
     },
   });
 }

@@ -22,7 +22,9 @@ function mount(basePath: string, entityId: number | string, href: string) {
   const browser = {
     location: new URL(href),
     history: {
-      replaceState(_state: unknown, _unused: string, next?: string | URL | null): void {
+      state: null as unknown,
+      replaceState(state: unknown, _unused: string, next?: string | URL | null): void {
+        browser.history.state = state;
         if (next != null) browser.location = new URL(next, browser.location.href);
       },
     },
@@ -57,6 +59,19 @@ describe('UrlSync', () => {
     const { details, browser } = mount('/sites', 42, 'http://localhost:3000/sites/51?sort=name');
     details.dispatchEvent(new Event('toggle'));
     expect(browser.location.href).toBe('http://localhost:3000/sites/51?sort=name');
+  });
+
+  it.each([null, { lgiSiteGuide: 42 }])('preserves a same-path guide on a delayed row close with state %j', (state) => {
+    const href = 'http://localhost:3000/sites/42';
+    const { details, browser } = mount('/sites', 42, href);
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+    expect(browser.history.state).toEqual({ lgiOpenEntry: 42 });
+    browser.history.state = state;
+    details.open = false;
+    details.dispatchEvent(new Event('toggle'));
+    expect(browser.location.href).toBe(href);
+    expect(browser.history.state).toBe(state);
   });
 
   it('keeps the query outside an empty base fragment when opening and closing', () => {

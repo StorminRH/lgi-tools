@@ -3,8 +3,8 @@ import { getTypeMarketFacts } from '@/data/eve-data/character-facts';
 import { getAveragePrices } from '@/data/industry-indices/queries';
 import { applySpreadFloorToBuyFigures } from '@/data/market-prices/book-math';
 import { seedPlaceholderPrices } from '@/data/market-prices/ingest';
-import { getPrices } from '@/data/market-prices/queries';
-import type { MarketPrice } from '@/data/market-prices/types';
+import { getScalarPrices } from '@/data/market-prices/queries';
+import type { ScalarPrice } from '@/data/market-prices/types';
 import { jitaMid, type PriceBook, type TypeCategories, type UnitPrices } from '@/features/net-worth/valuation';
 
 export interface ValuationBook {
@@ -18,7 +18,7 @@ export interface ValuationBook {
  * Rows written before the ingest learned to drop bids under the spread floor still carry junk buy sides;
  * flooring them here (the same rule the ingest applies) leaves only the ask, so min(ask, average) applies.
  */
-function flooredMid(book: MarketPrice): number | null {
+function flooredMid(book: ScalarPrice): number | null {
   const buy = applySpreadFloorToBuyFigures(book, book.bestSell);
   return jitaMid({ ...buy, pct5Sell: book.pct5Sell, bestSell: book.bestSell });
 }
@@ -26,7 +26,7 @@ function flooredMid(book: MarketPrice): number | null {
 /** Stored prices only: one IN query each to market_prices and adjusted_prices, never an ESI call on view. */
 export async function resolveValuationBook(typeIds: number[]): Promise<ValuationBook> {
   const [books, averages, facts] = await Promise.all([
-    getPrices(typeIds),
+    getScalarPrices(typeIds),
     getAveragePrices(typeIds),
     getTypeMarketFacts(typeIds),
   ]);

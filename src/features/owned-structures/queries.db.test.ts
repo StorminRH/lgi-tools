@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { eveSolarSystems } from '@/data/eve-data/schema';
 import { countSessionsWaitingOn, createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import {
+  countCorpStructures,
   getCorpStructureRigs,
   saveCorpStructures,
   upsertCorpStructureRigs,
@@ -105,6 +106,8 @@ describe.skipIf(!harness.reachable)('corp-structure and authored-rig queries aga
       .from(corpStructures)
       .where(eq(corpStructures.corporationId, corp));
     expect(rows).toEqual([{ structureId: 600004, name: 'Fort' }]);
+    expect(await countCorpStructures([corp])).toEqual(new Map([[corp, 1]]));
+    expect(await countCorpStructures([])).toEqual(new Map());
     expect(await storedPageEtags(corp)).toEqual(['"s1"']);
   });
 

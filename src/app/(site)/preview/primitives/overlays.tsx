@@ -34,7 +34,7 @@ import {
 } from '@/components/ui/menu';
 import { pointerAnchor } from '@/components/ui/overlay-positioning';
 import { PointerMenu, type MenuAnchor } from '@/components/ui/pointer-menu';
-import { Popover, PopoverHeading, PopoverRow } from '@/components/ui/popover';
+import { LazyClickPopover, Popover, PopoverHeading, PopoverRow } from '@/components/ui/popover';
 import { Tooltip } from '@/components/ui/tooltip';
 import { SidePanel } from '@/components/ui/side-panel';
 import { SwitcherMenu } from '@/components/ui/switcher-menu';
@@ -285,6 +285,17 @@ export function OverlaysGroup() {
             <PopoverRow label="Last update">2 min ago</PopoverRow>
           </Popover>
         </div>
+      </Specimen>
+
+      <Specimen
+        name="LazyClickPopover"
+        source="popover"
+        note="In a long list, each button creates its panel on the first click or keyboard activation."
+      >
+        <LazyClickPopover label="Asset tracking" trigger="Asset tracking" triggerClassName={secondaryTrigger}>
+          <PopoverHeading>Asset tracking</PopoverHeading>
+          <PopoverRow label="Units held">42</PopoverRow>
+        </LazyClickPopover>
       </Specimen>
 
       <Specimen

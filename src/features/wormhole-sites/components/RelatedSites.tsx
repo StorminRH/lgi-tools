@@ -18,7 +18,7 @@ export function RelatedSites({ sites }: { sites: SiteSearchEntry[] }) {
       <div className="grid gap-2 sm:grid-cols-3">
         {sites.map((site) => (
           <Card key={site.id} hover>
-            <Link href={`/sites/${site.id}`} className="block px-3 py-2">
+            <Link href={`/sites/${site.id}`} prefetch={true} className="block px-3 py-2">
               <span className="block font-semibold text-name">{site.name}</span>
               <span className={dataLabel({ className: 'mt-0.5 block' })}>
                 {site.wormholeClass ? `${site.wormholeClass} · ` : ''}

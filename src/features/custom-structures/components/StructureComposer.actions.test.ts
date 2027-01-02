@@ -1,6 +1,7 @@
-import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
+import { createElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, test, vi } from 'vitest';
+import { elements, type ElementProps as Props } from '@/components/ui/__tests__/elements';
 import type { StructureTypeOption } from '@/data/eve-data/structures';
 import { settle } from '@/lib/__tests__/hook-runtime';
 import { apiProblem, networkDown } from '@/transport/__tests__/failed-outcomes';
@@ -61,29 +62,7 @@ const EDITING: CustomStructureRow = {
 };
 const SAVED = [EDITING];
 
-type Props = Record<string, unknown> & { children?: unknown };
 type Handler = (...args: never[]) => unknown;
-
-function* walk(node: unknown): Generator<Props> {
-  if (Array.isArray(node)) {
-    for (const child of node) yield* walk(child);
-    return;
-  }
-  if (!isValidElement(node)) return;
-  const props = node.props as Props;
-  yield props;
-  yield* walk(props.children);
-}
-
-function* elements(node: unknown): Generator<ReactElement> {
-  if (Array.isArray(node)) {
-    for (const child of node) yield* elements(child);
-    return;
-  }
-  if (!isValidElement(node)) return;
-  yield node;
-  yield* elements((node.props as Props).children);
-}
 
 function mount(editing: CustomStructureRow | null) {
   rt.unmount();
@@ -91,14 +70,11 @@ function mount(editing: CustomStructureRow | null) {
   const onClose = vi.fn();
   const render = () =>
     rt.render(StructureComposer, { structureTypes: TYPES, structureRigs: [], editing, onSaved, onClose }) as ReactElement;
-  const find = (test: (props: Props) => boolean) => {
-    for (const props of walk(render())) if (test(props)) return props;
-    return null;
-  };
   const element = (test: (props: Props) => boolean) => {
-    for (const node of elements(render())) if (test(node.props as Props)) return node;
+    for (const node of elements(render())) if (test(node.props)) return node;
     return null;
   };
+  const find = (test: (props: Props) => boolean) => element(test)?.props ?? null;
   const call = (test: (props: Props) => boolean, handler: string, ...args: unknown[]) =>
     (find(test)![handler] as Handler)(...(args as never[]));
   // The control inside the Field whose visible label reads `text`.
@@ -123,8 +99,8 @@ function mount(editing: CustomStructureRow | null) {
 /** The bonus section's tab bar, rendered from the section the composer last drew. */
 function bonusTabs(c: ReturnType<typeof mount>): Props {
   const section = c.element(bonuses)!;
-  const drawn = (section.type as (props: Props) => unknown)(section.props as Props);
-  return [...walk(drawn)].find((p) => p.label === 'Structure bonuses')!;
+  const drawn = (section.type as (props: Props) => unknown)(section.props);
+  return [...elements(drawn)].find(({ props }) => props.label === 'Structure bonuses')!.props;
 }
 
 const named = (p: Props) => 'onName' in p;
@@ -184,8 +160,8 @@ test('a found structure reads its hull, then its system with that system’s col
   ];
   const c = mount(null);
   const field = c.element(named)!;
-  const drawn = (field.type as (props: Props) => unknown)(field.props as Props);
-  const options = [...walk(drawn)].find((p) => 'options' in p)!.options as { meta?: ReactNode }[];
+  const drawn = (field.type as (props: Props) => unknown)(field.props);
+  const options = [...elements(drawn)].find(({ props }) => 'options' in props)!.props.options as { meta?: ReactNode }[];
   expect(options.map(({ meta }) => (meta ? renderToStaticMarkup(createElement('span', null, meta)) : null))).toEqual([
     '<span>Tatara · 1DQ1-A <span class="text-sec-null">-0.4</span></span>',
     '<span>Amamake <span class="text-sec-04">0.4</span></span>',

@@ -20,7 +20,11 @@ const mocks = vi.hoisted(() => ({
   projectMapAccess: vi.fn(),
   refreshAffiliationsWithOutcome: vi.fn(),
   reconcileAffiliationAccessOnVisit: vi.fn(),
+  settleActiveCharacter: vi.fn(),
+  oncePerCooldown: vi.fn(),
 }));
+vi.mock('@/platform/auth/linked-characters', () => ({ settleActiveCharacter: mocks.settleActiveCharacter }));
+vi.mock('@/lib/cooldown', () => ({ oncePerCooldown: mocks.oncePerCooldown }));
 vi.mock('@/platform/auth/authorization-store', () => ({
   hasAuthorizationWork: mocks.hasAuthorizationWork,
   suspendOverdueAuthorizations: mocks.suspendOverdueAuthorizations,
@@ -67,6 +71,7 @@ beforeEach(() => {
   mocks.claimAuthorization.mockResolvedValue(true);
   mocks.projectMapAccess.mockResolvedValue({ outcome: 'applied' });
   mocks.reconcileAffiliationAccessOnVisit.mockImplementation(reconcileAffiliationAccess);
+  mocks.oncePerCooldown.mockImplementation(async (_key: string, _seconds: number, task: () => Promise<void>) => task());
 });
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -161,6 +166,30 @@ it('logs a failed token check and still checks the other characters before publi
   expect(mocks.getFreshAccessTokenForCharacter.mock.calls.map(([characterId]) => characterId)).toEqual([101, 102]);
   expect(errors).toHaveBeenCalledExactlyOnceWith('[character-authorization] check failed for 101', down);
   expect(mocks.suspendOverdueAuthorizations).toHaveBeenCalledTimes(2);
+});
+
+it('runs the background check once per user in five minutes, settling the active character first', async () => {
+  await checkUserCharacterAuthorizations('alice');
+  expect(mocks.oncePerCooldown).toHaveBeenCalledExactlyOnceWith('lgi:authz-checked:alice', 300, expect.any(Function));
+  expect(mocks.settleActiveCharacter).toHaveBeenCalledExactlyOnceWith('alice');
+  expect(mocks.settleActiveCharacter.mock.invocationCallOrder[0]).toBeLessThan(
+    mocks.hasAuthorizationWork.mock.invocationCallOrder[0]!,
+  );
+
+  mocks.hasAuthorizationWork.mockClear();
+  mocks.oncePerCooldown.mockResolvedValueOnce(undefined);
+  await checkUserCharacterAuthorizations('alice');
+  expect(mocks.hasAuthorizationWork).not.toHaveBeenCalled();
+});
+
+it('publishes queued access changes even when the active character repair fails', async () => {
+  const errors = silenceConsolePrefixes('error', ['[character-authorization] background check failed']);
+  const failure = new Error('repair failed');
+  mocks.settleActiveCharacter.mockRejectedValueOnce(failure);
+  mocks.listAuthorizationAccessChanges.mockResolvedValueOnce([change]);
+  await checkUserCharacterAuthorizations('alice');
+  expect(mocks.acknowledgeAuthorizationAccessChange).toHaveBeenCalledWith(change.id, change.changedAt);
+  expect(errors).toHaveBeenCalledWith('[character-authorization] background check failed for alice', failure);
 });
 
 it('logs and absorbs a failed background run so the request that started it is unaffected', async () => {

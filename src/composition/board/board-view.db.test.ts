@@ -25,8 +25,8 @@ import * as sheetRefresh from '@/features/character-sheet/refresh';
 import type { SheetSections } from '@/features/character-sheet/types';
 import * as netWorthQueries from '@/features/net-worth/queries';
 import { getJobsForCharacters } from '@/features/industry-jobs/queries';
-import { listCharacterAssetRows } from '@/features/owned-assets/queries';
-import { getSkillRowsForCharacters } from '@/features/skill-queue/queries';
+import * as assetQueries from '@/features/owned-assets/queries';
+import * as skillQueries from '@/features/skill-queue/queries';
 import { listLinkedCharacters } from '@/platform/auth/linked-characters';
 import { setDependencyTimingSink } from '@/lib/dependency-timing';
 import { netWorthDays } from '@/features/net-worth/schema';
@@ -50,7 +50,7 @@ vi.mock('@/composition/sync/industry-jobs-sync', () => ({ refreshJobsOnView: vi.
 vi.mock('@/composition/sync/character-sheet-sync', () => ({ refreshCharacterSheetsOnView: mocks.refreshSheets }));
 vi.mock('@/composition/sync/owned-assets-sync', () => ({ refreshCharacterAssetsOnView: vi.fn() }));
 
-import { type BoardMetrics, getBoardForUserOnView, recordNetWorthSnapshot } from './board-view';
+import { type BoardMetrics, getBoardFirstDraw, getBoardForUserOnView, getBoardFreshnessOnView, recordNetWorthSnapshot } from './board-view';
 
 const harness = await createDbTestHarness({
   schema: 'test_board_view',
@@ -366,6 +366,55 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     expect(mocks.resolveEntityNames).toHaveBeenCalledWith([AMARR_ORIS], { interactive: true });
   });
 
+  it('streams the same board and identifies due work without starting it during render', async () => {
+    const metrics: BoardMetrics = {};
+    mocks.after.mockClear();
+    const board = await getBoardFirstDraw(USER_ID, metrics);
+    expect(boardResponseSchema.parse(board)).toEqual(board);
+    expect(metrics.dueDatasets?.length).toBeGreaterThan(0);
+    expect(mocks.after).not.toHaveBeenCalled();
+  });
+
+  it('starts overdue work with just roster and expiry reads when the sheet is already due', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementationOnce(async (keys) => keys.map(() => null));
+    const sheets = vi.spyOn(sheetQueries, 'getCharacterSheets');
+    const skills = vi.spyOn(skillQueries, 'getSkillRowsForCharacters');
+    const history = vi.spyOn(netWorthQueries, 'getNetWorthHistory');
+    mocks.resolveEntityNames.mockClear();
+    mocks.after.mockClear();
+    mocks.refreshSheets.mockClear();
+    try {
+      const metrics: BoardMetrics = {};
+      await expect(getBoardFreshnessOnView(USER_ID, metrics)).resolves.toBe(true);
+      expect(metrics.dueDatasets).toContain('sheet');
+      expect(expiry).toHaveBeenCalledOnce();
+      for (const read of [sheets, skills, history, mocks.resolveEntityNames]) expect(read).not.toHaveBeenCalled();
+      expect(mocks.after).toHaveBeenCalledOnce();
+      expect(mocks.refreshSheets).not.toHaveBeenCalled();
+      await drainAfter();
+      expect(mocks.refreshSheets).toHaveBeenCalledExactlyOnceWith(USER_ID);
+    } finally {
+      for (const spy of [expiry, sheets, skills, history]) spy.mockRestore();
+    }
+  });
+
+  it('still schedules expired skills when the optional sheet lookup fails', async () => {
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementationOnce(async (keys) =>
+      keys.map((key) => key.route === '/characters/{character_id}/skills/' ? null : Date.now() + 60_000));
+    const sheets = vi.spyOn(sheetQueries, 'getCharacterSheets').mockRejectedValueOnce(new Error('sheet unavailable'));
+    mocks.after.mockClear();
+    try {
+      const metrics: BoardMetrics = {};
+      await expect(getBoardFreshnessOnView(USER_ID, metrics)).resolves.toBe(true);
+      expect(sheets).toHaveBeenCalledOnce();
+      expect(metrics.dueDatasets).toEqual(['skills']);
+      expect(mocks.after).toHaveBeenCalledOnce();
+    } finally {
+      sheets.mockRestore();
+      expiry.mockRestore();
+    }
+  });
+
   it('does no background work for fresh keys and schedules just the expired dataset', async () => {
     const expiry = vi.spyOn(store, 'storedExpiries');
     try {
@@ -388,6 +437,33 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     }
   });
 
+  it('starts names before skills settle without reading asset rows or sync states', async () => {
+    const assets = vi.spyOn(assetQueries, 'listCharacterAssetRows');
+    const states = vi.spyOn(assetQueries, 'listCharacterAssetSyncStates');
+    const gate = Promise.withResolvers<void>();
+    const skills = vi.spyOn(skillQueries, 'getSkillRowsForCharacters').mockImplementationOnce(async () => {
+      await gate.promise;
+      return new Map();
+    });
+    mocks.resolveEntityNames.mockClear();
+    const board = getBoardForUserOnView(USER_ID);
+    try {
+      try {
+        await vi.waitFor(() => expect(mocks.resolveEntityNames).toHaveBeenCalled());
+      } finally {
+        gate.resolve();
+        await board;
+      }
+      expect(skills).toHaveBeenCalledOnce();
+      expect(assets).not.toHaveBeenCalled();
+      expect(states).not.toHaveBeenCalled();
+    } finally {
+      skills.mockRestore();
+      assets.mockRestore();
+      states.mockRestore();
+    }
+  });
+
   it('reads the stored datasets in as many queries for three pilots as for one', async () => {
     let queries = 0;
     setDependencyTimingSink((kind) => { if (kind === 'neon') queries += 1; });
@@ -396,10 +472,10 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
       for (const linked of [ids.slice(0, 1), ids]) {
         queries = 0;
         await Promise.all([
-          sheetQueries.getCharacterSheets(linked), getSkillRowsForCharacters(linked),
-          getJobsForCharacters(linked), listCharacterAssetRows(linked),
+          sheetQueries.getCharacterSheets(linked), skillQueries.getSkillRowsForCharacters(linked),
+          getJobsForCharacters(linked),
         ]);
-        expect(queries).toBe(4);
+        expect(queries).toBe(3);
       }
     } finally {
       setDependencyTimingSink(() => {});
@@ -407,7 +483,7 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
   });
 
   it('starts no dataset refresh while ESI is paused, only the status check', async () => {
-    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementationOnce(async (keys) => keys.map(() => null));
+    const expiry = vi.spyOn(store, 'storedExpiries').mockImplementation(async (keys) => keys.map(() => null));
     mocks.after.mockClear();
     await setEsiPause(60);
     try {
@@ -417,6 +493,11 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
       expect(board.refreshing).toBe('paused');
       expect(metrics).toMatchObject({ dueDatasets: [] });
       expect(mocks.after).toHaveBeenCalledTimes(1);
+      mocks.after.mockClear();
+      const check: BoardMetrics = {};
+      await expect(getBoardFreshnessOnView(USER_ID, check)).resolves.toBe('paused');
+      expect(check.dueDatasets).toEqual([]);
+      expect(mocks.after).toHaveBeenCalledOnce();
     } finally {
       await setEsiPause(null);
       expiry.mockRestore();
@@ -505,19 +586,8 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     });
   });
 
-  it('sends the catalog once and derives reconnect states from token and scope health', async () => {
+  it('derives reconnect states from token and scope health', async () => {
     const board = await getBoardForUserOnView(USER_ID);
-    expect(board.skillCatalog).toEqual([
-      {
-        groupId: 257,
-        name: 'Spaceship Command',
-        skills: [
-          { typeId: 3334, name: 'Caldari Cruiser', rank: 5 },
-          { typeId: 3327, name: 'Spaceship Command', rank: 1 },
-        ],
-      },
-    ]);
-
     const bram = pilotAt(board, 1);
     const ilyana = pilotAt(board, 2);
     expect(bram.gaps).toEqual([...BOARD_GAPS]);
@@ -683,6 +753,20 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
     }
   });
 
+  async function expectPausedStructurePass(userId: string) {
+    await setEsiPause(60);
+    mocks.after.mockClear();
+    try {
+      const check: BoardMetrics = {};
+      await expect(getBoardFreshnessOnView(userId, check)).resolves.toBe('paused');
+      expect(check.dueDatasets).toEqual([]);
+      expect(mocks.after).toHaveBeenCalledOnce();
+      await expect(getBoardForUserOnView(userId)).resolves.toMatchObject({ refreshing: 'paused' });
+    } finally {
+      await setEsiPause(null);
+    }
+  }
+
   it.each([
     { label: 'a structure it never resolved', characterId: 90000301, names: null, stampedAt: STAMP, due: true },
     { label: 'a hidden name past its retry time', characterId: 90000302, names: { [ANCHORAGE]: { kind: 'hidden' as const } }, stampedAt: STAMP, due: true },
@@ -708,10 +792,17 @@ describe.skipIf(!harness.reachable)('getBoardForUserOnView assembles the board f
       const metrics: BoardMetrics = {};
       const board = await getBoardForUserOnView(userId, metrics);
       expect(board.refreshing).toBe(false);
-      expect(metrics.dueDatasets).toEqual(due ? ['sheet'] : []);
-      expect(mocks.after).toHaveBeenCalledTimes(due ? 1 : 0);
+      const expected = due ? ['sheet'] : [];
+      expect(metrics.dueDatasets).toEqual(expected);
+      expect(mocks.after).toHaveBeenCalledTimes(expected.length);
       if (due) await (mocks.after.mock.lastCall?.[0] as () => Promise<unknown>)();
-      expect(mocks.refreshSheets).toHaveBeenCalledTimes(due ? 1 : 0);
+      expect(mocks.refreshSheets).toHaveBeenCalledTimes(expected.length);
+      mocks.after.mockClear();
+      const check: BoardMetrics = {};
+      await expect(getBoardFreshnessOnView(userId, check)).resolves.toBe(false);
+      expect(check.dueDatasets).toEqual(metrics.dueDatasets);
+      expect(mocks.after).toHaveBeenCalledTimes(expected.length);
+      if (due) await expectPausedStructurePass(userId);
     } finally {
       expiry.mockRestore();
     }

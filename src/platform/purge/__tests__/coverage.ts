@@ -76,6 +76,13 @@ export const NON_NEON_HOMES: readonly NonNeonHome[] = [
     merge: `source rows drained by ${MERGE_DOOR}; the survivor's sync rebuilds them`,
   },
   {
+    home: 'convex:characterLocationEtags',
+    coveredBy: 'characterLocationPurge.purgeForUser drains both validators alongside the location.',
+    explicitTeardown: 'src/data/location-tracking/purge.ts — same door as characterLocation',
+    reason: 'Per-character ESI location and ship validators are private sync metadata.',
+    merge: `source rows drained by ${MERGE_DOOR}; the survivor's sync rebuilds them`,
+  },
+  {
     home: 'convex:characterLocationOnline',
     coveredBy:
       'explicit teardown via the location-tracking purge contributor (POST /purge-location-tracking → convex/characterLocationPurge.purgeForUser, which drains it beside characterLocation); identity hooks hit the same door',

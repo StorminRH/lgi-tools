@@ -27,6 +27,28 @@ import { useBuildPlan, usePlannerConfig } from './planner-contexts';
 const NET_MODES = ['Total', 'Remaining'] as const satisfies readonly NetMode[];
 
 export function MultibuyPanel({ structure }: { structure: BlueprintStructure }) {
+  return (
+    <Popover
+      label="Multibuy export"
+      openOnHover={false}
+      align="start"
+      className="w-80"
+      triggerClassName={PLANNER_TOOL_TRIGGER_CLASS}
+      trigger={
+        <>
+          Multibuy
+          <span className="field-chevron inline-flex shrink-0">
+            <ChevronDownIcon />
+          </span>
+        </>
+      }
+    >
+      <MultibuyContents structure={structure} />
+    </Popover>
+  );
+}
+
+function MultibuyContents({ structure }: { structure: BlueprintStructure }) {
   const {
     runs,
     multibuyMode: mode,
@@ -69,21 +91,7 @@ export function MultibuyPanel({ structure }: { structure: BlueprintStructure }) 
   const entryCount = formatCount(entries.length, 'item');
 
   return (
-    <Popover
-      label="Multibuy export"
-      openOnHover={false}
-      align="start"
-      className="w-80"
-      triggerClassName={PLANNER_TOOL_TRIGGER_CLASS}
-      trigger={
-        <>
-          Multibuy
-          <span className="field-chevron inline-flex shrink-0">
-            <ChevronDownIcon />
-          </span>
-        </>
-      }
-    >
+    <>
       <div className="flex items-center justify-between">
         <PopoverHeading>Multibuy export</PopoverHeading>
         <HelpPopover label="What the multibuy export copies">
@@ -143,6 +151,6 @@ export function MultibuyPanel({ structure }: { structure: BlueprintStructure }) 
           {effectiveMode}
         </span>
       </div>
-    </Popover>
+    </>
   );
 }

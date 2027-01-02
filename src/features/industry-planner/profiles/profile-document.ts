@@ -31,7 +31,14 @@ const facilitySchema = z.object({
   systemId: z.number().int().positive().nullable(),
   categories: categoriesSchema,
 });
-export type ProfileFacility = z.infer<typeof facilitySchema>;
+export const facilitySystemSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  security: z.number().nullable(),
+});
+
+const resolvedFacility = facilitySchema.extend({ system: facilitySystemSchema.optional() });
+export type ProfileFacility = z.infer<typeof resolvedFacility>;
 
 export const profileDocumentSchema = z
   .object({
@@ -42,7 +49,11 @@ export const profileDocumentSchema = z
   .superRefine((doc, ctx) => {
     for (const issue of documentIssues(doc)) ctx.addIssue({ code: 'custom', message: issue });
   });
-export type ProfileDocument = z.infer<typeof profileDocumentSchema>;
+// System facts belong to reads only. Writes and stored documents strip them.
+export const resolvedProfileSchema = profileDocumentSchema.safeExtend({
+  facilities: z.array(resolvedFacility).max(MAX_PROFILE_FACILITIES),
+});
+export type ProfileDocument = z.infer<typeof resolvedProfileSchema>;
 
 export function facilityKey(facility: Pick<ProfileFacility, 'kind' | 'id'>): string {
   return `${facility.kind}:${facility.id}`;

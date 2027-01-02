@@ -4,19 +4,24 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { ConvexProvider, ConvexProviderWithAuth, useConvexAuth } from 'convex/react';
 import { convexClient } from '@/data/convex/client';
 import { convexAuthStore } from '@/data/convex/convex-auth-store';
-import {
-  clearCachedConvexAccessToken,
-  fetchConvexAccessToken,
-} from '../auth-client';
+import { fetchConvexAccessToken } from '../auth-client';
+import { SIGNED_IN_HINT_KEY } from '../signed-in-hint';
 import { useAuth } from './AuthProvider';
 
 function useAuthForConvex() {
   const { session, loading } = useAuth();
   const isAuthenticated = session !== null;
 
+  // Warm only returning Atlas tabs. Better Auth still authorizes the mint
+  // and Convex still waits for the actual session before authenticating.
   useEffect(() => {
-    if (!loading && !isAuthenticated) clearCachedConvexAccessToken();
-  }, [loading, isAuthenticated]);
+    if (!loading) return;
+    try {
+      if (window.localStorage.getItem(SIGNED_IN_HINT_KEY)) void fetchConvexAccessToken();
+    } catch {
+      // Storage can be unavailable. The normal provider flow still runs.
+    }
+  }, [loading]);
 
   return useMemo(
     () => ({ isLoading: loading, isAuthenticated, fetchAccessToken: fetchConvexAccessToken }),
@@ -29,6 +34,8 @@ function ConvexAuthPublisher() {
   useLayoutEffect(() => {
     convexAuthStore.set(state);
   }, [state]);
+  // A return to Atlas must wait for the new auth subscription.
+  useLayoutEffect(() => () => convexAuthStore.set(convexAuthStore.serverValue), []);
   return null;
 }
 

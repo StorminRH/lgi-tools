@@ -4,6 +4,7 @@ import { rateLimitPreflight } from '@/app/api/rate-limit-preflight';
 import { emitUsageEvent } from '@/data/telemetry/usage-events';
 import { accountDeleteEndpoint } from '@/platform/auth/api-contract';
 import { nukeAccount } from '@/composition/account-lifecycle/account-purge';
+import { expireCachedSession } from '@/composition/cached-session';
 import { checkSession } from '@/composition/route-guards';
 import { apiResponse } from '@/transport/api-response';
 
@@ -27,7 +28,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         metadata: { scope: 'account' },
       });
 
-      return apiResponse(accountDeleteEndpoint, 200, { ok: true });
+      return expireCachedSession(request, apiResponse(accountDeleteEndpoint, 200, { ok: true }));
     },
   });
 }

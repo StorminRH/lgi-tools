@@ -54,7 +54,7 @@ async function readStored(ids: readonly number[]): Promise<Map<number, StoredEnt
   try {
     return await readStoredEntityNames(ids);
   } catch (err) {
-    console.warn('[entity-names] stored names unavailable; asking ESI', err);
+    console.warn('[entity-names] stored names unavailable', err);
     return new Map();
   }
 }
@@ -141,7 +141,7 @@ function remember(answers: EsiNames): Promise<void> {
   });
 }
 
-async function resolve(ids: readonly number[], opts: EsiFetchOptions | undefined, signal?: AbortSignal): Promise<Resolution> {
+async function readNameCache(ids: readonly number[]) {
   const unique = [...new Set(ids)];
   const resolvable = unique.filter(isResolvableId);
   const names: Record<string, string> = {};
@@ -156,19 +156,39 @@ async function resolve(ids: readonly number[], opts: EsiFetchOptions | undefined
     else if (hit.name === null) unnamed.push(id);
     else names[String(id)] = hit.name;
   }
+  return { names, unnamed, toAsk, stored };
+}
+
+/** ESI has not answered for these: an older stored name (rows are kept 30 days) beats no name. Returns the ids without one. */
+function fillOlderNames(ids: readonly number[], { names, stored }: Awaited<ReturnType<typeof readNameCache>>): number[] {
+  return ids.filter((id) => {
+    const prior = stored.get(id)?.name;
+    if (prior == null) return true;
+    names[String(id)] = prior;
+    return false;
+  });
+}
+
+/**
+ * Serve a job board without waiting for ESI. An aged-out name is shown and is
+ * pending too, so the client asks for a newer one. Fresh negative answers need
+ * no client retry.
+ */
+export async function readCachedEntityNames(ids: readonly number[]) {
+  const cache = await readNameCache(ids);
+  fillOlderNames(cache.toAsk, cache);
+  return { names: cache.names, pending: cache.toAsk };
+}
+
+async function resolve(ids: readonly number[], opts: EsiFetchOptions | undefined, signal?: AbortSignal): Promise<Resolution> {
+  const cache = await readNameCache(ids);
+  const { names, unnamed, toAsk } = cache;
   if (toAsk.length === 0) return { names, unnamed, pending: [], failure: null };
 
   const answers = await askEsi(toAsk, opts, signal);
   for (const row of answers.found) names[String(row.id)] = row.name;
   unnamed.push(...answers.missing);
-  // ESI could not answer for these this time: an older stored name (rows are
-  // kept 30 days) beats no name, as the per-id cache used to serve stale.
-  const pending: number[] = [];
-  for (const id of answers.unresolved) {
-    const prior = stored.get(id)?.name;
-    if (prior != null) names[String(id)] = prior;
-    else pending.push(id);
-  }
+  const pending = fillOlderNames(answers.unresolved, cache);
   unnamed.push(...pending);
   await remember(answers);
   return { names, unnamed, pending, failure: answers.failure };
@@ -188,7 +208,9 @@ export async function resolveEntityNamesWithPending(
   ids: number[],
   opts?: EsiFetchOptions,
 ): Promise<{ names: Record<string, string>; pending: number[] }> {
-  const { names, pending } = await resolve(ids, opts);
+  // One deadline across all 404 splits. A slow branch becomes pending while
+  // completed siblings can still reach the browser before its own timeout.
+  const { names, pending } = await resolve(ids, opts, AbortSignal.timeout(15_000));
   return { names, pending };
 }
 

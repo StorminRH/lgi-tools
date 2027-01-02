@@ -1,7 +1,8 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import { describe, expect, it } from 'vitest';
-import { internal } from './_generated/api';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import { remainingMassAfterTravel } from '@/data/eve-data/wormhole-contract';
 import schema from './schema';
 import { grantMapAccess, type Chain } from './__tests__/convexTest.setup';
 import { modules } from './__tests__/modules.setup';
@@ -14,7 +15,7 @@ const CHARACTER = 90_000_001;
 const AT = 1_800_000_000_000;
 const MASS = 10_000_000;
 
-async function prepareReturn() {
+async function prepareReturn(reportBeforeReturn = false) {
   const t = convexTest(schema, modules);
   await grantMapAccess(t, MAP, USER, ['editor']);
   await t.mutation(internal.mapFixtureTracking.seedTrackedLocationFixture, {
@@ -44,6 +45,11 @@ async function prepareReturn() {
     },
   });
   if (outbound.status !== 'authored') throw new Error('expected awaiting outbound jump');
+  if (reportBeforeReturn) {
+    await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionMassState, {
+      mapId: MAP, connectionId: first.connectionId, value: 'reduced',
+    });
+  }
   await t.mutation(internal.mapFixtureTracking.advanceTrackedLocationFixture, {
     mapId: MAP, userId: USER, characterId: CHARACTER,
     fromSolarSystemId: B, toSolarSystemId: A, prevFresh: true, transitionObservedAt: AT + 1,
@@ -72,6 +78,98 @@ async function snapshot(t: Chain) {
 }
 
 describe('return traversal before signature selection', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([MASS, null])('advances the prompt only on outbound trips with ship mass %s', async (observedShipMassKg) => {
+    const { t, args, awaitingId } = await prepareReturn();
+    const prompt = () => t.run((ctx) => ctx.db.get(awaitingId));
+    expect(await prompt()).toMatchObject({ resolution: { lastOutboundAt: AT } });
+    const resolve = internal.mapJumpAuthoring.resolveJumpAuthoring;
+    await t.mutation(resolve, { ...args, observedShipMassKg });
+    expect(await prompt()).toMatchObject({ lastCrossingAt: AT + 1, resolution: { lastOutboundAt: AT } });
+
+    const outbound = { fromSolarSystemId: A, toSolarSystemId: B, transitionObservedAt: AT + 2 };
+    await t.mutation(internal.mapFixtureTracking.advanceTrackedLocationFixture, {
+      mapId: MAP, userId: USER, characterId: CHARACTER, prevFresh: true, ...outbound,
+    });
+    const next = { ...args, ...outbound, observedShipMassKg, observationKey: 'outbound-again' };
+    await t.mutation(resolve, next);
+    const updated = await prompt();
+    expect(updated).toMatchObject({
+      resolution: { lastOutboundAt: AT + 2, destinationSystemId: B, characterId: CHARACTER },
+      observedMassKg: observedShipMassKg === null ? MASS : MASS * 3,
+    });
+    expect(await t.mutation(resolve, next)).toEqual({ status: 'converged', reason: 'processed' });
+    expect(await prompt()).toEqual(updated);
+  });
+
+  it('allows the owner to reopen a prompt even if another pilot crossed later', async () => {
+    const { t, args, awaitingId } = await prepareReturn();
+    const resolve = internal.mapJumpAuthoring.resolveJumpAuthoring;
+    await t.mutation(resolve, args);
+    const forward = { fromSolarSystemId: A, toSolarSystemId: B };
+    const tracking = internal.mapFixtureTracking;
+    const pilot = { mapId: MAP, userId: USER, characterId: CHARACTER + 1 };
+    await t.mutation(tracking.seedTrackedLocationFixture, {
+      ...pilot, solarSystemId: A, shipTypeId: 587, transitionObservedAt: AT,
+    });
+    for (const [characterId, transitionObservedAt] of [[CHARACTER + 1, AT + 3], [CHARACTER, AT + 2]] as const) {
+      await t.mutation(tracking.advanceTrackedLocationFixture, {
+        ...pilot, ...forward, prevFresh: true, characterId, transitionObservedAt,
+      });
+      await t.mutation(resolve, { ...args, ...forward, characterId, transitionObservedAt });
+    }
+    expect(await t.run((ctx) => ctx.db.get(awaitingId))).toMatchObject({
+      resolution: { characterId: CHARACTER, lastOutboundAt: AT + 2 },
+      lastCrossingAt: AT + 3, observedMassKg: MASS * 4,
+    });
+  });
+
+  it('deducts only the return from a reduced report made between pending crossings', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: AT });
+    const { t, args, firstId, awaitingId } = await prepareReturn(true);
+    vi.setSystemTime(AT + 2);
+    await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, args);
+    await t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, {
+      mapId: MAP, userId: USER, connectionId: awaitingId, targetConnectionId: firstId,
+    });
+    const row = await t.run((ctx) => ctx.db.get(firstId));
+    if (row === null) throw new Error('missing chosen hole');
+    expect(row).toMatchObject({ observedMassKg: MASS * 2, observedMassAtStateKg: MASS });
+    expect(remainingMassAfterTravel(
+      { totalMass: 2_000_000_000, massRegen: 0 }, row.massState,
+      row.observedMassKg, row.observedMassAtStateKg, row.priorMassReports,
+    )).toEqual({ minKg: 170_000_000, maxKg: 1_090_000_000 });
+  });
+
+  it.each([true, false])('counts a delayed return before a post-landing report (selected first %s)', async (selectedFirst) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: AT + 2 });
+    const { t, args, firstId, awaitingId } = await prepareReturn();
+    for (const value of ['stable', 'reduced'] as const) {
+      await t.withIdentity({ subject: USER }).mutation(api.mapAuthoringFields.setConnectionMassState, {
+        mapId: MAP, connectionId: firstId, value,
+      });
+    }
+    const select = () => t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, {
+      mapId: MAP, userId: USER, connectionId: awaitingId, targetConnectionId: firstId,
+    });
+    if (selectedFirst) await select();
+    await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, args);
+    if (!selectedFirst) await select();
+    expect(await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, args))
+      .toEqual({ status: 'converged', reason: 'processed' });
+    const row = await t.run((ctx) => ctx.db.get(firstId));
+    if (row === null) throw new Error('missing chosen hole');
+    expect(row).toMatchObject({
+      observedMassKg: MASS * 2, observedMassAtStateKg: MASS * 2,
+      priorMassReports: [{ state: 'stable', atKg: MASS * 2 }],
+    });
+    expect(remainingMassAfterTravel(
+      { totalMass: 2_000_000_000, massRegen: 0 }, row.massState,
+      row.observedMassKg, row.observedMassAtStateKg, row.priorMassReports,
+    )).toEqual({ minKg: 180_000_000, maxKg: 1_100_000_000 });
+  });
+
   it('counts the return once without placing its missing origin, then transfers both jumps on selection', async () => {
     const { t, args, firstId, awaitingId } = await prepareReturn();
     const before = await snapshot(t);

@@ -1,18 +1,18 @@
+import { APIError } from 'better-call';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   capabilityOutcomeMock,
   recordedCapabilityOutcomes,
 } from '@/lib/__tests__/capability-outcomes';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
-import { sessionFixture } from '@/composition/__tests__/session-fixture';
+import { authCookieContextFixture, sessionFixture } from '@/composition/__tests__/session-fixture';
 import type { BetterAuthSession } from '@/composition/route-guards';
 
 const SESSION = sessionFixture();
 
 const getSessionMock = vi.fn<() => Promise<BetterAuthSession | null>>();
 const unlinkAccountMock = vi.fn();
-const listLinkedCharactersMock = vi.fn();
-const linkedAccountRowIdMock = vi.fn<(userId: string, characterId: number) => Promise<string | null>>();
+const listCharacterLinksMock = vi.fn();
 const reconcileAfterCharacterRemovalMock = vi.fn();
 const emitUsageEventMock = vi.fn();
 const enqueueAffectedMapAccessChangesMock = vi.fn();
@@ -32,13 +32,13 @@ vi.mock('@/composition/auth', () => ({
       getSession: () => getSessionMock(),
       unlinkAccount: (args: unknown) => unlinkAccountMock(args),
     },
+    $context: Promise.resolve(authCookieContextFixture()),
   },
 }));
 
 vi.mock('@/platform/auth/linked-characters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/platform/auth/linked-characters')>()),
-  listLinkedCharacters: (u: string) => listLinkedCharactersMock(u),
-  linkedAccountRowId: (u: string, c: number) => linkedAccountRowIdMock(u, c),
+  listCharacterLinks: (u: string) => listCharacterLinksMock(u),
 }));
 
 vi.mock('@/platform/auth/account-purge', () => ({
@@ -80,13 +80,13 @@ vi.mock('next/server', async (importOriginal) => ({
   connection: () => Promise.resolve(),
 }));
 
-import { postForm } from '@/lib/__tests__/route-requests';
+import { postForm, postJson } from '@/lib/__tests__/route-requests';
 import { identityProjectionRunners } from '@/composition/map-access-identity';
 import { POST } from './route';
 
 const ROUTE = '/api/account/characters/unlink';
 
-const TWO_CHARS = [{ characterId: 100 }, { characterId: 200 }];
+const TWO_CHARS = [100, 200].map((characterId) => ({ characterId, accountRowId: `account-row-${characterId}` }));
 
 function locationOf(res: Response): string {
   return res.headers.get('location') ?? '';
@@ -96,8 +96,7 @@ describe('POST /api/account/characters/unlink', () => {
   beforeEach(() => {
     getSessionMock.mockReset();
     unlinkAccountMock.mockReset();
-    listLinkedCharactersMock.mockReset();
-    linkedAccountRowIdMock.mockReset().mockImplementation(async (_u, c) => `account-row-${c}`);
+    listCharacterLinksMock.mockReset();
     reconcileAfterCharacterRemovalMock.mockReset().mockResolvedValue({ accountEmptied: false });
     emitUsageEventMock.mockReset();
     emitCostMetricMock.mockReset();
@@ -123,12 +122,12 @@ describe('POST /api/account/characters/unlink', () => {
     expect((await POST(postForm(ROUTE, { characterId: '200' }))).status).toBe(401);
 
     getSessionMock.mockResolvedValue(SESSION);
-    listLinkedCharactersMock.mockResolvedValue([{ characterId: 100 }]);
+    listCharacterLinksMock.mockResolvedValue([{ characterId: 100 }]);
     const last = await POST(postForm(ROUTE, { characterId: '100' }));
     expect(last.status).toBe(303);
     expect(locationOf(last)).toContain('error=last_character');
 
-    listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
+    listCharacterLinksMock.mockResolvedValue(TWO_CHARS);
     const notLinked = await POST(postForm(ROUTE, { characterId: '999' }));
     expect(locationOf(notLinked)).toContain('error=not_linked');
     expect(unlinkAccountMock).not.toHaveBeenCalled();
@@ -141,13 +140,14 @@ describe('POST /api/account/characters/unlink', () => {
 
   it('unlinks the character and runs its identity, map and location cleanup', async () => {
     getSessionMock.mockResolvedValue(SESSION);
-    listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
+    listCharacterLinksMock.mockResolvedValue(TWO_CHARS);
     unlinkAccountMock.mockResolvedValue({ status: true });
 
     const res = await POST(postForm(ROUTE, { characterId: '100' }));
     expect(res.status).toBe(303);
     expect(eraseNetWorthHistoryMock).toHaveBeenCalledWith('eve-user-1', 100);
     expect(locationOf(res)).toBe('http://localhost:3000/settings/characters');
+    expect(res.headers.getSetCookie()).toContain('better-auth.session_data=; Max-Age=0; Path=/');
     expect(unlinkAccountMock).toHaveBeenCalledWith({
       body: { accountId: 'account-row-100' },
       headers: expect.any(Headers),
@@ -168,26 +168,36 @@ describe('POST /api/account/characters/unlink', () => {
     expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([{ outcome: 'succeeded', code: 'ok' }]);
   });
 
-  it('skips the Better Auth unlink and its usage event when the account row is already gone', async () => {
+  it('keeps a concurrent removal idempotent without repeating the usage event', async () => {
     getSessionMock.mockResolvedValue(SESSION);
-    listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
-    linkedAccountRowIdMock.mockResolvedValue(null);
-
+    listCharacterLinksMock.mockResolvedValue(TWO_CHARS);
+    unlinkAccountMock.mockRejectedValue(new APIError('BAD_REQUEST', { code: 'ACCOUNT_NOT_FOUND' }));
     const res = await POST(postForm(ROUTE, { characterId: '100' }));
     expect(res.status).toBe(303);
     expect(locationOf(res)).toBe('http://localhost:3000/settings/characters');
-    expect(linkedAccountRowIdMock).toHaveBeenCalledWith('eve-user-1', 100);
-    expect(unlinkAccountMock).not.toHaveBeenCalled();
     expect(emitUsageEventMock).not.toHaveBeenCalled();
+  });
+
+  it('retains the last-pilot guard and returns JSON without a redirect for enhanced forms', async () => {
+    getSessionMock.mockResolvedValue(SESSION);
+    listCharacterLinksMock.mockResolvedValueOnce(TWO_CHARS.slice(0, 1)).mockResolvedValueOnce(TWO_CHARS);
+    const last = await POST(postJson(ROUTE, { characterId: 100 }));
+    expect(last.status).toBe(400);
+    expect(await last.json()).toMatchObject({ code: 'last_character' });
+    unlinkAccountMock.mockResolvedValue({ status: true });
+    const success = await POST(postJson(ROUTE, { characterId: 100 }));
+    expect(await success.json()).toEqual({ ok: true });
+    expect(success.headers.getSetCookie()).toContain('better-auth.session_data=; Max-Age=0; Path=/');
   });
 
   it('maps an unlinkAccount failure to a clean error redirect (not a 500)', async () => {
     getSessionMock.mockResolvedValue(SESSION);
-    listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
+    listCharacterLinksMock.mockResolvedValue(TWO_CHARS);
     unlinkAccountMock.mockRejectedValue(new Error('boom'));
     const errorSpy = silenceConsolePrefixes('error', ['[account/unlink] unlinkAccount failed']);
     const res = await POST(postForm(ROUTE, { characterId: '200' }));
     expect(res.status).toBe(303);
+    expect(res.headers.getSetCookie()).toEqual([]);
     expect(locationOf(res)).toContain('error=unlink_failed');
     expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([{ outcome: 'unexpected', code: 'unlink_failed' }]);
     expect(errorSpy).toHaveBeenCalledWith('[account/unlink] unlinkAccount failed', expect.any(Error));
@@ -196,9 +206,28 @@ describe('POST /api/account/characters/unlink', () => {
     errorSpy.mockRestore();
   });
 
+  it('expires the cached identity while reporting cleanup failure after a committed unlink', async () => {
+    getSessionMock.mockResolvedValue(SESSION);
+    listCharacterLinksMock.mockResolvedValue(TWO_CHARS);
+    unlinkAccountMock.mockResolvedValue({ status: true });
+    const failure = new Error('history deletion failed');
+    eraseNetWorthHistoryMock.mockRejectedValueOnce(failure);
+    const errorSpy = silenceConsolePrefixes('error', ['[account/unlink] cleanup failed']);
+
+    const res = await POST(postForm(ROUTE, { characterId: '100' }));
+    expect(res.status).toBe(500);
+    expect(res.headers.getSetCookie()).toContain('better-auth.session_data=; Max-Age=0; Path=/');
+    expect(reconcileAfterCharacterRemovalMock).toHaveBeenCalledOnce();
+    expect(errorSpy).toHaveBeenCalledWith('[account/unlink] cleanup failed', failure);
+    expect(recordedCapabilityOutcomes(emitCostMetricMock)).toEqual([
+      { outcome: 'unexpected', code: 'unlink_cleanup_failed' },
+    ]);
+    errorSpy.mockRestore();
+  });
+
   it('keeps the character linked when queuing the affected maps or Convex revocation fails', async () => {
     getSessionMock.mockResolvedValue(SESSION);
-    listLinkedCharactersMock.mockResolvedValue(TWO_CHARS);
+    listCharacterLinksMock.mockResolvedValue(TWO_CHARS);
     unlinkAccountMock.mockResolvedValue({ status: true });
     const errorSpy = silenceConsolePrefixes('error', [
       '[account/unlink] map access revocation failed',

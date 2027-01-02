@@ -3,12 +3,18 @@ import { emitDomainEvent } from '@/data/domain-events/queries';
 import type { CronRefreshPricesResponse } from '@/data/market-prices/api-contract';
 import { refreshStalePrices } from '@/data/market-prices/cache';
 import type { RefreshSummary } from '@/data/market-prices/ingest';
-import { MARKET_PRICES_TAG } from '@/data/market-prices/keys';
+import { MARKET_PRICES_TAG, WH_SITE_PRICES_TAG } from '@/data/market-prices/keys';
 import { readPriceSourceHealth } from '@/data/market-prices/source-health';
 import type { CronRouteDeclaration, CronRunOutcome } from '@/composition/pipelines/cron-gate';
 import { alertPriceSourceDegradation } from '@/lib/alerts';
 import { bestEffort } from '@/lib/best-effort';
 import { expireNow } from '@/lib/cache-expiry';
+
+/** The sweep writes every tracked type, so it clears the whole dataset and the wormhole catalogue's share of it. */
+function expirePrices(): void {
+  expireNow(MARKET_PRICES_TAG);
+  expireNow(WH_SITE_PRICES_TAG);
+}
 
 /**
  * ESI went into maintenance before or during the sweep. What it did price is
@@ -17,7 +23,7 @@ import { expireNow } from '@/lib/cache-expiry';
  */
 function pausedSweep(summary: RefreshSummary, lastUpdatedAt: Date): CronRunOutcome<CronRefreshPricesResponse> {
   const { fetched, written } = summary;
-  if (written > 0) expireNow(MARKET_PRICES_TAG);
+  if (written > 0) expirePrices();
   return {
     outcome: 'paused',
     failure: { reason: 'ESI was in maintenance', retryable: true },
@@ -67,8 +73,8 @@ export const refreshPricesDeclaration: CronRouteDeclaration<CronRefreshPricesRes
       throw new Error('Market region dump unavailable');
     }
 
-    // Outside a request, so the sweep clears the dataset's tag itself once its rows and metas are written.
-    expireNow(MARKET_PRICES_TAG);
+    // Outside a request, so the sweep clears the price tags itself once its rows and metas are written.
+    expirePrices();
 
     const { counts, degraded } = readPriceSourceHealth(summary);
     emitDomainEvent({

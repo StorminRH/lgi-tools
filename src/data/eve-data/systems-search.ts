@@ -3,7 +3,8 @@ import { apiFetchData } from '@/transport/api-fetch-data';
 import { fuzzyMatch } from '@/platform/search/match';
 import type { SearchSource } from '@/platform/search';
 import { indexedFuzzySearch } from '@/platform/search/rank';
-import { systemsEndpoint } from './api-contract';
+import { assetHint, readCatalogue } from '@/data/eve-data/catalogue-client';
+import { systemsEndpoint, versionedSystemsEndpoint } from './api-contract';
 import { formatSecurityStatus } from './security';
 
 export interface SystemSearchEntry {
@@ -12,11 +13,27 @@ export interface SystemSearchEntry {
   security: number | null;
 }
 
+async function atlasSystems() {
+  try {
+    const { universeAssetsResource } = await import('./universe-assets-client');
+    const { systems } = await universeAssetsResource.load();
+    return { systems: [...systems].sort((a, b) => a.name.localeCompare(b.name)) };
+  } catch {
+    // A failed adjacency read must not disable the system picker.
+    return null;
+  }
+}
+
 async function readSystemIndex(): Promise<{
   readonly systems: SystemSearchEntry[];
   readonly byId: ReadonlyMap<number, SystemSearchEntry>;
 }> {
-  const { systems } = await apiFetchData(systemsEndpoint, 'system index');
+  const atlas = assetHint('universe') ? await atlasSystems() : null;
+  const { systems } = atlas ?? await readCatalogue(
+    'systems',
+    version => apiFetchData(versionedSystemsEndpoint, 'system index', { params: { version } }),
+    () => apiFetchData(systemsEndpoint, 'system index'),
+  );
   // Empty means no SDE is installed yet. Failing the read lets the resource retry instead of keeping it for the tab's life.
   if (systems.length === 0) throw new Error('The system index is empty.');
   return { systems, byId: new Map(systems.map((system) => [system.id, system])) };

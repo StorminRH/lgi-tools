@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 const { BP_FIXTURE, SYSTEMS_FIXTURE } = vi.hoisted(() => ({
   BP_FIXTURE: [
@@ -23,7 +23,6 @@ vi.mock('@/transport/api-client', () => ({
 import { SEARCH_SOURCES } from '@/composition/search/register-all';
 import { systemsSource } from '@/data/eve-data/systems-search';
 import { searchAll, searchOneSource, type SearchContext, type SearchResult, type SearchSection } from '@/platform/search';
-import { setSiteSearchIndex } from '@/features/wormhole-sites/search';
 import type { SiteSearchEntry } from '@/features/wormhole-sites/queries';
 import type { Session } from '@/platform/auth/types';
 
@@ -84,9 +83,9 @@ function project(sections: SearchSection[]) {
 
 let warnSpy: MockInstance;
 
-beforeAll(() => {
-  setSiteSearchIndex(SITES_FIXTURE);
-});
+vi.mock('@/features/wormhole-sites/search-index', () => ({
+  loadSiteSearchIndex: async () => SITES_FIXTURE,
+}));
 
 beforeEach(() => {
   warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});

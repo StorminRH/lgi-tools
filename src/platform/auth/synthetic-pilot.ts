@@ -1,3 +1,5 @@
+import { isLocalHttpsBackend, LOCAL_HTTPS_ORIGIN } from './local-https';
+
 export const SYNTHETIC_PILOT = {
   userId: 'e2e-pilot',
   characterId: 9_000_001,
@@ -9,12 +11,13 @@ export const SYNTHETIC_PILOT_MINT_PATH = '/api/dev/synthetic-pilot' as const;
 
 export function canMintSyntheticPilotRequest(request: Request): boolean {
   const url = new URL(request.url);
-  return canMintSyntheticPilot({
-    hostHeader: request.headers.get('host'),
-    nodeEnv: process.env.NODE_ENV,
-  }) && url.hostname === 'localhost'
-    && request.headers.get('host') === url.host
-    && request.headers.get('origin') === url.origin;
+  const hostHeader = request.headers.get('host');
+  const origin = request.headers.get('origin');
+  if (!canMintSyntheticPilot({ hostHeader, nodeEnv: process.env.NODE_ENV })) return false;
+  if (isLocalHttpsBackend(url) && hostHeader === 'localhost:3443') {
+    return origin === LOCAL_HTTPS_ORIGIN && request.headers.get('x-forwarded-proto') === 'https';
+  }
+  return url.hostname === 'localhost' && hostHeader === url.host && origin === url.origin;
 }
 
 export function canMintSyntheticPilot(input: {

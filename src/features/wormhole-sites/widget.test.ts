@@ -74,3 +74,22 @@ test('the widget loads its site, settles a network failure on the error notice, 
   await settle();
   expect(h.setState).not.toHaveBeenCalled();
 });
+
+test('concurrent readers share one request but a reopened widget respects HTTP freshness', async () => {
+  const site = MOCK_SITES[0]!;
+  h.apiFetch.mockResolvedValueOnce({ ok: true, status: 200, data: site });
+  const card = render(10);
+  const leave = card.load();
+  card.load();
+  leave?.();
+  await settle();
+  expect(h.apiFetch).toHaveBeenCalledOnce();
+  expect(h.setState).toHaveBeenCalledExactlyOnceWith({ siteId: 10, status: 'ready', site });
+
+  const refreshed = { ...site, resourceValueIsk: 42 };
+  h.apiFetch.mockResolvedValueOnce({ ok: true, status: 200, data: refreshed });
+  render(10).load();
+  await settle();
+  expect(h.apiFetch).toHaveBeenCalledOnce();
+  expect(h.setState).toHaveBeenCalledExactlyOnceWith({ siteId: 10, status: 'ready', site: refreshed });
+});

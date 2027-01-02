@@ -46,7 +46,6 @@ vi.mock('./structures-panel', () => ({
   useNewStructureRequest: () => live.request,
   settleNewStructure: vi.fn(),
 }));
-vi.mock('@/components/use-system-search', () => ({ useSystemsById: () => SYSTEMS_BY_ID }));
 vi.mock('@/features/industry-planner/use-available-structures', () => ({
   useAvailableStructures: () => live.available,
   refreshAvailableStructures: vi.fn(),
@@ -89,7 +88,8 @@ const available = (id: string, structureTypeId: number, groupId: number): Availa
   structureTypeId,
   groupId,
   hostsCapitals: false,
-  systemId: 30002537,
+  systemId: id.startsWith('corp:') ? 30004759 : 30002537,
+  system: SYSTEMS_BY_ID.get(id.startsWith('corp:') ? 30004759 : 30002537),
   targetFilterSets: [[]],
   modifiers: [
     { activity: 'manufacturing', kind: 'material', filterId: null, factor: flat(0.99) },

@@ -16,7 +16,7 @@ vi.mock('./entity-names-store', () => ({
   storeEntityNames: (...args: unknown[]) => h.store(...args),
 }));
 
-import { resolveEntityNames, resolveEntityNamesStrict, resolveEntityNamesWithPending } from './entity-names';
+import { readCachedEntityNames, resolveEntityNames, resolveEntityNamesStrict, resolveEntityNamesWithPending } from './entity-names';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -44,6 +44,21 @@ function fresh(): void {
   h.store.mockReset().mockResolvedValue(undefined);
   silenceConsolePrefixes('warn', ['[entity-names]']);
 }
+
+test('a cache-only read shows an aged-out name and leaves it and unknown names for the client without waiting for ESI', async () => {
+  fresh();
+  h.readStored.mockResolvedValue(new Map([
+    [1, { name: 'Pilot', resolvedAt: new Date() }],
+    [2, { name: null, resolvedAt: new Date() }],
+    [3, { name: 'Old name', resolvedAt: new Date(Date.now() - 8 * DAY) }],
+  ]));
+  await expect(readCachedEntityNames([1, 2, 3, 4, 4, -1])).resolves.toEqual({
+    names: { '1': 'Pilot', '3': 'Old name' }, pending: [3, 4],
+  });
+  h.readStored.mockRejectedValueOnce(new Error('unavailable'));
+  await expect(readCachedEntityNames([1])).resolves.toEqual({ names: {}, pending: [1] });
+  expect(h.esiFetch).not.toHaveBeenCalled();
+});
 
 test('asks ESI once for every id it has no stored answer for, and stores the answers', async () => {
   fresh();
@@ -188,6 +203,29 @@ test('reports which ids ESI could not answer this time, apart from ids it does n
   // 3 falls back to its stored name; only 2 is left to ask for again.
   expect(outcome).toEqual({ names: { '3': 'Old Name' }, pending: [2] });
   expect(storedRows()).toEqual([{ id: 1, name: null, category: null }]);
+});
+
+test('a shared deadline on a split lookup preserves completed names and leaves a slow branch pending', async () => {
+  fresh();
+  const controller = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+  try {
+    h.esiFetch.mockImplementation(async (_url: string, init: RequestInit) => {
+      const ids = posted(init);
+      if (ids.length > 1) return new Response(null, { status: 404 });
+      if (ids[0] === 1) return Response.json([{ id: 1, name: 'Pilot' }]);
+      controller.abort();
+      init.signal?.throwIfAborted();
+      return Response.json([{ id: 2, name: 'Late' }]);
+    });
+    const result = await resolveEntityNamesWithPending([1, 2], { interactive: true });
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(15_000);
+    expect(h.esiFetch.mock.calls.map(([, init]) => init.signal)).toEqual(Array(3).fill(controller.signal));
+    expect(result).toEqual({ names: { 1: 'Pilot' }, pending: [2] });
+    expect(storedRows()).toEqual([{ id: 1, name: 'Pilot', category: null }]);
+  } finally {
+    timeout.mockRestore();
+  }
 });
 
 test('strict resolution throws for a malformed body, an empty answer, any unnamed id, and an outage, then recovers', async () => {

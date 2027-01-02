@@ -1,7 +1,8 @@
 import { and, count, inArray, sql } from 'drizzle-orm';
+import { cacheLife } from 'next/cache';
 import { db } from '@/db';
 import { usageLogs } from './schema';
-import { inRange, usageDay } from './sql';
+import { ADMIN_STATS_LIFE, inRange, usageDay } from './sql';
 import { FEATURE_ACTIONS, type DateRange } from './types';
 
 const actions = ['page_view', ...FEATURE_ACTIONS] as const;
@@ -15,6 +16,8 @@ const labels = {
 /** Count each browser once per action. Both windows start at the first
  * occurrence in the selected range, not the browser's lifetime first use. */
 export async function getEngagement(range: DateRange) {
+  'use cache: remote';
+  cacheLife(ADMIN_STATS_LIFE);
   const visitor = sql<string>`nullif(${usageLogs.metadata} ->> 'visitor_id', '')`;
   const first = sql`min(${usageLogs.timestamp}) over (partition by ${usageLogs.action}, ${visitor})`;
   const events = db.select({

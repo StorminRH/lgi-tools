@@ -1,6 +1,9 @@
 'use client';
 
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { mapEditorEndpoint } from '@/data/maps/api-contract';
+import { apiFetch } from '@/transport/api-client';
+import type { ResponseBodyFor } from '@/transport/endpoint';
 import type { PortraitToggleChange } from '@/components/character-portrait-picker';
 import { useAccountCharacters } from '@/components/use-account-characters';
 import { Banner } from '@/components/ui/banner';
@@ -201,6 +204,49 @@ export function MapAccessDialog({
   );
 }
 
+// Canvas navigation carries only the switcher list. Never expose editable
+// empty rows while this map's authorized grants and blocks are loading.
+function DeferredMapAccess({
+  map, onClose, finalFocus,
+}: {
+  map: AuthorizedMapRow;
+  onClose: () => void;
+  finalFocus: () => HTMLElement | null;
+}) {
+  const titleId = useId();
+  const [data, setData] = useState<ResponseBodyFor<typeof mapEditorEndpoint, 200> | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    void apiFetch(mapEditorEndpoint, { params: { mapId: map.id }, signal }).then(result => {
+      // A failed reload keeps the open editor and its unsaved picks.
+      if (!signal.aborted) setData(current => result.ok ? result.data : current ?? null);
+    });
+    return () => controller.abort();
+  }, [map]);
+
+  if (!data) {
+    return (
+      <Dialog open onOpenChange={open => { if (!open) onClose(); }} labelledBy={titleId} finalFocus={finalFocus}>
+        <DialogHeader titleId={titleId} title={`Manage ${map.name}`} closeLabel="Close map access" />
+        <DialogBody>{data === null ? 'Unable to load map access. Reopen to retry.' : 'Loading map access…'}</DialogBody>
+      </Dialog>
+    );
+  }
+  return (
+    <MapAccessDialog
+      mapId={map.id}
+      mapName={map.name}
+      open
+      onOpenChange={open => { if (!open) onClose(); }}
+      finalFocus={finalFocus}
+      corporations={data.corporations}
+      initialGrants={data.grants}
+      initialBlocks={data.blocks}
+    />
+  );
+}
+
 /**
  * The access editor for the map a host is editing, or nothing. Keyed by map
  * id, so switching maps starts the editor from that map's server rows.
@@ -221,6 +267,9 @@ export function EditingMapAccessDialog({
   readonly blocksByMapId: Readonly<Record<string, readonly MapBlockOption[]>>;
 }) {
   if (editingMap === null) return null;
+  if (!grantsByMapId[editingMap.id]) {
+    return <DeferredMapAccess key={editingMap.id} map={editingMap} onClose={onClose} finalFocus={finalFocus} />;
+  }
   return (
     <MapAccessDialog
       key={editingMap.id}

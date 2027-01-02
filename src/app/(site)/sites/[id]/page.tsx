@@ -11,16 +11,20 @@ import { getCachedPricesFreshness } from '@/data/market-prices/cache';
 import { loadNumericRouteEntity } from '@/transport/route-id';
 import { SiteCard } from '@/features/wormhole-sites/components/SiteCard';
 import { SiteMetaStrip } from '@/features/wormhole-sites/components/SiteMetaStrip';
+import { SiteRowReturn } from '@/features/wormhole-sites/components/SiteRowReturn';
 import { RelatedSites } from '@/features/wormhole-sites/components/RelatedSites';
 import {
   getPricedSiteDetail,
   getSiteSearchIndex,
+  sitePriceTypeIds,
 } from '@/features/wormhole-sites/queries';
+import { siteForDisplay } from '@/features/wormhole-sites/site-presentation';
 import { deriveSiteMeta } from '@/features/wormhole-sites/site-meta';
 import { selectRelatedSites } from '@/features/wormhole-sites/related-sites';
 import { buildPageMetadata } from '@/lib/page-metadata';
 import { withSearchParams } from '@/lib/search-params';
 import { buildBreadcrumbList } from '@/lib/structured-data';
+import { readOr } from '../../read-or';
 
 export async function generateStaticParams(): Promise<{ id: string }[]> {
   const sites = await getSiteSearchIndex();
@@ -40,55 +44,38 @@ export async function generateMetadata({
   return buildPageMetadata({ title, description, canonical: `/sites/${id}`, socialImage: 'route' });
 }
 
-function DeepLinkMetaView({
-  backHref,
-  source,
-  lastPriceUpdate,
-}: {
-  backHref: string;
-  source: string;
-  lastPriceUpdate: Date | null;
-}) {
+function BackLink({ href }: { href: string }) {
   return (
-    <>
-      <div className="w-full mb-4">
-        <Link
-          href={backHref}
-          transitionTypes={['board-close']}
-          className={eyebrow({ font: 'inherit', weight: 'inherit' })}
-        >
-          ← Back to sites
-        </Link>
-      </div>
-      <div className="w-full mb-4">
-        <SiteMetaStrip source={source} lastPriceUpdate={lastPriceUpdate} />
-      </div>
-    </>
+    <Link
+      href={href}
+      transitionTypes={['board-close']}
+      className={eyebrow({ font: 'inherit', weight: 'inherit' })}
+    >
+      ← Back to sites
+    </Link>
   );
 }
 
-async function SiteDeepLinkMeta({
-  source,
+async function BackToSitesLink({
   searchParams,
 }: {
-  source: string;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sp = await searchParams;
-  const { lastUpdatedAt } = await getCachedPricesFreshness();
-
-  const backHref = withSearchParams('/sites', '', {
+  const href = withSearchParams('/sites', '', {
     type: typeof sp.type === 'string' ? sp.type : null,
     class: typeof sp.class === 'string' ? sp.class : null,
   });
+  return <BackLink href={href} />;
+}
 
-  return (
-    <DeepLinkMetaView
-      backHref={backHref}
-      source={source}
-      lastPriceUpdate={lastUpdatedAt}
-    />
+async function GuideMeta({ source }: { source: string }) {
+  const freshness = await readOr(
+    '[sites] price timestamp unavailable',
+    async () => getCachedPricesFreshness(await sitePriceTypeIds()),
+    null,
   );
+  return <SiteMetaStrip source={source} lastPriceUpdate={freshness?.lastUpdatedAt ?? null} />;
 }
 
 function SiteDetailFallback() {
@@ -122,20 +109,19 @@ export async function SiteDetailContent({
     <>
       <JsonLd data={breadcrumbJsonLd} />
       <h1 className="sr-only">{site.name}</h1>
-      <Suspense
-        fallback={
-          <DeepLinkMetaView
-            backHref="/sites"
-            source={site.sourceTab}
-            lastPriceUpdate={null}
-          />
-        }
-      >
-        <SiteDeepLinkMeta source={site.sourceTab} searchParams={searchParams} />
-      </Suspense>
+      <div className="w-full mb-4">
+        <Suspense fallback={<BackLink href="/sites" />}>
+          <BackToSitesLink searchParams={searchParams} />
+        </Suspense>
+      </div>
+      <div className="w-full mb-4">
+        <Suspense fallback={<SiteMetaStrip source={site.sourceTab} lastPriceUpdate={null} />}>
+          <GuideMeta source={site.sourceTab} />
+        </Suspense>
+      </div>
       <div className="w-full">
         <div className="mx-auto w-full max-w-[56rem]">
-          <SiteCard site={site} presentation="standalone" />
+          <SiteCard site={siteForDisplay(site)} presentation="standalone" />
         </div>
         <RelatedSites sites={relatedSites} />
       </div>
@@ -153,6 +139,7 @@ export default function SiteDetailPage({
   return (
     <ViewTransition {...SHEET_MOTION} default="none">
       <PageShell mode="detail">
+        <SiteRowReturn />
         <div className="mx-auto flex max-w-[56rem] flex-col items-center pb-20">
           <Suspense fallback={<SiteDetailFallback />}>
             <SiteDetailContent params={params} searchParams={searchParams} />

@@ -4,6 +4,7 @@ import type { SystemInfoLookup } from '@/data/eve-data/universe-assets-client';
 import {
   isConnectionRemoved,
   hasAnswerablePrompt,
+  matchesSignatureChoice,
 } from '@/data/maps/connection-hallway';
 import type {
   AwaitingJumpSummary,
@@ -20,6 +21,7 @@ export interface JumpResolutionCandidate {
 }
 
 export interface JumpResolutionModel {
+  readonly dismissalKey: string;
   readonly connectionId: Id<'mapConnections'>;
   readonly destination: SystemIdentityReadout;
   readonly candidates: readonly JumpResolutionCandidate[];
@@ -46,10 +48,8 @@ export function jumpResolutionCandidates(
   if (connection.resolution.kind === 'awaiting-signature') {
     for (const candidate of connection.resolution.candidates) {
       const hole = unresolvedHoles.find((row) =>
-        row.fromSystemId === connection.fromSystemId && (
-          row.connectionId === candidate.connectionId
-          || (candidate.signatureId !== null && row.from.signatureId === candidate.signatureId)
-        ),
+        row.fromSystemId === connection.fromSystemId
+        && matchesSignatureChoice(candidate, row.connectionId, row.from.signatureId),
       );
       if (hole === undefined) continue;
       candidates.push({
@@ -87,26 +87,22 @@ export function jumpResolutionCandidates(
   return candidates;
 }
 
-function resolutionOwnerId(
+function ownPrompt(
   connection: ConnectionDetail | AwaitingJumpSummary,
-): number | null {
-  return connection.resolution.kind === 'pending' || connection.resolution.kind === 'awaiting-signature'
-    ? connection.resolution.characterId
-    : null;
-}
-
-function isOwnOpenPrompt(
-  connection: ConnectionDetail | AwaitingJumpSummary,
-  dismissed: ReadonlySet<string>,
   ownCharacterIds: ReadonlySet<number>,
-): boolean {
-  if (!hasPendingResolution(connection)) return false;
-  const ownerId = resolutionOwnerId(connection);
-  if (ownerId === null || !ownCharacterIds.has(ownerId)) return false;
-  return !dismissed.has(connection.connectionId);
+) {
+  const { connectionId, resolution } = connection;
+  if (resolution.kind !== 'pending' && resolution.kind !== 'awaiting-signature') return null;
+  if (!hasPendingResolution(connection) || !ownCharacterIds.has(resolution.characterId)) return null;
+  const outboundAt = resolution.kind === 'awaiting-signature' ? resolution.lastOutboundAt : undefined;
+  return {
+    dismissalKey: outboundAt === undefined ? connectionId : `${connectionId}:${outboundAt}`,
+    at: outboundAt ?? connection._creationTime,
+  };
 }
 
 function jumpResolutionModel(
+  dismissalKey: string,
   connection: ConnectionDetail | AwaitingJumpSummary,
   unresolvedHoles: readonly UnresolvedHoleSummary[],
   systemInfo: SystemInfoLookup | null,
@@ -122,6 +118,7 @@ function jumpResolutionModel(
   if (candidates === null || candidates.length < minimumChoices || destination === null) return null;
   return {
     connectionId: connection.connectionId,
+    dismissalKey,
     destination,
     candidates,
   };
@@ -136,12 +133,13 @@ export function pendingJumpResolution(
   awaitingJumps: readonly AwaitingJumpSummary[] = [],
 ): JumpResolutionModel | null {
   let newest: JumpResolutionModel | null = null;
-  let newestCreatedAt = Number.NEGATIVE_INFINITY;
+  let newestAt = Number.NEGATIVE_INFINITY;
   for (const connection of [...details.values(), ...awaitingJumps]) {
-    if (!isOwnOpenPrompt(connection, dismissed, ownCharacterIds)) continue;
-    const model = jumpResolutionModel(connection, unresolvedHoles, systemInfo);
-    if (model === null || connection._creationTime <= newestCreatedAt) continue;
-    newestCreatedAt = connection._creationTime;
+    const prompt = ownPrompt(connection, ownCharacterIds);
+    if (!prompt || prompt.at <= newestAt || dismissed.has(prompt.dismissalKey)) continue;
+    const model = jumpResolutionModel(prompt.dismissalKey, connection, unresolvedHoles, systemInfo);
+    if (model === null) continue;
+    newestAt = prompt.at;
     newest = model;
   }
   return newest;

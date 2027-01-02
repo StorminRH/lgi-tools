@@ -1,5 +1,6 @@
 'use client';
 
+import { IntentPrefetchLink } from '@/components/intent-prefetch-link';
 import { CharacterPortrait } from '@/components/character-portrait';
 import { EveImage } from '@/components/eve-image';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -17,9 +18,9 @@ type SignedInSession = NonNullable<ReturnType<typeof useAuth>['session']>;
 function AdminChip({ show }: { show: boolean }) {
   if (!show) return null;
   return (
-    <a href="/admin" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+    <IntentPrefetchLink href="/admin" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
       Admin
-    </a>
+    </IntentPrefetchLink>
   );
 }
 
@@ -66,7 +67,7 @@ function SignedInCluster({
       <div className="flex items-center gap-3">
         <AdminChip show={showAdminLink} />
         <Tooltip content={session.name}>
-          <a
+          <IntentPrefetchLink
             href="/settings/characters"
             aria-label={`${session.name} — manage your characters`}
             className="flex items-center transition-opacity hover:opacity-80"
@@ -78,7 +79,7 @@ function SignedInCluster({
               src={session.portraitUrl}
               preload
             />
-          </a>
+          </IntentPrefetchLink>
         </Tooltip>
         <Button
           variant="bare"

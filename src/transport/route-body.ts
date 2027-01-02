@@ -9,6 +9,10 @@ export type ReadJsonBodyResult<T> =
   | { ok: true; data: T }
   | (FailureResult & { zodError?: z.ZodError });
 
+export function hasJsonBody(request: Request): boolean {
+  return request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() === 'application/json';
+}
+
 export async function readJsonBody<S extends z.ZodTypeAny>(
   request: Request,
   schema: S,

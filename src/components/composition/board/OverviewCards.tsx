@@ -1,5 +1,6 @@
 'use client';
 
+import { useMemo } from 'react';
 import { DistributionBars } from '@/components/ui/distribution-bars';
 import { SectionPanel } from '@/components/ui/section-panel';
 import { StatFigure } from '@/components/ui/stat-figure';
@@ -13,6 +14,7 @@ import {
   combinedFlow,
   industryTotals,
   netWorthTotals,
+  startOfUtcDay,
   worthShares,
 } from './board-view-model';
 import { WorthChart, WorthHeadline } from './WorthChart';
@@ -53,8 +55,11 @@ function WealthCard({
   history: readonly BoardHistoryDay[];
   now: number;
 }) {
-  const { worth, liquid } = netWorthTotals(characters);
+  const { worth, liquid } = useMemo(() => netWorthTotals(characters), [characters]);
+  const shares = useMemo(() => worthShares(characters), [characters]);
   const flow = combinedFlow(characters, now);
+  const day = startOfUtcDay(now);
+  const series = useMemo(() => worth === null ? [] : accountWorthSeries(history, characters, day), [history, characters, day, worth]);
   const lead = worth ?? liquid;
   return (
     <SectionPanel title="Wealth">
@@ -72,11 +77,11 @@ function WealthCard({
           </div>
           {worth !== null && (
             <div className="px-2 pb-1">
-              <WorthChart series={accountWorthSeries(history, characters, now)} ariaLabel="Estimated net worth over time" />
+              <WorthChart series={series} ariaLabel="Estimated net worth over time" />
             </div>
           )}
           <div className="border-t border-border-soft">
-            <DistributionBars rows={worthShares(characters)} formatCount={formatIsk} ariaLabel="Net worth by pilot" />
+            <DistributionBars rows={shares} formatCount={formatIsk} ariaLabel="Net worth by pilot" />
           </div>
         </>
       )}

@@ -4,19 +4,19 @@ import { CharacterPortrait } from '@/components/character-portrait';
 import { CharacterPanelSkeleton } from '@/components/composition/CharacterPanelSkeleton';
 import { Callout } from '@/components/ui/callout';
 import { Collapsible, CollapsibleChevron } from '@/components/ui/collapsible';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Pill } from '@/components/ui/pill';
 import { EntityRow } from '@/components/ui/row';
+import { SectionPanel } from '@/components/ui/section-panel';
 import { ExternalLink, inlineLink } from '@/components/ui/text-link';
 import { requireSessionPage } from '@/composition/route-guards';
 import { GrantedScopesList } from '@/components/composition/account/GrantedScopesList';
 import { LinkCharacterButton } from '@/components/composition/account/LinkCharacterButton';
-import { LinkedCharactersCard } from '@/components/composition/account/LinkedCharactersCard';
-import { SwitchCharacterForm } from '@/components/composition/account/SwitchCharacterForm';
-import { UnlinkCharacterForm } from '@/components/composition/account/UnlinkCharacterForm';
+import { CharacterActionForm } from '@/components/composition/account/CharacterActionForm';
 import { EVE_AUTHORIZED_APPS_URL } from '@/platform/auth/eve-sso-constants';
 import { listLinkedCharacters, type LinkedCharacter } from '@/platform/auth/linked-characters';
 import { deriveLinkedCharacterStatus } from '@/platform/auth/scope-health';
-import { LINK_ERROR_MESSAGES } from '@/composition/auth-error';
+import { CHARACTER_ACTION_MESSAGES, LINK_ERROR_MESSAGES } from '@/composition/auth-error';
 import { resolveNotice } from '@/lib/error-copy';
 import type { BetterAuthLinkError, CharacterLinkNotice } from '@/platform/auth/api-contract';
 import { QuietSectionHead } from '@/components/ui/section-head';
@@ -24,8 +24,7 @@ import { eyebrow } from '@/components/ui/type-roles';
 
 const ERROR_MESSAGES = {
   ...LINK_ERROR_MESSAGES,
-  last_character: "You can't unlink your only character.",
-  not_linked: "That character isn't linked to your account.",
+  ...CHARACTER_ACTION_MESSAGES,
   unlink_failed: 'Could not remove that character. Please try again.',
 } satisfies Record<CharacterLinkNotice | BetterAuthLinkError, string>;
 
@@ -47,8 +46,8 @@ function CharacterRowActions({
       {needsReconnect ? (
         <LinkCharacterButton label="Reconnect" emphasis="reconnect" />
       ) : null}
-      {isActive ? null : <SwitchCharacterForm characterId={characterId} />}
-      <UnlinkCharacterForm characterId={characterId} disabled={isOnlyCharacter} />
+      {isActive ? null : <CharacterActionForm action="switch" characterId={characterId} />}
+      <CharacterActionForm action="unlink" characterId={characterId} disabled={isOnlyCharacter} />
     </div>
   );
 }
@@ -140,18 +139,19 @@ async function CharactersContent({ searchParams }: { searchParams: CharactersSea
     <>
       {error ? <Callout label="Heads up">{error}</Callout> : null}
 
-      <LinkedCharactersCard
-        label="Your characters"
-        count={characters.length}
-        rows={characters.map((character) => (
-          <CharacterRow
-            key={character.characterId}
-            character={character}
-            isActive={character.characterId === session.characterId}
-            isOnlyCharacter={isOnlyCharacter}
-          />
-        ))}
-      >
+      <SectionPanel title="Your characters" className="reveal reveal-1">
+        {characters.length === 0 ? (
+          <EmptyState>No characters linked to this account.</EmptyState>
+        ) : (
+          characters.map((character) => (
+            <CharacterRow
+              key={character.characterId}
+              character={character}
+              isActive={character.characterId === session.characterId}
+              isOnlyCharacter={isOnlyCharacter}
+            />
+          ))
+        )}
         <div className="border-t border-border-soft px-3.5 py-3">
           <LinkCharacterButton label="Link another character" />
         </div>
@@ -169,7 +169,7 @@ async function CharactersContent({ searchParams }: { searchParams: CharactersSea
           </Link>
           .
         </div>
-      </LinkedCharactersCard>
+      </SectionPanel>
     </>
   );
 }
@@ -182,7 +182,7 @@ export default function CharactersSettingsPage({
   return (
     <>
       <QuietSectionHead title="Characters" />
-      <Suspense fallback={<CharacterPanelSkeleton label="Loading linked characters" />}>
+      <Suspense fallback={<CharacterPanelSkeleton />}>
         <CharactersContent searchParams={searchParams} />
       </Suspense>
     </>

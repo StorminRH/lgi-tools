@@ -10,7 +10,7 @@ import { renderReach } from './__tests__/render-reach';
  * Functions. This census follows every symbol that can reach
  * revalidateTag or updateTag, through store commits and scheduled
  * refreshes, and holds every page-render file clear of all of them: a
- * render reads the stored copy (readCorpViewer, the structures first draw)
+ * render reads the stored copy (readCorpViewer, the membership first draw)
  * and the page's live read refreshes it from a route handler.
  */
 
@@ -46,6 +46,7 @@ describe('cache tag clears stay out of page renders', () => {
       'src/data/esi-store/index.ts#commit',
       'src/composition/corp-viewer.ts#resolveCorpViewer',
       'src/composition/sync/corp-structures-sync.ts#getCorpStructuresPageData',
+      'src/composition/sync/corp-structures-sync.ts#getCorporationsOnView',
       'src/data/market-prices/refresh-on-view.ts#getLivePrices',
     ]));
   });
@@ -53,8 +54,9 @@ describe('cache tag clears stay out of page renders', () => {
   it('keeps the render-time readers clear of every tag clear', () => {
     for (const symbol of [
       'src/composition/corp-viewer.ts#readCorpViewer',
-      'src/composition/sync/corp-structures-sync.ts#getCorpStructuresFirstDraw',
-      'src/data/eve-status/on-view.ts#getServerStatusOnView',
+      'src/composition/sync/corp-structures-sync.ts#getCorporationsFirstDraw',
+      'src/composition/board/board-view.ts#getBoardFirstDraw',
+      'src/data/eve-status/on-view.ts#getPublicServerStatus',
     ]) {
       expect(reach.clearing.has(symbol), symbol).toBe(false);
     }
@@ -62,7 +64,7 @@ describe('cache tag clears stay out of page renders', () => {
 
   it('finds the render files', () => {
     expect(RENDER_FILES).toEqual(expect.arrayContaining([
-      'src/app/(site)/industry/CustomStructuresContent.tsx',
+      'src/components/composition/HomeDashboard.tsx',
       'src/app/(site)/settings/corporations/page.tsx',
       'src/components/composition/AppHeader.tsx',
     ]));

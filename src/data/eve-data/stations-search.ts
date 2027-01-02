@@ -1,18 +1,24 @@
 import { createClientResource } from '@/lib/client-resource';
+import { allWordsMatcher } from '@/platform/search/match';
 import { apiFetchData } from '@/transport/api-fetch-data';
-import { matchesAllWords } from '@/platform/search/match';
-import { stationsEndpoint } from './api-contract';
+import { readCatalogue } from '@/data/eve-data/catalogue-client';
+import { stationsEndpoint, versionedStationsEndpoint } from './api-contract';
 
 export interface StationSearchEntry {
   id: number;
   name: string;
   systemId: number;
+  systemName?: string;
   security: number | null;
 }
 
 /** The manufacturing station index, read once per page and kept. */
 export const stationsResource = createClientResource(
-  async (): Promise<StationSearchEntry[]> => (await apiFetchData(stationsEndpoint, 'station index')).stations,
+  async (): Promise<StationSearchEntry[]> => (await readCatalogue(
+    'stations',
+    version => apiFetchData(versionedStationsEndpoint, 'station index', { params: { version } }),
+    () => apiFetchData(stationsEndpoint, 'station index'),
+  )).stations,
 );
 
 /**
@@ -27,7 +33,8 @@ export function matchStations(
 ): StationSearchEntry[] {
   const q = query.trim().toLowerCase();
   if (q.length === 0) return [];
-  const hits = stations.filter((s) => matchesAllWords(s.name, q));
+  const matches = allWordsMatcher(q);
+  const hits = stations.filter((s) => matches(s.name));
   const leads = (s: StationSearchEntry) => (s.name.toLowerCase().startsWith(q) ? 0 : 1);
   return hits.sort((a, b) => leads(a) - leads(b)).slice(0, limit);
 }

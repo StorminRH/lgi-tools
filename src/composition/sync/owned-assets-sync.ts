@@ -62,9 +62,9 @@ export async function getOwnedAssetDetailOnView(
   const viewer = await resolveCorpViewer(userId);
   const [map, refreshing] = await Promise.all([
     getOwnedAssetMap(viewer.scope, requestedTypeIds),
-    refreshDue(userId, withCorpContextDueKeys(ownedAssetsDueKeys)),
+    refreshDue(userId, withCorpContextDueKeys(ownedAssetsDueKeys)(viewer.characters)),
   ]);
-  if (refreshing !== 'paused') after(() => refreshOwnedAssetsOnView(userId));
+  if (refreshing === true) after(() => refreshOwnedAssetsOnView(userId));
   const contexts = contextsByCorp(viewer.scope);
   const names = await resolveEntityNames(collectAssetNameIds(map, contexts), { interactive: true });
   return { assets: buildOwnedAssetDetail(map, names, formatStationName, contexts), refreshing };

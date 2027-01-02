@@ -42,7 +42,7 @@ export async function POST(request: NextRequest): Promise<Response> {
           conflictFailure('stale_revision', 'profile changed since it was loaded'),
         );
       }
-      const profiles = await listIndustryProfiles(userId);
+      const profiles = await listIndustryProfiles(userId, 'after-write');
       return apiResponse(updateIndustryProfileEndpoint, 200, { profiles });
     },
   });

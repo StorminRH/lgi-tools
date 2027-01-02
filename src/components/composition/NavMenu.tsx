@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { IntentPrefetchLink } from '@/components/intent-prefetch-link';
 import { usePathname } from 'next/navigation';
 import { Suspense } from 'react';
 import { HamburgerGlyph } from '@/components/composition/HamburgerGlyph';
@@ -8,34 +8,24 @@ import { LoginButton } from '@/components/composition/account/LoginButton';
 import { PageMenuSection } from '@/components/composition/PageMenuSection';
 import { Menu, MenuLinkItem } from '@/components/ui/menu';
 import { navigationMenuLink } from '@/components/ui/navigation-menu';
-import { deriveNavToolItem, visibleNavTools } from '@/data/tools/registry';
+import { isToolActive, visibleNavTools } from '@/data/tools/registry';
 
 function NavMenuItems() {
   const pathname = usePathname();
   return (
     <>
       {visibleNavTools().map((tool) => {
-        const item = deriveNavToolItem(tool, pathname);
-        if (item.kind === 'soon') {
-          return (
-            <span
-              key={item.label}
-              className={navigationMenuLink({ placement: 'menu', disabled: true })}
-            >
-              {item.label}
-            </span>
-          );
-        }
+        const active = isToolActive(tool, pathname);
 
         return (
           <MenuLinkItem
-            key={item.label}
+            key={tool.label}
             closeOnClick
-            aria-current={item.active ? 'page' : undefined}
-            className={navigationMenuLink({ placement: 'menu', active: item.active })}
-            render={<Link href={item.href} />}
+            aria-current={active ? 'page' : undefined}
+            className={navigationMenuLink({ placement: 'menu', active })}
+            render={<IntentPrefetchLink href={tool.href} />}
           >
-            {item.label}
+            {tool.label}
           </MenuLinkItem>
         );
       })}

@@ -4,13 +4,9 @@ import { OVERVIEW_MOTION } from '@/components/ui/focus-motion';
 import { PageShell } from '@/components/ui/page-shell';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { SitesFilterLayout } from '@/features/wormhole-sites/components/SitesFilterLayout';
-import { SitesTable } from '@/features/wormhole-sites/components/SitesTable';
-import {
-  SitesTableFromUrl,
-  type SitesSearchParams,
-} from '@/features/wormhole-sites/components/SitesTableFromUrl';
 import { selectDevSampleSites } from '@/features/wormhole-sites/dev-sample';
 import { listPricedSiteDetails } from '@/features/wormhole-sites/queries';
+import { siteForDisplay } from '@/features/wormhole-sites/site-presentation';
 import { buildPageMetadata } from '@/lib/page-metadata';
 
 export const metadata = buildPageMetadata({
@@ -41,31 +37,19 @@ function DevSampleBanner({
   );
 }
 
-async function SitesCatalogue({
-  searchParams,
-}: {
-  searchParams: Promise<SitesSearchParams>;
-}) {
+async function SitesCatalogue() {
   const allSites = await listPricedSiteDetails();
   const sample = selectDevSampleSites(allSites);
   const sites = sample ?? allSites;
   const fullCount = allSites.length;
   const sampled = sample !== null;
 
-  // The sort comes from the URL; until it resolves, the same sites stand in
-  // unsorted, so the table is real rows from the first paint.
-  const table = (
-    <Suspense fallback={<SitesTable sites={sites} sortKey={null} sortDir="desc" currentParams={{}} />}>
-      <SitesTableFromUrl sites={sites} searchParams={searchParams} />
-    </Suspense>
-  );
-
   return (
     <>
       <DevSampleBanner sampled={sampled} shown={sites.length} total={fullCount} />
       {/* Cards or table is an account setting read in the browser, so the
           prerendered page carries every site instead of waiting on a cookie. */}
-      <SitesFilterLayout sites={sites} table={table} />
+      <SitesFilterLayout sites={sites.map(siteForDisplay)} />
     </>
   );
 }
@@ -88,16 +72,12 @@ function SitesCatalogueFallback() {
  * prerenders into the shell; the skeleton stands in only for a request
  * that has to build it.
  */
-export default function SitesPage({
-  searchParams,
-}: {
-  searchParams: Promise<SitesSearchParams>;
-}) {
+export default function SitesPage() {
   return (
     <ViewTransition {...OVERVIEW_MOTION} default="none">
-      <PageShell mode="workspace">
+      <PageShell mode="workspace" className="min-h-svh">
         <Suspense fallback={<SitesCatalogueFallback />}>
-          <SitesCatalogue searchParams={searchParams} />
+          <SitesCatalogue />
         </Suspense>
       </PageShell>
     </ViewTransition>

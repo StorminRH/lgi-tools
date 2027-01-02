@@ -21,7 +21,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     parse: (incoming) => readJsonBody(incoming, deleteIndustryProfileRequestSchema),
     handle: async ({ userId }, { id }) => {
       await deleteIndustryProfile(userId, id);
-      const profiles = await listIndustryProfiles(userId);
+      const profiles = await listIndustryProfiles(userId, 'after-write');
       return apiResponse(deleteIndustryProfileEndpoint, 200, { profiles });
     },
   });

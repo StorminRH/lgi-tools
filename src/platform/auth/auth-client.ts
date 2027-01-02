@@ -14,9 +14,13 @@ interface CachedConvexJwt {
 }
 
 let cachedConvexJwt: CachedConvexJwt | null = null;
+let pending: Promise<string | null> | null = null;
+let revision = 0;
 
 /** Drops a held mint so logout cannot reuse another user's JWT on this tab. */
 export function clearCachedConvexAccessToken(): void {
+  revision++;
+  pending = null;
   cachedConvexJwt = null;
 }
 
@@ -46,8 +50,15 @@ export async function fetchConvexAccessToken(opts?: {
   if (!force && cachedConvexJwt !== null && Date.now() < cachedConvexJwt.expiresAt) {
     return cachedConvexJwt.token;
   }
+  if (!force && pending) return pending;
+  pending = mintToken(++revision);
+  return pending;
+}
+
+async function mintToken(start: number): Promise<string | null> {
   try {
     const { data } = await authClient.token();
+    if (start !== revision) return null;
     const token = data?.token ?? null;
     if (token === null) {
       cachedConvexJwt = null;
@@ -57,7 +68,9 @@ export async function fetchConvexAccessToken(opts?: {
     cachedConvexJwt = expiresAt === null ? null : { token, expiresAt };
     return token;
   } catch {
-    cachedConvexJwt = null;
+    if (start === revision) cachedConvexJwt = null;
     return null;
+  } finally {
+    if (start === revision) pending = null;
   }
 }

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { CorpStructurePageView } from '@/features/owned-structures/types';
+import type { CorporationSummary } from '@/features/owned-structures/api-contract';
 import type { PageControlModel } from '@/platform/page-settings/controls';
 import {
   deriveCorporationsView,
@@ -15,25 +15,14 @@ const preference: PageControlModel = {
   def: {} as never,
 };
 
-const row = (over: Partial<CorpStructurePageView> = {}): CorpStructurePageView => ({
+const row = (over: Partial<CorporationSummary> = {}): CorporationSummary => ({
   corporationId: 42,
   corporationName: 'Test Corp',
   structureAccess: 'manage',
   canManageSharing: true,
   sharing: 'on',
-  structures: [],
-  lastRefreshedAt: null,
+  structureCount: 0,
   ...over,
-});
-
-const structure = (structureId: number): CorpStructurePageView['structures'][number] => ({
-  structureId,
-  typeId: 35832,
-  systemId: 30000142,
-  securityClass: 'high',
-  name: null,
-  rigTypeIds: [],
-  taxPct: null,
 });
 
 test('the corporations section gates on the registry feature control and separates Directors from members', () => {
@@ -42,10 +31,10 @@ test('the corporations section gates on the registry feature control and separat
   expect(settingsNeedsCorpSharing([])).toBe(false);
 
   const rows = [
-    row({ corporationId: 2, corporationName: 'Zeta', structureAccess: 'use', canManageSharing: false, sharing: 'on', structures: [structure(1), structure(2)] }),
+    row({ corporationId: 2, corporationName: 'Zeta', structureAccess: 'use', canManageSharing: false, sharing: 'on', structureCount: 2 }),
     row({ corporationId: 1, corporationName: 'Alpha', canManageSharing: true, sharing: 'off' }),
-    row({ corporationId: 4, corporationName: 'Gamma', structureAccess: 'manage', canManageSharing: false, sharing: 'off', structures: [structure(5)] }),
-    row({ corporationId: 3, corporationName: 'Beta', canManageSharing: true, sharing: 'on', structures: [structure(9)] }),
+    row({ corporationId: 4, corporationName: 'Gamma', structureAccess: 'manage', canManageSharing: false, sharing: 'off', structureCount: 1 }),
+    row({ corporationId: 3, corporationName: 'Beta', canManageSharing: true, sharing: 'on', structureCount: 1 }),
     row({ corporationId: 5, corporationName: 'Delta', structureAccess: 'none', canManageSharing: false, sharing: 'off' }),
   ];
 
@@ -66,9 +55,6 @@ test('the corporations section gates on the registry feature control and separat
     { corporationId: 5, corporationName: 'Delta', roleLabel: 'Member', sharingLabel: 'Sharing off', structureCount: null },
     { corporationId: 2, corporationName: 'Zeta', roleLabel: 'Member', sharingLabel: 'Sharing on', structureCount: 2 },
   ]);
-
-  const single = deriveCorporationsView([row({ canManageSharing: false })]);
-  expect(single.directorCorps).toEqual([]);
 
   const empty = deriveCorporationsView([]);
   expect(empty.memberships).toEqual([]);

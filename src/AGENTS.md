@@ -41,5 +41,6 @@ Landmines that lint, Fallow, and nearby tests do not catch.
 - Style reusable UI in `components/ui`; keep one-off styles with their owner.
   Prefer Tailwind utilities. Extract shared UI for a real second consumer.
 - Put rules that need CSS in a sibling `<owner>.css` and import it from
-  `app/globals.css`. Preserve cascade order and layer placement when moving rules.
+  the owning route page or layout. Import shared styles from `app/globals.css`.
+  Preserve cascade order and layer placement when moving rules.
   Keep React Flow, Sonner, and runtime class names literal.

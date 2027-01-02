@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { revalidateTag } from 'next/cache';
 import { describe, expect, it, vi } from 'vitest';
+import { item } from './__tests__/asset-item';
 import { countSessionsWaitingOn, createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import {
   getCorpHoldingContext,
@@ -10,7 +11,7 @@ import {
   saveCorpProfile as persistCorpProfile,
   stampCorpProfileFresh,
 } from './queries';
-import { buildHoldingIndex, type CorpAssetItem, type HoldingIndex, placeUnder } from './placement';
+import { buildHoldingIndex, type HoldingIndex, placeUnder } from './placement';
 import { corpHoldingNodes, corpMemberBases } from './schema';
 import type { CorpProfile, MemberBase } from './context';
 
@@ -37,16 +38,6 @@ const STATION = 60003760;
 const OFFICE = 1001;
 const CAN = 3001;
 const NOW = new Date('2026-09-28T10:00:00.000Z');
-
-function item(
-  itemId: number,
-  locationId: number,
-  locationType: CorpAssetItem['locationType'],
-  locationFlag: string,
-  typeId = 34,
-): CorpAssetItem {
-  return { itemId, typeId, locationId, locationType, locationFlag };
-}
 
 const tree = buildHoldingIndex([
   item(OFFICE, STATION, 'station', 'OfficeFolder', 27),

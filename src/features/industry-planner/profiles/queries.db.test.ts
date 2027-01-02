@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createDbTestHarness, seedUser } from '@/db/__tests__/support/db-test-harness';
 import { industryProfiles } from '../schema';
 import { emptyProfileDocument } from './profile-document';
@@ -9,6 +9,9 @@ import {
   listIndustryProfiles,
   updateIndustryProfile,
 } from './queries';
+
+const facts = vi.hoisted(() => vi.fn());
+vi.mock('@/data/eve-data/character-facts', () => ({ getSystemFacts: facts }));
 
 const harness = await createDbTestHarness({
   schema: 'test_industry_profiles',
@@ -21,6 +24,24 @@ const harness = await createDbTestHarness({
 });
 
 const team = emptyProfileDocument([{ characterId: 9001, name: 'Builder' }]);
+
+test.skipIf(!harness.reachable)(
+  'a system lookup failure leaves a committed profile in the response and normal reads retryable',
+  async () => {
+    await seedUser(harness.db, 'owner');
+    const document = emptyProfileDocument();
+    document.facilities.push({ kind: 'station', id: '1', name: 'Station', systemId: 42, categories: [] });
+    await createIndustryProfile('owner', { id: 'station', name: 'Station', document });
+    const unavailable = new Error('System facts unavailable');
+    facts.mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable);
+    const rows = await listIndustryProfiles('owner', 'after-write');
+    expect(rows).toMatchObject([{ id: 'station', revision: 1, document }]);
+    await expect(listIndustryProfiles('owner')).rejects.toBe(unavailable);
+    facts.mockResolvedValueOnce(new Map([[42, { name: 'Jita', security: 0.9 }]]));
+    const [recovered] = await listIndustryProfiles('owner');
+    expect(recovered?.document.facilities[0]?.system).toEqual({ id: 42, name: 'Jita', security: 0.9 });
+  },
+);
 
 test.skipIf(!harness.reachable)(
   'profiles stay per account, revise on each edit, refuse stale edits and keep deleted rows out of the list',

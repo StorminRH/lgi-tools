@@ -61,6 +61,7 @@ export function deriveActivityView(input: {
   const average = movingAverage(series.values, MA_WINDOW);
   const points = series.values.map((y, x) => ({ x, y }));
 
+  const totalValue = dailyCounts.reduce((sum, day) => sum + day.views, 0);
   const prevTotal = prevDailyCounts
     ? prevDailyCounts.reduce((sum, d) => sum + d.views, 0)
     : 0;
@@ -87,9 +88,9 @@ export function deriveActivityView(input: {
     weekend: series.weekend,
     referenceLine,
     eventMarkers,
-    totalValue: dailyCounts.reduce((sum, day) => sum + day.views, 0),
+    totalValue,
     endValue: series.values[series.values.length - 1]!,
-    endDelta: computeDelta(dailyCounts.reduce((sum, day) => sum + day.views, 0), prevDailyCounts === null ? null : prevTotal),
+    endDelta: computeDelta(totalValue, prevDailyCounts === null ? null : prevTotal),
     hasData: true,
   };
 }

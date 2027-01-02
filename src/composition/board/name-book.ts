@@ -1,7 +1,6 @@
 import {
   getImplantDogma,
   getNpcStationFacts,
-  getSkillCatalog,
   getSystemFacts,
 } from '@/data/eve-data/character-facts';
 import { resolveEntityNames } from '@/data/eve-data/entity-names';
@@ -16,9 +15,9 @@ const entityNames = async (ids: number[]): Promise<Record<string, string>> =>
 async function readPlaces(request: NameIdRequest) {
   const stations = await getNpcStationFacts(request.stationIds);
   const nameless = [...stations].filter(([, facts]) => facts.name === null).map(([id]) => id);
-  const systemIds = new Set([...request.systemIds, ...[...stations.values()].map((facts) => facts.systemId)]);
+  const systemIds = [...request.systemIds, ...[...stations.values()].map((facts) => facts.systemId)];
   const [systems, names] = await Promise.all([
-    getSystemFacts([...systemIds]),
+    getSystemFacts(systemIds),
     entityNames(nameless),
   ]);
   const npcStations = new Map<number, PlaceFacts>();
@@ -30,12 +29,11 @@ async function readPlaces(request: NameIdRequest) {
 }
 
 export async function resolveNameBook(request: NameIdRequest): Promise<NameBook> {
-  const [places, typeNames, dogma, entities, skillCatalog] = await Promise.all([
+  const [places, typeNames, dogma, entities] = await Promise.all([
     readPlaces(request),
     getTypeNames(request.typeIds),
     getImplantDogma(request.typeIds),
     entityNames(request.entityIds),
-    getSkillCatalog(),
   ]);
 
   const types = new Map<number, TypeFacts>();
@@ -44,5 +42,5 @@ export async function resolveNameBook(request: NameIdRequest): Promise<NameBook>
     types.set(typeId, { name, implantSlot: implant?.slot ?? null, attributeBonus: implant?.bonus ?? {} });
   }
 
-  return { types, ...places, entities, skillCatalog };
+  return { types, ...places, entities };
 }

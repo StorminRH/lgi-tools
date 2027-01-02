@@ -38,7 +38,7 @@ export async function POST(request: NextRequest): Promise<Response> {
           conflictFailure('profile_limit', 'profile limit reached'),
         );
       }
-      const profiles = await listIndustryProfiles(userId);
+      const profiles = await listIndustryProfiles(userId, 'after-write');
       return apiResponse(duplicateIndustryProfileEndpoint, 201, { profiles, id });
     },
   });

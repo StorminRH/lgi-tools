@@ -1,3 +1,4 @@
+import { createKeyedStore } from '../lib/keyed-store';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
@@ -99,7 +100,7 @@ test('expanded Friendlies name own pilots from the roster and look up only the o
   }]]);
   const html = renderToStaticMarkup(createElement(
     MapPresenceContext.Provider,
-    { value: presence },
+    { value: createKeyedStore(presence) },
     createElement(SystemIntelligenceBody, { systemId: 1 }),
   ));
   const rows = [...html.matchAll(/data-presence-pilot="(\d+)"[^>]*><span[^>]*>([^<]*)<\/span><span[^>]*>([^<]*)</g)]

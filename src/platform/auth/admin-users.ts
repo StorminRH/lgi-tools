@@ -1,4 +1,4 @@
-import { and, asc, count, eq, exists, gt, ilike, inArray, lt, notExists, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, exists, gt, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '@/db';
 import { withLockedUsers } from '@/db/locked-user';
@@ -6,7 +6,6 @@ import type { AnyPgDb } from '@/lib/db-types';
 import { unresolvedName } from '@/lib/format/names';
 import { PendingDeletionError, usersHavePendingDeletion } from './deletion-jobs';
 import {
-  characterProfileJoin,
   characterProfileJoinOn,
   parseLinkedAccountId,
   userAccountMatch,
@@ -25,15 +24,6 @@ export interface AdminUser {
   role: CharacterRole;
 }
 
-const adminUserColumns = {
-  userId: user.id,
-  userName: user.name,
-  characterName: characters.name,
-  portraitUrl: sql<string | null>`case when ${account.accountId} is null then ${user.image} else ${characters.portraitUrl} end`,
-  role: user.role,
-  characterId: account.accountId,
-};
-
 export function toAdminUser(row: {
   userId: string;
   userName: string;
@@ -51,35 +41,30 @@ export function toAdminUser(row: {
   };
 }
 
-function oldestEveAccountJoin() {
-  const older = alias(account, 'older_eve_account');
-  return and(
-    eq(account.userId, user.id),
-    eq(account.providerId, EVE_PROVIDER_ID),
-    notExists(
-      db
-        .select({ one: sql`1` })
-        .from(older)
-        .where(
-          and(
-            eq(older.userId, user.id),
-            eq(older.providerId, EVE_PROVIDER_ID),
-            or(
-              lt(older.createdAt, account.createdAt),
-              and(eq(older.createdAt, account.createdAt), lt(older.id, account.id)),
-            ),
-          ),
-        ),
-    ),
-  );
+// Pick the first linked pilot once per user, including the id tie-break for
+// accounts linked at the same instant. Unlinked users remain searchable.
+function adminUserRows() {
+  const oldest = db.select({ accountId: account.accountId })
+    .from(account)
+    .where(and(eq(account.userId, user.id), eq(account.providerId, EVE_PROVIDER_ID)))
+    .orderBy(asc(account.createdAt), asc(account.id))
+    .limit(1)
+    .as('oldest');
+  return db.select({
+    userId: user.id,
+    userName: user.name,
+    characterName: characters.name,
+    portraitUrl: sql<string | null>`case when ${oldest.accountId} is null then ${user.image} else ${characters.portraitUrl} end`,
+    role: user.role,
+    characterId: oldest.accountId,
+  })
+    .from(user)
+    .leftJoinLateral(oldest, sql`true`)
+    .leftJoin(characters, characterProfileJoinOn(oldest.accountId, characters.characterId));
 }
 
 export async function listAdminUsers(): Promise<AdminUser[]> {
-  const rows = await db
-    .select(adminUserColumns)
-    .from(user)
-    .leftJoin(account, oldestEveAccountJoin())
-    .leftJoin(characters, characterProfileJoin)
+  const rows = await adminUserRows()
     .where(eq(user.role, 'ADMIN'))
     .orderBy(asc(user.name));
 
@@ -87,11 +72,7 @@ export async function listAdminUsers(): Promise<AdminUser[]> {
 }
 
 async function findAdminUser(where: SQL): Promise<AdminUser | null> {
-  const [row] = await db
-    .select(adminUserColumns)
-    .from(user)
-    .leftJoin(account, oldestEveAccountJoin())
-    .leftJoin(characters, characterProfileJoin)
+  const [row] = await adminUserRows()
     .where(where)
     .limit(1);
 
@@ -153,11 +134,7 @@ export async function searchUsersByLinkedCharacterName(query: string): Promise<A
 
   const linkedAccount = alias(account, 'searched_eve_account');
   const linkedCharacter = alias(characters, 'searched_character');
-  const rows = await db
-    .select(adminUserColumns)
-    .from(user)
-    .leftJoin(account, oldestEveAccountJoin())
-    .leftJoin(characters, characterProfileJoin)
+  const rows = await adminUserRows()
     .where(or(
       ilike(user.name, pattern),
       exists(db.select({ one: sql`1` }).from(linkedAccount)

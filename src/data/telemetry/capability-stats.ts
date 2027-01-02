@@ -9,9 +9,9 @@ import type { DateRange } from './types';
 // one of the latencies.
 
 /**
- * One group of recorded capability outcomes. Feature, code, error class and
- * day are filled for outcomes other than `succeeded` only, so successes
- * collapse to one group per operation.
+ * One group of recorded capability outcomes. Code, error class and day are
+ * filled for outcomes other than `succeeded` only, so successes collapse to
+ * one group per operation; feature is also filled where ESI was called.
  */
 export interface CapabilityOutcomeStat {
   operation: string | null;
@@ -25,6 +25,10 @@ export interface CapabilityOutcomeStat {
   day: string | null;
   count: number;
   lastSeen: Date | null;
+  /** ESI calls made, how many drew a 4xx, and when the last one did. */
+  esiCalls: number;
+  esiErrors: number;
+  lastEsiError: Date | null;
 }
 
 export interface FailureGroup {
@@ -254,17 +258,28 @@ function dependencyShares(
   };
 }
 
-/** Totals and the operations that drew 4xx answers from ESI. */
-export function esiClientErrors(groups: readonly EsiClientErrorGroup[]): EsiClientErrorSummary {
-  const errors = groups.reduce((total, group) => total + group.errors, 0);
-  const calls = groups.reduce((total, group) => total + group.calls, 0);
+/** ESI calls and 4xx answers in all, and the operations that drew the 4xx answers. */
+export function esiClientErrors(rows: readonly CapabilityOutcomeStat[]): EsiClientErrorSummary {
+  const groups = new Map<string, EsiClientErrorGroup>();
+  for (const { feature, operation, esiCalls, esiErrors, lastEsiError } of rows) {
+    if (feature === null || operation === null) continue;
+    const group = getOrInsertComputed(groups, JSON.stringify([feature, operation]), () => ({
+      feature, operation, errors: 0, calls: 0, lastSeen: null,
+    }));
+    group.errors += esiErrors;
+    group.calls += esiCalls;
+    group.lastSeen = latest(group.lastSeen, lastEsiError);
+  }
+  const all = [...groups.values()];
+  const errors = all.reduce((total, group) => total + group.errors, 0);
+  const calls = all.reduce((total, group) => total + group.calls, 0);
   return {
     errors,
     calls,
     rate: calls > 0 ? errors / calls : null,
-    groups: groups
+    groups: all
       .filter((group) => group.errors > 0)
-      .sort((a, b) => b.errors - a.errors || a.operation.localeCompare(b.operation))
+      .sort((x, y) => y.errors - x.errors || x.operation.localeCompare(y.operation))
       .slice(0, BREAKDOWN_LIMIT),
   };
 }

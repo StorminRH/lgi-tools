@@ -6,6 +6,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import type { SystemIdentityReadout } from '@/data/eve-data/system-identity';
 import {
   CONNECTION_MASS_STATES,
+  isTypedCodexEntry,
   WORMHOLE_DESTINATION_HINTS,
   WORMHOLE_LIFE_STAGES,
   WORMHOLE_SIZE_CLASSES,
@@ -37,12 +38,9 @@ import {
   optionalFieldItems,
 } from './connection-labels';
 import {
-  codexPanelFacts,
   formatDurationBound,
-  isCodexSizeLocked,
   lifetimeRowDisplay,
   massRowDisplay,
-  type CodexPanelFacts,
   type LifetimeRowDisplay,
   type MassRowDisplay,
 } from './connection-intelligence';
@@ -215,25 +213,20 @@ function TypeField({
 }
 
 function CodexPanel({ entry }: { readonly entry: WormholeCodexEntry | null }) {
-  const codex = codexPanelFacts(entry);
-  if (codex === null) return null;
-  return <CodexPanelBody facts={codex} />;
-}
-
-function CodexPanelBody({ facts }: { readonly facts: CodexPanelFacts }) {
+  if (!isTypedCodexEntry(entry)) return null;
   return (
     <div
       data-map-connection-codex
       className="flex w-full flex-col gap-1 rounded-ctl border border-border-soft px-2 py-1.5 text-center"
     >
-      <CodexFact label="Total mass" value={formatFactKg(facts.totalMassKg)} />
-      <CodexFact label="Jump mass" value={formatFactKg(facts.maxJumpMassKg)} />
-      {facts.massRegenKg > 0 ? (
-        <CodexFact label="Regeneration" value={formatFactKg(facts.massRegenKg)} />
+      <CodexFact label="Total mass" value={formatFactKg(entry.totalMass)} />
+      <CodexFact label="Jump mass" value={formatFactKg(entry.maxJumpMass)} />
+      {entry.massRegen > 0 ? (
+        <CodexFact label="Regeneration" value={formatFactKg(entry.massRegen)} />
       ) : null}
       <CodexFact
         label="Lifetime"
-        value={formatDurationBound(facts.lifetimeMinutes * 60 * 1000)}
+        value={formatDurationBound(entry.lifetimeMinutes * 60 * 1000)}
       />
     </div>
   );
@@ -250,7 +243,7 @@ function SizeField({
   readonly readOnly: boolean;
   readonly onChange: (value: WormholeSizeClass | null) => void;
 }) {
-  const lockedSize = isCodexSizeLocked(entry);
+  const lockedSize = isTypedCodexEntry(entry);
   const lockedValue = lockedSize
     ? entry.sizeClass
     : (connection.shipSize ?? 'Unset');
@@ -297,6 +290,8 @@ function MassSection({
           massState,
           connection.observedMassKg,
           connection.observedMassAtStateKg,
+          connection.priorMassReports,
+          connection.massBaselineUpperKg,
         )}
       />
     </OptionalSelectField>

@@ -4,31 +4,13 @@ import {
   jobImage,
   type EveImageDescriptor,
 } from '@/data/eve-data/type-images';
-import { sortedUniqueIds } from '@/lib/array';
 import { nameOrUnresolved } from '@/lib/format/names';
 import { formatCount } from '@/lib/format/number';
 import { formatRemaining } from '@/lib/format/time';
 import type { IndustryJob } from './esi-projection';
 import { JOB_STATUS_META } from './industry-jobs-styles';
-import { type JobsSummary, jobProgress, summarizeJobs } from './job-state';
+import { type JobsSummary, jobProgress, jobTimes, summarizeJobs } from './job-state';
 import type { CharacterJobsData } from './types';
-
-export interface JobRowModel {
-  headlineId: number;
-  icon: EveImageDescriptor;
-  remainingMs: number | null;
-  showBar: boolean;
-}
-
-export function jobRowModel(job: IndustryJob, now: number): JobRowModel {
-  const end = Date.parse(job.end_date);
-  return {
-    headlineId: job.product_type_id ?? job.blueprint_type_id,
-    icon: jobImage(job.activity_id, job.product_type_id, job.blueprint_type_id),
-    remainingMs: job.status === 'active' && Number.isFinite(end) ? end - now : null,
-    showBar: job.status === 'active' || job.status === 'paused',
-  };
-}
 
 export interface JobRowFrameData {
   headlineName: string;
@@ -46,15 +28,17 @@ export function jobRowFrameData(
   names: Record<string, string>,
   now: number,
 ): JobRowFrameData {
-  const { headlineId, icon, remainingMs, showBar } = jobRowModel(job, now);
+  const { end } = jobTimes(job);
+  const headlineId = job.product_type_id ?? job.blueprint_type_id;
+  const active = job.status === 'active';
   return {
     headlineName: nameOrUnresolved(names, headlineId, 'type'),
-    icon,
+    icon: jobImage(job.activity_id, job.product_type_id, job.blueprint_type_id),
     runs: job.runs,
     activityLabel: activityLabel(job.activity_id),
-    remainingLabel: remainingMs !== null ? `done in ${formatRemaining(remainingMs)}` : '',
+    remainingLabel: active && Number.isFinite(end) ? `done in ${formatRemaining(end - now)}` : '',
     meta: JOB_STATUS_META[job.status],
-    showBar,
+    showBar: active || job.status === 'paused',
     pct: jobProgress(job, now),
   };
 }
@@ -64,7 +48,7 @@ export function runnerName(installerId: number | undefined, entityNames: Record<
   return nameOrUnresolved(entityNames, installerId, 'character');
 }
 
-export function jobsSubtitle(summary: JobsSummary): string {
+function jobsSubtitle(summary: JobsSummary): string {
   const count = formatCount(summary.total, 'job');
   const ready = summary.readyCount > 0 ? ` · ${summary.readyCount} ready` : '';
   const paused = summary.pausedCount > 0 ? ` · ${summary.pausedCount} paused` : '';
@@ -88,8 +72,7 @@ export function jobsCardModel(data: CharacterJobsData | null, now: number): Jobs
 }
 
 export function corpEntityIds(
-  corporations: Array<{ corporationId: number; data: CharacterJobsData | null }>,
-  maxIds: number,
+  corporations: ReadonlyArray<{ corporationId: number; data: CharacterJobsData | null }>,
 ): number[] {
   const set = new Set<number>();
   for (const corp of corporations) {
@@ -98,7 +81,7 @@ export function corpEntityIds(
       if (job.installer_id !== undefined) set.add(job.installer_id);
     }
   }
-  return sortedUniqueIds(set).slice(0, maxIds);
+  return [...set];
 }
 
 export type CorpGroupState = 'needs-role' | 'sync-error' | 'empty' | 'rows';

@@ -1,6 +1,5 @@
 import { after } from 'next/server';
 import { commit, isExpired, storedExpiries, type EsiResponseMeta } from '@/data/esi-store';
-import { db } from '@/db';
 import { dedupe } from '@/lib/array';
 import { runWriteBehind, type WriteBehindResult } from '@/lib/write-behind';
 import { computeHistoryInputs } from './aggregate';
@@ -50,24 +49,32 @@ export async function getLiveHistory(
   // before it commits their expiry, so rows read after an expiry are at
   // least as fresh as it; read together, an old series could pass as fresh.
   const expiries = await storedExpiries(ids.map(historyKey));
-  const stored = await getStoredHistory(ids);
-  const now = Date.now();
-  const staleIds = ids.filter((_id, i) => isExpired(expiries[i] ?? null, now));
-
-  const { results, budgetExhausted } =
-    staleIds.length > 0
-      ? await fetchHistoryFromSource(staleIds)
-      : { results: [], budgetExhausted: false };
+  const [stored, { results, budgetExhausted }] = await readSeries(ids, expiries);
   degraded.budgetExhausted = budgetExhausted;
   degraded.fetched = results.length;
 
-  const inputs = historyInputs(ids, expiries, stored, results, metrics, now);
+  const inputs = historyInputs(ids, expiries, stored, results, metrics, Date.now());
 
   if (results.length > 0) {
-    after(() => runWriteBehind(SCOPE, results.length, () => persistEach(results), onWriteBehind));
+    after(() => runWriteBehind(SCOPE, results.length, () => persistAll(results), onWriteBehind));
   }
 
   return { inputs, degraded, metrics };
+}
+
+// Use one source batch so all keys share the same failure and rate limits.
+// When every series is due, the stored read cannot change the set to fetch.
+// Otherwise take the final expiry decision after the stored read.
+async function readSeries(ids: number[], expiries: (number | null)[]) {
+  const start = Date.now();
+  if (ids.every((_id, i) => isExpired(expiries[i] ?? null, start))) {
+    return Promise.all([getStoredHistory(ids), fetchHistoryFromSource(ids)]);
+  }
+  const stored = await getStoredHistory(ids);
+  const now = Date.now();
+  const due = ids.filter((_id, i) => isExpired(expiries[i] ?? null, now));
+  const live = due.length ? await fetchHistoryFromSource(due) : { results: [], budgetExhausted: false };
+  return [stored, live] as const;
 }
 
 function historyInputs(
@@ -100,32 +107,35 @@ function historyInputs(
 }
 
 /**
- * Persists each fetched series on its own, so one failed type is logged and
- * skipped while the rest are still written, then commits CCP's expiry for
- * the types written; the commit clears the dataset's tag for each of them.
+ * Persists the fetched series, then commits CCP's expiry for the types
+ * written; the commit clears the dataset's tag for each of them.
  */
-async function persistEach(results: RawHistory[]): Promise<{ succeeded: number; written: number }> {
-  const committed: EsiResponseMeta[] = [];
-  let written = 0;
-  for (const r of results) {
-    try {
-      written += await persistOne(r);
-      committed.push(r.meta);
-    } catch (err) {
-      console.error(`[${SCOPE}] write-behind failed`, err);
-    }
-  }
+async function persistAll(results: RawHistory[]): Promise<{ succeeded: number; written: number }> {
+  const { committed, written } = await persistIsolated(results);
   await commit(committed, { tag: MARKET_HISTORY_TAG });
   return { succeeded: committed.length, written };
 }
 
 /**
- * One type's rows, stamped stale at CCP's expiry (the fetch time when ESI
- * sent none, so it is due again at once). The commit that follows clears
- * the dataset's tag for every type written.
+ * One request for all of them. Only when that fails is each type written on its
+ * own, so one bad series is logged and skipped while the rest still land.
  */
-async function persistOne(r: RawHistory): Promise<number> {
-  const staleAfter = new Date(r.meta.expiresAt ?? r.meta.checkedAt);
-  const summary = await persistHistory(db, r.typeId, r.rows, staleAfter, r.source);
-  return summary.written;
+async function persistIsolated(results: RawHistory[]): Promise<{ committed: EsiResponseMeta[]; written: number }> {
+  try {
+    const { written } = await persistHistory(results);
+    return { committed: results.map((r) => r.meta), written };
+  } catch (err) {
+    if (results.length === 1) {
+      console.error(`[${SCOPE}] write-behind failed`, err);
+      return { committed: [], written: 0 };
+    }
+  }
+  const committed: EsiResponseMeta[] = [];
+  let written = 0;
+  for (const result of results) {
+    const alone = await persistIsolated([result]);
+    committed.push(...alone.committed);
+    written += alone.written;
+  }
+  return { committed, written };
 }

@@ -666,6 +666,13 @@
       "when": 1798065492899,
       "tag": "0094_job_claim_id",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1798451023338,
+      "tag": "0095_session_identity_and_indexes",
+      "breakpoints": true
     }
   ]
 }

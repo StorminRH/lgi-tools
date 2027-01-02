@@ -3,6 +3,7 @@ import { adminSessionFixture, sessionFixture } from '@/composition/__tests__/ses
 
 const h = vi.hoisted(() => ({
   getSessionMock: vi.fn<() => Promise<BetterAuthSession | null>>(),
+  accountBelongsToUser: vi.fn<(userId: string, characterId: number) => Promise<boolean>>(),
   redirectMock: vi.fn(),
   afterMock: vi.fn(),
 }));
@@ -18,6 +19,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/composition/auth', () => ({
   auth: { api: { getSession: h.getSessionMock } },
 }));
+vi.mock('@/platform/auth/linked-characters', () => ({ accountBelongsToUser: h.accountBelongsToUser }));
 
 import {
   checkAdmin,
@@ -33,6 +35,7 @@ const ADMIN = adminSessionFixture({ user: { id: 'admin-1' }, characterId: 900000
 
 beforeEach(() => {
   h.getSessionMock.mockReset();
+  h.accountBelongsToUser.mockReset();
   h.redirectMock.mockReset();
   h.afterMock.mockReset();
 });
@@ -59,7 +62,7 @@ test('checkSession and checkUserId return typed unauthenticated failures or the 
 });
 
 test('checkAdmin uses forbidden for anonymous and non-admin callers and hands back an admin session', async () => {
-  h.getSessionMock.mockResolvedValueOnce(null).mockResolvedValueOnce(MEMBER).mockResolvedValueOnce(ADMIN);
+  h.getSessionMock.mockResolvedValueOnce(null).mockResolvedValueOnce(MEMBER).mockResolvedValue(ADMIN);
   await expect(checkAdmin()).resolves.toEqual({
     ok: false,
     failure: { category: 'forbidden', code: 'forbidden' },
@@ -71,6 +74,32 @@ test('checkAdmin uses forbidden for anonymous and non-admin callers and hands ba
   await expect(checkAdmin()).resolves.toEqual({ ok: true, session: ADMIN });
   // Through getFullSession, every signed-in caller schedules the check, a forbidden member included.
   expect(h.afterMock).toHaveBeenCalledTimes(2);
+});
+
+test('an admin cookie the database no longer backs is refused', async () => {
+  const refused = { ok: false, failure: { category: 'forbidden', code: 'forbidden' } };
+  for (const stored of [null, MEMBER]) {
+    h.getSessionMock.mockReset().mockResolvedValueOnce(ADMIN).mockResolvedValueOnce(stored);
+    await expect(checkAdmin()).resolves.toEqual(refused);
+    expect(h.getSessionMock).toHaveBeenLastCalledWith({
+      headers: expect.any(Headers),
+      query: { disableCookieCache: true },
+    });
+  }
+  h.getSessionMock.mockReset().mockResolvedValueOnce(ADMIN).mockResolvedValueOnce(null);
+  await expect(requireAdminPage()).rejects.toThrow('NEXT_REDIRECT');
+  expect(h.redirectMock).toHaveBeenCalledWith('/?auth_error=admin_required');
+});
+
+test('character-based admin access ends as soon as the link is removed, even before identity repair', async () => {
+  const superadmin = sessionFixture({ isAdmin: true, characterId: 90000003 });
+  h.getSessionMock.mockResolvedValue(superadmin);
+  h.accountBelongsToUser.mockResolvedValueOnce(true).mockResolvedValue(false);
+  await expect(checkAdmin()).resolves.toEqual({ ok: true, session: superadmin });
+  expect(h.accountBelongsToUser).toHaveBeenCalledWith(superadmin.user.id, 90000003);
+  await expect(checkAdmin()).resolves.toMatchObject({ ok: false, failure: { code: 'forbidden' } });
+  await expect(requireAdminPage()).rejects.toThrow('NEXT_REDIRECT');
+  expect(h.redirectMock).toHaveBeenCalledWith('/?auth_error=admin_required');
 });
 
 test('requireAdminPage redirects anonymous and non-admin callers and returns an admin session', async () => {

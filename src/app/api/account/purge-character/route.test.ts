@@ -1,5 +1,5 @@
-import { expect, test, vi } from 'vitest';
-import { sessionFixture } from '@/composition/__tests__/session-fixture';
+import { beforeEach, expect, test, vi } from 'vitest';
+import { authCookieContextFixture, sessionFixture } from '@/composition/__tests__/session-fixture';
 import type { BetterAuthSession } from '@/composition/route-guards';
 
 const SESSION = sessionFixture();
@@ -10,7 +10,10 @@ const purgeOwnCharacterMock = vi.fn();
 const emitUsageEventMock = vi.fn();
 
 vi.mock('@/composition/auth', () => ({
-  auth: { api: { getSession: () => getSessionMock() } },
+  auth: {
+    api: { getSession: () => getSessionMock() },
+    $context: Promise.resolve(authCookieContextFixture()),
+  },
 }));
 
 vi.mock('@/platform/auth/linked-characters', async (importOriginal) => ({
@@ -41,6 +44,13 @@ import { POST } from './route';
 
 const ROUTE = '/api/account/purge-character';
 
+beforeEach(() => {
+  getSessionMock.mockReset();
+  accountBelongsToUserMock.mockReset();
+  purgeOwnCharacterMock.mockReset();
+  emitUsageEventMock.mockReset();
+});
+
 test('refuses anonymous, invalid, and unowned purges, then purges the caller\'s own character with an identity-free counter', async () => {
   getSessionMock.mockResolvedValue(null);
   expect((await POST(postJson(ROUTE, { characterId: 200 }))).status).toBe(401);
@@ -59,10 +69,22 @@ test('refuses anonymous, invalid, and unowned purges, then purges the caller\'s 
   purgeOwnCharacterMock.mockResolvedValue({ accountEmptied: true });
   const res = await POST(postJson(ROUTE, { characterId: 200 }));
   expect(res.status).toBe(200);
+  expect(res.headers.getSetCookie()).toContain('better-auth.session_data=; Max-Age=0; Path=/');
   expect(await res.json()).toEqual({ accountEmptied: true });
   expect(purgeOwnCharacterMock).toHaveBeenCalledWith('eve-user-1', 200);
   expect(emitUsageEventMock).toHaveBeenCalledExactlyOnceWith('account/purge-character', {
     action: 'account_purge',
     metadata: { scope: 'character' },
   });
+});
+
+test('expires the cached identity after purging the active character with other links remaining', async () => {
+  getSessionMock.mockResolvedValue(SESSION);
+  accountBelongsToUserMock.mockResolvedValue(true);
+  purgeOwnCharacterMock.mockResolvedValue({ accountEmptied: false });
+
+  const res = await POST(postJson(ROUTE, { characterId: SESSION.characterId }));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ accountEmptied: false });
+  expect(res.headers.getSetCookie()).toContain('better-auth.session_data=; Max-Age=0; Path=/');
 });

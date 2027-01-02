@@ -4,7 +4,8 @@ import { type Ref, ViewTransition } from 'react';
 import { LinkCharacterButton } from '@/components/composition/account/LinkCharacterButton';
 import { backAction, Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
-import type { BoardCharacter, BoardHistoryDay, SkillCatalogGroup } from '@/composition/board/api-contract';
+import type { BoardCharacter, BoardHistoryDay } from '@/composition/board/api-contract';
+import type { SkillCatalogGroup } from '@/data/eve-data/api-contract';
 import { AddCharacter } from './AddCharacter';
 import { PANELS_MOTION, SHEET_MOTION } from '@/components/ui/focus-motion';
 import { reconnectSentence } from './board-view-model';
@@ -30,7 +31,7 @@ export function CharacterDetail({
 }: {
   character: BoardCharacter;
   history: readonly BoardHistoryDay[];
-  catalog: readonly SkillCatalogGroup[];
+  catalog: readonly SkillCatalogGroup[] | null;
   names: Readonly<Record<string, string>>;
   now: number;
   onBack?: () => void;

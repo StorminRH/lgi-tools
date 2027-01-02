@@ -1,17 +1,21 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
+import { memo, useEffect, useMemo } from 'react';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/components/ui/cn';
 import { Pill } from '@/components/ui/pill';
 import { floatingRow, SortableTable, type SortableColumn } from '@/components/ui/sortable-table';
 import { UrlSync } from '@/components/ui/url-sync';
 import { formatIskShort } from '@/lib/format/isk';
-import { defaultDirFor, siteScramTotal, sortSitesForTable, type SortDir, type SortableKey } from '../sort';
+import { defaultDirFor, parseTableSort, siteScramTotal, sortSitesForTable, type SortableKey } from '../sort';
 import { displayableResources } from '../resource-display';
 import { siteClassSet } from '../site-filter';
 import { primarySiteIsk } from '../site-type';
+import { pushSiteSort, restoreReturnedRow } from '../site-guide-url';
 import type { SiteDetail } from '../types';
-import { useTableView } from './SitesFilterLayout';
+import { visitSite } from '../recent-sites';
+import type { TextMatch } from '../site-search';
 import { LazySiteDetails } from './LazySiteDetails';
 import { SiteLiveProvider } from './SiteResourcesLive';
 import { SITE_TYPE_LABEL, SITE_TYPE_TONE, siteClassPill } from './wormhole-styles';
@@ -73,19 +77,16 @@ const COLUMNS: SortableColumn<SiteDetail>[] = [
   },
 ];
 
-export function SitesTable({
-  sites,
-  sortKey,
-  sortDir,
-  currentParams,
-}: {
+export const SitesTable = memo(function SitesTable({ sites, visibleIds, matches }: {
   sites: SiteDetail[];
-  sortKey: SortableKey | null;
-  sortDir: SortDir;
-  currentParams: Record<string, string | undefined>;
+  visibleIds: ReadonlySet<number>;
+  matches?: TextMatch;
 }) {
-  const { hides, matches, visit } = useTableView();
-  const sorted = sortSitesForTable(sites, sortKey, sortDir);
+  const { sortKey, sortDir } = parseTableSort(useSearchParams());
+  useEffect(() => restoreReturnedRow(visibleIds), [visibleIds]);
+  // Keep filtered rows mounted so expanding a wave survives a filter change.
+  const hides = (id: number) => !visibleIds.has(id);
+  const sorted = useMemo(() => sortSitesForTable(sites, sortKey, sortDir), [sites, sortKey, sortDir]);
 
   return (
     <Card className="overflow-hidden">
@@ -96,7 +97,8 @@ export function SitesTable({
         sortKey={sortKey}
         sortDir={sortDir}
         basePath="/sites"
-        currentParams={currentParams}
+        currentParams={{}}
+        onSort={pushSiteSort}
         defaultDirFor={(k) => defaultDirFor(k as SortableKey)}
         getRowKey={(s) => s.id}
         emptyState="No sites match this filter combination."
@@ -113,9 +115,12 @@ export function SitesTable({
               className="[&[open]>summary]:bg-row-sites-on [&>summary>*]:min-w-0"
               data-site-type={row.siteType}
               data-site-cls={siteClassSet(row).join(',')}
-              onToggle={event => {
+              onToggle={({ target, currentTarget }) => {
                 // A nested wave's toggle reaches here too in builds of React where toggle bubbles.
-                if (event.target === event.currentTarget && event.currentTarget.open) visit(row.id);
+                if (target !== currentTarget) return;
+                if (currentTarget.open) visitSite(row.id);
+                // Once closed it is no longer history's row, so Forward leaves it alone if the reader reopens it.
+                else delete currentTarget.dataset.restored;
               }}
             >
               <summary
@@ -137,4 +142,4 @@ export function SitesTable({
       />
     </Card>
   );
-}
+});

@@ -1,9 +1,9 @@
 import { eq, inArray, type SQL } from 'drizzle-orm';
-import { cacheLife, cacheTag } from 'next/cache';
+import { cacheLife, cacheTag, revalidateTag } from 'next/cache';
 import { db } from '@/db';
 import { npcs, siteResources, sites, waves } from './schema';
 import { SDE_CACHE_TAG } from '@/data/eve-data/constants';
-import { MARKET_PRICES_TAG } from '@/data/market-prices/keys';
+import { getTypesByIds } from '@/data/eve-data/queries';
 import { getEncounterStatsBatch } from '@/data/npc-stats/queries';
 import { summariseWave } from '@/data/npc-stats/math';
 import type { EncounterStats } from '@/data/npc-stats/types';
@@ -11,11 +11,13 @@ import { dedupe, groupBy } from '@/lib/array';
 import { withColdStartRetry } from '@/lib/neon-cold-start-retry';
 import { waveEwar } from './ewar';
 import { withGroupDps } from './wave-damage';
-import { overlayLivePrices } from './live-prices';
+import { WH_SITE_PRICES_TAG } from '@/data/market-prices/keys';
+import { livePricedTypeIds, overlayLivePrices } from './live-prices';
 import { liveRecipesForSearch } from './live-recipes-for-search';
 import { siteClassSet } from './site-filter';
 import type { SiteLiveRecipe } from './site-name-lookup';
-import type { Npc, SiteDetail, SiteListItem, SiteResource, Wave, WormholeClass, SiteType } from './types';
+import type { ApiNpc, ApiSiteDetail, ApiSiteResource, ApiWave } from './api-contract';
+import type { SiteListItem, WormholeClass, SiteType } from './types';
 
 const SITE_LIST_COLUMNS = {
   id: sites.id,
@@ -78,7 +80,7 @@ type WaveRow = {
   waveLabel: string;
 };
 
-function mergeNpc(base: NpcRow, stats: EncounterStats | undefined): Npc {
+function mergeNpc(base: NpcRow, stats: EncounterStats | undefined): ApiNpc {
   const { waveId: _waveId, typeId: _typeId, ...rest } = base;
   if (!stats) {
     return { ...rest, scram: null, web: null, neut: null, rrep: null,
@@ -107,8 +109,8 @@ function aggregateWave(
   row: WaveRow,
   npcRows: NpcRow[],
   statsByType: Map<number, EncounterStats>,
-): Wave {
-  const enriched: Npc[] = npcRows.map((n) => mergeNpc(n, statsByType.get(n.typeId)));
+): ApiWave {
+  const enriched: ApiNpc[] = npcRows.map((n) => mergeNpc(n, statsByType.get(n.typeId)));
 
   const contributing = npcRows
     .map((n) => ({ stats: statsByType.get(n.typeId), quantity: n.quantity }))
@@ -135,11 +137,19 @@ async function selectSiteRows(where?: SQL): Promise<SiteListItem[]> {
     .orderBy(sites.sourceTab, sites.name);
 }
 
+/** The resources' types that have a volume: one without it cannot be hauled out, so it is never priced live. */
+async function readTypesWithVolume(resources: readonly { typeId: number | null }[]): Promise<ReadonlySet<number>> {
+  const typeIds = dedupe(resources.flatMap((r) => (r.typeId === null ? [] : [r.typeId])));
+  if (typeIds.length === 0) return new Set();
+  const types = await getTypesByIds(typeIds);
+  return new Set(types.filter((type) => type.volume).map((type) => type.id));
+}
+
 /**
  * Builds each site's waves (NPCs enriched with combat stats) and unpriced
  * resources, in siteRows order. An empty list makes no further reads.
  */
-async function assembleSiteDetails(siteRows: SiteListItem[]): Promise<SiteDetail[]> {
+async function assembleSiteDetails(siteRows: SiteListItem[]): Promise<ApiSiteDetail[]> {
   if (siteRows.length === 0) return [];
   const siteIds = siteRows.map((s) => s.id);
 
@@ -162,7 +172,10 @@ async function assembleSiteDetails(siteRows: SiteListItem[]): Promise<SiteDetail
       .orderBy(npcs.orderInWave),
   ]);
 
-  const statsByType = await getEncounterStatsBatch(dedupe(npcRows.map((n) => n.typeId)));
+  const [statsByType, hasVolume] = await Promise.all([
+    getEncounterStatsBatch(dedupe(npcRows.map((n) => n.typeId))),
+    readTypesWithVolume(resourceRows),
+  ]);
   const npcsByWaveId = groupBy(npcRows, (n) => n.waveId);
 
   const wavesBySiteId = groupBy(
@@ -174,11 +187,11 @@ async function assembleSiteDetails(siteRows: SiteListItem[]): Promise<SiteDetail
   const resourcesBySiteId = groupBy(
     resourceRows,
     (r) => r.siteId,
-    ({ siteId: _siteId, ...resource }): SiteResource => ({
+    ({ siteId: _siteId, ...resource }): ApiSiteResource => ({
       ...resource,
       liveIsk: null,
       effectiveIsk: resource.totalIsk,
-      liveEligible: false,
+      liveEligible: resource.typeId !== null && (resource.units ?? 0) > 0 && hasVolume.has(resource.typeId),
     }),
   );
 
@@ -202,8 +215,9 @@ export async function listSites(filters: {
   return wormholeClass ? rows.filter((s) => siteClassSet(s).includes(wormholeClass)) : rows;
 }
 
-export async function listSiteDetails(): Promise<SiteDetail[]> {
-  'use cache';
+/** Every site with its waves and unpriced resources: SDE and sheet data alone. */
+export async function listSiteDetails(): Promise<ApiSiteDetail[]> {
+  'use cache: remote';
   cacheLife('max');
   cacheTag(SDE_CACHE_TAG);
   return withColdStartRetry(async () => assembleSiteDetails(await selectSiteRows()));
@@ -241,7 +255,7 @@ export async function getSiteSearchIndex(): Promise<SiteSearchEntry[]> {
 export async function getScannerSiteIndex(): Promise<SiteSearchEntry[]> {
   'use cache: remote';
   cacheLife('max');
-  cacheTag(MARKET_PRICES_TAG, SDE_CACHE_TAG);
+  cacheTag(WH_SITE_PRICES_TAG, SDE_CACHE_TAG);
   const priced = await listPricedSiteDetails();
   return priced.map((site) => ({
     id: site.id,
@@ -254,39 +268,56 @@ export async function getScannerSiteIndex(): Promise<SiteSearchEntry[]> {
   }));
 }
 
-async function getSiteDetail(id: number): Promise<SiteDetail | null> {
-  'use cache';
-  cacheLife('max');
-  cacheTag(SDE_CACHE_TAG);
-  return withColdStartRetry(async () => {
-    const [detail] = await assembleSiteDetails(await selectSiteRows(eq(sites.id, id)));
-    return detail ?? null;
-  });
-}
-
 /**
  * The whole catalogue priced from the stored Forge order books, cached
- * across instances until a price write or SDE publication. It only aggregates
- * stored prices and never refreshes them, and every price write clears
- * MARKET_PRICES_TAG, so it lives until then rather than until the earliest
- * book expires: one of those has nearly always expired, and the entry
- * would be rebuilt on every request.
+ * across instances until one of its own types' prices is written or the SDE
+ * is published. It only aggregates stored prices and never refreshes them,
+ * so it lives until then rather than until the earliest book expires: one of
+ * those has nearly always expired, and the entry would be rebuilt on every
+ * request.
  */
-export async function listPricedSiteDetails(): Promise<SiteDetail[]> {
+export async function listPricedSiteDetails(): Promise<ApiSiteDetail[]> {
   'use cache: remote';
   cacheLife('max');
-  cacheTag(MARKET_PRICES_TAG, SDE_CACHE_TAG);
+  cacheTag(WH_SITE_PRICES_TAG, SDE_CACHE_TAG);
   const raw = await listSiteDetails();
   return withColdStartRetry(() => overlayLivePrices(raw));
 }
 
-/** One site priced the same way, under the same tags. */
-export async function getPricedSiteDetail(id: number): Promise<SiteDetail | null> {
+/**
+ * One site out of the shared catalogue. A site nothing prices live never
+ * reads the priced copy, so its page depends on the SDE alone and no price
+ * write rebuilds it.
+ */
+export async function getPricedSiteDetail(id: number): Promise<ApiSiteDetail | null> {
+  const raw = (await listSiteDetails()).find((site) => site.id === id);
+  if (!raw) return null;
+  if (livePricedTypeIds([raw]).length === 0) return raw;
+  return (await listPricedSiteDetails()).find((site) => site.id === id) ?? null;
+}
+
+/** Price writes need only the eligible types, independent of waves and NPCs. */
+export async function sitePriceTypeIds(): Promise<number[]> {
   'use cache: remote';
   cacheLife('max');
-  cacheTag(MARKET_PRICES_TAG, SDE_CACHE_TAG);
-  const raw = await getSiteDetail(id);
-  if (!raw) return null;
-  const [priced] = await withColdStartRetry(() => overlayLivePrices([raw]));
-  return priced ?? null;
+  cacheTag(SDE_CACHE_TAG);
+  return withColdStartRetry(async () => {
+    const rows = await db.select({ typeId: siteResources.typeId, units: siteResources.units }).from(siteResources);
+    return [...await readTypesWithVolume(rows.filter(row => (row.units ?? 0) > 0))].sort((a, b) => a - b);
+  });
+}
+
+/**
+ * Marks the priced catalogue stale when a view's refresh wrote a price it is
+ * built from. The old copy is served while it rebuilds: the page refreshes
+ * its own figures in the browser, so no viewer waits on this one.
+ */
+export async function noteSitePricesWritten(typeIds: readonly number[]): Promise<void> {
+  if (!typeIds.length) return;
+  const priced = new Set(await sitePriceTypeIds().catch((error: unknown) => {
+    // The write already succeeded. Invalidate conservatively and let the observer log the error.
+    revalidateTag(WH_SITE_PRICES_TAG, 'max');
+    throw error;
+  }));
+  if (typeIds.some((typeId) => priced.has(typeId))) revalidateTag(WH_SITE_PRICES_TAG, 'max');
 }

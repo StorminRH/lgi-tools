@@ -14,6 +14,7 @@
 @import "../components/ui/checkbox.css";
 @import "../components/ui/collapsible.css";
 @import "../components/ui/copy-button.css";
+@import "../components/ui/focus-motion.css";
 @import "../components/ui/input.css";
 @import "../components/ui/kbd.css";
 @import "../components/ui/live-price.css";
@@ -26,20 +27,9 @@
 @import "../components/ui/status-dot.css";
 @import "../components/ui/toast.css";
 @import "../components/composition/GlobalSearch.css";
-@import "../components/composition/HomeHero.css";
-@import "../components/composition/SignedInFold.css";
-@import "../components/composition/board/HomeBoardView.css";
-@import "../components/composition/industry-workspace/IndustryShell.css";
 @import "../components/type-icon.css";
 @import "../features/wormhole-sites/components/SiteResourcesLive.css";
 @import "../features/wormhole-sites/components/WaveCard.css";
-@import "../features/wormhole-sites/components/SitesFilterLayout.css";
-@import "../mapper/fog/FogLayer.css";
-@import "../mapper/motion/motion-contract.css";
-@import "../mapper/signatures/scanner-row-cells.css";
-@import "../mapper/signatures/scanner-window-frame.css";
-@import "./(site)/atlas/AtlasCanvasFrame.css";
-@import "./(site)/legal/page.css";
 .page-backdrop {
   position: fixed;
   inset: 0;
@@ -56,26 +46,14 @@
   background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat;
 }
 
-/* v2: the nebula drifts very slowly so the glass surfaces above it feel alive. */
-.page-backdrop {
-  animation: backdrop-drift 80s ease-in-out infinite alternate;
-}
-@keyframes backdrop-drift {
-  from { scale: 1.02; translate: 0 0; }
-  to { scale: 1.08; translate: -1.5% 1%; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .page-backdrop { animation: none; }
-}
-
 .page-grain {
   position: fixed;
   inset: 0;
   z-index: var(--z-index-grain);
   pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  background-image: url('/backdrops/grain.webp');
+  opacity: 0.035;
   background-repeat: repeat;
-  background-size: 256px 256px;
 }
 
 @media (hover: none) and (pointer: coarse) {
@@ -99,7 +77,6 @@
   --color-map-fog:     #05070b; /* atlas fog-of-war cloud — near-black with a cool tint */
   --color-map-edge:    #8f9aa6; /* atlas connection at rest */
   --color-map-edge-selected: #3dd68c; /* atlas connection selected or focused (isk) */
-  --color-tooltip:     #161b22; /* raised slate for help-tooltip panels */
   /* v2 "glass" redesign: borders are white-alpha hairlines so they read on
    * any translucent surface instead of assuming a solid section fill. */
   --color-border:      rgba(255,255,255,0.08);
@@ -111,10 +88,7 @@
   --color-row-on:      rgba(255,255,255,0.05); /* CockpitKpis active-toggle bg */
   --color-row-sites-hover: rgba(255,255,255,0.025);
   --color-row-sites-on: rgba(255,255,255,0.035);
-  --color-row-job-head: rgba(255,255,255,0.012);
-  --color-row-job-hover: rgba(255,255,255,0.014);
   --color-nav-guide: #1a2029;
-  --color-nav-wash: rgba(255,255,255,0.012);
   --color-scroll-track: #0b0f14;
   --color-scroll-thumb: #465362;
   --color-scroll-thumb-hover: #657487;
@@ -257,9 +231,7 @@
    * value today; kept separate by design — a fill and a border are distinct roles
    * that may diverge, so they don't share a token.) */
   --color-progress-track:        #0a1018;
-  --color-progress-track-border: #101820;
   --color-progress-fill:         #10283a;
-  --color-empty:                 #223040;
 
   /* Card hover glow (3.3.10) — the ISK-green ring + soft bloom the home tool
    * tiles (and future cards) show on hover. Alpha variants of --color-isk. */
@@ -272,9 +244,6 @@
   --color-isk-selected:     rgba(61,214,140,0.08); /* CockpitBuildPlan selected row */
   --color-confidence-high-bg: rgba(61,214,140,0.18);
   --color-confidence-medium-bg: rgba(255,170,34,0.18);
-  --color-skeleton-sheen: #1b222c;
-  /* Resource-card hover border (/sites density cards). */
-  --color-card-resource-border: #283440;
 
   /* ── EVE industry blue (3.6.2) ──
    * Reserved EXCLUSIVELY for queue/progress chrome (job bars, slot counts);
@@ -348,8 +317,6 @@
   --tracking-label: 0.08em;
   --transition-duration-fast: 150ms;
   --transition-duration-panel: 200ms;
-  --transition-duration-price-confirm: 700ms;
-  --transition-duration-price-pending: 780ms;
   --transition-duration-lift: 420ms;
   --ease-panel: cubic-bezier(0.2,0.85,0.25,1);
   /* v2 motion: expo-out for arrivals, a CSS linear() spring for presses and
@@ -647,8 +614,17 @@ a:hover {
 .reveal-5 { animation-delay: 350ms; }
 .reveal-6 { animation-delay: 420ms; }
 
-/* View-transition fades shared by the board and the industry tabs. A
- * ::view-transition-new rule sets --vt-rise to shorten the 12px rise. */
+/* Only explicitly named elements animate. Keep glass and its backdrop
+ * together on the live page, even when the browser lacks transition types. */
+:root { view-transition-name: none; }
+
+/* A framework-supplied root snapshot must never blend two pages. */
+::view-transition-old(root) { display: none; }
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
 @keyframes vt-fade-out {
   to { opacity: 0; }
 }
@@ -656,43 +632,14 @@ a:hover {
   from { opacity: 0; }
 }
 @keyframes vt-rise-in {
-  from { opacity: 0; translate: 0 var(--vt-rise, 12px); }
-}
-
-/* React also runs a transition with no type when content streams into a page.
- * It would fade the whole page, so it lands at once. */
-:root:not(:active-view-transition-type(board-open, board-close, industry-tab, planner-view))::view-transition-old(root) {
-  animation: none;
-  opacity: 0;
-}
-:root:not(:active-view-transition-type(board-open, board-close, industry-tab, planner-view))::view-transition-new(root) {
-  animation: none;
-}
-
-/* Live ping: radar ring around a status dot. */
-.live-ping {
-  position: relative;
-}
-.live-ping::after {
-  content: '';
-  position: absolute;
-  inset: -4px;
-  border: 1px solid currentColor;
-  border-radius: 9999px;
-  opacity: 0;
-  animation: live-ping 2.4s var(--ease-out-expo) infinite;
-}
-@keyframes live-ping {
-  from { scale: 0.4; opacity: 0.8; }
-  to { scale: 1.8; opacity: 0; }
+  from { opacity: 0; translate: 0 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .edge-glow::before,
-  .live-ping::after { animation: none; }
+  .edge-glow::before { animation: none; }
   .reveal { animation: none; }
   .lift, .lift:hover { transition: none; translate: none; }
-  /* Every view transition (board, industry tabs, planner view) lands at once. */
+  /* Every view transition (board and tab indicator) lands at once. */
   ::view-transition-group(*),
   ::view-transition-image-pair(*),
   ::view-transition-old(*),

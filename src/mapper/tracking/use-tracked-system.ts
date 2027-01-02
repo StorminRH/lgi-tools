@@ -36,7 +36,7 @@ export interface TrackedCharacterTargets {
 
 export function useTrackedCharacterTargets(mapId: string): TrackedCharacterTargets {
   const tracking = useLiveValue(api.mapTrackingLive.forMap, { mapId });
-  const coverage = useMapCoverage(mapId, tracking);
+  const coverage = useMapCoverage(mapId);
   const [pinnedCharacterId, pin] = usePreference(atlasDockCharacter);
   const [scannerCharacterId, setScanner] = usePreference(atlasScannerCharacter);
   const characters = useMemo(

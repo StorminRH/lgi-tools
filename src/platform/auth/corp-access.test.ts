@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { CachedAffiliation } from './affiliation-store';
-import { createCorpAccessSnapshot } from './corp-access';
+import { createCorpAccessSnapshot, inResolvedCorps } from './corp-access';
 
 const NOW = new Date('2026-09-15T12:00:00Z');
 const UNEXPIRED = new Date(NOW.getTime() + 60 * 60_000);
@@ -32,6 +32,19 @@ test('groups unexpired members, drops expired, unrecorded and null corps, treats
   expect(Object.isFrozen(members.corporationIds)).toBe(true);
   expect(Object.isFrozen(members.characterIdsByCorporation)).toBe(true);
   expect(Object.isFrozen(members.characterIdsByCorporation[2000])).toBe(true);
+});
+
+test('moves each character to its resolved corporation and keeps the listed one where none resolved', () => {
+  const listed = [
+    { characterId: 101, corporationId: null },
+    { characterId: 102, corporationId: 2000 },
+    { characterId: 103, corporationId: 2000 },
+  ];
+  expect(inResolvedCorps(listed, { characterIdsByCorporation: { 3000: [101, 102] } })).toEqual([
+    { characterId: 101, corporationId: 3000 },
+    { characterId: 102, corporationId: 3000 },
+    { characterId: 103, corporationId: 2000 },
+  ]);
 });
 
 test('grants an expired affiliation only to the request that has just verified it', () => {

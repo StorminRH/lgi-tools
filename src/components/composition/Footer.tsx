@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { IntentPrefetchLink } from '@/components/intent-prefetch-link';
 import { PageFooter } from '@/components/ui/page-footer';
 import { APP_VERSION } from '@/config/app-version';
 
@@ -15,15 +15,15 @@ export function Footer() {
       }
       right={
         <span className="inline-flex items-center gap-4 tracking-[0.03em]">
-          <Link href="/legal" className="text-muted">
+          <IntentPrefetchLink href="/legal" className="text-muted">
             Privacy
-          </Link>
-          <Link href="/contact" className="text-muted">
+          </IntentPrefetchLink>
+          <IntentPrefetchLink href="/contact" className="text-muted">
             Contact
-          </Link>
-          <Link href="/changelog" className="text-muted">
+          </IntentPrefetchLink>
+          <IntentPrefetchLink href="/changelog" className="text-muted">
             Changelog
-          </Link>
+          </IntentPrefetchLink>
           <span className="text-faint">v{APP_VERSION}</span>
         </span>
       }

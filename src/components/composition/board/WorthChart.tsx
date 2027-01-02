@@ -10,12 +10,14 @@ import { formatIsk } from '@/lib/format/isk';
 import { formatUtcDate, stripUtcYear } from '@/lib/format/time';
 import { splitDomains, type WorthPoint, worthChartMode } from './board-view-model';
 
+const loadStackedAreaChart = () => import('@/components/ui/stacked-area-chart').then((m) => m.StackedAreaChart);
 const StackedAreaChart = dynamic(
-  () => import('@/components/ui/stacked-area-chart').then((m) => m.StackedAreaChart),
+  loadStackedAreaChart,
   { ssr: false },
 );
+const loadSplitAxisChart = () => import('@/components/ui/split-axis-chart').then((m) => m.SplitAxisChart);
 const SplitAxisChart = dynamic(
-  () => import('@/components/ui/split-axis-chart').then((m) => m.SplitAxisChart),
+  loadSplitAxisChart,
   { ssr: false },
 );
 
@@ -53,7 +55,7 @@ export function WorthChart({ series, ariaLabel, height = 190 }: { series: readon
       lower: point.liquid,
     }));
     return (
-      <Measured>
+      <Measured height={height} preload={loadSplitAxisChart}>
         {(width) => (
           <SplitAxisChart
             data={data}
@@ -78,7 +80,7 @@ export function WorthChart({ series, ariaLabel, height = 190 }: { series: readon
     values: [point.liquid, point.assets],
   }));
   return (
-    <Measured>
+    <Measured height={height} preload={loadStackedAreaChart}>
       {(width) => (
         <StackedAreaChart
           data={data}

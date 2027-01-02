@@ -371,76 +371,6 @@ function armFollower(
   };
 }
 
-function armSizedFollower(
-  store: NodeFollowerStore,
-  card: HTMLElement,
-  evaluate: (state: FollowerState) => void,
-  scheduler: FrameScheduler,
-  sizeObserver: SizeObserver,
-): () => void {
-  let layerObserved: HTMLElement | null = null;
-  let stopLayerObserve: (() => void) | null = null;
-
-  const run = () => {
-    evaluate(store.getState());
-  };
-
-  const disposeArm = armFollower(
-    store,
-    (state) => {
-      if (state.domNode !== null && state.domNode !== layerObserved) {
-        stopLayerObserve?.();
-        layerObserved = state.domNode;
-        stopLayerObserve = sizeObserver(state.domNode, run);
-      }
-      evaluate(state);
-    },
-    scheduler,
-  );
-  const stopCardObserve = sizeObserver(card, run);
-
-  return () => {
-    disposeArm();
-    stopCardObserve();
-    stopLayerObserve?.();
-  };
-}
-
-function createDecidedFollower<Baseline>(
-  store: NodeFollowerStore,
-  card: HTMLElement,
-  fallback: ScreenSize,
-  decide: (
-    state: FollowerState,
-    baseline: Baseline | null,
-    card: ScreenSize,
-    layer: ScreenSize,
-  ) => { readonly write: FollowerWrite; readonly baseline: Baseline } | null,
-  write: (payload: FollowerWrite) => void,
-  scheduler: FrameScheduler,
-  sizeObserver: SizeObserver,
-): () => void {
-  let baseline: Baseline | null = null;
-  return armSizedFollower(
-    store,
-    card,
-    (state) => {
-      if (state.domNode === null) return;
-      const decision = decide(
-        state,
-        baseline,
-        measureCardSize(card, fallback),
-        measureLayerSize(state.domNode),
-      );
-      if (decision === null) return;
-      baseline = decision.baseline;
-      write(decision.write);
-    },
-    scheduler,
-    sizeObserver,
-  );
-}
-
 /** Whether the card is still opening. */
 function isOpening(card: HTMLElement): boolean {
   return card.dataset.closing === undefined
@@ -455,22 +385,48 @@ export function createNodeFollower(
   scheduler: FrameScheduler = BROWSER_FRAME_SCHEDULER,
   sizeObserver: SizeObserver = observeSize,
 ): () => void {
-  return createDecidedFollower<FollowerBaseline>(
-    store,
-    card,
-    NODE_CARD_FALLBACK,
-    (state, baseline, cardSize, layer) =>
-      computeFollowerTransform(
-        baseline,
-        anchorId,
-        state.transform,
-        state.nodeLookup.get(anchorId),
-        cardSize,
-        layer,
-        isOpening(card),
-      ),
-    write,
-    scheduler,
-    sizeObserver,
-  );
+  let baseline: FollowerBaseline | null = null;
+  let cardSize = measureCardSize(card, NODE_CARD_FALLBACK);
+  let layerSize = LAYER_SIZE_FALLBACK;
+  let layer: HTMLElement | null = null;
+  let stopLayerObserve: (() => void) | undefined;
+
+  function evaluate(state: FollowerState) {
+    if (state.domNode !== layer) {
+      stopLayerObserve?.();
+      layer = state.domNode;
+      layerSize = measureLayerSize(layer);
+      stopLayerObserve = layer === null ? undefined : sizeObserver(layer, () => {
+        layerSize = measureLayerSize(layer);
+        evaluate(store.getState());
+      });
+    }
+    if (layer === null) return;
+
+    // Opening only affects the attach point when the measured height changes.
+    const opening = baseline !== null && baseline.cardHeight !== cardSize.height && isOpening(card);
+    const decision = computeFollowerTransform(
+      baseline,
+      anchorId,
+      state.transform,
+      state.nodeLookup.get(anchorId),
+      cardSize,
+      layerSize,
+      opening,
+    );
+    if (decision === null) return;
+    baseline = decision.baseline;
+    write(decision.write);
+  }
+
+  const disposeArm = armFollower(store, evaluate, scheduler);
+  const stopCardObserve = sizeObserver(card, () => {
+    cardSize = measureCardSize(card, NODE_CARD_FALLBACK);
+    evaluate(store.getState());
+  });
+  return () => {
+    disposeArm();
+    stopCardObserve();
+    stopLayerObserve?.();
+  };
 }

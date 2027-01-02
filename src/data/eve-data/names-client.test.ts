@@ -11,6 +11,19 @@ async function freshClients() {
 const entityEndpoint = expect.objectContaining({ path: '/api/eve/names' });
 const typeEndpoint = expect.objectContaining({ path: '/api/eve/type-names' });
 
+test('entity lookups allow time for the server to return partial results while type lookups stay short', async () => {
+  const { entityNamesClient, typeNamesClient } = await freshClients();
+  apiFetchMock.mockReset().mockResolvedValue({ ok: true, data: { names: {} } });
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
+  try {
+    await entityNamesClient.load([7]);
+    await typeNamesClient.load([7]);
+    expect(timeout.mock.calls).toEqual([[30_000], [10_000]]);
+  } finally {
+    timeout.mockRestore();
+  }
+});
+
 test('entity requests drop invalid ids before the request cap and refresh mutable names on each load', async () => {
   const { entityNamesClient } = await freshClients();
   apiFetchMock.mockReset()
@@ -23,6 +36,7 @@ test('entity requests drop invalid ids before the request cap and refresh mutabl
   const descending = Array.from({ length: 201 }, (_, index) => 201 - index);
   expect(await entityNamesClient.load([0, -1, 1.5, NaN, ...descending, 2])).toEqual({ '1': 'Old name' });
   expect(apiFetchMock).toHaveBeenLastCalledWith(entityEndpoint, {
+    signal: expect.any(AbortSignal),
     body: { ids: Array.from({ length: 200 }, (_, index) => index + 1) },
   });
   expect(await entityNamesClient.load([1])).toEqual({ '1': 'New name' });
@@ -70,7 +84,7 @@ test('type ids above the int4 range are dropped before batching, entity ids keep
     .mockResolvedValueOnce({ ok: true, data: { names: { '587': 'Rifter' } } })
     .mockResolvedValueOnce({ ok: true, data: { names: {} } });
   expect(await typeNamesClient.load([587, 2 ** 31])).toEqual({ '587': 'Rifter' });
-  expect(apiFetchMock).toHaveBeenLastCalledWith(typeEndpoint, { body: { ids: [587] } });
+  expect(apiFetchMock).toHaveBeenLastCalledWith(typeEndpoint, { signal: expect.any(AbortSignal), body: { ids: [587] } });
   await entityNamesClient.load([2 ** 31]);
-  expect(apiFetchMock).toHaveBeenLastCalledWith(entityEndpoint, { body: { ids: [2 ** 31] } });
+  expect(apiFetchMock).toHaveBeenLastCalledWith(entityEndpoint, { signal: expect.any(AbortSignal), body: { ids: [2 ** 31] } });
 });

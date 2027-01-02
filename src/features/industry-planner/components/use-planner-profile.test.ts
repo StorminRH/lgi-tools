@@ -10,6 +10,7 @@ import type { SelectedLocation } from './planner-contexts';
 const h = vi.hoisted(() => ({
   profileId: null as string | null,
   profiles: null as IndustryProfileRow[] | null,
+  ready: true,
   profilesFailed: false,
   refreshProfiles: vi.fn(),
   plan: null as ProfilePlan | null,
@@ -21,11 +22,10 @@ const h = vi.hoisted(() => ({
     [30004759, { id: 30004759, name: '1DQ1-A', security: -0.4 }],
   ]),
 }));
-const rt = await vi.hoisted(async () => (await import('@/lib/__tests__/hook-runtime')).createHookRuntime());
+const rt = await vi.hoisted(async () => (await import('@/lib/__tests__/hook-runtime')).createHookRuntime({ memoizeCallbacks: true }));
 
 vi.mock('react', () => rt.react);
-vi.mock('@/components/PreferencesProvider', () => ({ usePreference: () => [h.profileId, vi.fn()] }));
-vi.mock('@/components/use-system-search', () => ({ useSystemsById: () => h.systemsById }));
+vi.mock('@/components/PreferencesProvider', () => ({ usePreference: () => [h.profileId, vi.fn()], usePreferencesReady: () => h.ready }));
 vi.mock('@/platform/auth/components/AuthProvider', () => ({ useAuth: () => ({ session: {} }) }));
 vi.mock('@/transport/api-client', () => ({ apiFetch: h.apiFetch }));
 vi.mock('@/lib/retry', async (load) => {
@@ -65,6 +65,7 @@ const facility = (over: Partial<PlanFacility>): PlanFacility => ({
   systemId: 30004759,
   security: -0.4,
   categories: [],
+  system: h.systemsById.get(over.systemId === undefined ? 30004759 : over.systemId ?? 0),
   ...over,
 });
 const planAt = (top: PlanFacility | null): ProfilePlan => ({
@@ -128,6 +129,7 @@ function renderFees(structure: BlueprintStructure) {
 beforeEach(() => {
   h.profileId = null;
   h.profiles = null;
+  h.ready = true;
   h.profilesFailed = false;
   h.plan = null;
   h.teamLevels = null;
@@ -135,6 +137,19 @@ beforeEach(() => {
   rt.unmount();
   h.apiFetch.mockReset();
   pricedLocation = null;
+});
+
+test('profiles count as loading until the last used one is known', () => {
+  h.ready = false;
+  h.profileId = 'other';
+  h.profiles = [CAPS, { ...CAPS, id: 'other' }];
+  h.plan = planAt(facility({}));
+  const location = writers();
+  const render = () => rt.render(useProfileFactors, built(MANUFACTURING_ACTIVITY), location);
+  expect(render()).toMatchObject({ profiles: null, profile: null, plan: null });
+  expect(location.applyBuildSystem).not.toHaveBeenCalled();
+  h.ready = true;
+  expect(render().profile?.id).toBe('other');
 });
 
 test('failed profile fees clear the previous system after three attempts and wait for explicit Retry', async () => {
@@ -179,6 +194,8 @@ test.each(['profile', 'facility', 'activity', 'system'] as const)(
     await vi.waitFor(() => expect(rt.states[0]).toBe(30002537));
     renderFees(structure);
     if (change === 'profile') h.profiles = [{ ...CAPS, id: 'other' }];
+    // Editing a facility changes the document used to memoize the production plan.
+    if (change === 'facility' || change === 'system') h.profiles = [{ ...CAPS, document: { ...CAPS.document } }];
     if (change === 'facility') h.plan = planAt(facility({ id: 'another-station', structure: null, systemId: 30002537 }));
     if (change === 'activity') structure = { ...structure, activityId: 8 };
     if (change === 'system') h.plan = planAt(facility({ systemId: 30004759 }));

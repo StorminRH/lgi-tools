@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { item } from '@/data/corp-holdings/__tests__/asset-item';
 import { buildCorpHoldingContext } from '@/data/corp-holdings/context';
-import { buildHoldingIndex, type CorpAssetItem, toHoldingNodes } from '@/data/corp-holdings/placement';
+import { buildHoldingIndex, toHoldingNodes } from '@/data/corp-holdings/placement';
 import type { CorpRole } from '@/platform/auth/corp-roles';
 import { compileCorpGrant, type CorpGrant } from '@/platform/auth/corp-visibility';
 import {
@@ -27,16 +28,6 @@ const row = (
     locationType: 'station',
   },
 ): AssetMapInput => ({ typeId, quantity, ...owner, ...location });
-
-function item(
-  itemId: number,
-  locationId: number,
-  locationType: CorpAssetItem['locationType'],
-  locationFlag: string,
-  typeId = 34,
-): CorpAssetItem {
-  return { itemId, typeId, locationId, locationType, locationFlag };
-}
 
 const index = buildHoldingIndex([
   item(OFFICE, STATION, 'station', 'OfficeFolder', 27),
@@ -129,13 +120,6 @@ describe('buildOwnedAssetMap', () => {
     expect(summary?.heldBy.map((holding) => holding.ownerType === 'character' && holding.locationId)).toEqual([
       60003760, 60008494,
     ]);
-  });
-
-  it('filters to the requested type ids when a filter is given', () => {
-    const rows = [row(34, 100), row(35, 200), row(36, 300)];
-    const map = buildOwnedAssetMap(rows, [34, 36]);
-    expect([...map.keys()].sort((a, b) => a - b)).toEqual([34, 36]);
-    expect(map.has(35)).toBe(false);
   });
 
   it('keeps every type when no filter is given', () => {

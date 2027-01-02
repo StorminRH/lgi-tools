@@ -1,3 +1,4 @@
+import type { CorporationsResponse } from '@/features/owned-structures/api-contract';
 import type { RefreshState } from '@/lib/live-dataset';
 import { after, connection } from 'next/server';
 import { type CorpViewer, readCorpViewer, resolveCorpViewer } from '@/composition/corp-viewer';
@@ -7,6 +8,7 @@ import { openReadSession } from '@/data/esi-store/session';
 import { corpStructuresDueKeys, corpStructuresKey } from '@/features/owned-structures/keys';
 import type { StructuresAccess } from '@/platform/auth/corp-visibility';
 import {
+  countCorpStructures,
   type CorpStructureCompletion,
   getCorpStructureRigs,
   getCorpStructures,
@@ -49,9 +51,9 @@ const refreshCorpStructuresOnView = singleFlight((userId: string) =>
   refreshCorpStructuresForUser(makeCorpStructuresPort(userId), userId));
 
 /** Schedules the refresh, and says whether it, or the corp context refresh resolveCorpViewer scheduled, will reach ESI. */
-async function scheduleCorpStructuresRefresh(userId: string): Promise<RefreshState> {
-  const refreshing = await refreshDue(userId, withCorpContextDueKeys(corpStructuresDueKeys));
-  if (refreshing !== 'paused') after(() => refreshCorpStructuresOnView(userId));
+async function scheduleCorpStructuresRefresh(userId: string, viewer: CorpViewer): Promise<RefreshState> {
+  const refreshing = await structuresDue(userId, viewer);
+  if (refreshing === true) after(() => refreshCorpStructuresOnView(userId));
   return refreshing;
 }
 
@@ -86,12 +88,13 @@ function withCompletion(
 export async function getAvailableCorpStructuresForUser(
   userId: string,
 ): Promise<{ structures: CorpStructurePageStructure[]; refreshing: RefreshState }> {
-  const { corporations } = await loadCorpViewer(userId);
+  const viewer = await loadCorpViewer(userId);
+  const { corporations } = viewer;
   const corporationIds = corporations.map((corp) => corp.corporationId);
   const [structuresByCorp, rigsByStructure, refreshing] = await Promise.all([
     getCorpStructures(corporationIds),
     getCorpStructureRigs(corporationIds),
-    scheduleCorpStructuresRefresh(userId),
+    scheduleCorpStructuresRefresh(userId, viewer),
   ]);
 
   const structures = corporations.flatMap(({ corporationId, grant }) =>
@@ -102,20 +105,24 @@ export async function getAvailableCorpStructuresForUser(
   return { structures, refreshing };
 }
 
-/** Says, without scheduling anything, that no refresh will reach ESI. */
-const NO_REFRESH = (): Promise<RefreshState> => Promise.resolve(false);
+function structuresDue(userId: string, viewer: CorpViewer) {
+  return refreshDue(userId, withCorpContextDueKeys(corpStructuresDueKeys)(viewer.characters));
+}
 
-/**
- * Every member corp for the structures page and the corporation settings
- * page, each with the viewer's grant: the roster and rig editor need
- * 'manage', the sharing switch needs a Director. Grants come from stored
- * roles; the mutations re-check live. `refresh` runs only when there is a
- * corp to refresh, and says whether its refresh will reach ESI.
- */
-async function buildCorpStructuresPage(
-  { corporations }: CorpViewer,
-  refresh: () => Promise<RefreshState>,
-): Promise<CorpStructuresPageResult> {
+function membership({ corporationId, grant, sharing }: CorpViewer['corporations'][number], names: Record<string, string>) {
+  return {
+    corporationId,
+    corporationName: nameOrUnresolved(names, corporationId, 'corporation'),
+    structureAccess: grant.structures,
+    canManageSharing: grant.manageSharing,
+    sharing,
+  };
+}
+
+/** Full structures, rigs and stored freshness are needed only in the editor. */
+export async function getCorpStructuresPageData(userId: string): Promise<CorpStructuresPageResult> {
+  const viewer = await loadCorpViewer(userId);
+  const { corporations } = viewer;
   const corporationIds = corporations.map((corp) => corp.corporationId);
   if (corporationIds.length === 0) return { corporations: [], refreshing: false };
 
@@ -124,39 +131,44 @@ async function buildCorpStructuresPage(
     loadFreshness(corporationIds),
     getCorpStructureRigs(corporationIds),
     resolveEntityNames(corporationIds, { interactive: true }),
-    refresh(),
+    scheduleCorpStructuresRefresh(userId, viewer),
   ]);
 
-  const rows: CorpStructurePageView[] = corporations.map(({ corporationId, sharing, grant }) => ({
-    corporationId,
-    corporationName: nameOrUnresolved(names, corporationId, 'corporation'),
-    structureAccess: grant.structures,
-    canManageSharing: grant.manageSharing,
-    sharing,
-    structures: visibleStructures(grant.structures, structuresByCorp.get(corporationId)).map((s) =>
+  const rows: CorpStructurePageView[] = corporations.map((corp) => ({
+    ...membership(corp, names),
+    structures: visibleStructures(corp.grant.structures, structuresByCorp.get(corp.corporationId)).map((s) =>
       withCompletion(s, rigsByStructure),
     ),
-    lastRefreshedAt: freshnessByCorp.get(corporationId) ?? null,
+    lastRefreshedAt: freshnessByCorp.get(corp.corporationId) ?? null,
   }));
   return { corporations: rows, refreshing };
 }
 
-/**
- * The structures page data for the live read's route handler, with the corp
- * context and corp structures refreshed behind the response: both clear
- * cache tags, which revalidateTag allows in a route handler.
- */
-export async function getCorpStructuresPageData(userId: string): Promise<CorpStructuresPageResult> {
-  return buildCorpStructuresPage(await loadCorpViewer(userId), () => scheduleCorpStructuresRefresh(userId));
+async function corporationSummary(
+  userId: string,
+  viewer: CorpViewer,
+  check: typeof structuresDue,
+): Promise<CorporationsResponse> {
+  const { corporations: members, affiliationsPending } = viewer;
+  if (members.length === 0) return { corporations: [], refreshing: false, affiliationsPending };
+  const visible = members.filter((corp) => corp.grant.structures !== 'none');
+  const [counts, names, refreshing] = await Promise.all([
+    countCorpStructures(visible.map((corp) => corp.corporationId)),
+    resolveEntityNames(members.map((corp) => corp.corporationId), { interactive: true }),
+    check(userId, viewer),
+  ]);
+  const corporations = members.map((corp) => ({
+    ...membership(corp, names),
+    structureCount: corp.grant.structures === 'none' ? null : counts.get(corp.corporationId) ?? 0,
+  }));
+  return { corporations, refreshing, affiliationsPending };
 }
 
-/**
- * The same data for a page render's first draw. It schedules no refresh,
- * since revalidateTag is unsupported during a render; the page's live read
- * (useCorpStructuresLive) reaches the route handler on mount, which does.
- */
-export async function getCorpStructuresFirstDraw(userId: string): Promise<CorpStructuresPageResult> {
-  // Both callers already await getFullSession() (directly or through the page
-  // guard). An interrupted prefetch may resume here during Next's after phase.
-  return buildCorpStructuresPage(await readCorpViewer(userId), NO_REFRESH);
+/** Renders only inspect freshness. The route handler owns refreshes that clear tags. */
+export async function getCorporationsFirstDraw(userId: string): Promise<CorporationsResponse> {
+  return corporationSummary(userId, await readCorpViewer(userId), structuresDue);
+}
+
+export async function getCorporationsOnView(userId: string): Promise<CorporationsResponse> {
+  return corporationSummary(userId, await loadCorpViewer(userId), scheduleCorpStructuresRefresh);
 }

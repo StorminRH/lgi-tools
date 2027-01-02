@@ -1,7 +1,7 @@
 import { SDE_ENGINEERING_COMPLEX_GROUP_ID } from '@/data/eve-data/constants';
 import type { EnteredBonuses } from '@/data/industry-math/entered-bonuses';
 import { unresolvedName } from '@/lib/format/names';
-import type { AvailableStructure, StructureModifier } from './api-contract';
+import type { AvailableStructureWire, StructureModifier } from './api-contract';
 
 export interface CustomStructureInput {
   id: string;
@@ -19,7 +19,7 @@ export interface CorpStructureInput {
   name: string | null;
   rigTypeIds: number[];
   systemId: number | null;
-  securityClass: AvailableStructure['securityClass'];
+  securityClass: AvailableStructureWire['securityClass'];
   taxPct: number | null;
 }
 
@@ -63,14 +63,13 @@ export function buildAvailableStructures(
   corp: readonly CorpStructureInput[],
   structureTypes: readonly StructureTypeRow[],
   modifiers: ModifierMap,
-  targetFilterSets: number[][],
-): AvailableStructure[] {
+): AvailableStructureWire[] {
   const knownTypeIds = new Set(structureTypes.map((t) => t.typeId));
   const typeNameById = new Map(structureTypes.map((t) => [t.typeId, t.name]));
   const groupIdByType = new Map(structureTypes.map((t) => [t.typeId, t.groupId]));
   const capitalHulls = new Set(structureTypes.flatMap((t) => (t.hostsCapitals ? [t.typeId] : [])));
 
-  const structures: AvailableStructure[] = [];
+  const structures: AvailableStructureWire[] = [];
   for (const c of custom) {
     if (!knownTypeIds.has(c.structureTypeId)) continue;
     structures.push({
@@ -81,7 +80,6 @@ export function buildAvailableStructures(
       groupId: resolveGroupId(groupIdByType, c.structureTypeId),
       hostsCapitals: capitalHulls.has(c.structureTypeId),
       systemId: c.systemId,
-      targetFilterSets,
       modifiers: modifiersOf(modifiers, c.structureTypeId, c.rigTypeIds),
       securityClass: null,
       taxPct: c.taxPct,
@@ -98,7 +96,6 @@ export function buildAvailableStructures(
       groupId: resolveGroupId(groupIdByType, s.typeId),
       hostsCapitals: capitalHulls.has(s.typeId),
       systemId: s.systemId,
-      targetFilterSets,
       modifiers: modifiersOf(modifiers, s.typeId, s.rigTypeIds),
       securityClass: s.securityClass,
       taxPct: s.taxPct,

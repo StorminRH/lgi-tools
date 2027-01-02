@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode, useMemo } from 'react';
+import type { ReactNode } from 'react';
 import { CharacterPortrait } from '@/components/character-portrait';
 import { EntityLogo } from '@/components/entity-logo';
 import { AccessGate } from '@/components/ui/access-gate';
@@ -9,12 +9,10 @@ import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { LoadFailed } from '@/components/ui/load-failed';
 import { SectionLabel } from '@/components/ui/section-label';
-import { ENTITY_NAMES_MAX_IDS } from '@/data/eve-data/api-contract';
-import { useEntityNames } from '@/data/eve-data/use-names';
 import { nameOrUnresolved } from '@/lib/format/names';
 import type { CorpJobsResponse } from '../api-contract';
 import type { IndustryJob } from '../esi-projection';
-import { corpEntityIds, type CorpGroupState, corpGroupState, runnerName } from '../job-view';
+import { type CorpGroupState, corpGroupState, runnerName } from '../job-view';
 import { useCorpJobsLive } from '../use-corp-jobs-live';
 import { JobsCard, JobsCardSkeleton } from './JobsCard';
 
@@ -45,7 +43,7 @@ export function CorpJobsBoard({
 }
 
 function LiveCorpJobs({ eligibleCharacterIds }: { eligibleCharacterIds: number[] }) {
-  const { corporations, names, now, loading, failed, retry } = useCorpJobsLive(eligibleCharacterIds);
+  const { corporations, names, entityNames, now, loading, failed, retry } = useCorpJobsLive(eligibleCharacterIds);
 
   if (loading) return <JobsCardSkeleton />;
   if (failed) {
@@ -64,21 +62,20 @@ function LiveCorpJobs({ eligibleCharacterIds }: { eligibleCharacterIds: number[]
       </Card>
     );
   }
-  return <CorpJobsList corporations={corporations} names={names} now={now} />;
+  return <CorpJobsList corporations={corporations} names={names} entityNames={entityNames} now={now} />;
 }
 
 function CorpJobsList({
   corporations,
   names,
+  entityNames,
   now,
 }: {
   corporations: CorpEntry[];
   names: Record<string, string>;
+  entityNames: Record<string, string>;
   now: number;
 }) {
-  const entityNames = useEntityNames(
-    useMemo(() => corpEntityIds(corporations, ENTITY_NAMES_MAX_IDS), [corporations]),
-  );
   return corporations.map((corp) => (
     <JobsCard
       key={corp.corporationId}

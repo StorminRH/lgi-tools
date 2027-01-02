@@ -9,7 +9,6 @@ import {
   deriveBudgetStatus,
   deriveSliSignals,
   deriveStatusGroups,
-  mapLoaded,
   sliLevel,
   type AdminSignals,
   type CronSignals,
@@ -55,6 +54,7 @@ const line = (s: AdminSignals, id: string) =>
 test('deriveSliSignals derives every headline from the two capability reads, marking only the lines whose read failed', () => {
   const outcome = (operation: string, outcome: string, count: number, esi = false) => ({
     operation, outcome, esi, feature: null, code: null, errorClass: null, day: null, count, lastSeen: NOW,
+    esiCalls: 0, esiErrors: 0, lastEsiError: null,
   });
   const outcomes = [
     outcome('read-owned-assets', 'succeeded', 3, true),
@@ -81,7 +81,6 @@ test('deriveSliSignals derives every headline from the two capability reads, mar
     latencyP95: SECTION_LOAD_FAILED,
     esiSuccess: null,
   });
-  expect(mapLoaded(2, (value) => value * 2)).toBe(4);
 });
 
 test('sliLevel grades each signal against its own target, latency as a ceiling, and is neutral without data', () => {

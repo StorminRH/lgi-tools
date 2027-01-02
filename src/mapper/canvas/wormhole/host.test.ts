@@ -23,18 +23,19 @@ function browser() {
   let timeout = 0;
   const frames = new Map<number, FrameRequestCallback>();
   const timeouts = new Map<number, () => void>();
-  let intersect: (entries: { isIntersecting: boolean }[]) => void = () => {};
+  let intersect: (entries: { target: HTMLCanvasElement; isIntersecting: boolean }[]) => void = () => {};
   let preference: () => void = () => {};
   let visibility: () => void = () => {};
   const disconnect = vi.fn();
+  const unobserve = vi.fn();
   const media = { matches: false, addEventListener: (_: string, fn: () => void) => { preference = fn; }, removeEventListener: vi.fn() };
   const tokens: Record<string, string> = {};
   const doc = { hidden: false, addEventListener: (_: string, fn: () => void) => { visibility = fn; }, removeEventListener: vi.fn() };
   vi.stubGlobal('document', doc);
   vi.stubGlobal('performance', { now: () => now });
   vi.stubGlobal('window', {
-    devicePixelRatio: 2, matchMedia: () => media,
-    getComputedStyle: () => ({ getPropertyValue: (token: string) => tokens[token] ?? '' }),
+    devicePixelRatio: 2, matchMedia: vi.fn(() => media),
+    getComputedStyle: vi.fn(() => ({ getPropertyValue: (token: string) => tokens[token] ?? '' })),
     requestAnimationFrame: (fn: FrameRequestCallback) => { frames.set(++next, fn); return next; },
     cancelAnimationFrame: (id: number) => { frames.delete(id); },
     setTimeout: (fn: () => void) => { timeouts.set(++timeout, fn); return timeout; },
@@ -44,14 +45,15 @@ function browser() {
     constructor(fn: typeof intersect) { intersect = fn; }
     observe() {}
     disconnect = disconnect;
+    unobserve = unobserve;
   });
   const context = { clearRect: vi.fn() };
   const setProperty = vi.fn();
   const canvas = { width: 0, height: 0, dataset: {}, parentElement: { style: { setProperty } }, getContext: () => context } as unknown as HTMLCanvasElement;
   return {
-    canvas, frames, context, media, doc, disconnect, setProperty, tokens,
-    visible: (yes: boolean) => intersect([{ isIntersecting: yes }]),
-    visibleBatch: (states: boolean[]) => intersect(states.map((isIntersecting) => ({ isIntersecting }))),
+    canvas, frames, context, media, doc, disconnect, unobserve, setProperty, tokens,
+    visible: (yes: boolean, target = canvas) => intersect([{ target, isIntersecting: yes }]),
+    visibleBatch: (states: boolean[]) => intersect(states.map((isIntersecting) => ({ target: canvas, isIntersecting }))),
     preference: () => preference(), visibility: () => visibility(),
     advance(seconds: number) {
       for (let i = 0; i < seconds * 60; i += 1) {
@@ -88,6 +90,8 @@ test('lazy visibility, palette updates, impulse settling and idle stop work toge
 
 test('selection, pause and same-band security updates leave appearance styles untouched', () => {
   const env = browser();
+  env.tokens['--color-sec-04'] = ' #dc6c06';
+  env.tokens['--color-sec-05'] = ' #f5ff83';
   const host = createWormholeHost(env.canvas, { active: false, body: wormhole(3) });
   env.setProperty.mockClear();
   host.update({ active: true, body: wormhole(3) });
@@ -96,8 +100,6 @@ test('selection, pause and same-band security updates leave appearance styles un
   host.update({ active: true, body: wormhole(4) });
   expect(env.setProperty).toHaveBeenCalledWith('--wormhole-core', 'rgb(110 64 107)');
 
-  env.tokens['--color-sec-04'] = ' #dc6c06';
-  env.tokens['--color-sec-05'] = ' #f5ff83';
   host.update({ active: true, body: planet(0.43) });
   expect(env.setProperty).toHaveBeenLastCalledWith('--wormhole-tint', 'rgb(220 108 6)');
   env.setProperty.mockClear();
@@ -183,4 +185,31 @@ test('GPU failure exposes a static fallback, and a later failure keeps the last 
   expect(env.canvas.dataset.ready).toBe('true');
   expect(env.frames.size).toBe(1);
   host.dispose();
+});
+
+test('hosts share theme and visibility resources until the last host leaves', () => {
+  const env = browser();
+  const other = { ...env.canvas, dataset: {} } as HTMLCanvasElement;
+  const first = createWormholeHost(env.canvas, { active: true, body: wormhole(2) });
+  const second = createWormholeHost(other, { active: true, body: planet(0.2) });
+  expect(window.matchMedia).toHaveBeenCalledOnce();
+  expect(window.getComputedStyle).toHaveBeenCalledOnce();
+  env.visible(true);
+  env.visible(true, other);
+  expect(env.frames.size).toBe(2);
+
+  first.dispose();
+  first.dispose();
+  expect(env.unobserve).toHaveBeenCalledExactlyOnceWith(env.canvas);
+  expect(env.disconnect).not.toHaveBeenCalled();
+  env.visible(true);
+  expect(env.frames.size).toBe(1);
+  env.doc.hidden = true;
+  env.visibility();
+  expect(env.frames.size).toBe(0);
+
+  second.dispose();
+  expect(env.disconnect).toHaveBeenCalledOnce();
+  expect(env.media.removeEventListener).toHaveBeenCalledOnce();
+  expect(env.doc.removeEventListener).toHaveBeenCalledOnce();
 });

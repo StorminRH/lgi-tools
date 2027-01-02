@@ -1,0 +1,6 @@
+policy:
+  allow_implicit_invocation: false
+interface:
+  display_name: "Release Review"
+  short_description: "Scope-scaled multi-subagent review of release PRs"
+  default_prompt: "Use $release-review to run a comprehensive, scope-scaled review of the release PR."

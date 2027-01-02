@@ -6,7 +6,8 @@ import {
 } from '@/lib/failure';
 import type { auth } from '@/composition/auth';
 import { authErrorHref } from '@/composition/auth-error';
-import { getCurrentUserId, getFullSession } from '@/composition/session';
+import { getCurrentUserId, getFullSession, getStoredSession } from '@/composition/session';
+import { accountBelongsToUser } from '@/platform/auth/linked-characters';
 
 export type BetterAuthSession = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
 
@@ -23,9 +24,20 @@ export async function checkSession(): Promise<SessionCheckResult> {
   return { ok: true, session };
 }
 
+/** The caller's admin session, confirmed against the database; anyone the cookie already rules out costs no query. */
+async function adminSession(): Promise<BetterAuthSession | null> {
+  if (!(await getFullSession())?.isAdmin) return null;
+  const stored = await getStoredSession();
+  if (!stored?.isAdmin) return null;
+  if (stored.role === 'ADMIN') return stored;
+  // A character can be unlinked before the active identity on the user row is repaired.
+  if (stored.characterId === null || !(await accountBelongsToUser(stored.user.id, stored.characterId))) return null;
+  return stored;
+}
+
 export async function checkAdmin(): Promise<SessionCheckResult> {
-  const session = await getFullSession();
-  if (!session?.isAdmin) {
+  const session = await adminSession();
+  if (!session) {
     return { ok: false, failure: forbiddenFailure() };
   }
   return { ok: true, session };
@@ -53,8 +65,8 @@ export async function requireSessionPage(): Promise<BetterAuthSession> {
 }
 
 export async function requireAdminPage(): Promise<BetterAuthSession> {
-  const session = await getFullSession();
-  if (!session?.isAdmin) {
+  const session = await adminSession();
+  if (!session) {
     redirect(authErrorHref('admin_required'));
   }
   return session;

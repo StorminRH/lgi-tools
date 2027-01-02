@@ -51,6 +51,23 @@ export function createCorpAccessSnapshot(
   });
 }
 
+/**
+ * The characters, each in the corporation `access` resolved for it. A listing
+ * read beside that check can still name the corporation a pilot has just left,
+ * and would plan no refresh for the new one.
+ */
+export function inResolvedCorps<T extends { characterId: number; corporationId: number | null }>(
+  characters: readonly T[],
+  { characterIdsByCorporation }: Pick<UserCorpAccess, 'characterIdsByCorporation'>,
+): T[] {
+  const resolved = new Map(Object.entries(characterIdsByCorporation).flatMap(([corporationId, characterIds]) =>
+    characterIds.map((characterId) => [characterId, Number(corporationId)] as const)));
+  return characters.map((character) => ({
+    ...character,
+    corporationId: resolved.get(character.characterId) ?? character.corporationId,
+  }));
+}
+
 export async function authorizeCorpMutation(access: UserCorpAccess, corporationId: number): Promise<CorpAccessDecision> {
   const characterId = access.characterIdsByCorporation[corporationId]?.[0] ?? null;
   const allowed = characterId !== null;

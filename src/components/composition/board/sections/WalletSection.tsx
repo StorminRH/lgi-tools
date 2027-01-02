@@ -1,5 +1,6 @@
 'use client';
 
+import { useMemo } from 'react';
 import { SectionPanel } from '@/components/ui/section-panel';
 import { StaticTable, type StaticTableColumn } from '@/components/ui/static-table';
 import type { BoardCharacter, BoardHistoryDay, BoardJournalData } from '@/composition/board/api-contract';
@@ -8,7 +9,7 @@ import { formatSigned } from '@/lib/format/number';
 import { formatUtcDate, stripUtcYear } from '@/lib/format/time';
 import { BalanceTrend } from '../BalanceTrend';
 import { FlowLine } from '../board-bits';
-import { pilotWorthSeries, readyData, recentJournal } from '../board-view-model';
+import { pilotWorthSeries, readyData, recentJournal, startOfUtcDay } from '../board-view-model';
 import { SectionBody, SectionNote } from '../SectionBody';
 import { WorthChart, WorthHeadline } from '../WorthChart';
 
@@ -58,6 +59,8 @@ export function WalletSection({
 }) {
   const { wallet, journal } = character;
   const worth = readyData(character.netWorth)?.total ?? null;
+  const day = startOfUtcDay(now);
+  const series = useMemo(() => worth === null ? [] : pilotWorthSeries(history, character, day), [history, character, day, worth]);
   return (
     <SectionPanel title="Wallet" className={className}>
       <SectionBody section={wallet}>
@@ -69,7 +72,7 @@ export function WalletSection({
             </div>
             {worth !== null && (
               <div className="px-2 pb-2">
-                <WorthChart series={pilotWorthSeries(history, character, now)} ariaLabel="Estimated net worth over time" height={170} />
+                <WorthChart series={series} ariaLabel="Estimated net worth over time" height={170} />
               </div>
             )}
             <SectionBody section={journal}>{(data) => <JournalBody journal={data} chart={worth === null} />}</SectionBody>
@@ -81,7 +84,7 @@ export function WalletSection({
 }
 
 function JournalBody({ journal, chart }: { journal: BoardJournalData; chart: boolean }) {
-  const rows = recentJournal(journal.recent);
+  const rows = useMemo(() => recentJournal(journal.recent), [journal.recent]);
   return (
     <>
       {chart && journal.series.length > 1 && (

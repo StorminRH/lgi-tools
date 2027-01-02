@@ -1,44 +1,9 @@
-import Link from 'next/link';
-import { connection } from 'next/server';
-import { Suspense } from 'react';
-import { AppHeaderShell } from '@/components/composition/AppHeaderShell';
-import { EveStatusPanel, EveStatusPanelFallback } from '@/components/composition/EveStatusPanel';
-import { eveStatusSections } from '@/components/composition/server-status-presentation';
-import {
-  HeldServerStatus,
-  ServerStatus,
-  ServerStatusFallback,
-} from '@/components/composition/ServerStatus';
+import { IntentPrefetchLink } from '@/components/intent-prefetch-link';
+import { AppHeaderShell } from './AppHeaderShell';
 import { floatSurface } from '@/components/ui/card';
 import { cn } from '@/components/ui/cn';
-import { getEsiHealth } from '@/composition/esi-health';
-import { getServerStatusOnView } from '@/data/eve-status/on-view';
-import { getIngestedSdeBuild } from '@/data/eve-status/queries';
-import type { ServerStatus as ServerStatusValue } from '@/data/eve-status/types';
-import { getSiteSearchIndex } from '@/features/wormhole-sites/queries';
 
-async function NavEveStatusPanel({ status }: { status: ServerStatusValue }) {
-  const [sde, esi] = await Promise.all([getIngestedSdeBuild(), getEsiHealth()]);
-  return <EveStatusPanel sections={eveStatusSections({ status, sde, esi })} />;
-}
-
-async function NavServerStatus() {
-  await connection();
-  const status = await getServerStatusOnView();
-  return (
-    <HeldServerStatus>
-      <ServerStatus status={status}>
-        <Suspense fallback={<EveStatusPanelFallback />}>
-          <NavEveStatusPanel status={status} />
-        </Suspense>
-      </ServerStatus>
-    </HeldServerStatus>
-  );
-}
-
-export async function AppHeader() {
-  const siteIndex = await getSiteSearchIndex();
-
+export function AppHeader() {
   return (
     <header
       className={cn(
@@ -47,7 +12,7 @@ export async function AppHeader() {
       )}
     >
       <div className="flex items-center shrink-0 pr-1">
-        <Link
+        <IntentPrefetchLink
           href="/"
           className="font-data font-extrabold text-lead tracking-copy uppercase text-name inline-flex items-center"
         >
@@ -55,16 +20,9 @@ export async function AppHeader() {
           <span className="px-[2px]">LGI</span>
           <span className="text-isk">]</span>
           <span className="text-muted font-normal">.tools</span>
-        </Link>
+        </IntentPrefetchLink>
       </div>
-      <AppHeaderShell
-        siteIndex={siteIndex}
-        serverStatusSlot={
-          <Suspense fallback={<ServerStatusFallback />}>
-            <NavServerStatus />
-          </Suspense>
-        }
-      />
+      <AppHeaderShell />
     </header>
   );
 }

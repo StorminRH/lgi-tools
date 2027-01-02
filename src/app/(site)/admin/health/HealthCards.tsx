@@ -6,14 +6,11 @@ import {
   capabilityFailureDetail,
   esiClientErrors,
   esiFailureGroups,
-  type EsiClientErrorGroup,
 } from '@/data/telemetry/capability-stats';
 import type { DateRange } from '@/data/telemetry/types';
-import { loadSection } from '../load-section';
 import { loadSliReads } from '../load-signals';
 import { summarizeDomainEvent } from '../ops-view';
-import { getEsiClientErrorsShared } from '../shared-reads';
-import { deriveSliSignals, mapLoaded, type Loaded, type SliReads } from '../signals';
+import { deriveSliSignals, mapLoaded, type SliReads } from '../signals';
 import { deriveServiceLevels } from './health-view';
 import type { ServiceLevelDetails } from './ServiceLevelRows';
 import { formatUtcMinute } from '@/lib/format/time';
@@ -23,26 +20,20 @@ import { formatUtcMinute } from '@/lib/format/time';
  * fails on its own and marks only its own row.
  */
 export async function loadServiceLevels(range: DateRange) {
-  const [sliReads, clientErrors] = await Promise.all([
-    loadSliReads(range),
-    loadSection('sli-details.esi-4xx', () => getEsiClientErrorsShared(range)),
-  ]);
+  const sliReads = await loadSliReads(range);
   return {
     rows: deriveServiceLevels(deriveSliSignals(sliReads)),
-    details: serviceLevelDetails(range, { ...sliReads, clientErrors }),
+    details: serviceLevelDetails(range, sliReads),
   };
 }
 
-function serviceLevelDetails(
-  range: DateRange,
-  reads: SliReads & { clientErrors: Loaded<EsiClientErrorGroup[]> },
-): ServiceLevelDetails {
+function serviceLevelDetails(range: DateRange, reads: SliReads): ServiceLevelDetails {
   return {
     read: mapLoaded(reads.outcomes, (stats) => ({ range, ...capabilityFailureDetail(stats, 'read', range) })),
     mutation: mapLoaded(reads.outcomes, (stats) => ({ range, ...capabilityFailureDetail(stats, 'mutation', range) })),
     slowest: mapLoaded(reads.latency, (latency) => latency.slowest),
     esi: mapLoaded(reads.outcomes, (stats) => esiFailureGroups(stats, range)),
-    esiClientErrors: mapLoaded(reads.clientErrors, esiClientErrors),
+    esiClientErrors: mapLoaded(reads.outcomes, esiClientErrors),
   };
 }
 

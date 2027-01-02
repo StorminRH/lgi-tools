@@ -6,16 +6,12 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
 } from 'react';
-import {
-  useRefreshOnView,
-  type RefreshedPrice,
-} from '@/data/market-prices/use-refresh-on-view';
+import { useRefreshOnView, type RefreshedPrice } from '@/data/market-prices/use-refresh-on-view';
 import { useRefreshHistoryOnView } from '@/data/market-history/use-refresh-on-view';
 import type { MarketHistoryInputs } from '@/data/market-history/types';
 import type { AdjustedPriceOf } from '@/data/industry-math/fees';
@@ -24,7 +20,7 @@ import { useLoadingToast } from '@/components/ui/loading-toast';
 import { usePreference } from '@/components/PreferencesProvider';
 import { useLiveDataset } from '@/components/use-live-dataset';
 import { idsKey } from '@/lib/array';
-import { industryCostBasis } from '@/lib/preferences';
+import { industryCostBasis, type CostBasis } from '@/lib/preferences';
 import {
   collectBlueprintTypeIds,
   computeBatchLedger,
@@ -33,7 +29,6 @@ import {
 } from '../build-batch';
 import { clampMe, clampTe, effectiveEfficiencyOf, resetOverride, setOverride } from '../efficiency';
 import type { MarginMode } from '../cockpit-margin';
-import type { CostBasis } from '../cost-basis-view';
 import type { NetMode } from '../multibuy';
 
 import { computeBuildTimes, type BuildTimes } from '../build-time';
@@ -41,7 +36,8 @@ import {
   ownedAssetsEndpoint,
   ownedBlueprintsEndpoint,
 } from '../api-contract';
-import { useComponentFeeSources, type ComponentFeeInputs } from './use-component-fee-sources';
+import { createPlannerIndexReader } from './read-cost-indices';
+import { useComponentFeeSources } from './use-component-fee-sources';
 import { useProfileFactors } from './use-planner-profile';
 import type { ProfilePlan } from '../profiles/profile-plan';
 import { usePlannerLocationWrites } from './use-planner-location-writes';
@@ -51,7 +47,7 @@ import { typeNamer } from '../type-name';
 import { toMarketScoreInputs } from '../market-score-inputs';
 import { assemblePricing, pricedTypeIds } from '../build-pricing';
 import { mapOwnedBlueprints, type OwnedBlueprintMaps } from '../owned-blueprint-maps';
-import { createPriceSnapshot, type PriceSnapshot } from '../price-snapshot';
+import { capturePriceSeed, priceLookup } from '../price-snapshot';
 import {
   buildSelectionVacatesReaction,
   isReactionNetAvailable,
@@ -88,8 +84,7 @@ import {
 function PromiseSeeder<T>({ promise, onSeed }: { promise: Promise<T>; onSeed: (value: T) => void }) {
   const resolved = use(promise);
   useEffect(() => {
-    const t = setTimeout(() => onSeed(resolved), 0);
-    return () => clearTimeout(t);
+    onSeed(resolved);
   }, [resolved, onSeed]);
   return null;
 }
@@ -127,18 +122,13 @@ function usePlannerPrefs() {
   const setRuns = useCallback((n: number) => {
     setRunsState(Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1);
   }, []);
-  return {
-    costBasis,
-    marginMode,
-    multibuyMode,
-    multibuyUncheckedTiers,
-    runs,
-    setCostBasis,
-    setMarginMode,
-    setMultibuyMode,
-    setMultibuyUncheckedTiers,
-    setRuns,
-  };
+  return useMemo<PlannerConfigValue>(() => ({
+    costBasis, marginMode, multibuyMode, multibuyUncheckedTiers, runs,
+    setCostBasis, setMarginMode, setMultibuyMode, setMultibuyUncheckedTiers, setRuns,
+  }), [
+    costBasis, marginMode, multibuyMode, multibuyUncheckedTiers, runs,
+    setCostBasis, setMarginMode, setMultibuyMode, setMultibuyUncheckedTiers, setRuns,
+  ]);
 }
 
 function usePlannerLocationState(structure: BlueprintStructure) {
@@ -234,10 +224,8 @@ function usePlannerOwnedResources(structure: BlueprintStructure) {
   };
 }
 
-interface PriceAssembleMirrors {
-  readonly adjustedPriceOf: AdjustedPriceOf;
-  readonly adjustedPricesPending: boolean;
-  readonly components: ComponentFeeInputs | null;
+interface PricingInputs {
+  readonly toRefresh: number[];
   readonly costBasis: CostBasis;
   readonly ledger: BatchLedger;
   readonly ledgerMeOpts: MeOptions;
@@ -265,90 +253,67 @@ function useSeededAdjustedPrices() {
   return { adjustedPriceOf, adjustedPricesPending: adjustedPrices === null, seedAdjustedPrices };
 }
 
+// A reactivated planner checks expired quotes again. Keep the last quote
+// for each type until its replacement arrives, even if a batch fails.
+function usePlannerPrices(typeIds: number[]) {
+  const [prices, setPrices] = useState(() => new Map<number, RefreshedPrice>());
+  const { refreshing } = useRefreshOnView(typeIds, {
+    enabled: true,
+    onBatch(batch) {
+      setPrices(previous => previous.size === 0 ? batch : new Map([...previous, ...batch]));
+    },
+  });
+  return { prices, refreshing };
+}
+
 function usePriceClock(
   structure: BlueprintStructure,
-  inputs: Omit<PriceAssembleMirrors, 'adjustedPriceOf' | 'adjustedPricesPending' | 'components'>,
+  inputs: PricingInputs,
   plan: ProfilePlan | null,
   locationRead: { refreshKey: number; failed: boolean },
+  readIndices: ReturnType<typeof createPlannerIndexReader>,
 ) {
   // Pricing owns the per-job fee sources for the profile installing the build.
-  const componentFees = useComponentFeeSources(structure, plan, locationRead.refreshKey);
+  const componentFees = useComponentFeeSources(structure, plan, locationRead.refreshKey, readIndices);
   const { adjustedPriceOf, adjustedPricesPending, seedAdjustedPrices } = useSeededAdjustedPrices();
-  const mirrors: PriceAssembleMirrors = {
-    ...inputs,
-    adjustedPriceOf,
-    adjustedPricesPending,
-    components: componentFees.sources,
-  };
-  const [pricing, setPricing] = useState<BlueprintPricing | null>(null);
-  const [seeded, setSeeded] = useState(false);
-  const [priceSnapshot] = useState(() => createPriceSnapshot());
-  const mirrorsRef = useRef(mirrors);
-  const pricingRef = useRef(pricing);
-  useEffect(() => {
-    mirrorsRef.current = mirrors;
-    pricingRef.current = pricing;
-  });
-  const assemble = useCallback(() => {
-    const current = mirrorsRef.current;
-    const sf = current.structureFactors;
-    // No fee until the prices it is valued on land: every item would count as
-    // zero, and net would read higher than it is. Gross shows meanwhile.
-    const fee = current.adjustedPricesPending ? undefined : composeFeeInputs({
-      adjustedPriceOf: current.adjustedPriceOf,
-      location: current.location,
-      reactionLocation: current.reactionLocation,
-      buildStructure: current.selectedStructure,
-      reactionStructure: current.reactionStructure,
-      structureCostBonusPct: sf.structureCostBonusPct,
-      components: current.components ?? undefined,
+  const [initial, setInitial] = useState<ReturnType<typeof capturePriceSeed>>();
+  const seed = useCallback((value: BlueprintPricing | null) => {
+    setInitial(current => capturePriceSeed(current, value));
+  }, []);
+  const { prices, refreshing } = usePlannerPrices(inputs.toRefresh);
+  useLoadingToast(refreshing);
+  const { location, reactionLocation, selectedStructure, reactionStructure, structureFactors,
+    runs, ledgerMeOpts, ledger, costBasis } = inputs;
+  const components = componentFees.sources;
+  const pricing = useMemo(() => {
+    // Live prices alone may cover only some inputs, and a missing one would count as free.
+    if (initial === undefined || (initial === null && prices.size === 0)) return null;
+    // Until adjusted prices land, a fee would treat every input as free.
+    const fee = adjustedPricesPending ? undefined : composeFeeInputs({
+      adjustedPriceOf,
+      location,
+      reactionLocation,
+      buildStructure: selectedStructure,
+      reactionStructure,
+      structureCostBonusPct: structureFactors.structureCostBonusPct,
+      components: components ?? undefined,
     });
-    setPricing(
-      assemblePricing(structure, priceSnapshot.lookup, {
-        runs: current.runs,
-        fee,
-        meOf: current.ledgerMeOpts.meOf,
-        structureMeFactorOf: current.ledgerMeOpts.structureMeFactorOf,
-        basis: current.costBasis,
-        ledger: current.ledger,
-      }),
-    );
-  }, [structure, priceSnapshot]);
-  const seed = useCallback(
-    (initial: BlueprintPricing | null) => {
-      const settlement = priceSnapshot.seed(initial);
-      setSeeded(settlement.seeded);
-      setPricing(settlement.settle);
-    },
-    [priceSnapshot],
-  );
-  useEffect(() => {
-    if (!seeded || !pricingRef.current) return;
-    const t = setTimeout(() => assemble(), 0);
-    return () => clearTimeout(t);
-  }, [
-    mirrors.runs,
-    mirrors.adjustedPriceOf,
-    mirrors.adjustedPricesPending,
-    mirrors.components,
-    mirrors.location,
-    mirrors.reactionLocation,
-    mirrors.selectedStructure,
-    mirrors.reactionStructure,
-    mirrors.ledger,
-    mirrors.ledgerMeOpts,
-    mirrors.structureFactors,
-    mirrors.costBasis,
-    seeded,
-    assemble,
-  ]);
+    return assemblePricing(structure, priceLookup(initial, prices), {
+      runs,
+      fee,
+      meOf: ledgerMeOpts.meOf,
+      structureMeFactorOf: ledgerMeOpts.structureMeFactorOf,
+      basis: costBasis,
+      ledger,
+    });
+  }, [initial, prices, structure, adjustedPricesPending, adjustedPriceOf, location, reactionLocation,
+    selectedStructure, reactionStructure, structureFactors, components, runs, ledgerMeOpts, costBasis, ledger]);
   return {
-    assemble,
-    priceSnapshot,
+    refreshing,
     pricing,
     seed,
     seedAdjustedPrices,
-    seeded,
+    seeded: initial !== undefined,
     locationFailed: locationRead.failed || componentFees.failed,
     // Fees wait on the job systems' indices and on the prices they are valued on.
     componentFeesPending: componentFees.pending || adjustedPricesPending,
@@ -357,29 +322,13 @@ function usePriceClock(
 
 function useMarketRefresh(
   structure: BlueprintStructure,
-  seeded: boolean,
   pricing: BlueprintPricing | null,
-  assemble: () => void,
-  priceSnapshot: PriceSnapshot,
   runs: number,
-  toRefresh: number[],
 ) {
   const [historySeed, seedHistory] = useState<MarketHistoryInputs[]>([]);
   const [liveHistory, setLiveHistory] = useState<Map<number, MarketHistoryInputs>>(
     () => new Map(),
   );
-  const onBatch = useCallback(
-    (refreshed: Map<number, RefreshedPrice>) => {
-      priceSnapshot.applyBatch(refreshed);
-      assemble();
-    },
-    [assemble, priceSnapshot],
-  );
-  const { refreshing } = useRefreshOnView(toRefresh, {
-    enabled: seeded && !!pricing,
-    onBatch,
-  });
-  useLoadingToast(refreshing);
   // A same-route refresh replaces the streamed snapshot. Live results
   // still take precedence for the products they actually returned.
   const marketHistory = useMemo(() => {
@@ -391,7 +340,7 @@ function useMarketRefresh(
     setLiveHistory(prev => new Map([...prev, ...map]));
   }, []);
   useRefreshHistoryOnView([structure.product.typeId], {
-    enabled: seeded,
+    enabled: true,
     onResult: onHistoryResult,
   });
   const marketScore = useMemo(
@@ -406,7 +355,7 @@ function useMarketRefresh(
       ),
     [structure, runs, marketHistory, pricing],
   );
-  return { marketHistory, marketScore, seedHistory, refreshing };
+  return { marketHistory, marketScore, seedHistory };
 }
 
 function usePlannerLedger(
@@ -463,21 +412,9 @@ function usePlannerLedger(
   };
 }
 
-export function PricingProvider({
-  structure,
-  pricingPromise,
-  historyPromise,
-  adjustedPricesPromise,
-  children,
-}: {
-  structure: BlueprintStructure;
-  pricingPromise: Promise<BlueprintPricing | null>;
-  historyPromise: Promise<MarketHistoryInputs[]>;
-  /** Must not reject: a failed read resolves to no prices. */
-  adjustedPricesPromise: Promise<TypeAdjustedPrice[]>;
-  children: ReactNode;
-}) {
+function usePricedBuild(structure: BlueprintStructure) {
   const prefs = usePlannerPrefs();
+  const [readIndices] = useState(createPlannerIndexReader);
   const locationState = usePlannerLocationState(structure);
   const locationWrites = usePlannerLocationWrites(
     structure,
@@ -485,6 +422,7 @@ export function PricingProvider({
     locationState.reactionSystem?.systemId ?? null,
     locationState.setFetchedReactionLocation,
     locationState.reactionLocation,
+    readIndices,
   );
   // Under a profile each job takes its own facility's bonus and character; with none, the build is baseline.
   const profile = useProfileFactors(structure, {
@@ -504,6 +442,7 @@ export function PricingProvider({
     profile.skillTimeFactors ?? NO_SKILL_FACTORS,
   );
   const clock = usePriceClock(structure, {
+    toRefresh: owned.toRefresh,
     costBasis: prefs.costBasis,
     ledger: ledger.ledger,
     ledgerMeOpts: ledger.ledgerMeOpts,
@@ -513,57 +452,47 @@ export function PricingProvider({
     runs: prefs.runs,
     selectedStructure: locationState.selectedStructure,
     structureFactors,
-  }, profile.plan, { refreshKey: locationWrites.retry, failed: profile.locationFailed });
-  const market = useMarketRefresh(
-    structure,
-    clock.seeded,
-    clock.pricing,
-    clock.assemble,
-    clock.priceSnapshot,
-    prefs.runs,
-    owned.toRefresh,
-  );
+  }, profile.plan, { refreshKey: locationWrites.retry, failed: profile.locationFailed }, readIndices);
+  const market = useMarketRefresh(structure, clock.pricing, prefs.runs);
   const reactionNetAvailable = isReactionNetAvailable({
     activityId: structure.activityId,
     reactionLocation: locationState.reactionLocation,
     buildStructure: locationState.selectedStructure,
     hasBuildLocation: locationState.location !== null,
   });
+  return {
+    prefs, locationState, locationWrites, profile, structureFactors, owned,
+    ledger, clock, market, reactionNetAvailable,
+  };
+}
+
+export function PricingProvider({
+  structure,
+  pricingPromise,
+  historyPromise,
+  adjustedPricesPromise,
+  children,
+}: {
+  structure: BlueprintStructure;
+  pricingPromise: Promise<BlueprintPricing | null>;
+  historyPromise: Promise<MarketHistoryInputs[]>;
+  /** Must not reject: a failed read resolves to no prices. */
+  adjustedPricesPromise: Promise<TypeAdjustedPrice[]>;
+  children: ReactNode;
+}) {
+  const {
+    prefs, locationState, locationWrites, profile, structureFactors, owned,
+    ledger, clock, market, reactionNetAvailable,
+  } = usePricedBuild(structure);
   const marketDataValue = useMemo<MarketDataValue>(
     () => ({
       pricing: clock.pricing,
       seeded: clock.seeded,
-      refreshing: market.refreshing,
+      refreshing: clock.refreshing,
       marketHistory: market.marketHistory,
       marketScore: market.marketScore,
     }),
-    [clock.pricing, clock.seeded, market.refreshing, market.marketHistory, market.marketScore],
-  );
-  const plannerConfigValue = useMemo<PlannerConfigValue>(
-    () => ({
-      runs: prefs.runs,
-      setRuns: prefs.setRuns,
-      costBasis: prefs.costBasis,
-      setCostBasis: prefs.setCostBasis,
-      marginMode: prefs.marginMode,
-      setMarginMode: prefs.setMarginMode,
-      multibuyMode: prefs.multibuyMode,
-      setMultibuyMode: prefs.setMultibuyMode,
-      multibuyUncheckedTiers: prefs.multibuyUncheckedTiers,
-      setMultibuyUncheckedTiers: prefs.setMultibuyUncheckedTiers,
-    }),
-    [
-      prefs.runs,
-      prefs.setRuns,
-      prefs.costBasis,
-      prefs.setCostBasis,
-      prefs.marginMode,
-      prefs.setMarginMode,
-      prefs.multibuyMode,
-      prefs.setMultibuyMode,
-      prefs.multibuyUncheckedTiers,
-      prefs.setMultibuyUncheckedTiers,
-    ],
+    [clock.pricing, clock.seeded, clock.refreshing, market.marketHistory, market.marketScore],
   );
   const buildSetupValue = useMemo<BuildSetupValue>(
     () => ({
@@ -637,7 +566,7 @@ export function PricingProvider({
   return (
     <PlannerContextProviders
       marketData={marketDataValue}
-      plannerConfig={plannerConfigValue}
+      plannerConfig={prefs}
       buildSetup={buildSetupValue}
       buildPlan={buildPlanValue}
     >

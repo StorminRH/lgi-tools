@@ -58,11 +58,9 @@ function toHolding(row: AssetMapInput): AssetHolding {
   };
 }
 
-export function buildOwnedAssetMap(rows: readonly AssetMapInput[], typeIds?: number[]): OwnedAssetMap {
-  const wanted = typeIds ? new Set(typeIds) : null;
+export function buildOwnedAssetMap(rows: readonly AssetMapInput[]): OwnedAssetMap {
   const map: OwnedAssetMap = new Map();
   for (const row of rows) {
-    if (wanted !== null && !wanted.has(row.typeId)) continue;
     const summary = getOrInsertComputed(map, row.typeId, () => ({ ownedQty: 0, heldBy: [] }));
     summary.ownedQty += row.quantity;
     summary.heldBy.push(toHolding(row));

@@ -4,14 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   database: {},
   withSdeSnapshot: vi.fn(),
-  getTypeAttributesBatch: vi.fn(),
+  readTypeAttributes: vi.fn(),
   missileTypeIdFor: vi.fn(),
   composeCombatStats: vi.fn(),
 }));
 
 vi.mock('@/data/eve-data/queries', () => ({
   withSdeSnapshot: h.withSdeSnapshot,
-  getTypeAttributesBatch: h.getTypeAttributesBatch,
+  readTypeAttributes: h.readTypeAttributes,
 }));
 
 vi.mock('./math', () => ({
@@ -24,13 +24,13 @@ import { getCombatStatsBatch, getEncounterStatsBatch } from './queries';
 
 beforeEach(() => {
   h.withSdeSnapshot.mockReset().mockImplementation(read => read(h.database));
-  h.getTypeAttributesBatch.mockReset();
+  h.readTypeAttributes.mockReset();
   h.missileTypeIdFor.mockReset();
   h.composeCombatStats.mockReset();
 });
 
 it('enriches site stats with the rate from the same sleeper attributes', async () => {
-  h.getTypeAttributesBatch.mockResolvedValueOnce(new Map([[1, { 97: 8 }]])).mockResolvedValueOnce(new Map());
+  h.readTypeAttributes.mockResolvedValueOnce(new Map([[1, { 97: 8 }]])).mockResolvedValueOnce(new Map());
   h.composeCombatStats.mockReturnValueOnce({ fixture: 'sleeper' });
   const result = await getEncounterStatsBatch([1]);
   expect(result.get(1)).toEqual({ fixture: 'sleeper', neutGjPerSecond: 8 });
@@ -41,7 +41,7 @@ describe('getCombatStatsBatch', () => {
   it('returns an empty map without reading attributes for empty input', async () => {
     await expect(getCombatStatsBatch([])).resolves.toEqual(new Map());
     expect(h.withSdeSnapshot).not.toHaveBeenCalled();
-    expect(h.getTypeAttributesBatch).not.toHaveBeenCalled();
+    expect(h.readTypeAttributes).not.toHaveBeenCalled();
     expect(h.missileTypeIdFor).not.toHaveBeenCalled();
     expect(h.composeCombatStats).not.toHaveBeenCalled();
   });
@@ -59,7 +59,7 @@ describe('getCombatStatsBatch', () => {
     const statsNoMissile = { fixture: 'no-missile' };
     const statsUnavailableMissile = { fixture: 'unavailable-missile' };
 
-    h.getTypeAttributesBatch
+    h.readTypeAttributes
       .mockResolvedValueOnce(new Map([
         [101, sleeperA],
         [102, sleeperB],
@@ -80,7 +80,7 @@ describe('getCombatStatsBatch', () => {
     const result = await getCombatStatsBatch(typeIds);
 
     expect(h.withSdeSnapshot).toHaveBeenCalledOnce();
-    expect(h.getTypeAttributesBatch.mock.calls).toEqual([
+    expect(h.readTypeAttributes.mock.calls).toEqual([
       [typeIds, h.database],
       [[9001, 9002], h.database],
     ]);

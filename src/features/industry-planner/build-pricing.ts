@@ -24,7 +24,7 @@ import {
   type MeOptions,
 } from './build-batch';
 import { computeComponentJobFees, type ComponentFeeSources } from './component-job-fees';
-import type { CostBasis } from './cost-basis-view';
+import type { CostBasis } from '@/lib/preferences';
 import { MANUFACTURING_ACTIVITY, REACTION_ACTIVITY } from './structure-bonus';
 import { typeName } from './type-name';
 import type {

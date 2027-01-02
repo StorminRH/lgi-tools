@@ -1,14 +1,15 @@
+import '@/components/composition/HomeHero.css';
+import '@/components/composition/SignedInFold.css';
 import { Suspense } from 'react';
 import { BoardEmpty } from '@/components/composition/board/BoardEmpty';
 import { BoardFrame } from '@/components/composition/board/BoardFrame';
-import { HomeBoardView } from '@/components/composition/board/HomeBoardView';
+import { DemoBoardView } from '@/components/composition/board/HomeSignedInBoard';
 import { HomeDashboard } from '@/components/composition/HomeDashboard';
 import { JsonLd } from '@/components/composition/JsonLd';
 import { Callout } from '@/components/ui/callout';
 import { PageShell } from '@/components/ui/page-shell';
 import { SITE_URL } from '@/config/site-url';
 import { isAuthErrorCode, LINK_ERROR_MESSAGES } from '@/composition/auth-error';
-import { buildDemoBoard, demoVariant } from '@/composition/board/demo-board';
 import { readEnv } from '@/lib/env';
 import { resolveNotice } from '@/lib/error-copy';
 import { buildPageMetadata } from '@/lib/page-metadata';
@@ -90,13 +91,16 @@ async function BoardDemo({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const variant = demoVariant((await searchParams).demo);
-  if (variant === null || readEnv('VERCEL_ENV') === 'production') return null;
+  const { demo } = await searchParams;
+  if (demo === undefined || readEnv('VERCEL_ENV') === 'production') return null;
+  const { buildDemoBoard, DEMO_SKILL_CATALOG, demoVariant } = await import('@/composition/board/demo-board');
+  const variant = demoVariant(demo);
+  if (variant === null) return null;
   const now = await requestNow();
   const board = buildDemoBoard(now, variant);
   return (
     <BoardFrame demo>
-      {board.characters.length === 0 ? <BoardEmpty /> : <HomeBoardView board={board} now={now} />}
+      {board.characters.length === 0 ? <BoardEmpty /> : <DemoBoardView board={board} catalog={DEMO_SKILL_CATALOG} now={now} />}
     </BoardFrame>
   );
 }

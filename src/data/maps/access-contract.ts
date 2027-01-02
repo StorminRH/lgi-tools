@@ -32,6 +32,8 @@ export type MapAccessOwnerType = (typeof MAP_ACCESS_OWNER_TYPES)[number];
 
 export interface CorporationAccessOption {
   readonly corporationId: number;
+  /** The canvas can draw the cached label until New Map requests a current one. */
+  readonly namePending?: boolean;
   readonly name: string;
 }
 

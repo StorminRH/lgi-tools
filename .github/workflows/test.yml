@@ -60,7 +60,7 @@ jobs:
       DATABASE_URL_UNPOOLED: postgres://postgres:postgres@localhost:5432/postgres
       LOCAL_DB_DRIVER: postgres-js
       BETTER_AUTH_SECRET: e2e-ci-better-auth-secret-not-for-production
-      BETTER_AUTH_URL: http://localhost:3000
+      BETTER_AUTH_URL: https://localhost:3443
     steps:
       - uses: actions/checkout@v6
 
@@ -103,7 +103,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     container:
-      image: mcr.microsoft.com/playwright:v1.66.0-noble
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
       options: --ipc=host
     services:
       postgres:
@@ -121,7 +121,7 @@ jobs:
       DATABASE_URL_UNPOOLED: postgres://postgres:postgres@postgres:5432/postgres
       LOCAL_DB_DRIVER: postgres-js
       BETTER_AUTH_SECRET: e2e-ci-better-auth-secret-not-for-production
-      BETTER_AUTH_URL: http://localhost:3000
+      BETTER_AUTH_URL: https://localhost:3443
     steps:
       - uses: actions/checkout@v6
 
@@ -141,7 +141,8 @@ jobs:
 
       - run: pnpm db:migrate
 
-      - run: pnpm test:e2e
+      - name: Test Chromium and WebKit over local HTTPS
+        run: pnpm test:e2e
 
       - uses: actions/upload-artifact@v7
         if: failure()

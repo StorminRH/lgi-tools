@@ -3,6 +3,7 @@ import {
   currentReadIdentity,
   isCurrentReadIdentity,
   publishReadIdentity,
+  renewReadIdentity,
   sameReadIdentity,
   subscribeReadIdentity,
 } from './read-identity';
@@ -40,6 +41,22 @@ test('only the object last published is current: a value-equal republish keeps i
   expect(isCurrentReadIdentity(returned)).toBe(false);
   expect(isCurrentReadIdentity(null)).toBe(false);
   unsubscribe();
+});
+
+test('a renewed identity is equal but makes earlier reads stale, and signed out has nothing to renew', () => {
+  publishReadIdentity(null);
+  renewReadIdentity();
+  expect(currentReadIdentity()).toBeNull();
+
+  const before = { userId: 'account-a', characterId: 7 };
+  publishReadIdentity(before);
+  renewReadIdentity();
+  const renewed = currentReadIdentity();
+  expect(sameReadIdentity(renewed, before)).toBe(true);
+  expect(isCurrentReadIdentity(before)).toBe(false);
+  publishReadIdentity({ ...before });
+  expect(currentReadIdentity()).toBe(renewed);
+  publishReadIdentity(null);
 });
 
 test('sameReadIdentity compares the account and active character, not the object', () => {

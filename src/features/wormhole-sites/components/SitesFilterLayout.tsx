@@ -1,39 +1,26 @@
 'use client';
 
-import { Activity, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, ViewTransition, type ReactNode } from 'react';
-import { usePreference } from '@/components/PreferencesProvider';
+import { Activity, memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, ViewTransition } from 'react';
+import { usePreference, usePreferencesReady } from '@/components/PreferencesProvider';
 import { backAction, Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { OVERVIEW_MOTION, SHEET_MOTION } from '@/components/ui/focus-motion';
-import { idsKey, parseIdsKey } from '@/lib/array';
+import { groupBy, idsKey, parseIdsKey } from '@/lib/array';
 import { sitesView } from '@/lib/preferences';
 import { useRecentSiteIds, visitSite } from '../recent-sites';
-import { filteredRowHref, rowHref } from '../site-guide-url';
+import { closeRestoredRows, followSiteRow, nameSiteRow, restoreReturnedRow, syncSiteRow } from '../site-guide-url';
 import { scannerSite, siteCandidates, siteTextMatch, withTotal, type LiveTotals, type TextMatch } from '../site-search';
 import { isWaveDrivenSiteType, SITE_TYPE_DISPLAY_ORDER } from '../site-type';
 import type { SiteDetail } from '../types';
-import { IconKey } from './EwarRow';
+import { IconKey } from './IconKey';
 import { SiteCard } from './SiteCard';
 import { SiteFinder, type Filters } from './SiteFinder';
+import { SitesTable } from './SitesTable';
 import { stackCards } from './stack-cards';
 import { useSiteGuide } from './use-site-guide';
 import { SITE_TYPE_LABEL } from './wormhole-styles';
 
 const INITIAL: Filters = { classes: [], types: [], query: '', sort: 'class' };
-const TableView = createContext<{ ids: Set<number>; matches?: TextMatch; visit: (id: number) => void } | null>(null);
-
-/**
- * Which rows the current filters hide, what the search found, and how a row
- * reports being opened. A hidden row stays mounted to keep its open waves.
- */
-export function useTableView() {
-  const view = useContext(TableView);
-  return {
-    hides: (id: number) => view !== null && !view.ids.has(id),
-    matches: view?.matches,
-    visit: (id: number) => view?.visit(id),
-  };
-}
 
 /** An open table row puts its own address in the bar. Filtering that row away takes the address with it. */
 function useFilteredRowUrl(rows: SiteDetail[], guide: SiteDetail | null) {
@@ -41,28 +28,44 @@ function useFilteredRowUrl(rows: SiteDetail[], guide: SiteDetail | null) {
   const guided = guide !== null;
   useEffect(() => {
     if (guided) return;
-    const href = filteredRowHref(window.location, window.history.state, parseIdsKey(shown));
-    if (href) window.history.replaceState(null, '', href);
+    const ids = parseIdsKey(shown);
+    const followRow = () => followSiteRow(ids);
+    syncSiteRow(ids);
+    window.addEventListener('popstate', followRow);
+    return () => {
+      window.removeEventListener('popstate', followRow);
+      // Next can hide this table for the entry before the table hears popstate.
+      if (window.event?.type === 'popstate') closeRestoredRows();
+    };
   }, [shown, guided]);
 }
 
-function CardGrid({ ids, children }: { ids: string; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  // Before paint, and again whenever the list changes, so a new card never shows unsized.
-  useLayoutEffect(() => (ref.current ? stackCards(ref.current) : undefined), [ids]);
-  return <div ref={ref} data-card-grid>{children}</div>;
-}
-
-function CardGroups({ results, matches, visit, open, onTotal }: {
+const CardGroups = memo(function CardGroups({ results, matches, visit, open, onTotal }: {
   results: SiteDetail[];
   matches?: TextMatch;
   visit: (id: number) => void;
   open: (site: SiteDetail) => void;
   onTotal: (site: SiteDetail, total: number) => void;
 }) {
-  return SITE_TYPE_DISPLAY_ORDER.map(type => {
-    const group = results.filter(s => s.siteType === type);
-    if (!group.length) return null;
+  const ready = usePreferencesReady();
+  useEffect(() => {
+    // Cards are also the loading default. Discard a pending row return
+    // only once we know the reader really chose cards.
+    if (ready) restoreReturnedRow(new Set());
+  }, [ready]);
+  const groups = useMemo(() => groupBy(results, site => site.siteType), [results]);
+  const root = useRef<HTMLDivElement>(null);
+  const stack = useRef<ReturnType<typeof stackCards> | null>(null);
+  useLayoutEffect(() => {
+    if (!root.current) return;
+    const layout = stackCards(root.current);
+    stack.current = layout;
+    return () => layout.dispose();
+  }, []);
+  useLayoutEffect(() => stack.current?.sync(), [groups]);
+  return <div ref={root}>{SITE_TYPE_DISPLAY_ORDER.map(type => {
+    const group = groups.get(type);
+    if (!group) return null;
     return (
       <section key={type} className="mb-9">
         <div className="mb-3 flex items-center gap-3">
@@ -72,32 +75,32 @@ function CardGroups({ results, matches, visit, open, onTotal }: {
           <span className="h-px flex-1 bg-border" />
           <span className="text-small text-muted">{isWaveDrivenSiteType(type) ? 'Blue loot · ISK' : 'Resource value · ISK'}</span>
         </div>
-        <CardGrid ids={idsKey(group.map(site => site.id))}>
+        <div data-card-grid>
           {group.map(site => (
             <SiteCard key={site.id} site={site} matches={matches} onVisit={visit} onGuide={open} onTotal={onTotal} />
           ))}
-        </CardGrid>
+        </div>
       </section>
     );
-  });
-}
+  })}</div>;
+});
 
-function useRevealSite() {
+function useRevealSite(waiting: boolean) {
   const [pending, setPending] = useState<number | null>(null);
   useEffect(() => {
-    if (pending === null) return;
+    if (pending === null || waiting) return;
     const frame = requestAnimationFrame(() => {
       const item = document.querySelector<HTMLElement>(`[data-site-card="${pending}"],[data-sites-row="${pending}"]`);
       const summary = item?.querySelector('summary');
       if (!summary?.closest('details')?.open) summary?.click();
       // Opening a row sends its address to the bar; one that is already open has to be sent here.
-      else if (item?.dataset.sitesRow) window.history.replaceState(null, '', rowHref(pending, window.location.search));
+      else if (item?.dataset.sitesRow) nameSiteRow(pending);
       summary?.focus({ preventScroll: true });
       item?.scrollIntoView({ block: 'start' });
       setPending(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [pending]);
+  }, [pending, waiting]);
   return setPending;
 }
 
@@ -106,8 +109,14 @@ function useCandidates(sites: SiteDetail[], filters: Filters) {
   const [totals, setTotals] = useState<LiveTotals>(() => new Map());
   const reportTotal = useCallback((site: SiteDetail, total: number) =>
     setTotals(current => withTotal(current, site, total)), []);
-  const matches = useMemo(() => siteTextMatch(sites, filters.query), [sites, filters.query]);
-  return { candidates: siteCandidates(sites, filters.classes, matches, filters.sort, totals), matches, reportTotal };
+  const { classes, sort, types } = filters;
+  const query = useDeferredValue(filters.query);
+  const matches = useMemo(() => siteTextMatch(sites, query), [sites, query]);
+  const candidates = useMemo(() => siteCandidates(sites, classes, matches, sort, totals),
+    [sites, classes, matches, sort, totals]);
+  const results = useMemo(() => types.length ? candidates.filter(s => types.includes(s.siteType)) : candidates,
+    [candidates, types]);
+  return { candidates, results, matches, reportTotal, query };
 }
 
 function NoMatches({ filters, reset }: { filters: Filters; reset: () => void }) {
@@ -119,14 +128,15 @@ function NoMatches({ filters, reset }: { filters: Filters; reset: () => void }) 
   );
 }
 
-export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table: ReactNode }) {
+export function SitesFilterLayout({ sites }: { sites: SiteDetail[] }) {
   const [view] = usePreference(sitesView);
   const [filters, setFilters] = useState(INITIAL);
-  const recent = useRecentSiteIds().flatMap(id => sites.filter(s => s.id === id));
+  const recentIds = useRecentSiteIds();
+  const recent = useMemo(() => recentIds.flatMap(id => sites.filter(s => s.id === id)), [recentIds, sites]);
   const { guide, open, close, back } = useSiteGuide(sites);
-  const focusSite = useRevealSite();
-  const { candidates, matches, reportTotal } = useCandidates(sites, filters);
-  const results = candidates.filter(s => !filters.types.length || filters.types.includes(s.siteType));
+  const { candidates, results, matches, reportTotal, query } = useCandidates(sites, filters);
+  const visibleIds = useMemo(() => new Set(results.map(site => site.id)), [results]);
+  const focusSite = useRevealSite(query !== filters.query);
   const root = useRef<HTMLDivElement>(null);
   useFilteredRowUrl(view === 'table' ? results : [], guide);
 
@@ -135,7 +145,7 @@ export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table
     if (root.current && root.current.getBoundingClientRect().top < 0) window.scrollTo(0, 0);
   }
   function reveal(id: number) {
-    if (!results.some(s => s.id === id)) change(INITIAL);
+    if (query !== filters.query || !visibleIds.has(id)) change(INITIAL);
     focusSite(id);
     visitSite(id);
   }
@@ -151,13 +161,15 @@ export function SitesFilterLayout({ sites, table }: { sites: SiteDetail[]; table
       <Activity mode={guide ? 'hidden' : 'visible'}>
         <ViewTransition {...OVERVIEW_MOTION} default="none">
           <div>
-            <SiteFinder filters={filters} change={change} candidates={candidates} results={results}
+            <SiteFinder filters={filters} resultQuery={query} change={change} candidates={candidates} results={results}
               table={view === 'table'} reset={() => change(INITIAL)} recent={recent} reveal={reveal} paste={paste} />
             {!results.length && <NoMatches filters={filters} reset={() => change(INITIAL)} />}
             {view === 'table' ? (
-              <TableView.Provider value={{ ids: new Set(results.map(s => s.id)), matches, visit: visitSite }}>
-                <div hidden={!results.length}>{table}</div>
-              </TableView.Provider>
+              <div hidden={!results.length}>
+                <Suspense fallback={null}>
+                  <SitesTable sites={sites} visibleIds={visibleIds} matches={matches} />
+                </Suspense>
+              </div>
             ) : (
               <CardGroups results={results} matches={matches} visit={visitSite} open={open} onTotal={reportTotal} />
             )}

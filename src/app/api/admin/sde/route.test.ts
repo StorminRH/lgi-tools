@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   run: vi.fn(),
 }));
 const metrics = capabilityOutcomeMock();
-vi.mock('@/composition/session', () => ({ getFullSession: mocks.session }));
+vi.mock('@/composition/session', () => ({ getFullSession: mocks.session, getStoredSession: mocks.session }));
 vi.mock('@/composition/pipelines/sde-admin', () => ({ runAdminSde: mocks.run }));
 vi.mock('@/data/telemetry/usage-events', () => ({ emitUsageEvent: vi.fn() }));
 vi.mock('@/data/telemetry/cost-metrics', () => ({

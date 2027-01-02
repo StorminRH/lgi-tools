@@ -93,7 +93,10 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   fetchPricesPerTypeMock.mockReset();
   getPricesMock.mockReset().mockResolvedValue(new Map());
-  persistPricesMock.mockReset().mockResolvedValue({ written: 1 });
+  persistPricesMock.mockReset().mockImplementation(async (_db, rows: RawMarketPrice[], { onBatchWritten }) => {
+    onBatchWritten(rows.map((row) => row.typeId));
+    return { written: rows.length };
+  });
   storedExpiriesMock.mockReset();
   storedRowsMock.mockReset().mockResolvedValue([meta(34)]);
   commitMock.mockReset().mockResolvedValue(undefined);
@@ -130,10 +133,11 @@ describe('getLivePrices', () => {
     expect(afterMock).not.toHaveBeenCalled();
   });
 
-  it('reads the seed only after the expiries resolve, so a newer expiry never vouches for an older row', async () => {
+  it('reads expiries, then snapshots prices before conditional validation', async () => {
     const pending = Promise.withResolvers<(number | null)[]>();
+    const rows = Promise.withResolvers<Map<number, MarketPrice>>();
     storedExpiriesMock.mockReturnValue(pending.promise);
-    getPricesMock.mockResolvedValue(new Map([[34, seed(34)], [35, seed(35)]]));
+    getPricesMock.mockReturnValue(rows.promise);
     source([raw(34, 'esi')]);
 
     const read = getLivePrices([34, 35]);
@@ -143,13 +147,30 @@ describe('getLivePrices', () => {
     expect(getPricesMock).not.toHaveBeenCalled();
     expect(fetchPricesPerTypeMock).not.toHaveBeenCalled();
     pending.resolve([NOW - 1000, EXPIRES]);
+    await Promise.resolve();
 
-    const { prices } = await read;
     expect(storedExpiriesMock.mock.invocationCallOrder[0]).toBeLessThan(getPricesMock.mock.invocationCallOrder[0]!);
     expect(getPricesMock).toHaveBeenCalledOnce();
-    expect(fetchPricesPerTypeMock).toHaveBeenCalledWith([34], new Set([34]));
+    expect(fetchPricesPerTypeMock).not.toHaveBeenCalled();
+    rows.resolve(new Map([[34, seed(34)], [35, seed(35)]]));
+
+    const { prices } = await read;
+    expect(fetchPricesPerTypeMock).toHaveBeenCalledExactlyOnceWith([34], new Set([34]));
     expect(prices.get(34)?.source).toBe('esi');
     expect(prices.get(35)?.staleAfter?.getTime()).toBe(EXPIRES);
+  });
+
+  it('rechecks a missing row behind an unexpired key without fetching the order book', async () => {
+    expiries({ 34: EXPIRES });
+    const restored = { ...seed(34), source: 'esi' as const, updatedAt: new Date(NOW - 1000), staleAfter: new Date(EXPIRES) };
+    getPricesMock.mockResolvedValueOnce(new Map()).mockResolvedValueOnce(new Map([[34, restored]]));
+
+    const { prices } = await getLivePrices([34]);
+
+    expect(fetchPricesPerTypeMock).not.toHaveBeenCalled();
+    expect(storedRowsMock).toHaveBeenCalledExactlyOnceWith([priceKey(34)]);
+    expect(prices.get(34)).toEqual(restored);
+    expect(afterMock).not.toHaveBeenCalled();
   });
 
   it('asks only for the types whose stored answer is missing or expired', async () => {
@@ -280,7 +301,8 @@ describe('getLivePrices', () => {
     expiries({ 35: NOW + 1 });
     source([raw(34, 'esi'), raw(36, 'fuzzwork-fallback')]);
 
-    const { prices } = await getLivePrices([34, 35, 36]);
+    const observer = vi.fn();
+    const { prices } = await getLivePrices([34, 35, 36], observer);
 
     expect(afterMock).toHaveBeenCalledTimes(1);
     await afterMock.mock.calls[0]![0]();
@@ -291,6 +313,27 @@ describe('getLivePrices', () => {
     expect(stamps.staleAfterByType.get(34)).toEqual(new Date(EXPIRES));
     expect(stamps.staleAfterByType.get(36)).toEqual(new Date(NOW));
     expect(commitMock).toHaveBeenCalledWith([meta(34)], { tag: 'eve:market_prices' });
+    expect(observer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ written: 2 }), [34, 36]);
+  });
+
+  it('reports only upsert winners even when committing their metadata fails', async () => {
+    source([raw(34, 'esi'), raw(35, 'esi')]);
+    persistPricesMock.mockImplementationOnce(async (_db, _rows, { onBatchWritten }) => {
+      onBatchWritten([34]);
+      return { written: 1 };
+    });
+    const observer = vi.fn();
+    const failure = new Error('metadata failed');
+    commitMock.mockRejectedValueOnce(failure);
+    const errorSpy = silenceConsolePrefixes('error', ['[market-prices/refresh-on-view] write-behind failed']);
+    try {
+      await getLivePrices([34, 35], observer);
+      await afterMock.mock.calls[0]![0]();
+      expect(observer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ outcome: 'failed', written: 1 }), [34]);
+      expect(errorSpy).toHaveBeenCalledWith('[market-prices/refresh-on-view] write-behind failed', failure);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('reports the write-behind outcome through the optional observer and records nothing when the write fails', async () => {
@@ -299,14 +342,14 @@ describe('getLivePrices', () => {
 
     await getLivePrices([34], observer);
     await afterMock.mock.calls[0]![0]();
-    expect(observer).toHaveBeenCalledWith({ outcome: 'succeeded', attempted: 1, written: 1, durationMs: expect.any(Number) });
+    expect(observer).toHaveBeenCalledWith({ outcome: 'succeeded', attempted: 1, written: 1, durationMs: expect.any(Number) }, [34]);
 
     const errorSpy = silenceConsolePrefixes('error', ['[market-prices/refresh-on-view] write-behind failed']);
     persistPricesMock.mockRejectedValueOnce(new Error('neon: connection terminated'));
     commitMock.mockClear();
     await getLivePrices([34], observer);
     await afterMock.mock.calls[1]![0]();
-    expect(observer).toHaveBeenLastCalledWith({ outcome: 'failed', attempted: 1, written: 0, durationMs: expect.any(Number) });
+    expect(observer).toHaveBeenLastCalledWith({ outcome: 'failed', attempted: 1, written: 0, durationMs: expect.any(Number) }, []);
     expect(commitMock).not.toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalledWith('[market-prices/refresh-on-view] write-behind failed', expect.any(Error));
     errorSpy.mockRestore();

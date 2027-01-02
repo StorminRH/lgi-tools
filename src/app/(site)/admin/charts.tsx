@@ -1,27 +1,33 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Measured } from '@/components/ui/measured';
 import type { DailyChartSeries } from '@/components/ui/chart/daily-chart-geometry';
 import type { ChartTone } from '@/components/ui/tones';
 import type { BarDatum } from '@/components/ui/bar-chart';
 import { formatQuantity } from '@/lib/format/number';
-import { endLabelFor } from './end-label';
-import type { Delta } from './period';
 
+function ChartSkeleton() {
+  return <Skeleton label="Loading chart" className="h-32 w-full rounded-card" />;
+}
+
+const loadTrendChart = () => import('@/components/ui/trend-chart').then((m) => m.TrendChart);
 const TrendChart = dynamic(
-  () => import('@/components/ui/trend-chart').then((m) => m.TrendChart),
-  { ssr: false },
+  loadTrendChart,
+  { ssr: false, loading: ChartSkeleton },
 );
 
+const loadBarChart = () => import('@/components/ui/bar-chart').then((m) => m.BarChart);
 const BarChart = dynamic(
-  () => import('@/components/ui/bar-chart').then((m) => m.BarChart),
-  { ssr: false },
+  loadBarChart,
+  { ssr: false, loading: ChartSkeleton },
 );
 
+const loadAnnotatedDailyChart = () => import('@/components/ui/annotated-daily-chart').then((m) => m.AnnotatedDailyChart);
 const AnnotatedDailyChart = dynamic(
-  () => import('@/components/ui/annotated-daily-chart').then((m) => m.AnnotatedDailyChart),
-  { ssr: false },
+  loadAnnotatedDailyChart,
+  { ssr: false, loading: ChartSkeleton },
 );
 
 function formatterFor(unit: 'percent' | 'count' | 'position'): (y: number) => string {
@@ -39,30 +45,17 @@ export function AdminDailyChart({
   referenceLine,
   eventMarkers,
   endValue,
-  endDelta,
-  unit,
-  invert = false,
-  tone = 'blue',
-  width,
-  height,
   ariaLabel,
 }: DailyChartSeries & {
   endValue?: number;
-  endDelta?: Delta | null;
-  unit: 'percent' | 'count' | 'position';
-  invert?: boolean;
-  tone?: ChartTone;
-  width?: number;
-  height?: number;
   ariaLabel?: string;
 }) {
-  const formatY = formatterFor(unit);
-  const endLabel =
-    endValue === undefined
-      ? undefined
-      : endLabelFor(formatY(endValue), endDelta ?? null, invert);
+  const formatY = formatterFor('count');
+  const endLabel = endValue === undefined
+    ? undefined
+    : { valueText: formatY(endValue), deltaText: null, deltaHex: null };
   return (
-    <Measured width={width}>
+    <Measured height={220} preload={loadAnnotatedDailyChart}>
       {(measuredWidth) => (
         <AnnotatedDailyChart
           points={points}
@@ -72,9 +65,8 @@ export function AdminDailyChart({
           referenceLine={referenceLine}
           eventMarkers={eventMarkers}
           endLabel={endLabel}
-          tone={tone}
+          tone="blue"
           width={measuredWidth}
-          height={height}
           formatY={formatY}
           formatTick={(s) => s.slice(5)}
           ariaLabel={ariaLabel}
@@ -89,7 +81,6 @@ export function AdminTrendChart({
   labels,
   unit,
   tone = 'blue',
-  width,
   height,
   ariaLabel,
 }: {
@@ -97,12 +88,11 @@ export function AdminTrendChart({
   labels: string[];
   unit: 'percent' | 'count' | 'position';
   tone?: ChartTone;
-  width?: number;
   height?: number;
   ariaLabel?: string;
 }) {
   return (
-    <Measured width={width}>
+    <Measured height={height ?? 200} preload={loadTrendChart}>
       {(measuredWidth) => (
         <TrendChart
           data={points}
@@ -121,25 +111,18 @@ export function AdminTrendChart({
 
 export function AdminBarChart({
   data,
-  tone = 'blue',
-  width,
-  height,
   ariaLabel,
 }: {
   data: BarDatum[];
-  tone?: ChartTone;
-  width?: number;
-  height?: number;
   ariaLabel?: string;
 }) {
   return (
-    <Measured width={width}>
+    <Measured height={150} preload={loadBarChart}>
       {(measuredWidth) => (
         <BarChart
           data={data}
-          tone={tone}
+          tone="blue"
           width={measuredWidth}
-          height={height}
           formatValue={formatQuantity}
           ariaLabel={ariaLabel}
         />

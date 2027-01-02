@@ -10,7 +10,7 @@ import {
   mapEventKindValidator,
   mapEventPayloadValidator,
   mapRoleValidator,
-  massStateValidator,
+  massObservationFields,
   noteTargetKindValidator,
   optionalTimestampValidator,
   scannedKindValidator,
@@ -22,6 +22,13 @@ import { SYNC_DATASET_HISTORY } from '@/lib/sync-engine';
 import { runObservabilityFields } from './lib/syncFields';
 
 const syncDataset = v.union(...SYNC_DATASET_HISTORY.map((dataset) => v.literal(dataset)));
+
+const linkedSignatureMass = v.optional(v.object({
+  signatureId: v.string(),
+  report: v.object(massObservationFields),
+  aligned: v.optional(v.object(massObservationFields)),
+  cleared: v.optional(v.boolean()),
+}));
 
 export default defineSchema({
   syncSubjects: defineTable({
@@ -124,14 +131,22 @@ export default defineSchema({
     toSystemId: v.union(v.number(), v.null()),
     from: connectionDoorValidator,
     to: connectionDoorValidator,
-    massState: massStateValidator,
+    ...massObservationFields,
+    linkedMass: v.optional(v.object({
+      base: v.object(massObservationFields),
+      from: linkedSignatureMass,
+      to: linkedSignatureMass,
+    })),
     shipSize: shipSizeValidator,
     identity: connectionIdentityValidator,
     lifetime: connectionLifetimeValidator,
     resolution: connectionResolutionValidator,
     tombstone: connectionTombstoneValidator,
     observedMassKg: v.optional(v.number()),
-    observedMassAtStateKg: v.optional(v.number()),
+    travelId: v.optional(v.string()),
+    massCheckpoints: v.optional(v.array(v.object({ at: v.number(), totalKg: v.number() }))),
+    firstCrossingAt: v.optional(v.number()),
+    lastCrossingAt: v.optional(v.number()),
     observationKey: v.optional(v.string()),
     firstSeenAt: v.optional(v.number()),
     staticCode: v.optional(v.string()),
@@ -139,6 +154,8 @@ export default defineSchema({
   })
     .index('by_map', ['mapId'])
     .index('by_map_from', ['mapId', 'fromSystemId'])
+    .index('by_live_pair', ['mapId', 'fromSystemId', 'toSystemId', 'tombstone.kind'])
+    .index('by_origin_resolution_live', ['mapId', 'fromSystemId', 'resolution.kind', 'tombstone.kind'])
     .index('by_map_to', ['mapId', 'toSystemId'])
     .index('by_tombstone_death_latest', ['tombstone.kind', 'lifetime.latestAt'])
     .index('by_purge_after', ['tombstone.purgeAfter']),
@@ -223,6 +240,15 @@ export default defineSchema({
     prevFresh: v.boolean(),
     transitionObservedAt: v.optional(v.number()),
     observedAt: v.number(),
+    // Legacy validators stay readable until a pilot's next visible update.
+    etagLocation: v.optional(v.union(v.string(), v.null())),
+    etagShip: v.optional(v.union(v.string(), v.null())),
+  })
+    .index('by_user_character', ['userId', 'characterId']),
+
+  characterLocationEtags: defineTable({
+    userId: v.string(),
+    characterId: v.number(),
     etagLocation: v.union(v.string(), v.null()),
     etagShip: v.union(v.string(), v.null()),
   })

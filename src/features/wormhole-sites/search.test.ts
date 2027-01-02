@@ -1,6 +1,12 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SiteSearchEntry } from './queries';
-import { setSiteSearchIndex, sitesSearchSource } from './search';
+import { sitesSearchSource } from './search';
+
+const { setSiteSearchIndex, loadSiteSearchIndex } = vi.hoisted(() => {
+  const load = vi.fn();
+  return { loadSiteSearchIndex: load, setSiteSearchIndex: (entries: unknown[]) => load.mockResolvedValue(entries) };
+});
+vi.mock('./search-index', () => ({ loadSiteSearchIndex }));
 
 const entry = (over: Partial<SiteSearchEntry> & { id: number; name: string }): SiteSearchEntry => ({
   siteType: 'combat',
@@ -30,6 +36,14 @@ describe('sitesSearchSource', () => {
     });
   });
 
+  it('skips ranking after the query is cancelled during a shared warmup', async () => {
+    setSiteSearchIndex([entry({ id: 1, name: 'Vault' })]);
+    const controller = new AbortController();
+    const results = sitesSearchSource.search('Vault', { ...ctx, signal: controller.signal });
+    controller.abort();
+    expect(await results).toEqual([]);
+  });
+
   it('breaks equal-score ties by class C1→C6 then primary ISK desc', async () => {
     setSiteSearchIndex([
       entry({ id: 1, name: 'Vault', wormholeClass: 'C5', blueLootIsk: 999 }),
@@ -38,6 +52,12 @@ describe('sitesSearchSource', () => {
     ]);
     const results = await sitesSearchSource.search('Vault', ctx);
     expect(results.map((r) => r.id)).toEqual(['site:3', 'site:2', 'site:1']);
+  });
+
+  it('ranks all matches before building the six visible results', async () => {
+    setSiteSearchIndex(Array.from({ length: 10 }, (_, id) => entry({ id, name: 'Vault', blueLootIsk: id })));
+    const results = await sitesSearchSource.search('Vault', ctx);
+    expect(results.map(r => r.id)).toEqual(['site:9', 'site:8', 'site:7', 'site:6', 'site:5', 'site:4']);
   });
 
   it('ranks a class-less site after C6 on an equal score', async () => {

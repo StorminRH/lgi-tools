@@ -1,3 +1,4 @@
+import { indexByIdentity } from '@/lib/array';
 import type { WormholeCodexEntry } from './universe-assets';
 
 /**
@@ -29,7 +30,9 @@ function sameCodeMeaning(
     && left.targetClass === right.targetClass;
 }
 
-export function indexWormholeCodex(
+export const indexWormholeCodex = indexByIdentity(buildCodexIndex);
+
+function buildCodexIndex(
   entries: readonly WormholeCodexEntry[],
 ): WormholeCodexIndex {
   const entryByCode = new Map<string, WormholeCodexEntry>();

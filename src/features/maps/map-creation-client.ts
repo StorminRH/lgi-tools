@@ -52,33 +52,6 @@ export function handoffCreatedMap(
   actions.navigate(atlasMapHref(mapId));
 }
 
-type MapCreationSubmitStart =
-  | { readonly kind: 'ignored' }
-  | { readonly kind: 'invalid'; readonly message: string }
-  | { readonly kind: 'begin'; readonly input: CreateMapRequest };
-
-function mapCreationSubmitStart(
-  busy: boolean,
-  prepared: PreparedMapCreation,
-): MapCreationSubmitStart {
-  if (busy) return { kind: 'ignored' };
-  if (!prepared.ok) return { kind: 'invalid', message: prepared.message };
-  return { kind: 'begin', input: prepared.input };
-}
-
-type MapCreationSubmitFinish =
-  | { readonly kind: 'failed'; readonly message: string }
-  | { readonly kind: 'created'; readonly mapId: string };
-
-function mapCreationSubmitFinish(
-  outcome: Awaited<ReturnType<typeof createMapWithMinimumInterstitial>>,
-): MapCreationSubmitFinish {
-  if (!outcome.ok) {
-    return { kind: 'failed', message: mapCreationFailureMessage(outcome) };
-  }
-  return { kind: 'created', mapId: outcome.data.mapId };
-}
-
 export interface MapCreationSubmitActions {
   readonly onInvalid: (message: string) => void;
   readonly onBegin: () => void;
@@ -94,17 +67,18 @@ export async function runMapCreationSubmit(
   ) => ReturnType<typeof createMapWithMinimumInterstitial>,
   actions: MapCreationSubmitActions,
 ): Promise<void> {
-  const start = mapCreationSubmitStart(busy, prepared);
-  if (start.kind === 'ignored') return;
-  if (start.kind === 'invalid') {
-    actions.onInvalid(start.message);
+  if (busy) return;
+  if (!prepared.ok) {
+    actions.onInvalid(prepared.message);
     return;
   }
+
+  const { input } = prepared;
   actions.onBegin();
-  const finish = mapCreationSubmitFinish(await create(start.input));
-  if (finish.kind === 'failed') {
-    actions.onFailed(finish.message);
+  const outcome = await create(input);
+  if (!outcome.ok) {
+    actions.onFailed(mapCreationFailureMessage(outcome));
     return;
   }
-  actions.onCreated(finish.mapId);
+  actions.onCreated(outcome.data.mapId);
 }

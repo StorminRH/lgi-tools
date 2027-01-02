@@ -2,10 +2,10 @@ import { and, inArray, isNotNull, lt, or } from 'drizzle-orm';
 import { db as defaultDb } from '@/db';
 import { BATCH_REFRESH_INTERVAL_MS, BATCH_REFRESH_LEAD_MS } from './constants';
 import { marketPrices } from './schema';
-import type { MarketPrice } from './types';
+import type { MarketPrice, ScalarPrice } from './types';
 import type { AnyPgDb } from '@/lib/db-types';
 
-const PRICE_COLUMNS = {
+const SCALAR_COLUMNS = {
   typeId: marketPrices.typeId,
   bestBuy: marketPrices.bestBuy,
   bestSell: marketPrices.bestSell,
@@ -13,6 +13,10 @@ const PRICE_COLUMNS = {
   pct5Sell: marketPrices.pct5Sell,
   buyVolume: marketPrices.buyVolume,
   sellVolume: marketPrices.sellVolume,
+} as const;
+
+const PRICE_COLUMNS = {
+  ...SCALAR_COLUMNS,
   buyDepth: marketPrices.buyDepth,
   sellDepth: marketPrices.sellDepth,
   regionalDiscount: marketPrices.regionalDiscount,
@@ -29,9 +33,14 @@ export async function getPrices(
     .select(PRICE_COLUMNS)
     .from(marketPrices)
     .where(inArray(marketPrices.typeId, typeIds));
-  const out = new Map<number, MarketPrice>();
-  for (const r of rows) out.set(r.typeId, r);
-  return out;
+  return new Map(rows.map((row) => [row.typeId, row]));
+}
+
+/** Prices and volumes without the depth bands, whose jsonb is most of a row. */
+export async function getScalarPrices(typeIds: number[]): Promise<Map<number, ScalarPrice>> {
+  if (typeIds.length === 0) return new Map();
+  const rows = await defaultDb.select(SCALAR_COLUMNS).from(marketPrices).where(inArray(marketPrices.typeId, typeIds));
+  return new Map(rows.map((row) => [row.typeId, row]));
 }
 
 export async function listStaleTypeIds(db: AnyPgDb): Promise<number[]> {

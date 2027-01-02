@@ -5,7 +5,7 @@ import {
   normalizeEsiPath,
   resolveRetryAfter,
 } from './keys';
-import { effectiveRemaining } from './budget';
+import { effectiveRemaining, longestBlock } from './budget';
 import {
   AVAILABILITY_WINDOW_MINUTES,
   GROUP_ECHO_TTL_SECONDS,
@@ -34,12 +34,6 @@ function live<T extends Expiring>(entry: T | undefined, now: number): T | null {
 function blockRemaining(block: Expiring | undefined, now: number): number | null {
   const held = live(block, now);
   return held === null ? null : Math.ceil((held.expiresAt - now) / 1000);
-}
-
-function longestBlock(a: number | null, b: number | null): number | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return Math.max(a, b);
 }
 
 /** Drops every minute bucket older than the window that reads it. */

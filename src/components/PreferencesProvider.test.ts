@@ -108,3 +108,27 @@ test('a signed-in provider loads server preferences once per account, not per ch
   expect(h.apiFetch).toHaveBeenCalledTimes(2);
   expect(usePreference(sitesView)[0]).toBe('cards');
 });
+
+test('a write to a different key preserves a validated array snapshot', async () => {
+  const { render, sitesView, usePreference } = await loadPreferences(null);
+  const { industryFavoriteBlueprints } = await import('@/lib/preferences');
+  const set = render();
+  set(industryFavoriteBlueprints, [{ typeId: 12, name: 'Example' }]);
+  const [snapshot] = usePreference(industryFavoriteBlueprints);
+  expect(snapshot).toHaveLength(1);
+  set(sitesView, 'table');
+  expect(usePreference(industryFavoriteBlueprints)[0]).toBe(snapshot);
+});
+
+test('a character strip without a surface has a stable read-only fallback', async () => {
+  const { render, storage, usePreference } = await loadPreferences(null);
+  const { stripDimmedDef } = await import('@/lib/preferences');
+  const def = stripDimmedDef();
+  const set = render();
+  expect(usePreference(def)[0]).toBe(def.fallback);
+  h.identity = { userId: 'u1', characterId: 1 };
+  set(def, [42]);
+  expect(usePreference(def)[0]).toBe(def.fallback);
+  expect(storage.size).toBe(0);
+  expect(h.apiFetch).not.toHaveBeenCalled();
+});

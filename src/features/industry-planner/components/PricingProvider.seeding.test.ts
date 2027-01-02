@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
     failed: false,
     pending: false,
   },
-  refresh: { refreshing: false },
+  onPrices: null as ((rows: Map<number, { typeId: number; bestSell: number }>) => void) | null,
   onHistory: null as ((rows: Map<number, MarketHistoryInputs>) => void) | null,
   /** What the account's owned-blueprints read has landed; null while it has not. */
   ownedBlueprints: null as OwnedBlueprintMeEntry[] | null,
@@ -38,7 +38,12 @@ vi.mock('react', async (importOriginal) => ({
 }));
 vi.mock('@/components/PreferencesProvider', () => ({ usePreference: () => h.costBasis }));
 vi.mock('@/components/ui/loading-toast', () => ({ useLoadingToast: () => undefined }));
-vi.mock('@/data/market-prices/use-refresh-on-view', () => ({ useRefreshOnView: () => h.refresh }));
+vi.mock('@/data/market-prices/use-refresh-on-view', () => ({
+  useRefreshOnView: (_ids: number[], options: { onBatch: typeof h.onPrices }) => {
+    h.onPrices = options.onBatch;
+    return { refreshing: false, prices: new Map() };
+  },
+}));
 vi.mock('@/data/market-history/use-refresh-on-view', () => ({
   useRefreshHistoryOnView: (_ids: number[], options: { onResult: typeof h.onHistory }) => {
     h.onHistory = options.onResult;
@@ -131,6 +136,7 @@ function renderProvider(props: Parameters<typeof PricingProvider>[0]): ProviderT
 afterEach(() => {
   rt.unmount();
   h.resolved.clear();
+  h.onPrices = null;
   h.ownedBlueprints = null;
   h.onHistory = null;
   h.setLocation = null;
@@ -149,7 +155,7 @@ async function seededProps(adjustedPricesPromise: Promise<TypeAdjustedPrice[]>) 
   return { structure: STRUCTURE, pricingPromise, historyPromise, adjustedPricesPromise, children: null };
 }
 
-/** Renders until the seeders' and the price clock's deferred work has landed. */
+/** Renders until the streamed seeds and effects have landed. */
 async function renderSettled(props: Parameters<typeof PricingProvider>[0]): Promise<ProviderTree> {
   renderProvider(props);
   await settle();
@@ -157,6 +163,33 @@ async function renderSettled(props: Parameters<typeof PricingProvider>[0]): Prom
   await settle();
   return renderProvider(props);
 }
+
+test('a live price waits for the snapshot, survives a failed one, and updates on the same render', async () => {
+  const props = { ...await seededProps(Promise.resolve(SEEDED_PRICES)), pricingPromise: Promise.resolve(null) };
+  renderProvider(props);
+  h.onPrices!(new Map([[999, { typeId: 999, bestSell: 30 }]]));
+  expect(renderProvider(props).props.marketData.pricing).toBeNull();
+  h.resolved.set(props.pricingPromise, null);
+  const settled = (await renderSettled(props)).props.marketData;
+  expect(settled.seeded).toBe(true);
+  expect(settled.pricing?.product.bestSell).toBe(30);
+  h.onPrices!(new Map([[999, { typeId: 999, bestSell: 50 }]]));
+  expect(renderProvider(props).props.marketData.pricing?.product.bestSell).toBe(50);
+});
+
+test('a reopened planner keeps the last product quote when only a material refresh succeeds', async () => {
+  const props = { ...await seededProps(Promise.resolve(SEEDED_PRICES)), pricingPromise: Promise.resolve(null) };
+  h.resolved.set(props.pricingPromise, null);
+  await renderSettled(props);
+  h.onPrices!(new Map([[999, { typeId: 999, bestSell: 30 }]]));
+  expect(renderProvider(props).props.marketData.pricing?.product.bestSell).toBe(30);
+  rt.hide();
+  expect(renderProvider(props).props.marketData.pricing?.product.bestSell).toBe(30);
+  h.onPrices!(new Map([[34, { typeId: 34, bestSell: 5 }]]));
+  const pricing = renderProvider(props).props.marketData.pricing;
+  expect(pricing?.rows.find(row => row.typeId === 34)?.bestSell).toBe(5);
+  expect(pricing?.product.bestSell).toBe(30);
+});
 
 test.each(['live', 'seed'])('keeps the latest history when %s arrives first', async (first) => {
   const props = await seededProps(Promise.resolve(SEEDED_PRICES));

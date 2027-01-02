@@ -56,6 +56,7 @@ vi.mock('@/transport/api-client', () => ({
 }));
 vi.mock('@/platform/auth/read-identity', () => ({
   useReadIdentity: () => h.identity,
+  sameReadIdentity: (a: typeof h.identity, b: typeof h.identity) => a?.userId === b?.userId && a?.characterId === b?.characterId,
   isCurrentReadIdentity: (identity: typeof h.identity) => identity !== null && identity === h.identity,
 }));
 
@@ -73,7 +74,7 @@ const neverCold = () => false;
 const ok = (rows: number, refreshing: RefreshState = false) => ({ ok: true, data: { rows, refreshing } });
 const serverError = { ok: false, kind: 'http', status: 500 };
 
-// useState call order inside the hook: failed, attempts, now.
+// useState call order inside the hook: failed, attempts.
 const setFailed = () => h.setters[0]!;
 const setAttempts = () => h.setters[1]!;
 // The remembered entry of the endpoint the tests read, by its memory's creation order.
@@ -101,6 +102,65 @@ afterEach(() => {
 });
 
 describe('useLiveDataset', () => {
+  it.each([
+    ['fresh', 7, false, 0, 0],
+    ['due', 7, true, 0, 1],
+    ['different pilot', 8, false, 0, 1],
+    ['old navigation', 7, false, 60_000, 1],
+  ] as const)('uses the server handoff only for this pilot and visit (%s)', async (_, characterId, needsRefresh, age, calls) => {
+    h.apiFetch.mockResolvedValue(ok(9));
+    useLiveDataset(endpoint, true, neverCold, undefined, {
+      owner: { userId: 'account-a', characterId }, response: ok(1).data, readAt: Date.now() - age, needsRefresh,
+    });
+    expect(remembered()).toEqual(characterId === 7 && age === 0 ? ok(1).data : null);
+    await flush();
+    expect(h.apiFetch).toHaveBeenCalledTimes(calls);
+    expect(remembered()).toEqual(ok(calls ? 9 : 1).data);
+  });
+
+  it.each([true, false])('retries the first live read while drawing a cold seed (due %s)', async (needsRefresh) => {
+    h.apiFetch.mockResolvedValueOnce(serverError).mockResolvedValueOnce(ok(4));
+    const seed = {
+      owner: { userId: 'account-a', characterId: 7 },
+      response: ok(0).data, readAt: Date.now(), needsRefresh,
+    };
+    useLiveDataset(endpoint, 'visit', (rows: Rows) => rows.rows === 0, undefined, seed);
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(remembered()).toEqual(seed.response);
+    expect(h.apiFetch).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.apiFetch).toHaveBeenCalledTimes(2);
+    expect(remembered()).toEqual(ok(4).data);
+    expect(setFailed()).not.toHaveBeenCalledWith(h.identity);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps the seed but reports failure if both live attempts fail', async () => {
+    h.apiFetch.mockResolvedValue(serverError);
+    const seed = {
+      owner: { userId: 'account-a', characterId: 7 },
+      response: ok(0, true).data, readAt: Date.now(), needsRefresh: true,
+    };
+    useLiveDataset(endpoint, true, neverCold, undefined, seed);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(remembered()).toEqual(seed.response);
+    expect(h.apiFetch).toHaveBeenCalledTimes(2);
+    expect(setFailed()).toHaveBeenCalledWith(h.identity);
+  });
+
+  it('does not replay an old seed after leaving and returning to an account', async () => {
+    h.apiFetch.mockResolvedValue(ok(9));
+    const seed = { owner: { userId: 'account-a', characterId: 7 }, response: ok(1).data, readAt: Date.now(), needsRefresh: false };
+    useLiveDataset(endpoint, true, neverCold, undefined, seed);
+    expect(remembered()).toEqual(ok(1).data);
+    h.identity = { ...seed.owner };
+    h.memories[0]!.set(null);
+    useLiveDataset(endpoint, true, neverCold, undefined, seed);
+    expect(remembered()).toBeNull();
+    await flush();
+    expect(remembered()).toEqual(ok(9).data);
+  });
+
   it('asks at most once a minute while ESI is paused, and starts the schedule afresh once it is back', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0);
     h.apiFetch.mockResolvedValue(ok(0, 'paused'));
@@ -143,6 +203,7 @@ describe('useLiveDataset', () => {
     expect(result).toMatchObject({ response: null, loading: true, failed: false });
     await flush();
     expect(remembered()).toEqual({ rows: 1, refreshing: false });
+    expect(vi.getTimerCount()).toBe(0);
     expect(setFailed()).toHaveBeenCalledWith(null);
   });
 
@@ -418,5 +479,133 @@ describe('useLiveDataset request sharing', () => {
     await flush();
     expect(firstFailed).toHaveBeenCalledWith(h.identity);
     expect(setFailed()).toHaveBeenCalledWith(h.identity);
+  });
+});
+
+describe('lightweight first-draw refresh', () => {
+  function firstDraw(refreshing: RefreshState = true) {
+    return {
+      owner: { userId: 'account-a', characterId: 7 },
+      response: ok(1, refreshing).data, readAt: Date.now(), needsRefresh: refreshing !== false,
+    };
+  }
+
+  it.each([true, false])('waits for updated rows even if work finished during the freshness check (%s)', async (status) => {
+    const check = vi.fn().mockResolvedValue(status);
+    h.apiFetch.mockResolvedValue(ok(9));
+    useLiveDataset(endpoint, true, neverCold, undefined, firstDraw(), check);
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(check).toHaveBeenCalledExactlyOnceWith(h.identity);
+    expect(h.apiFetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(remembered()).toEqual(ok(9).data);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('reads updated structure names once even when no expiry was due', async () => {
+    const check = vi.fn().mockResolvedValue(false);
+    h.apiFetch.mockResolvedValue(ok(3));
+    useLiveDataset(endpoint, true, neverCold, undefined, { ...firstDraw(false), needsRefresh: true }, check);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(check).toHaveBeenCalledOnce();
+    expect(remembered()).toEqual(ok(3).data);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([true, false])('reads names once when maintenance ends (seed available %s)', async (seeded) => {
+    const seed = seeded ? { ...firstDraw(false), needsRefresh: true } : undefined;
+    if (!seeded) h.apiFetch.mockResolvedValueOnce(ok(1, 'paused'));
+    h.apiFetch.mockResolvedValueOnce(ok(2)).mockResolvedValueOnce(ok(3));
+    useLiveDataset(endpoint, true, neverCold, undefined, seed, async () => 'paused');
+    await flush();
+    await vi.advanceTimersToNextTimerAsync();
+    expect(remembered()).toEqual(ok(2).data);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(remembered()).toEqual(ok(3).data);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('delays reconciliation of missing rows without starting a refresh for unexpired keys', async () => {
+    const check = vi.fn();
+    h.apiFetch.mockResolvedValue(ok(2));
+    useLiveDataset(endpoint, true, (data) => data.rows < 2, undefined, firstDraw(false), check);
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(check).not.toHaveBeenCalled();
+    expect(h.apiFetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(remembered()).toEqual(ok(2).data);
+  });
+
+  it.each([true, 'paused'] as const)('keeps the maintenance backoff with seed state %s', async (status) => {
+    const check = vi.fn().mockResolvedValue('paused');
+    h.apiFetch.mockResolvedValue(ok(2));
+    useLiveDataset(endpoint, true, neverCold, undefined, firstDraw(status), check);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(check).toHaveBeenCalledTimes(status === true ? 1 : 0);
+    expect(h.apiFetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(remembered()).toEqual(ok(2).data);
+  });
+
+  it('retains a newly reported pause across failed full reads and resumes the normal schedule', async () => {
+    h.apiFetch.mockResolvedValueOnce(serverError).mockResolvedValueOnce(serverError)
+      .mockResolvedValueOnce(ok(2, true)).mockResolvedValueOnce(ok(3));
+    useLiveDataset(endpoint, true, neverCold, undefined, firstDraw(), async () => 'paused');
+    await flush();
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(h.apiFetch).toHaveBeenCalledTimes(i);
+      await vi.advanceTimersToNextTimerAsync();
+    }
+    expect(remembered()).toEqual(ok(2, true).data);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(remembered()).toEqual(ok(3).data);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('charges each seed reconciliation to the shared backoff exactly once', async () => {
+    h.apiFetch.mockResolvedValue(ok(2, true));
+    useLiveDataset(endpoint, true, neverCold, undefined, firstDraw(), async () => true);
+    let calls = 0;
+    for (const delay of [4_000, 8_000, 15_000, 30_000, 60_000]) {
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(h.apiFetch).toHaveBeenCalledTimes(calls);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(h.apiFetch).toHaveBeenCalledTimes(++calls);
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('falls back to the live reader and its retry on check failure', async () => {
+    h.apiFetch.mockResolvedValueOnce(serverError).mockResolvedValueOnce(ok(2));
+    useLiveDataset(endpoint, true, neverCold, undefined, firstDraw(), async () => null);
+    await flush();
+    expect(h.apiFetch).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(remembered()).toEqual(ok(2).data);
+  });
+
+  it.each(['old', 'different pilot', 'manual retry'])('reads in full for %s', async (reason) => {
+    const seed = firstDraw();
+    if (reason === 'old') seed.readAt -= 60_000;
+    if (reason === 'different pilot') seed.owner.characterId++;
+    if (reason === 'manual retry') h.state.push(null, 1);
+    const check = vi.fn();
+    h.apiFetch.mockResolvedValue(ok(3));
+    useLiveDataset(endpoint, true, neverCold, undefined, seed, check);
+    await flush();
+    expect(check).not.toHaveBeenCalled();
+    expect(remembered()).toEqual(ok(3).data);
+  });
+
+  it.each(['unmount', 'identity change'])('ignores a late check after %s', async (reason) => {
+    const check = Promise.withResolvers<RefreshState | null>();
+    useLiveDataset(endpoint, true, neverCold, undefined, firstDraw(), () => check.promise);
+    if (reason === 'unmount') h.cleanups[0]!();
+    else h.identity = null;
+    check.resolve(null);
+    await flush();
+    expect(h.apiFetch).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

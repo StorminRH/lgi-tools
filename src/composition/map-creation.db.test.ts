@@ -6,6 +6,7 @@ import {
   seedEveAccount,
   seedUser,
 } from '@/db/__tests__/support/db-test-harness';
+import { MAP_FOREIGN_KEYS } from '@/data/maps/__tests__/foreign-keys';
 import { account } from '@/db/auth-schema';
 import {
   compensateFailedMapCreation,
@@ -28,36 +29,7 @@ const PROJECTION_RESULT = {
 const harness = await createDbTestHarness({
   schema: 'test_map_creation',
   tables: ['user', 'account', 'characters', 'esi_responses', 'maps', 'map_access', 'map_blocks', 'map_block_accounts'],
-  foreignKeys: [
-    {
-      table: 'maps',
-      column: 'user_id',
-      refTable: 'user',
-      refColumn: 'id',
-      onDelete: 'cascade',
-    },
-    {
-      table: 'map_access',
-      column: 'map_id',
-      refTable: 'maps',
-      refColumn: 'id',
-      onDelete: 'cascade',
-    },
-    {
-      table: 'map_blocks',
-      column: 'map_id',
-      refTable: 'maps',
-      refColumn: 'id',
-      onDelete: 'cascade',
-    },
-    {
-      table: 'map_block_accounts',
-      column: 'block_id',
-      refTable: 'map_blocks',
-      refColumn: 'id',
-      onDelete: 'cascade',
-    },
-  ],
+  foreignKeys: MAP_FOREIGN_KEYS,
   steerDbProxy: true,
   resetBetweenTests: 'truncate',
 });

@@ -26,19 +26,23 @@ const CONVEX_CONNECT_SRC = (() => {
 export function proxy(request: NextRequest): NextResponse {
   const isDev = process.env.NODE_ENV === "development";
 
+  // Local Next still serves registered HTTP login callbacks. WebKit otherwise
+  // requests their scripts over TLS on the plain HTTP port.
+  const localHttp = isDev && request.nextUrl.protocol === "http:" && request.nextUrl.hostname === "localhost";
+  const devSocket = isDev ? " wss://localhost:3443" : "";
   const cspHeader = `
     default-src 'self';
     script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""};
     style-src 'self' 'unsafe-inline';
     img-src 'self' blob: data: https://images.evetech.net;
     font-src 'self';
-    connect-src 'self' https://login.eveonline.com https://*.vercel-insights.com${CONVEX_CONNECT_SRC};
+    connect-src 'self' https://login.eveonline.com https://*.vercel-insights.com${CONVEX_CONNECT_SRC}${devSocket};
     frame-src 'none';
     frame-ancestors 'none';
     form-action 'self';
     base-uri 'self';
     object-src 'none';
-    upgrade-insecure-requests;
+    ${localHttp ? "" : "upgrade-insecure-requests;"}
   `
     .replace(/\s{2,}/g, " ")
     .trim();
@@ -59,7 +63,8 @@ export function proxy(request: NextRequest): NextResponse {
 export const config = {
   matcher: [
     {
-      source: "/((?!api|_next/static|_next/image|favicon.ico|icon.svg).*)",
+      // Keep dotted paths under /sites subject to the published-ID check.
+      source: "/((?!api/|_next/static/|_next/image|backdrops/|icons/ccp/|(?:favicon\\.ico|robots\\.txt|sitemap\\.xml|[^/]+\\.(?:svg|png))$).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

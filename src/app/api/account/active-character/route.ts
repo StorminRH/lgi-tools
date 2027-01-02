@@ -2,17 +2,20 @@ import type { NextRequest } from 'next/server';
 import { runMutationRoute } from '@/app/api/mutation-route';
 import { emitUsageEvent } from '@/data/telemetry/usage-events';
 import { rateLimitPreflight } from '@/app/api/rate-limit-preflight';
-import { problemResponse, seeOther } from '@/transport/api-response';
-import { characterIdFormSchema, type CharacterLinkNotice } from '@/platform/auth/api-contract';
+import { apiResponse, problemResponse, seeOther } from '@/transport/api-response';
+import { characterIdFormSchema, switchCharacterEndpoint } from '@/platform/auth/api-contract';
 import { notLinkedFailure, setActiveCharacter } from '@/platform/auth/linked-characters';
+import { expireCachedSession } from '@/composition/cached-session';
 import { checkSession } from '@/composition/route-guards';
-import { parseFormBody } from '@/transport/route-body';
+import { hasJsonBody, parseFormBody, readJsonBody } from '@/transport/route-body';
 
 const CHARACTERS_PAGE = '/settings/characters';
 
 // authz: auth
 export async function POST(request: NextRequest): Promise<Response> {
+  const json = hasJsonBody(request);
   return runMutationRoute(request, {
+    endpoint: json ? switchCharacterEndpoint : undefined,
     capability: 'account.switch-active-character',
     preflight: rateLimitPreflight(
       request,
@@ -20,13 +23,13 @@ export async function POST(request: NextRequest): Promise<Response> {
       problemResponse,
     ),
     authorize: checkSession,
-    parse: (incoming) =>
-      parseFormBody(incoming, characterIdFormSchema, ['characterId']),
+    parse: (incoming) => json ? readJsonBody(incoming, switchCharacterEndpoint.request)
+      : parseFormBody(incoming, characterIdFormSchema, ['characterId']),
     handle: async ({ session }, { characterId }) => {
       if (!(await setActiveCharacter(session.user.id, characterId))) {
-        // The switch form posts natively, so the refusal is a notice on the page.
+        if (json) return apiResponse(switchCharacterEndpoint, 400, notLinkedFailure());
         return seeOther(request, CHARACTERS_PAGE, {
-          query: { error: 'not_linked' satisfies CharacterLinkNotice },
+          query: { error: 'not_linked' },
           failure: notLinkedFailure(),
         });
       }
@@ -37,7 +40,8 @@ export async function POST(request: NextRequest): Promise<Response> {
         metadata: { userId: session.user.id, toCharacterId: characterId },
       });
 
-      return seeOther(request, CHARACTERS_PAGE);
+      const response = json ? apiResponse(switchCharacterEndpoint, 200, { ok: true }) : seeOther(request, CHARACTERS_PAGE);
+      return expireCachedSession(request, response);
     },
   });
 }

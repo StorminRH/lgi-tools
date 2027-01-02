@@ -11,7 +11,6 @@ function allStylesheets(): string {
 const LOOPING_CLASSES = [
   'skeleton-shimmer',
   'edge-glow',
-  'live-ping',
   'reveal',
   'home-orbit',
   'hero-bracket',

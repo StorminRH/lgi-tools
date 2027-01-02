@@ -7,7 +7,7 @@ import {
   pricedTypeIds,
   type PriceLite,
 } from './build-pricing';
-import type { CostBasis } from './cost-basis-view';
+import type { CostBasis } from '@/lib/preferences';
 import type { BlueprintStructure, BuildNode, BuildNodeDisplay } from './types';
 
 const STRUCTURE: BlueprintStructure = {

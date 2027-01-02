@@ -9,7 +9,7 @@ import {
   type NodeMouseHandler,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { useCallback, useMemo, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactNode } from 'react';
 import { useStyleProperties } from '@/components/ui/use-style-ref';
 import { motionCssProperties, type MotionConfig } from '../motion/motion-contract';
 import { CHAIN_EDGE_TYPE, ChainLinkEdge } from './ChainLinkEdge';
@@ -104,9 +104,11 @@ export function ChainSurface({
   );
   const scopeRef = useStyleProperties<HTMLDivElement>(motionProperties);
   const viewportMoveListeners = useMemo(() => new Set<() => void>(), []);
+  const edgesRef = useRef(edges);
+  useLayoutEffect(() => { edgesRef.current = edges; }, [edges]);
   const handleEdgeMenu = useCallback<EdgeMouseHandler>((event, edge) => {
-    onEdgeContextMenu?.(event, menuEdge(event, edge, edges));
-  }, [onEdgeContextMenu, edges]);
+    onEdgeContextMenu?.(event, menuEdge(event, edge, edgesRef.current));
+  }, [onEdgeContextMenu]);
 
   return (
     <div ref={scopeRef} data-map-motion-scope className="h-full w-full">

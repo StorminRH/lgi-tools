@@ -9,7 +9,7 @@ export const ownedBlueprintOwnerTypeEnum = pgEnum('owned_blueprint_owner_type', 
  * (esi-projection.ts) verbatim plus the owner key. A refresh REPLACES the whole
  * set for an owner. ESI item identity is retained for matching corporation
  * blueprints to their asset-source placement. Legacy rows have no item identity
- * until refreshed. The owner index serves the per-owner read.
+ * until refreshed. The index serves the replace per owner and the planner's read per type.
  *
  * No foreign key on owner_id: for a corporation owner it is a corp id with no
  * `characters` row, so the column can't FK uniformly — the same FK-less posture
@@ -30,7 +30,7 @@ export const ownedBlueprints = pgTable(
     locationId: bigint('location_id', { mode: 'number' }).notNull(),
     locationFlag: text('location_flag').notNull(),
   },
-  (t) => [index('owned_blueprints_owner_idx').on(t.ownerType, t.ownerId)],
+  (t) => [index('owned_blueprints_owner_type_idx').on(t.ownerType, t.ownerId, t.typeId)],
 );
 
 export const ownedBlueprintSyncs = pgTable(

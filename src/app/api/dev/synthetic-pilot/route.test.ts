@@ -61,3 +61,18 @@ describe('POST /api/dev/synthetic-pilot', () => {
     expect(h.becomeSyntheticPilot).toHaveBeenCalledOnce();
   });
 });
+
+it.each([
+  ['development', 'localhost:3443', 'https://localhost:3443', 'https', 303],
+  ['production', 'localhost:3443', 'https://localhost:3443', 'https', 404],
+  ['development', 'localhost:3443', 'https://foreign.example', 'https', 404],
+  ['development', 'localhost:3443', 'https://localhost:3443', 'http', 404],
+  ['development', 'localhost:3444', 'https://localhost:3443', 'https', 404],
+] as const)('checks listener provenance for %s %s %s %s', async (mode, host, origin, proto, status) => {
+  vi.stubEnv('NODE_ENV', mode);
+  const incoming = request('https://localhost:3000/api/dev/synthetic-pilot', host, origin);
+  incoming.headers.set('x-forwarded-proto', proto);
+  const response = await POST(incoming);
+  expect(response.status).toBe(status);
+  expect(h.becomeSyntheticPilot).toHaveBeenCalledTimes(status === 303 ? 1 : 0);
+});

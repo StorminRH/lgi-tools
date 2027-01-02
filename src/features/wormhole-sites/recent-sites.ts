@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { z } from 'zod';
 import { createClientStore, useClientStore } from '@/lib/client-store';
 import { useHydrating } from '@/lib/use-hydrating';
@@ -12,7 +13,8 @@ const visits = createClientStore<number[] | null>(null);
 
 export function useRecentSiteIds(): number[] {
   const hydrating = useHydrating();
-  return useClientStore(visits) ?? (hydrating ? [] : readRecent());
+  const recent = useClientStore(visits);
+  return useMemo(() => recent ?? (hydrating ? [] : readRecent()), [recent, hydrating]);
 }
 
 export function visitSite(id: number): void {

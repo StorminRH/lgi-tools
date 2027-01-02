@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import type { AvailableStructure, StructureModifier } from '../api-contract';
+import type { StructureModifier } from '../api-contract';
+import type { AvailableStructure } from '../types';
 import { MANUFACTURING_ACTIVITY, REACTION_ACTIVITY } from '../structure-bonus';
 import { emptyProfileDocument } from './profile-document';
 import {
@@ -213,11 +214,10 @@ test('a profile reads its saved structures from the account and its stations as 
     facilities: [
       { kind: 'structure' as const, id: 'raitaru', name: 'Old name', systemId: 30000001, categories: ['modules' as const] },
       { kind: 'structure' as const, id: 'gone', name: 'Gone Fort', systemId: null, categories: [] },
-      { kind: 'station' as const, id: '60003760', name: 'Jita IV - Moon 4', systemId: 30000142, categories: ['manufacturing' as const] },
+      { kind: 'station' as const, id: '60003760', name: 'Jita IV - Moon 4', systemId: 30000142, system: { id: 30000142, name: 'Jita', security: 0.95 }, categories: ['manufacturing' as const] },
     ],
   };
-  const security = new Map([[30002813, 0.28], [30000142, 0.95]]);
-  const facilities = planFacilities(doc, [RAITARU], (id) => security.get(id) ?? null);
+  const facilities = planFacilities(doc, [{ ...RAITARU, system: { id: 30002813, name: 'Low', security: 0.28 } }]);
   expect(facilities.map((f) => [f.key, f.name, f.structure?.id ?? null, f.systemId, f.security])).toEqual([
     ['structure:raitaru', 'raitaru', 'raitaru', 30002813, 0.28],
     ['structure:gone', 'Gone Fort', null, null, null],
@@ -292,7 +292,7 @@ test('a live unpinned structure never revives the profile old system pin', () =>
       kind: 'structure' as const, id: 'raitaru', name: 'Old name', systemId: 30000001, categories: ['modules' as const],
     }],
   };
-  const [resolved] = planFacilities(doc, [{ ...RAITARU, systemId: null }], () => 0.95);
+  const [resolved] = planFacilities(doc, [{ ...RAITARU, systemId: null }]);
   expect(resolved?.systemId).toBeNull();
   expect(resolved?.security).toBeNull();
 });

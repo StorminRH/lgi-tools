@@ -14,10 +14,18 @@ const SECURITY_HEADERS = [
   },
 ];
 
+// Public filenames are stable across releases, so bound browser and CDN staleness.
+const ASSET_HEADERS = [
+  { key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" },
+];
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  reactCompiler: true,
   experimental: {
+    turbopackRustReactCompiler: true,
+    optimizePackageImports: ["@visx/scale", "@visx/shape", "@visx/event", "@visx/tooltip", "@xyflow/react"],
     // Validate every page's navigations for instant UI in development and
     // report what would block. Pinned so a framework default change cannot
     // quietly switch it off.
@@ -38,6 +46,8 @@ const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: SECURITY_HEADERS,
       },
+      { source: "/backdrops/:path*", headers: ASSET_HEADERS },
+      { source: "/icons/ccp/:path*", headers: ASSET_HEADERS },
     ];
   },
   async redirects() {

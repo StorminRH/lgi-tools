@@ -95,6 +95,7 @@ test('deleteIndexedBatch with a zero limit removes nothing and still reports wai
 const USER_CHARACTER_TABLES = [
   'characterLocation',
   'characterLocationCovered',
+  'characterLocationEtags',
   'characterLocationOnline',
   'characterLocationAccess',
 ] as const satisfies readonly UserCharacterTable[];
@@ -112,6 +113,8 @@ async function seedUserCharacterRow(
       return ctx.db.insert(table, locationDoc(userId, characterId));
     case 'characterLocationCovered':
       return ctx.db.insert(table, { userId, characterId });
+    case 'characterLocationEtags':
+      return ctx.db.insert(table, { userId, characterId, etagLocation: 'loc', etagShip: null });
     case 'characterLocationOnline':
       return ctx.db.insert(table, { userId, characterId, online: true, etagOnline: null, onlineExpiresAt: GEN });
     case 'characterLocationAccess':

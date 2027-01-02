@@ -1,4 +1,4 @@
-import type { EveStatusSection } from '@/components/composition/server-status-presentation';
+import type { EveStatusSection } from '@/composition/eve-status-sections';
 import { levelValueClass } from '@/components/status-level-tone';
 import { PopoverHeading, PopoverRow } from '@/components/ui/popover';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';

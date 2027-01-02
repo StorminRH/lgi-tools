@@ -65,12 +65,35 @@ Avoid `page.locator('css')` unless no accessible alternative exists.
 
 ## Server and routing
 
-- The test server is started via Playwright `webServer` in
-  `playwright.config.ts`.
-- Local runs use `pnpm dev` and reuse an already-running server.
-  `PLAYWRIGHT_BASE_URL` defaults to `http://localhost:3000`.
-- The GitHub Actions `e2e` job sets `CI` so `webServer` starts `pnpm start`
-  (requires `next build`) and refuses a leftover listener.
+- `pnpm dev` and `pnpm dev:all` serve the app at `https://localhost:3443`.
+  The HTTPS listener forwards requests and hot reload to Next on loopback
+  port 3000. With the default local Convex backend it forwards the browser's
+  sync socket to port 3210. Server calls keep their configured URLs.
+- The listener uses `certificates/localhost.pem` and
+  `certificates/localhost-key.pem` if supplied. For a browser that trusts
+  your local development CA, generate that pair with
+  `mkdir -p certificates` followed by
+  `mkcert -cert-file certificates/localhost.pem -key-file certificates/localhost-key.pem localhost`.
+  Without a pair, OpenSSL generates a self-signed certificate for the
+  process. This does not change your system trust settings. Playwright
+  accepts self-signed certificates only in test contexts targeting the
+  local HTTPS listener. Use a trusted development certificate for manual
+  Safari testing.
+- `http://localhost:3000` remains available for existing EVE registrations,
+  Convex's issuer and local scripts. `pnpm dev:http` starts only that server.
+  The EVE redirect follows `BETTER_AUTH_URL` and can return to HTTP. For an
+  HTTPS callback, first register
+  `https://localhost:3443/api/auth/callback/eve` and align the local
+  `BETTER_AUTH_URL` and Convex `AUTH_ISSUER_URL` with that origin.
+- Playwright defaults to `https://localhost:3443`. Locally it starts or
+  reuses Next and the listener. The Verify workflow starts the restored
+  production build and the listener in CI. Set `PLAYWRIGHT_BASE_URL` to
+  target another origin. Remote targets start no local services.
+- Chromium runs the full suite. Desktop WebKit runs the account, board and
+  Atlas card tests plus Sites tests tagged `@webkit`. The iPhone WebKit
+  project covers the phone board and `@touch` journeys. Use
+  `pnpm test:e2e --project=webkit --project=iphone` for those projects.
+  Emulation does not cover physical iOS gestures or Safari browser chrome.
 - `pnpm test:e2e` (`scripts/run-e2e.mjs`) seeds auth storage unless
   `E2E_SKIP_SEED=1`, then runs Playwright.
 - Local authenticated runs seed a test-only Better Auth session with

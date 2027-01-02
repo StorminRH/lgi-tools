@@ -31,6 +31,12 @@ export interface PricedFigures extends PriceFigures<bigint> {
   source: PriceSource;
 }
 
+/** The figures that hold one number each: a price without its order-book depth. */
+export type ScalarPrice = Pick<
+  PricedFigures,
+  'typeId' | 'bestBuy' | 'bestSell' | 'pct5Buy' | 'pct5Sell' | 'buyVolume' | 'sellVolume'
+>;
+
 export interface MarketPrice extends PricedFigures {
   updatedAt: Date;
   /** CCP's expiry as the row was written; null once the column is retired. The response store decides freshness. */

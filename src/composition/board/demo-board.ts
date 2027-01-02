@@ -17,7 +17,8 @@ import { DAY_MS, HOUR_MS, isoDay } from '@/lib/iso-date';
 import { roundIsk } from '@/lib/math';
 import { firstSearchParam } from '@/lib/search-params';
 import type { AssetLine, PriceBook, TypeCategories } from '@/features/net-worth/valuation';
-import type { BoardHistoryDay, BoardResponse, SkillCatalogGroup } from './api-contract';
+import type { SkillCatalogGroup } from '@/data/eve-data/api-contract';
+import type { BoardHistoryDay, BoardResponse } from './api-contract';
 import {
   assembleBoard,
   type BoardRaw,
@@ -90,7 +91,7 @@ export function demoVariant(param: string | string[] | undefined): DemoVariant |
 
 const skill = (typeId: number, name: string, rank: number) => ({ typeId, name, rank });
 
-const DEMO_CATALOG: SkillCatalogGroup[] = [
+export const DEMO_SKILL_CATALOG: SkillCatalogGroup[] = [
   {
     groupId: 257,
     name: 'Spaceship Command',
@@ -294,7 +295,6 @@ const DEMO_NAMES: NameBook = {
     [BOUNDLESS_CREATION]: 'Boundless Creation',
     [DEMO_ALLIANCE]: 'Halcyon Drift',
   },
-  skillCatalog: DEMO_CATALOG,
 };
 
 const DEMO_VALUATION: Valuation = { prices: DEMO_PRICES, categories: DEMO_CATEGORIES };

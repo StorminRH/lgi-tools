@@ -9,7 +9,9 @@ import { apiResponse } from '@/transport/api-response';
 export async function GET(): Promise<Response> {
   const userId = await getCurrentUserId();
   if (!userId) {
-    return apiResponse(corpIndustryJobsEndpoint, 200, { corporations: [], names: {}, refreshing: false });
+    return apiResponse(corpIndustryJobsEndpoint, 200, {
+      corporations: [], names: {}, entityNames: {}, pendingEntityIds: [], refreshing: false,
+    });
   }
   const result = await measureOwnedDataRead({
     endpoint: corpIndustryJobsEndpoint,

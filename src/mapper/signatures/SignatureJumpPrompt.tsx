@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import { CloseIcon } from '@/components/ui/icons';
 import { MapPromptCard } from '../map-prompt-card';
 import {
   jumpCandidateLabel,
@@ -11,27 +12,36 @@ import {
 export interface SignatureJumpPromptProps {
   readonly resolution: JumpResolutionModel;
   readonly onPick: (candidate: JumpResolutionCandidate) => void;
+  readonly onDismiss: (dismissalKey: string) => void;
 }
 
 export function SignatureJumpPrompt({
   resolution,
   onPick,
+  onDismiss,
 }: SignatureJumpPromptProps) {
   return (
     <MapPromptCard
       data-signature-jump-prompt
       ariaLabel="Choose the wormhole you took"
       body={
-        <>
-          You jumped into{' '}
-          <span
-            data-identity-readout
-            className={resolution.destination.tone}
-          >
-            {resolution.destination.label}
+        <span className="flex items-start justify-between gap-2">
+          <span>
+            You jumped into{' '}
+            <span data-identity-readout className={resolution.destination.tone}>
+              {resolution.destination.label}
+            </span>
+            . Which wormhole did you take?
           </span>
-          . Which wormhole did you take?
-        </>
+          <Button
+            variant="bare"
+            aria-label="Close wormhole prompt"
+            className="-my-1 -mr-1 size-6 shrink-0 cursor-pointer justify-center text-muted hover:text-name"
+            onClick={() => onDismiss(resolution.dismissalKey)}
+          >
+            <CloseIcon size={14} />
+          </Button>
+        </span>
       }
     >
       <div className="flex flex-col gap-1">

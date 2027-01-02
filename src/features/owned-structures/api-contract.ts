@@ -36,7 +36,25 @@ const corpStructuresResponseSchema = z.object({
   refreshing: refreshStateSchema,
 }) satisfies z.ZodType<CorpStructuresPageResult>;
 
-/** The structures drawer's and the corporation settings page's live read: what their server render was given, checked back for newer data. */
+/** Corporation settings never need locations, names of structures, rigs or tax details. */
+const corporationSummarySchema = corpStructurePageViewSchema.omit({ structures: true, lastRefreshedAt: true })
+  .extend({ structureCount: z.number().int().nonnegative().nullable() });
+export type CorporationSummary = z.infer<typeof corporationSummarySchema>;
+const corporationsResponseSchema = z.object({
+  corporations: z.array(corporationSummarySchema),
+  affiliationsPending: z.boolean().optional(),
+  refreshing: refreshStateSchema,
+});
+export type CorporationsResponse = z.infer<typeof corporationsResponseSchema>;
+
+export const corporationsEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/api/account/corporations',
+  request: null,
+  responses: { 200: jsonBody(corporationsResponseSchema) },
+});
+
+/** Full structure and rig details for the structures drawer. */
 export const corpStructuresEndpoint = defineEndpoint({
   method: 'GET',
   path: '/api/account/corp-structures',

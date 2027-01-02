@@ -1,6 +1,6 @@
 import { describe, expect, it, test } from 'vitest';
 import { type BoardHistoryDay, boardResponseSchema } from '@/composition/board/api-contract';
-import { buildDemoBoard, FIXTURE_NOW } from '@/composition/board/demo-board';
+import { buildDemoBoard, DEMO_SKILL_CATALOG, FIXTURE_NOW } from '@/composition/board/demo-board';
 import {
   balanceChart,
   characterAge,
@@ -38,7 +38,7 @@ import {
 const NOW = FIXTURE_NOW;
 const board = boardResponseSchema.parse(buildDemoBoard(NOW, 'full'));
 const [aurel, kessa, torvin, ilyana, bram] = board.characters;
-const names = skillNames(board.skillCatalog);
+const names = skillNames(DEMO_SKILL_CATALOG);
 
 describe('queueHealth', () => {
   it('reads ok, amber under a day, and red when paused or empty', () => {
@@ -142,7 +142,7 @@ describe('board view state', () => {
 describe('groupSkills', () => {
   it('groups trained skills by catalog group with trained/total counts', () => {
     const skills = aurel!.skills.state === 'ready' ? aurel!.skills.data : null;
-    const groups = groupSkills({ levels: skills!.levels, reported: {} }, board.skillCatalog);
+    const groups = groupSkills({ levels: skills!.levels, reported: {} }, DEMO_SKILL_CATALOG);
     const names = groups.map((group) => group.name);
     expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
     const gunnery = groups.find((group) => group.name === 'Gunnery');

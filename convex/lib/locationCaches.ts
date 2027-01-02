@@ -3,6 +3,7 @@ import { uniqueByUserCharacter, type UserCharacterTable } from './indexedQuery';
 
 const CHARACTER_CACHE_TABLES = [
   'characterLocation',
+  'characterLocationEtags',
   'characterLocationOnline',
   'characterLocationAccess',
 ] as const satisfies readonly UserCharacterTable[];

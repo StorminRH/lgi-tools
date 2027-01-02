@@ -1,5 +1,6 @@
-import { isValidElement, type ReactElement } from 'react';
+import { isValidElement } from 'react';
 import { expect, test, vi } from 'vitest';
+import { elements, type ElementProps as Props } from '@/components/ui/__tests__/elements';
 import * as Combobox from '@/components/ui/combobox';
 import { searchCharactersEndpoint } from '@/data/maps/api-contract';
 
@@ -17,18 +18,7 @@ vi.mock('@/transport/api-client', () => ({ apiFetch: h.apiFetch }));
 
 import { CharacterSearchControl } from './CharacterSearchControl';
 
-type Props = Record<string, unknown> & { children?: unknown };
 type Handler = (...args: never[]) => unknown;
-
-function* elements(node: unknown): Generator<ReactElement<Props>> {
-  if (Array.isArray(node)) {
-    for (const child of node) yield* elements(child);
-    return;
-  }
-  if (!isValidElement<Props>(node)) return;
-  yield node;
-  yield* elements(node.props.children);
-}
 
 function textOf(node: unknown): string {
   if (typeof node === 'string') return node;
@@ -164,5 +154,23 @@ test('a pasted name starts immediately and backspacing to a recent match skips a
   await vi.advanceTimersByTimeAsync(0);
   expect(h.apiFetch).toHaveBeenCalledTimes(4);
   expect(h.apiFetch).toHaveBeenLastCalledWith(searchCharactersEndpoint, expect.objectContaining({ body: { search: 'Pilot 02' } }));
+  vi.useRealTimers();
+});
+
+test('recent misses are reusable for the same query, failures and expired answers are retried', async () => {
+  vi.useFakeTimers();
+  const { paste, hint } = mountControl(vi.fn());
+  h.apiFetch.mockResolvedValueOnce({ ok: false, kind: 'http', status: 503 })
+    .mockResolvedValue({ ok: true, data: { mode: 'exact', results: [] } });
+  for (const name of ['Pilot', 'Pilot X', 'Pilot', 'Pilot X']) {
+    paste(name);
+    await vi.advanceTimersByTimeAsync(0);
+  }
+  expect(h.apiFetch).toHaveBeenCalledTimes(3);
+  expect(hint()).toBe('Enter the full character name.');
+  await vi.advanceTimersByTimeAsync(15_000);
+  paste('Pilot');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.apiFetch).toHaveBeenCalledTimes(4);
   vi.useRealTimers();
 });

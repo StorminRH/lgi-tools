@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '@/db';
 import { insertWithinCap } from '@/db/capped-insert';
+import { facilitySystems } from '../facility-systems';
 import { industryProfiles } from '../schema';
 import type { IndustryProfileRow } from './api-contract';
 import { MAX_PROFILES_PER_USER, type ProfileDocument, readStoredDocument } from './profile-document';
@@ -12,7 +13,10 @@ const ownedLive = (userId: string): SQL =>
 const ownedLiveProfile = (userId: string, id: string) =>
   and(ownedLive(userId), eq(industryProfiles.id, id));
 
-export async function listIndustryProfiles(userId: string): Promise<IndustryProfileRow[]> {
+export async function listIndustryProfiles(
+  userId: string,
+  mode: 'read' | 'after-write' = 'read',
+): Promise<IndustryProfileRow[]> {
   const rows = await db
     .select({
       id: industryProfiles.id,
@@ -24,7 +28,19 @@ export async function listIndustryProfiles(userId: string): Promise<IndustryProf
     .from(industryProfiles)
     .where(ownedLive(userId))
     .orderBy(asc(industryProfiles.createdAt), asc(industryProfiles.id));
-  return rows.map((r) => ({ ...r, document: readStoredDocument(r.document), updatedAt: r.updatedAt.toISOString() }));
+  const profiles = rows.map((r) => ({ ...r, document: readStoredDocument(r.document), updatedAt: r.updatedAt.toISOString() }));
+  const facilities = profiles.flatMap(p => p.document.facilities);
+  // The planner can retry a failed GET. A saved change must still return
+  // its new revision and id if the optional system details are unavailable.
+  const systems = await facilitySystems(facilities).catch((error: unknown) => {
+    if (mode === 'read') throw error;
+    return null;
+  });
+  if (!systems) return profiles;
+  for (const facility of facilities) {
+    if (facility.systemId !== null) facility.system = systems.get(facility.systemId);
+  }
+  return profiles;
 }
 
 export async function getIndustryProfileDocument(

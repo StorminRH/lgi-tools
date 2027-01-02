@@ -3,7 +3,7 @@ import type { EveScope } from '@/config/eve-scopes';
 import { getCorpHoldingContext, readCorpMemberContext } from '@/data/corp-holdings/queries';
 import type { Knowable } from '@/data/corp-holdings/placement';
 import { hasScopes } from '@/lib/scope-eligibility';
-import type { UserCorpAccess } from '@/platform/auth/corp-access';
+import { inResolvedCorps, type UserCorpAccess } from '@/platform/auth/corp-access';
 import { narrowCorpRoles } from '@/platform/auth/corp-roles';
 import { readCorpRoles, type StoredCorpRoles } from '@/platform/auth/corp-roles-store';
 import { readCorpSharing } from '@/platform/auth/corp-sharing-store';
@@ -35,7 +35,11 @@ export interface CorpViewerCorporation {
 
 export interface CorpViewer {
   readonly scope: OwnedReadScope;
+  /** Expired affiliations still grant nothing, but a later live read may recover them. */
+  readonly affiliationsPending: boolean;
   readonly corporations: readonly CorpViewerCorporation[];
+  /** Every linked character the viewer was compiled from, so a caller planning a refresh lists them only once. */
+  readonly characters: readonly EnumeratedOwner[];
 }
 
 const ROLES_SCOPE: EveScope = 'esi-characters.read_corporation_roles.v1';
@@ -134,7 +138,8 @@ function membersOf(access: UserCorpAccess, corporationId: number): readonly numb
  */
 export async function readCorpViewer(userId: string): Promise<CorpViewer> {
   const now = new Date();
-  const [access, health] = await Promise.all([resolveUserCorpAccess(userId), listCharactersWithHealth(userId)]);
+  const [access, listed] = await Promise.all([resolveUserCorpAccess(userId), listCharactersWithHealth(userId)]);
+  const health = inResolvedCorps(listed, access);
   const corporationIds = [...access.corporationIds];
   const [sharing, stored] = await Promise.all([
     readCorpSharing(corporationIds),
@@ -148,8 +153,10 @@ export async function readCorpViewer(userId: string): Promise<CorpViewer> {
     ),
   );
   return {
+    affiliationsPending: access.refreshTransientFailure,
     scope: compileReadScope([...access.allCharacterIds], corporations.map((corporation) => corporation.grant)),
     corporations,
+    characters: health,
   };
 }
 

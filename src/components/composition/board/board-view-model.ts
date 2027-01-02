@@ -7,7 +7,6 @@ import {
   type BoardSection,
   type BoardSkillsData,
   type PlaceRef,
-  type SkillCatalogGroup,
   type SystemRef,
 } from '@/composition/board/api-contract';
 import type { SkillQueueEntry } from '@/features/skill-queue/esi-projection';
@@ -18,6 +17,7 @@ import {
   isEntryFinished,
   summarizeQueue,
 } from '@/features/skill-queue/progress';
+import type { SkillCatalogGroup } from '@/data/eve-data/api-contract';
 import { unresolvedName } from '@/lib/format/names';
 import { formatUtcDate, formatRemaining } from '@/lib/format/time';
 import { DAY_MS, HOUR_MS, isoDayStartMs } from '@/lib/iso-date';
@@ -560,7 +560,7 @@ export interface NetWorthSeries {
   of: number;
 }
 
-const startOfUtcDay = (t: number) => t - (((t % DAY_MS) + DAY_MS) % DAY_MS);
+export const startOfUtcDay = (t: number) => t - (((t % DAY_MS) + DAY_MS) % DAY_MS);
 
 // The balance a pilot held at the end of a day: its last point by then, or,
 // before its first point, that first point (its window opens no later).

@@ -6,11 +6,10 @@ import "./globals.css";
 import { EntranceOnce } from "@/components/composition/EntranceOnce";
 import { TelemetryReporter } from "@/components/composition/TelemetryReporter";
 import { AuthProvider } from "@/platform/auth/components/AuthProvider";
-import { ConvexClientProvider } from "@/platform/auth/components/ConvexClientProvider";
 import { LoadingToastProvider } from "@/components/ui/loading-toast";
 import { readOr } from "./(site)/read-or";
+import { catalogueVersions } from "@/composition/catalogue-assets";
 import { cachedAnnouncement } from "@/data/announcements/queries";
-import { requestNow } from "@/lib/request-now";
 import { AnnouncementVisit } from "@/components/composition/AnnouncementVisit";
 import { Toaster } from "@/components/ui/toast";
 import { PreferencesProvider } from "@/components/PreferencesProvider";
@@ -21,13 +20,13 @@ import { isHostedVercel, readEnv } from "@/lib/env";
 const barlow = Barlow_Condensed({
   variable: "--font-barlow",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["600", "700"],
+  preload: false,
 });
 
 const jetBrainsMono = JetBrains_Mono({
   variable: "--font-jetbrains",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
 });
 
 const geist = Geist({
@@ -70,12 +69,19 @@ export const viewport: Viewport = {
   interactiveWidget: "overlays-content",
 };
 
+async function CatalogueVersions() {
+  const versions = await readOr("Catalogue versions unavailable", catalogueVersions, null);
+  if (!versions) return null;
+  return Object.entries(versions).map(([key, version]) => (
+    <meta key={key} name={`lgi-${key}`} content={version} />
+  ));
+}
+
 // Stream only availability. No visit request or receipt when the slot is empty,
 // and no audience-restricted message text in the shared page shell.
 async function AnnouncementSlot() {
-  const now = await requestNow();
   const post = await readOr("Announcement unavailable", cachedAnnouncement, null);
-  if (!post || post.expiresAt <= now) return null;
+  if (!post) return null;
   return <AnnouncementVisit revision={post.revision} audience={post.audience} expiresAt={post.expiresAt} />;
 }
 
@@ -92,18 +98,19 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col">
         <div className="page-backdrop" aria-hidden="true" />
         <div className="page-grain" aria-hidden="true" />
+        <Suspense fallback={null}>
+          <CatalogueVersions />
+        </Suspense>
         <AuthProvider>
           <Suspense fallback={null}>
             <AnnouncementSlot />
           </Suspense>
           <PreferencesProvider>
-            <ConvexClientProvider>
-              <LoadingToastProvider>
-                <PageMenuProvider>
-                  {children}
-                </PageMenuProvider>
-              </LoadingToastProvider>
-            </ConvexClientProvider>
+            <LoadingToastProvider>
+              <PageMenuProvider>
+                {children}
+              </PageMenuProvider>
+            </LoadingToastProvider>
           </PreferencesProvider>
         </AuthProvider>
         <Toaster />

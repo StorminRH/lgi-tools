@@ -1,4 +1,4 @@
-import type { CorpStructurePageView } from '@/features/owned-structures/types';
+import type { CorporationSummary } from '@/features/owned-structures/api-contract';
 import type { PageControlModel } from '@/platform/page-settings/controls';
 
 export type CorporationRoleLabel = 'Director' | 'Station Manager' | 'Member';
@@ -29,12 +29,12 @@ export function settingsNeedsCorpSharing(models: readonly PageControlModel[]): b
 
 const ROLE_ORDER: readonly CorporationRoleLabel[] = ['Director', 'Station Manager', 'Member'];
 
-function roleLabelOf(corp: CorpStructurePageView): CorporationRoleLabel {
+function roleLabelOf(corp: CorporationSummary): CorporationRoleLabel {
   if (corp.canManageSharing) return 'Director';
   return corp.structureAccess === 'manage' ? 'Station Manager' : 'Member';
 }
 
-function toSharingCorp(corp: CorpStructurePageView): SharingCorpView {
+function toSharingCorp(corp: CorporationSummary): SharingCorpView {
   return {
     corporationId: corp.corporationId,
     corporationName: corp.corporationName,
@@ -42,13 +42,13 @@ function toSharingCorp(corp: CorpStructurePageView): SharingCorpView {
   };
 }
 
-function toMembership(corp: CorpStructurePageView): CorporationMembershipView {
+function toMembership(corp: CorporationSummary): CorporationMembershipView {
   return {
     corporationId: corp.corporationId,
     corporationName: corp.corporationName,
     roleLabel: roleLabelOf(corp),
     sharingLabel: corp.sharing === 'on' ? 'Sharing on' : 'Sharing off',
-    structureCount: corp.structureAccess === 'none' ? null : corp.structures.length,
+    structureCount: corp.structureAccess === 'none' ? null : corp.structureCount,
   };
 }
 
@@ -59,7 +59,7 @@ function byRoleThenName(a: CorporationMembershipView, b: CorporationMembershipVi
   );
 }
 
-export function deriveCorporationsView(rows: readonly CorpStructurePageView[]): CorporationsView {
+export function deriveCorporationsView(rows: readonly CorporationSummary[]): CorporationsView {
   return {
     directorCorps: rows.filter((corp) => corp.canManageSharing).map(toSharingCorp),
     memberCorps: rows.filter((corp) => !corp.canManageSharing).map(toSharingCorp),

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import * as Combobox from '@/components/ui/combobox';
 import { pickOrType } from '@/components/ui/combobox-pick';
 import { SearchIcon } from '@/components/ui/icons';
@@ -18,6 +18,18 @@ const searchBlueprints = (query: string, signal: AbortSignal) => searchOneSource
 export function BlueprintSearch() {
   const router = useRouter();
   const [query, setQuery] = useState('');
+  const [showResults, setShowResults] = useState(false);
+  const attached = useRef(false);
+  // The server field accepts input before the combobox's change handler
+  // attaches. Capture it before the first controlled update can erase it.
+  const adoptQuery = useCallback((field: HTMLInputElement | null) => {
+    if (!field || attached.current) return;
+    attached.current = true;
+    if (field.value) {
+      setQuery(field.value);
+      setShowResults(field === document.activeElement);
+    }
+  }, []);
   const found = useSourceSearch(query.trim(), searchBlueprints, SEARCH_DEBOUNCE_MS);
   const hits = query.trim() === '' ? [] : found;
   const open = (hit: SearchResult) => router.push(hit.href, { transitionTypes: ['industry-tab'] });
@@ -25,17 +37,20 @@ export function BlueprintSearch() {
     <Combobox.Root
       items={hits.map((hit) => hit.id)}
       value={query}
+      open={showResults}
+      onOpenChange={setShowResults}
       onValueChange={(next, details) =>
         pickOrType(next, details, { lookup: (id) => hits.find((hit) => hit.id === id), onType: setQuery, onPick: open })
       }
       // The highlighted result is the likely pick: fetch its route ahead of the press.
       onItemHighlighted={(id) => {
         const hit = hits.find((candidate) => candidate.id === id);
-        if (hit) router.prefetch(hit.href);
+        if (hit) router.prefetch(hit.href, { kind: 'full' });
       }}
       filter={null}
     >
       <Combobox.Field
+        ref={adoptQuery}
         aria-label="Search for a blueprint"
         placeholder="Search for a blueprint"
         type="text"

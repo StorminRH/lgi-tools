@@ -28,6 +28,7 @@ import {
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { displayTitle } from '@/components/ui/type-roles';
+import { useEntityNames } from '@/data/eve-data/use-names';
 import { MAX_MAP_NAME_LENGTH } from '@/data/maps/api-contract';
 import type { CorporationAccessOption } from '@/data/maps/access-contract';
 import { AccessListEditor } from './AccessListEditor';
@@ -195,6 +196,26 @@ function useMapCreationDialog({
   };
 }
 
+// Resolve only when the form mounts. A single linked corporation starts
+// selected, so its draft and the available option must gain the same name.
+function useCreationLabels(
+  corporations: readonly CorporationAccessOption[],
+  grants: readonly AccessGrantDraft[],
+) {
+  const pending = corporations.filter((corp) => corp.namePending).map((corp) => corp.corporationId);
+  const names = useEntityNames(pending);
+  if (!pending.length) return { corporations, grants };
+  const current = new Map(corporations.map(({ corporationId, name, namePending }) =>
+    [corporationId, namePending ? names[corporationId] ?? name : name],
+  ));
+  return {
+    corporations: corporations.map((corp) => ({ ...corp, name: current.get(corp.corporationId)! })),
+    grants: grants.map((grant) => grant.ownerType === 'corporation'
+      ? { ...grant, name: current.get(grant.ownerId) ?? grant.name }
+      : grant),
+  };
+}
+
 function CreationForm({
   canSubmit,
   clearFormError,
@@ -225,6 +246,7 @@ function CreationForm({
   readonly titleId: string;
 }) {
   const ownCharacters = useAccountCharacters();
+  const labels = useCreationLabels(corporations, grants);
 
   function addPrincipal(principal: AccessPrincipalOption) {
     setGrants((current) => addAccessPrincipal(current, principal));
@@ -273,8 +295,8 @@ function CreationForm({
         />
         <AccessListEditor
           mode="create"
-          currentGrants={grants}
-          corporations={corporations}
+          currentGrants={labels.grants}
+          corporations={labels.corporations}
           onPrincipalAdd={addPrincipal}
           onRoleChange={(principal, role) => {
             setGrants((current) =>

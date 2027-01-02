@@ -1,7 +1,7 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { classifyRoute } from './route-classification.mjs';
+import { changelogArchivePaths, classifyRoute } from './route-classification.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NEXT_DIR = join(HERE, '..', '.next');
@@ -33,6 +33,12 @@ const routes = [...new Set(Object.values(appRoutes))]
   .sort();
 
 const errors = [];
+const archive = changelogArchivePaths(readdirSync(join(HERE, '..', 'content', 'changelog')));
+if (archive.length === 0) errors.push('Expected published changelog archive pages.');
+for (const route of archive) {
+  const actual = classifyRoute({ route, prerender, metaFor });
+  if (actual !== 'static') errors.push(`"${route}": expected static but built as ${actual}`);
+}
 for (const route of routes) {
   const actual = classifyRoute({ route, prerender, metaFor });
   const want = expected[route];
@@ -55,4 +61,4 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log(`✓ Route render-mode classification matches expectation (${routes.length} routes).`);
+console.log(`✓ Route render modes match (${routes.length} routes and ${archive.length} changelog pages).`);

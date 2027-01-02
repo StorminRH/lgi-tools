@@ -1,3 +1,4 @@
+import { statusSchema } from './api-contract';
 import { z } from 'zod';
 import { haltOf, type DowntimeHalt } from '@/data/esi-store';
 import type { ServerStatus } from './types';
@@ -11,12 +12,6 @@ export interface StatusRecord {
   readonly status: ServerStatus;
   readonly halt: DowntimeHalt;
 }
-
-const statusSchema: z.ZodType<ServerStatus> = z.union([
-  z.object({ state: z.enum(['online', 'vip']), players: z.number(), startedAt: z.string().nullable() }),
-  z.object({ state: z.literal('offline') }),
-  z.object({ state: z.literal('unknown') }),
-]);
 
 const UNKNOWN: ServerStatus = { state: 'unknown' };
 

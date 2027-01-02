@@ -28,3 +28,52 @@ export async function readCostIndices(
   const data = await readWithRetries(() => requestIndices(idsKey(systemIds), signal), signal);
   return data ? new Map(data.systems.map((system) => [system.systemId, system])) : null;
 }
+
+// Both effects run in the same commit. Collect their ids until the next
+// microtask, retaining cancellation for each consumer through shareCancellable.
+// The public indices change hourly. Keep the last successful set for a minute
+// within this planner only, including a reaction read on the next render.
+export function createPlannerIndexReader(): typeof readCostIndices {
+  let cached: ReadonlyMap<number, SystemJobCostIndex> | null = null;
+  let until = 0;
+  let pending: {
+    ids: Set<number>;
+    sent: boolean;
+    read: ReturnType<typeof shareCancellable<ReadonlyMap<number, SystemJobCostIndex> | null>>;
+  } | null = null;
+
+  function startBatch() {
+    const ids = new Set<number>();
+    const forget = () => {
+      if (pending?.ids === ids) pending = null;
+    };
+    const read = shareCancellable(async (_key, signal) => {
+      signal.addEventListener('abort', forget, { once: true });
+      try {
+        await Promise.resolve();
+        if (signal.aborted) return null;
+        if (pending?.ids === ids) pending.sent = true;
+        const rows = await readCostIndices([...ids], signal);
+        if (rows && !signal.aborted) {
+          cached = rows;
+          until = Date.now() + 60_000;
+        }
+        return rows;
+      } finally {
+        signal.removeEventListener('abort', forget);
+        forget();
+      }
+    });
+    return { ids, read, sent: false };
+  }
+
+  return async (systemIds, signal) => {
+    if (signal.aborted) return null;
+    if (cached && Date.now() < until && systemIds.every(id => cached?.has(id))) return cached;
+    // A reaction's location is applied a render later. It can still join an
+    // in-flight batch covering its system even after the request has left.
+    if (!pending || (pending.sent && systemIds.some(id => !pending?.ids.has(id)))) pending = startBatch();
+    for (const id of systemIds) pending.ids.add(id);
+    return pending.read('planner', signal);
+  };
+}

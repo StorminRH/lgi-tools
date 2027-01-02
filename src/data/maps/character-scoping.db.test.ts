@@ -6,6 +6,7 @@ import {
   seedCharacter,
   seedEveAccount,
 } from '@/db/__tests__/support/db-test-harness';
+import { MAP_WITH_CHANGES_FOREIGN_KEYS } from './__tests__/foreign-keys';
 import { account } from '@/db/auth-schema';
 import { insertGrandfatherGrants, listUnscopedMapIds, stampCharacterScoped } from './character-scoping';
 import { mapAccess, mapBlocks, maps, pendingMapAccessChanges } from './schema';
@@ -13,13 +14,7 @@ import { mapAccess, mapBlocks, maps, pendingMapAccessChanges } from './schema';
 const harness = await createDbTestHarness({
   schema: 'test_maps_character_scoping',
   tables: ['user', 'account', 'characters', 'maps', 'map_access', 'map_blocks', 'map_block_accounts', 'map_access_changes'],
-  foreignKeys: [
-    { table: 'maps', column: 'user_id', refTable: 'user', refColumn: 'id', onDelete: 'cascade' },
-    { table: 'map_access', column: 'map_id', refTable: 'maps', refColumn: 'id', onDelete: 'cascade' },
-    { table: 'map_blocks', column: 'map_id', refTable: 'maps', refColumn: 'id', onDelete: 'cascade' },
-    { table: 'map_block_accounts', column: 'block_id', refTable: 'map_blocks', refColumn: 'id', onDelete: 'cascade' },
-    { table: 'map_access_changes', column: 'map_id', refTable: 'maps', refColumn: 'id', onDelete: 'cascade' },
-  ],
+  foreignKeys: MAP_WITH_CHANGES_FOREIGN_KEYS,
   steerDbProxy: true,
   resetBetweenTests: 'truncate',
 });

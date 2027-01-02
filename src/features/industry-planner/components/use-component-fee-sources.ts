@@ -37,6 +37,7 @@ export function useComponentFeeSources(
   structure: BlueprintStructure,
   plan: ProfilePlan | null,
   refreshKey: number,
+  readIndices = readCostIndices,
 ): { sources: ComponentFeeInputs | null; failed: boolean; pending: boolean } {
   const siteOf = useMemo(() => (plan ? profileFeeSiteOf(plan) : null), [plan]);
   // The systems as a stable key, so a plan rebuilt with the same facilities reads nothing again.
@@ -52,11 +53,11 @@ export function useComponentFeeSources(
   const [indices, setIndices] = useState<ReadIndices | null>(null);
   const read = useCallback(
     async (signal: AbortSignal): Promise<ReadIndices | null> => {
-      const bySystem = await readCostIndices(parseIdsKey(key), signal);
+      const bySystem = await readIndices(parseIdsKey(key), signal);
       if (signal.aborted) return null;
       return { key, refreshKey, bySystem };
     },
-    [key, refreshKey],
+    [key, refreshKey, readIndices],
   );
   useResourceRead(read, { enabled: key !== '', onData: setIndices, refreshKey });
   const sources = useMemo(() => {

@@ -28,12 +28,14 @@ export const purgeForUser = internalMutation({
   args: purgeScopeArgs,
   handler: async (ctx, { userId, characterId }) => {
     const locations = await collectUserScope(ctx, 'characterLocation', userId, characterId);
+    const etags = await collectUserScope(ctx, 'characterLocationEtags', userId, characterId);
     const heldOnline = await collectUserScope(ctx, 'characterLocationOnline', userId, characterId);
     const tracking = await collectUserScope(ctx, 'mapTracking', userId, characterId);
     const accessLeases = await collectUserScope(ctx, 'characterLocationAccess', userId, characterId);
     const covered = await collectUserScope(ctx, 'characterLocationCovered', userId, characterId);
 
     for (const doc of locations) await ctx.db.delete(doc._id);
+    for (const doc of etags) await ctx.db.delete(doc._id);
     for (const doc of heldOnline) await ctx.db.delete(doc._id);
     let deletedBookkeeping = 0;
     for (const doc of tracking) {

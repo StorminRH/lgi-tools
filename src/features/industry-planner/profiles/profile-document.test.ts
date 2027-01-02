@@ -3,6 +3,7 @@ import { updateIndustryProfileRequestSchema } from './api-contract';
 import {
   emptyProfileDocument,
   profileDocumentSchema,
+  resolvedProfileSchema,
   readStoredDocument,
   unlinkedNewMembers,
 } from './profile-document';
@@ -30,4 +31,13 @@ test('a profile holds up to fifty facilities', () => {
   const doc = (count: number) => ({ ...emptyProfileDocument(), facilities: Array.from({ length: count }, (_, i) => facility(i)) });
   expect(updateIndustryProfileRequestSchema.safeParse({ id: 'profile', expectedRevision: 1, name: 'Team', document: doc(50) }).success).toBe(true);
   expect(profileDocumentSchema.safeParse(doc(51)).success).toBe(false);
+});
+
+test('system names and security come from the server and cannot be persisted by edits', () => {
+  const system = { id: 30000142, name: 'Jita', security: 0.9 };
+  const facility = { id: '1', name: 'Station', kind: 'station', systemId: system.id, categories: [], system };
+  const document = { ...emptyProfileDocument(), facilities: [facility] };
+  expect(resolvedProfileSchema.parse(document).facilities[0]?.system).toEqual(system);
+  expect(readStoredDocument(document).facilities[0]).not.toHaveProperty('system');
+  expect(profileDocumentSchema.parse(document).facilities[0]).not.toHaveProperty('system');
 });

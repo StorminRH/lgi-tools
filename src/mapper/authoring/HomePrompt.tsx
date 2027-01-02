@@ -32,7 +32,7 @@ export function HomePrompt({ mapId, onPick }: HomePromptProps) {
   const characters = useAccountCharacters();
   const access = useLiveValue(api.mapChainAccess.watchMapAccess, { mapId });
   const tracking = useLiveValue(api.mapTrackingLive.forMap, { mapId });
-  const coverage = useMapCoverage(mapId, tracking);
+  const coverage = useMapCoverage(mapId);
   const toggleTracking = useMapTrackingToggle(mapId);
   const current = homeCurrentSystem({ characterId, tracking, coverage });
   const currentSystemId = current.kind === 'ready' ? current.systemId : null;

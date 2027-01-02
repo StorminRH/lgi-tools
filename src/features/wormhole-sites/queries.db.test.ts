@@ -2,7 +2,8 @@ import { beforeAll, expect, test, vi } from 'vitest';
 import { createDbTestHarness } from '@/db/__tests__/support/db-test-harness';
 import { siteDetail, siteResource, siteWave } from './__tests__/site-fixtures';
 import { npcs, siteResources, sites, waves } from './schema';
-import type { Npc, SiteListItem } from './types';
+import type { ApiNpc } from './api-contract';
+import type { SiteListItem } from './types';
 
 vi.mock('next/cache', () => ({
   cacheLife: vi.fn(),
@@ -53,8 +54,8 @@ const relic = site(7, 'C2', 'Forgotten Relic Site', { siteType: 'relic', wormhol
 
 /** An NPC whose type has no dogma, so every combat field reads unknown. */
 const unscoredNpc = (
-  values: Pick<Npc, 'id' | 'orderInWave' | 'triggerLabel' | 'quantity' | 'sleeperName'>,
-): Npc => ({
+  values: Pick<ApiNpc, 'id' | 'orderInWave' | 'triggerLabel' | 'quantity' | 'sleeperName'>,
+): ApiNpc => ({
   ...values,
   sleeperClassCode: 'F',
   scram: null,

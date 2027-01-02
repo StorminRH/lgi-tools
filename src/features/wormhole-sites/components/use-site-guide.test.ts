@@ -8,11 +8,13 @@ vi.mock('react', () => ({
   addTransitionType: () => {},
   startTransition: (update: () => void) => update(),
 }));
-vi.mock('next/navigation', () => ({ usePathname: () => window.location.pathname }));
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock('next/navigation', () => ({ usePathname: () => window.location.pathname, useRouter: () => router }));
 vi.mock('@/components/ui/popup-open', () => ({
   useEscapeDismiss: (close: () => void, { enabled }: { enabled: boolean }) => { page.escape = enabled ? close : null; },
 }));
 
+import { SiteRowReturn } from './SiteRowReturn';
 import { useSiteGuide } from './use-site-guide';
 
 const LIST = 'Wormhole Sites | LGI.tools';
@@ -62,6 +64,48 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test('a standalone guide recovers a marked row when the original table is gone', () => {
+  const location = { pathname: '/sites/51', search: '?sort=name', hash: '', replace: vi.fn() };
+  const tab = Object.assign(new EventTarget(), { location, history: { state: null } });
+  vi.stubGlobal('window', tab);
+  let retained = true;
+  let open = true;
+  vi.stubGlobal('document', {
+    querySelector: (selector: string) => {
+      if (!retained) return null;
+      return selector === '[data-site-finder]' ? { hidden: true } : { hasAttribute: () => open };
+    },
+  });
+  rt.render(SiteRowReturn);
+  const restore = vi.fn();
+  tab.addEventListener('popstate', restore);
+  function back(id: number) {
+    location.pathname = '/sites/' + id;
+    tab.dispatchEvent(Object.assign(new Event('popstate'), { state: { lgiOpenEntry: id } }));
+  }
+  back(21);
+  expect(restore).toHaveBeenCalledOnce();
+  expect(location.replace).not.toHaveBeenCalled();
+  expect(router.replace).not.toHaveBeenCalled();
+  open = false;
+  back(21);
+  expect(router.replace).toHaveBeenCalledWith('/sites?sort=name#lgi-sites-row-21', { scroll: false });
+  retained = false;
+  back(21);
+  expect(restore).toHaveBeenCalledOnce();
+  expect(location.replace).toHaveBeenCalledWith('/sites?sort=name#lgi-sites-row-21');
+  back(51);
+  expect(restore).toHaveBeenCalledOnce();
+  expect(location.replace).toHaveBeenCalledWith('/sites?sort=name#lgi-sites-row-51');
+});
+
+test('an uncached document can already be on the marked row when the guide mounts', () => {
+  const location = { pathname: '/sites/21', search: '', hash: '', replace: vi.fn() };
+  vi.stubGlobal('window', { location, history: { state: { lgiOpenEntry: 21 } } });
+  rt.render(SiteRowReturn);
+  expect(location.replace).toHaveBeenCalledWith('/sites#lgi-sites-row-21');
+});
+
 test('closing a guide goes back to the list, with its title, scroll and focus', () => {
   show().open(solar);
   expect(show().guide).toBe(solar);
@@ -77,6 +121,66 @@ test('closing a guide goes back to the list, with its title, scroll and focus', 
 
   window.history.forward();
   expect(show().guide).toBe(solar);
+});
+
+test.each(['marked', 'refreshed'])('Back and Forward switch between a table row and its %s guide at the same path', (entry) => {
+  show().open(solar);
+  expect(show().guide).toBe(solar);
+  window.history.back();
+  expect(show().guide).toBeNull();
+  window.history.replaceState({ lgiOpenEntry: 21 }, '', '/sites/21');
+  expect(show().guide).toBeNull();
+  window.history.forward();
+  expect(show().guide).toBe(solar);
+  if (entry === 'refreshed') {
+    window.history.replaceState(null, '', '/sites/21');
+    expect(show().guide).toBe(solar);
+  }
+  window.history.back();
+  expect(show().guide).toBeNull();
+  expect(window.history.state).toEqual({ lgiOpenEntry: 21 });
+  window.history.forward();
+  expect(show().guide).toBe(solar);
+  expect(window.history.state).toMatchObject({ lgiSiteGuide: 21 });
+  page.escape!();
+  expect(show().guide).toBeNull();
+  expect(window.history.state).toEqual({ lgiOpenEntry: 21 });
+});
+
+test('repairing the open guide preserves unrelated history state and leaves standalone visits unmarked', () => {
+  window.history.replaceState({ other: 1 }, '', '/sites/21');
+  expect(show().guide).toBeNull();
+  expect(window.history.state).toEqual({ other: 1 });
+  show().open(solar);
+  expect(show().guide).toBe(solar);
+  window.history.replaceState({ other: 2 }, '');
+  expect(show().guide).toBe(solar);
+  expect(window.history.state).toEqual({ other: 2, lgiSiteGuide: 21 });
+});
+
+test('repeated replacements without renders repair only the original, still visible guide entry', async () => {
+  const navigation = Object.assign(new EventTarget(), { currentEntry: { key: 'guide' } });
+  Object.assign(window, { navigation });
+  const replace = () => {
+    window.history.replaceState({ other: 1 }, '');
+    navigation.dispatchEvent(Object.assign(new Event('currententrychange'), { navigationType: 'replace' }));
+  };
+  show().open(solar);
+  expect(show().guide).toBe(solar);
+  for (let i = 0; i < 2; i++) {
+    replace();
+    await Promise.resolve();
+    expect(window.history.state).toEqual({ other: 1, lgiSiteGuide: 21 });
+  }
+  navigation.currentEntry.key = 'standalone';
+  replace();
+  await Promise.resolve();
+  expect(window.history.state).toEqual({ other: 1 });
+  navigation.currentEntry.key = 'guide';
+  replace();
+  rt.hide();
+  await Promise.resolve();
+  expect(window.history.state).toEqual({ other: 1 });
 });
 
 test('a link to the list closes the guide and starts the list afresh', () => {

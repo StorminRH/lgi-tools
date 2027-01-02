@@ -223,6 +223,16 @@ async function applyOnlineProbeResult(
   }
 }
 
+async function storeEtags(ctx: MutationCtx, userId: string, result: CharacterResult): Promise<void> {
+  const { characterId, etagLocation, etagShip } = result;
+  const current = await uniqueByUserCharacter(ctx, 'characterLocationEtags', userId, characterId);
+  if (current === null) {
+    await ctx.db.insert('characterLocationEtags', { userId, characterId, etagLocation, etagShip });
+  } else if (current.etagLocation !== etagLocation || current.etagShip !== etagShip) {
+    await ctx.db.patch(current._id, { etagLocation, etagShip });
+  }
+}
+
 async function applyLocationResult(
   ctx: MutationCtx,
   userId: string,
@@ -234,7 +244,7 @@ async function applyLocationResult(
   if (result.error !== null) return null;
   if (result.solarSystemId === null) return result.expiresAt;
 
-  const prevFresh = isPrevFresh(freshness, result.characterId, now);
+  await storeEtags(ctx, userId, result);
 
   if (existing === undefined) {
     await ctx.db.insert('characterLocation', {
@@ -248,8 +258,6 @@ async function applyLocationResult(
       prevFresh: false,
       transitionObservedAt: now,
       observedAt: now,
-      etagLocation: result.etagLocation,
-      etagShip: result.etagShip,
     });
     return result.expiresAt;
   }
@@ -262,11 +270,11 @@ async function applyLocationResult(
       structureId: result.structureId,
       shipTypeId,
       prevSolarSystemId: existing.solarSystemId,
-      prevFresh,
+      prevFresh: isPrevFresh(freshness, result.characterId, now),
       transitionObservedAt: now,
       observedAt: now,
-      etagLocation: result.etagLocation,
-      etagShip: result.etagShip,
+      etagLocation: undefined,
+      etagShip: undefined,
     };
     await ctx.db.patch(existing._id, next);
     return result.expiresAt;
@@ -276,12 +284,12 @@ async function applyLocationResult(
     stationId: result.stationId,
     structureId: result.structureId,
     observedAt: now,
-    etagLocation: result.etagLocation,
+    etagLocation: undefined,
+    etagShip: undefined,
   };
   if (
     existing.stationId !== next.stationId
     || existing.structureId !== next.structureId
-    || existing.etagLocation !== next.etagLocation
   ) {
     await ctx.db.patch(existing._id, next);
   }

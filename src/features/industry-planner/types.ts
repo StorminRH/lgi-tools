@@ -8,12 +8,15 @@ import type {
   RegionalDiscount,
 } from '@/data/market-prices/types';
 import type { EsiOwnerType } from '@/platform/owner-sync/owner-type';
-import type { CostBasis } from './cost-basis-view';
+import type { AvailableStructureWire } from './api-contract';
+import type { CostBasis } from '@/lib/preferences';
 
-export type {
-  AvailableStructure,
-  AvailableStructuresResponse,
-} from './api-contract';
+export type { AvailableStructuresResponse } from './api-contract';
+
+/** A structure as the planner uses it, with the response's shared target filter sets attached. */
+export interface AvailableStructure extends AvailableStructureWire {
+  targetFilterSets: number[][];
+}
 
 export interface BlueprintIndexEntry {
   blueprintTypeId: number;

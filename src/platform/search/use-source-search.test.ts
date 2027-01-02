@@ -43,10 +43,14 @@ import { useSearchAnswer, useSourceSearch } from './use-source-search';
 
 /** A search whose every run waits for the test to settle it. */
 function heldSearch() {
-  const runs: { signal: AbortSignal; settle: PromiseWithResolvers<string[]> }[] = [];
-  const search = vi.fn((_query: string, signal: AbortSignal) => {
+  const runs: {
+    signal: AbortSignal;
+    publish: (partial: string[]) => void;
+    settle: PromiseWithResolvers<string[]>;
+  }[] = [];
+  const search = vi.fn((_query: string, signal: AbortSignal, publish: (partial: string[]) => void) => {
     const settle = Promise.withResolvers<string[]>();
-    runs.push({ signal, settle });
+    runs.push({ signal, publish, settle });
     return settle.promise;
   });
   return { search, runs };
@@ -65,13 +69,13 @@ test('answers the query that held for the debounce, tagged with it, and only the
   await vi.advanceTimersByTimeAsync(99);
   expect(search).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1);
-  expect(search).toHaveBeenCalledExactlyOnceWith('vel', runs[0]!.signal);
+  expect(search).toHaveBeenCalledExactlyOnceWith('vel', runs[0]!.signal, expect.any(Function));
   expect(answer('vel')).toBeNull();
 
-  // The next settled query aborts the run still out, and that run's late result is dropped.
+  // The next edit aborts the run still out, and that run's late result is dropped.
   answer('veld');
   await vi.advanceTimersByTimeAsync(100);
-  expect(search).toHaveBeenLastCalledWith('veld', runs[1]!.signal);
+  expect(search).toHaveBeenLastCalledWith('veld', runs[1]!.signal, expect.any(Function));
   expect(runs[0]!.signal.aborted).toBe(true);
   runs[0]!.settle.resolve(['Veldspar']);
   await vi.advanceTimersByTimeAsync(0);
@@ -184,6 +188,32 @@ test('remote searches cancel on edit and only reuse fresh matches from the same 
   answer('abc');
   await vi.advanceTimersByTimeAsync(100);
   expect(search).toHaveBeenCalledTimes(5);
+  rt.unmount();
+  vi.useRealTimers();
+});
+
+test('shows partial answers and ignores superseded publications even during the next debounce', async () => {
+  vi.useFakeTimers();
+  rt.unmount();
+  const { search, runs } = heldSearch();
+  const hits = (query: string) => rt.render(useSourceSearch<string>, query, search, 100);
+
+  hits('a');
+  await vi.advanceTimersByTimeAsync(100);
+  runs[0]!.publish(['local']);
+  expect(hits('a')).toEqual(['local']);
+  hits('ab');
+  expect(runs[0]!.signal.aborted).toBe(true);
+  runs[0]!.publish(['stale']);
+  expect(hits('ab')).toEqual(['local']);
+  await vi.advanceTimersByTimeAsync(100);
+  runs[1]!.publish(['new']);
+  runs[0]!.settle.resolve(['late']);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(hits('ab')).toEqual(['new']);
+  runs[1]!.settle.resolve(['new', 'sites']);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(hits('ab')).toEqual(['new', 'sites']);
   rt.unmount();
   vi.useRealTimers();
 });

@@ -60,10 +60,20 @@ export const connectionProvenanceValidator = v.union(
   ...CONNECTION_PROVENANCES.map((provenance) => v.literal(provenance)),
 );
 
-export const massStateValidator = v.union(
-  ...CONNECTION_MASS_STATES.map((state) => v.literal(state)),
-  v.null(),
-);
+const massStates = CONNECTION_MASS_STATES.map((state) => v.literal(state));
+export const massStateValidator = v.union(...massStates, v.null());
+
+export const massObservationFields = {
+  massState: massStateValidator,
+  observedMassAtStateKg: v.optional(v.number()),
+  massBaselineUpperKg: v.optional(v.number()),
+  massObservedAt: v.optional(v.number()),
+  priorMassReports: v.optional(v.array(v.object({
+    state: v.union(...massStates),
+    atKg: v.number(),
+    observedAt: v.optional(v.number()),
+  }))),
+};
 
 export const lifeStageValidator = v.union(
   ...WORMHOLE_LIFE_STAGES.map((stage) => v.literal(stage)),
@@ -112,13 +122,23 @@ export const connectionLifetimeValidator = v.union(
 );
 
 export const connectionResolutionValidator = v.union(
-  v.object({ kind: v.literal('open') }),
+  v.object({
+    kind: v.literal('open'),
+    previousAssignment: v.optional(v.object({
+      destinationSystemId: v.number(),
+      connectionId: v.optional(v.id('mapConnections')),
+      travelId: v.optional(v.string()),
+      report: v.object(massObservationFields),
+    })),
+  }),
   v.object({
     kind: v.literal('awaiting-signature'),
+    lastOutboundAt: v.optional(v.number()),
     destinationSystemId: v.number(),
     candidates: v.array(v.object({
       connectionId: v.id('mapConnections'),
       signatureId: v.union(v.string(), v.null()),
+      massObservation: v.optional(v.object(massObservationFields)),
     })),
     characterId: v.number(),
   }),

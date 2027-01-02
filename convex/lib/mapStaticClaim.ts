@@ -6,12 +6,13 @@ import {
   identityFromDoors,
   isStaticPlaceholder,
   seatOrderOf,
+  staticClaimMassPatch,
   type ConnectionDoorSide,
   type ConnectionIdentity,
 } from '@/data/maps/connection-hallway';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
-import { readOriginConnections } from './mapConnectionLookup';
+import { matchesJumpCandidate, readOriginConnections } from './mapConnectionLookup';
 import { findLiveSystem } from './mapSystemLookup';
 import { stampObservationKey } from './observationKey';
 
@@ -112,6 +113,7 @@ function sigClaimPatch(
       leadsTo: claimant.from.leadsTo,
     },
     lifetime: claimant.lifetime,
+    ...staticClaimMassPatch(claimant),
     identity: claimedIdentity(placeholder, claimant),
     ...mergeSeatFields(placeholder, claimant),
     ...(firstSeenAt === undefined ? {} : { firstSeenAt }),
@@ -153,13 +155,13 @@ async function rebindAwaitingCandidates(
   const rows = await readOriginConnections(ctx, claimant.mapId, claimant.fromSystemId);
   for (const row of rows) {
     if (isTombstoned(row) || row.resolution.kind !== 'awaiting-signature') continue;
-    if (!row.resolution.candidates.some((candidate) => candidate.connectionId === claimant._id)) continue;
+    if (!row.resolution.candidates.some((candidate) => matchesJumpCandidate(candidate, claimant))) continue;
     await ctx.db.patch(row._id, {
       resolution: {
         ...row.resolution,
         candidates: row.resolution.candidates.map((candidate) =>
-          candidate.connectionId === claimant._id
-            ? { connectionId: survivorId, signatureId: claimant.from.signatureId ?? candidate.signatureId }
+          matchesJumpCandidate(candidate, claimant)
+            ? { ...candidate, connectionId: survivorId, signatureId: claimant.from.signatureId ?? candidate.signatureId }
             : candidate,
         ),
       },

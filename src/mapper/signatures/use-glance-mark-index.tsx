@@ -1,13 +1,13 @@
 'use client';
 
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
-import { useStableValue } from '@/lib/use-stable-value';
+import { sameItems } from '@/lib/array';
+import { useKeyedStore, useKeyedValue, type KeyedStore } from '../lib/keyed-store';
 import { api } from '@/data/convex/api';
 import { useDrainedPages } from '@/data/convex/use-drained-pages';
 import type { SigGroup } from '@/data/maps/scan-parse';
 import {
   glanceMarkIndex,
-  sameGlanceMarkIndex,
   type GlanceBucket,
 } from './signature-model';
 
@@ -15,7 +15,7 @@ const GLANCE_PAGE_SIZE = 100;
 
 const NO_MARKS: readonly GlanceBucket[] = [];
 
-const GlanceMarkIndexContext = createContext<ReadonlyMap<
+const GlanceMarkIndexContext = createContext<KeyedStore<
   number,
   readonly GlanceBucket[]
 > | null>(null);
@@ -42,7 +42,7 @@ export function GlanceMarkIndexProvider({
       ),
     [pages.rows],
   );
-  const index = useStableValue(next, sameGlanceMarkIndex);
+  const index = useKeyedStore(next, sameItems);
   return (
     <GlanceMarkIndexContext.Provider value={index}>
       {children}
@@ -52,5 +52,5 @@ export function GlanceMarkIndexProvider({
 
 export function useGlanceMarks(systemId: number): readonly GlanceBucket[] {
   const index = useContext(GlanceMarkIndexContext);
-  return index?.get(systemId) ?? NO_MARKS;
+  return useKeyedValue(index, systemId) ?? NO_MARKS;
 }

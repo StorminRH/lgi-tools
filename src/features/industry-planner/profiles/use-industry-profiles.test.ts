@@ -54,6 +54,27 @@ test('same-identity remounts keep their profiles while a background refresh fail
   expect(render().profiles).toEqual([profile]);
 });
 
+test('an incomplete profile mutation returns immediately and forwards the recovery deadline to fetch', async () => {
+  h.apiFetch.mockResolvedValueOnce(ok([profile]));
+  render();
+  await settle();
+  const document = emptyProfileDocument();
+  document.facilities.push({ kind: 'station', id: 'station', name: 'Station', systemId: 42, categories: [] });
+  const copy = { ...profile, id: 'copy', document };
+  h.apiFetch.mockResolvedValueOnce({ ok: true, data: { profiles: [profile, copy], id: copy.id } });
+  h.apiFetch.mockImplementationOnce((_endpoint, { signal }: { signal: AbortSignal }) =>
+    new Promise(resolve => signal.addEventListener('abort', () => resolve({ ok: false }), { once: true })));
+  expect(await render().duplicate(profile.id, copy.name)).toBe(copy.id);
+  expect(h.apiFetch).toHaveBeenLastCalledWith(industryProfilesEndpoint, {
+    cache: 'no-store', signal: expect.any(AbortSignal),
+  });
+  const signal = h.apiFetch.mock.calls.at(-1)![1].signal as AbortSignal;
+  h.apiFetch.mockResolvedValueOnce(ok([profile]));
+  expect(await render().remove(copy.id)).toBe(true);
+  expect(signal.aborted).toBe(true);
+  expect(render().profiles).toEqual([profile]);
+});
+
 test('an account change masks local profiles and failure state before its next read settles', async () => {
   h.apiFetch.mockResolvedValueOnce(ok([profile]));
   render();

@@ -17,26 +17,19 @@ import {
   type PreferenceDef,
 } from '@/lib/preferences';
 
-interface ResolvedPreferences {
-  readonly values: ReadonlyMap<string, unknown>;
-  readonly ready: boolean;
-}
+// An optional surface may have no registered preference. Its fallback is read-only.
+const unregistered = createClientStore<unknown>(undefined);
+const readyStore = createClientStore(false);
+const stores = new Map(PREFERENCES.map(def => [def.key, createClientStore<unknown>(undefined)]));
 
-// Resolved values live in a client store (see createClientStore); the context
-// carries only the stable setter.
-const preferencesStore = createClientStore<ResolvedPreferences>({
-  values: new Map(),
-  ready: false,
-});
+function publish(values: ReadonlyMap<string, unknown>) {
+  for (const [key, store] of stores) store.set(values.get(key));
+  readyStore.set(true);
+}
 
 type SetPreference = <T>(def: PreferenceDef<T>, value: T) => void;
 
 const PreferencesContext = createContext<SetPreference | null>(null);
-
-function markPreferencesLoading(): void {
-  const current = preferencesStore.get();
-  if (current.ready) preferencesStore.set({ values: current.values, ready: false });
-}
 
 function readLocalValues(): Map<string, unknown> {
   const out = new Map<string, unknown>();
@@ -58,41 +51,35 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     if (loading) return;
     let alive = true;
 
-    const timer = setTimeout(() => {
+    if (RETIRED_PREFERENCE_KEYS.length > 0) pruneRetiredPreferences();
+    if (!userId) {
+      publish(readLocalValues());
+      return;
+    }
+
+    readyStore.set(false);
+    void apiFetch(getPreferencesEndpoint).then((res) => {
       if (!alive) return;
-      if (RETIRED_PREFERENCE_KEYS.length > 0) pruneRetiredPreferences();
-
-      if (!userId) {
-        preferencesStore.set({ values: readLocalValues(), ready: true });
-        return;
+      const { reconciled, toSeed } = processPreferencesResponse(res, readLocalValues());
+      publish(reconciled);
+      for (const key of toSeed) {
+        void apiFetch(putPreferenceEndpoint, { body: { key, value: reconciled.get(key) } });
       }
-
-      markPreferencesLoading();
-      void (async () => {
-        const res = await apiFetch(getPreferencesEndpoint);
-        if (!alive) return;
-
-        const { reconciled, toSeed } = processPreferencesResponse(res, readLocalValues());
-        preferencesStore.set({ values: reconciled, ready: true });
-
-        for (const key of toSeed) {
-          void apiFetch(putPreferenceEndpoint, { body: { key, value: reconciled.get(key) } });
-        }
-      })();
-    }, 0);
-
+    });
     return () => {
       alive = false;
-      clearTimeout(timer);
     };
   }, [loading, userId]);
 
   const set = useCallback(function set<T>(def: PreferenceDef<T>, value: T): void {
-    const { values, ready } = preferencesStore.get();
-    preferencesStore.set({ values: new Map(values).set(def.key, value), ready });
-    writeLocalPreference(def, value);
+    const store = stores.get(def.key);
+    if (!store) return;
+    const parsed = def.schema.safeParse(value);
+    if (!parsed.success) return;
+    store.set(parsed.data);
+    writeLocalPreference(def, parsed.data);
     if (currentReadIdentity() !== null) {
-      void apiFetch(putPreferenceEndpoint, { body: { key: def.key, value } }).then((result) => {
+      void apiFetch(putPreferenceEndpoint, { body: { key: def.key, value: parsed.data } }).then((result) => {
         if (!result.ok) toast.error('Save failed');
       });
     }
@@ -103,14 +90,14 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
 /** Whether this visitor's preferences have been read, so a list can wait instead of showing empty. */
 export function usePreferencesReady(): boolean {
-  return useClientStore(preferencesStore).ready;
+  return useClientStore(readyStore);
 }
 
 export function usePreference<T>(def: PreferenceDef<T>): readonly [T, (value: T) => void] {
   const set = useContext(PreferencesContext);
-  const raw = useClientStore(preferencesStore).values.get(def.key);
-  const parsed = raw === undefined ? null : def.schema.safeParse(raw);
-  const value = parsed?.success ? parsed.data : def.fallback;
+  // Local and server reads validate before publishing, as does the setter.
+  const raw = useClientStore(stores.get(def.key) ?? unregistered) as T | undefined;
+  const value = raw === undefined ? def.fallback : raw;
   const setValue = useCallback((next: T) => set?.(def, next), [set, def]);
   return [value, setValue] as const;
 }

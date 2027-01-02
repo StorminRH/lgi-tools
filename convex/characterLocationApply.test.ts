@@ -178,6 +178,30 @@ test('writes nothing for a 304 unchanged result (stationary zero-write)', async 
   expect(await readDoc(t)).toEqual(before);
 });
 
+test('ETag churn updates only private metadata, including a cleared legacy validator', async () => {
+  const t = convexTest(schema, modules);
+  await seedSyncState(t);
+  const location = locationDoc(USER, CHAR_A);
+  await t.run(async (ctx) => {
+    await ctx.db.insert('mapTracking', { mapId: 'map-a', userId: USER, characterId: CHAR_A });
+    await ctx.db.insert('characterLocation', location);
+  });
+  const before = await readDoc(t);
+  for (const etagLocation of ['new-tag', null]) {
+    await apply(t, { results: [{
+      characterId: CHAR_A,
+      solarSystemId: location.solarSystemId,
+      stationId: null, structureId: null, shipTypeId: null, systemChanged: false,
+      etagLocation, etagShip: 'ship', expiresAt: WINDOW, error: null,
+    }] });
+    expect(await readDoc(t)).toEqual(before);
+    const snapshot = await t.query(internal.characterLocationReads.syncInputs, { userId: USER });
+    expect(snapshot.locations).toEqual([{
+      characterId: CHAR_A, solarSystemId: location.solarSystemId, etagLocation, etagShip: 'ship',
+    }]);
+  }
+});
+
 test('advances observedAt for a dock update without advancing the system-transition epoch', async () => {
   const t = convexTest(schema, modules);
   await seedSyncState(t);
@@ -205,8 +229,9 @@ test('advances observedAt for a dock update without advancing the system-transit
   expect(await readDoc(t)).toMatchObject({
     stationId: 60_003_760,
     transitionObservedAt: 1_699_999_999_000,
-    etagLocation: 'loc-docked',
   });
+  expect(await t.run((ctx) => ctx.db.query('characterLocationEtags').unique()))
+    .toMatchObject({ etagLocation: 'loc-docked' });
   expect((await readDoc(t))?.observedAt).toBe(NOW);
 });
 
@@ -334,6 +359,8 @@ test('advances the transition epoch for a system change into the stored system',
     prevFresh: false,
     transitionObservedAt: NOW,
     observedAt: NOW,
+  });
+  expect(await t.run((ctx) => ctx.db.query('characterLocationEtags').unique())).toMatchObject({
     etagLocation: 'loc',
     etagShip: 'ship',
   });
@@ -588,4 +615,6 @@ test('removes rows an in-flight run wrote back after a purge on the next run', a
   await apply(t, { trackedCharacterIds: [CHAR_A], results: [located(CHAR_A)] });
   expect(await readDoc(t, CHAR_B)).toBeNull();
   expect(await readDoc(t, CHAR_A)).not.toBeNull();
+  expect(await t.run((ctx) => ctx.db.query('characterLocationEtags').unique()))
+    .toMatchObject({ characterId: CHAR_A });
 });

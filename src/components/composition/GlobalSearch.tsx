@@ -2,11 +2,10 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { searchAll, type SearchResult } from '@/platform/search';
-import { useSourceSearch } from '@/platform/search/use-source-search';
+import { searchAll, type SearchResult, type SearchSection } from '@/platform/search';
+import { useSourceSearch, type SearchRun } from '@/platform/search/use-source-search';
 import { SEARCH_SOURCES } from '@/composition/search/register-all';
-import { setSiteSearchIndex } from '@/features/wormhole-sites/search';
-import type { SiteSearchEntry } from '@/features/wormhole-sites/queries';
+import { loadSiteSearchIndex } from '@/features/wormhole-sites/search-index';
 import { pushRecent, useSearchRecents } from '@/features/search-recents/storage';
 import { useAuth } from '@/platform/auth/components/AuthProvider';
 import { cn } from '@/components/ui/cn';
@@ -19,29 +18,20 @@ import { dataLabel, eyebrow } from '@/components/ui/type-roles';
 import { formatCount } from '@/lib/format/number';
 import { searchIconClass, searchRowImage, searchRowKey, searchRowsByKey, splitMatchRuns } from './global-search-view';
 
-export type Props = {
-  active: boolean;
-  onActiveChange: (active: boolean) => void;
-  siteIndex: SiteSearchEntry[];
-};
-
 const DEBOUNCE_MS = 120;
 
-export function GlobalSearch({ active, onActiveChange, siteIndex }: Props) {
+export function GlobalSearch() {
+  const [active, setActive] = useState(false);
   const { session, isAdmin } = useAuth();
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [value, setValue] = useState('');
   const recents = useSearchRecents();
-  const search = useCallback(
-    (query: string, signal: AbortSignal) => searchAll(SEARCH_SOURCES, query, { session, isAdmin, recents, signal }),
+  const search = useCallback<SearchRun<SearchSection[]>>(
+    (query, signal, publish) => searchAll(SEARCH_SOURCES, query, { session, isAdmin, recents, signal }, publish),
     [session, isAdmin, recents],
   );
   const sections = useSourceSearch(value, search, DEBOUNCE_MS);
-
-  useEffect(() => {
-    setSiteSearchIndex(siteIndex);
-  }, [siteIndex]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -59,24 +49,26 @@ export function GlobalSearch({ active, onActiveChange, siteIndex }: Props) {
   const hasResults = sections.length > 0;
   const open = active && hasResults;
 
+  function resetSearch() {
+    setValue('');
+    setActive(false);
+  }
+
+  function dismiss() {
+    resetSearch();
+    inputRef.current?.blur();
+  }
+
   function fireResult(result: SearchResult) {
     if (result.disabled) return;
     pushRecent(result);
-    setValue('');
-    onActiveChange(false);
-    inputRef.current?.blur();
+    dismiss();
     if (result.onSelect) {
       result.onSelect(router);
       return;
     }
     router.push(result.href);
   }
-
-  const dismiss = () => {
-    setValue('');
-    inputRef.current?.blur();
-    onActiveChange(false);
-  };
 
   return (
     <div className="nav-host flex items-stretch">
@@ -86,6 +78,10 @@ export function GlobalSearch({ active, onActiveChange, siteIndex }: Props) {
         onValueChange={(next, details) =>
           pickOrType(next, details, { lookup: (key) => rows.get(key), onType: setValue, onPick: fireResult })
         }
+        onItemHighlighted={(key) => {
+          const result = key == null ? undefined : rows.get(key);
+          if (result && !result.disabled && !result.onSelect) router.prefetch(result.href, { kind: 'full' });
+        }}
         filter={null}
         open={open}
         onOpenChange={(nextOpen: boolean) => {
@@ -98,10 +94,19 @@ export function GlobalSearch({ active, onActiveChange, siteIndex }: Props) {
           aria-label="Search"
           className="nav-search max-lg:w-full"
           prompt={<SearchIcon size={15} />}
-          trailing={<SearchHints active={active} />}
+          trailing={<Kbd>{active ? 'esc' : '⌘K'}</Kbd>}
           type="text"
           placeholder="Search tools, sites, resources…"
-          onFocus={() => onActiveChange(true)}
+          // Base UI handles dismissal while the popup is open, including option
+          // presses. Between results there is no popup to catch an outside click.
+          // Switching windows leaves the field active, so its text stays.
+          onBlur={(event) => {
+            if (!open && document.activeElement !== event.currentTarget) resetSearch();
+          }}
+          onFocus={() => {
+            setActive(true);
+            void loadSiteSearchIndex();
+          }}
         />
 
         {open && (
@@ -131,10 +136,6 @@ export function GlobalSearch({ active, onActiveChange, siteIndex }: Props) {
       </Combobox.Root>
     </div>
   );
-}
-
-function SearchHints({ active }: { active: boolean }) {
-  return <Kbd>{active ? 'esc' : '⌘K'}</Kbd>;
 }
 
 function SearchRowIcon({ row }: { row: SearchResult }) {

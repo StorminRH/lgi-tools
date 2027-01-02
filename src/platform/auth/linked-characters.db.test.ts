@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   createDbTestHarness,
   seedCharacter as insertCharacter,
@@ -9,15 +9,15 @@ import {
 import {
   accountBelongsToUser,
   linkedAccountRowId,
+  listCharacterLinks,
   getStoredActiveCharacterId,
   listLinkedCharacters,
   listUserIdsWithLinkedCharacters,
-  repointActiveToOldest,
-  resolveActiveCharacter,
   setActiveCharacter,
+  settleActiveCharacter,
   upsertCharacterLoginIdentity,
 } from './linked-characters';
-import { account, characters } from '@/db/auth-schema';
+import { account, characters, user } from '@/db/auth-schema';
 
 const harness = await createDbTestHarness({
   schema: 'test_auth_linked_characters',
@@ -117,29 +117,57 @@ describe.skipIf(!harness.reachable)('linked-character queries (real Postgres)', 
     });
   });
 
-  it('resolves preferred, fallback, null, and stale-preference backfill behavior', async () => {
-    const older = new Date('2026-07-01T00:00:00Z');
-    const newer = new Date('2026-07-02T00:00:00Z');
+  async function storedActive() {
+    const [row] = await harness.db
+      .select({
+        id: user.activeCharacterId,
+        name: user.activeCharacterName,
+        portrait: user.activeCharacterPortrait,
+        updatedAt: user.updatedAt,
+      })
+      .from(user)
+      .where(eq(user.id, USER_ID));
+    return row!;
+  }
+
+  it('settles on the linked choice, else the oldest link, else none', async () => {
     await seedCharacter(FIRST_CHAR);
     await seedCharacter(SECOND_CHAR);
-    await seedEveAccount('older', FIRST_CHAR, older);
-    await seedEveAccount('newer', SECOND_CHAR, newer);
+    await seedEveAccount('newer', SECOND_CHAR, new Date('2026-07-02T00:00:00Z'));
+    await seedEveAccount('older', FIRST_CHAR, new Date('2026-07-01T00:00:00Z'));
 
-    await expect(resolveActiveCharacter(USER_ID, SECOND_CHAR)).resolves.toMatchObject({
-      characterId: SECOND_CHAR,
+    await settleActiveCharacter(USER_ID);
+    expect(await storedActive()).toMatchObject({
+      id: FIRST_CHAR, name: `Character ${FIRST_CHAR}`, portrait: `portrait-${FIRST_CHAR}`,
     });
-    await expect(resolveActiveCharacter(USER_ID, null)).resolves.toMatchObject({
-      characterId: FIRST_CHAR,
-    });
-    await expect(resolveActiveCharacter(USER_ID, 99999999)).resolves.toMatchObject({
-      characterId: FIRST_CHAR,
-    });
-    await vi.waitFor(async () => {
-      expect(await getStoredActiveCharacterId(USER_ID)).toBe(FIRST_CHAR);
-    });
+
+    // A linked choice stays, and an already settled row is not written.
+    await setActiveCharacter(USER_ID, SECOND_CHAR);
+    const chosen = await storedActive();
+    expect(chosen).toMatchObject({ id: SECOND_CHAR, name: `Character ${SECOND_CHAR}` });
+    await settleActiveCharacter(USER_ID);
+    expect(await storedActive()).toEqual(chosen);
+
+    await harness.db.delete(account).where(eq(account.id, 'newer'));
+    await settleActiveCharacter(USER_ID);
+    expect(await storedActive()).toMatchObject({ id: FIRST_CHAR, name: `Character ${FIRST_CHAR}` });
 
     await harness.db.delete(account).where(eq(account.userId, USER_ID));
-    await expect(resolveActiveCharacter(USER_ID, null)).resolves.toBeNull();
+    await settleActiveCharacter(USER_ID);
+    expect(await storedActive()).toMatchObject({ id: null, name: null, portrait: null });
+  });
+
+  it('brings a renamed active character up to date on login, and only for the user who holds it', async () => {
+    await seedCharacter(FIRST_CHAR, { name: 'Old Name' });
+    await seedEveAccount('owned', FIRST_CHAR, new Date('2026-07-01T00:00:00Z'));
+    await setActiveCharacter(USER_ID, FIRST_CHAR);
+    await insertUser(harness.db, 'former-owner', { activeCharacterId: FIRST_CHAR, activeCharacterName: 'Old Name' });
+
+    await upsertCharacterLoginIdentity({ characterId: FIRST_CHAR, name: 'New Name', portraitUrl: 'new.png' });
+
+    expect(await storedActive()).toMatchObject({ id: FIRST_CHAR, name: 'New Name', portrait: 'new.png' });
+    const [former] = await harness.db.select().from(user).where(eq(user.id, 'former-owner'));
+    expect(former?.activeCharacterName).toBe('Old Name');
   });
 
   it('denies unowned characters and stores only explicitly selected linked ids', async () => {
@@ -149,6 +177,7 @@ describe.skipIf(!harness.reachable)('linked-character queries (real Postgres)', 
 
     await expect(accountBelongsToUser(USER_ID, FIRST_CHAR)).resolves.toBe(true);
     await expect(accountBelongsToUser(USER_ID, SECOND_CHAR)).resolves.toBe(false);
+    await expect(listCharacterLinks(USER_ID)).resolves.toEqual([{ characterId: FIRST_CHAR, accountRowId: 'owned' }]);
     await expect(linkedAccountRowId(USER_ID, FIRST_CHAR)).resolves.toBe('owned');
     await expect(linkedAccountRowId(USER_ID, SECOND_CHAR)).resolves.toBeNull();
     await expect(setActiveCharacter(USER_ID, FIRST_CHAR)).resolves.toBe(true);
@@ -179,22 +208,7 @@ describe.skipIf(!harness.reachable)('linked-character queries (real Postgres)', 
     await expect(listLinkedCharacters(USER_ID)).resolves.toEqual([
       expect.objectContaining({ characterId: FIRST_CHAR }),
     ]);
-    await expect(resolveActiveCharacter(USER_ID, null)).resolves.toMatchObject({
-      characterId: FIRST_CHAR,
-    });
-    await expect(repointActiveToOldest(USER_ID)).resolves.toBe(FIRST_CHAR);
-  });
-
-  it('repoints deterministically to the oldest survivor and stores null when empty', async () => {
-    await seedEveAccount('newer', SECOND_CHAR, new Date('2026-07-02T00:00:00Z'));
-    await seedEveAccount('older', FIRST_CHAR, new Date('2026-07-01T00:00:00Z'));
-
-    await expect(repointActiveToOldest(USER_ID)).resolves.toBe(FIRST_CHAR);
+    await settleActiveCharacter(USER_ID);
     await expect(getStoredActiveCharacterId(USER_ID)).resolves.toBe(FIRST_CHAR);
-
-    await harness.db.delete(account).where(eq(account.userId, USER_ID));
-
-    await expect(repointActiveToOldest(USER_ID)).resolves.toBeNull();
-    await expect(getStoredActiveCharacterId(USER_ID)).resolves.toBeNull();
   });
 });

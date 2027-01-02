@@ -21,7 +21,7 @@ import {
   type CockpitMarginView,
 } from '../cockpit-kpis-view';
 import { type MarginMode } from '../cockpit-margin';
-import type { CostBasis } from '../cost-basis-view';
+import type { CostBasis } from '@/lib/preferences';
 import { timeLeverRows } from '../time-lever-rows';
 import { typeNamer } from '../type-name';
 import { marginToneClass, type RegionalDiscountCallout } from '../industry-styles';
@@ -115,21 +115,26 @@ function InputCostTile() {
 }
 
 function RegionalDiscountBadge({ callout }: { callout: RegionalDiscountCallout }) {
-  const systemName = useSystemName(callout.systemId);
-  if (!systemName) return null;
-  const article = indefiniteArticleForPct(callout.pct);
   return (
     <Popover
       label="Regional discount available"
       trigger={<Pill tone="green">−{callout.pct}%</Pill>}
     >
       <PopoverHeading>Regional discount</PopoverHeading>
-      <p className="max-w-[240px] text-ui leading-snug text-muted">
-        Available at <span className="text-text">{systemName}</span> for {article}{' '}
-        <span className="text-isk">{callout.pct}%</span> discount —{' '}
-        {formatQuantity(callout.units)} units.
-      </p>
+      <DiscountDetails callout={callout} />
     </Popover>
+  );
+}
+
+function DiscountDetails({ callout }: { callout: RegionalDiscountCallout }) {
+  const systemName = useSystemName(callout.systemId);
+  const article = indefiniteArticleForPct(callout.pct);
+  return (
+    <p className="max-w-[240px] text-ui leading-snug text-muted">
+      Available at <span className="text-text">{systemName ?? '…'}</span> for {article}{' '}
+      <span className="text-isk">{callout.pct}%</span> discount —{' '}
+      {formatQuantity(callout.units)} units.
+    </p>
   );
 }
 

@@ -6,6 +6,8 @@ import { THE_FORGE_REGION_ID } from '@/data/eve-data/constants';
 const ORDERS_ROUTE = '/markets/{region_id}/orders/';
 
 export const MARKET_PRICES_TAG = eveTag('market_prices');
+/** The priced Sites catalogue and its freshness strip share this narrower tag. */
+export const WH_SITE_PRICES_TAG = eveTag('market_prices_wh_sites');
 
 /** One type's Forge order book: the key its stored price expires under. */
 export function priceKey(typeId: number): EsiStoreKey {

@@ -56,7 +56,7 @@ function resetMocks() {
   emitUsageEventMock.mockReset();
 }
 
-test('refuses a non-admin or no session with 403, a self-toggle or unknown role with 400, and a missing target with 404', async () => {
+test('refuses a non-admin or no session with 403, a self-toggle or unknown role with 400 and a missing target with 404, then mutates the role, records it, and redirects to the users page with the sanitised search', async () => {
   resetMocks();
   const { POST } = await import('./route');
 
@@ -72,15 +72,10 @@ test('refuses a non-admin or no session with 403, a self-toggle or unknown role 
   getUserByIdMock.mockResolvedValue(null);
   expect((await POST(postForm(ROUTE, { userId: 'eve-user-99999', nextRole: 'ADMIN' }))).status).toBe(404);
   expect(setUserRoleMock).not.toHaveBeenCalled();
-});
+  expect(emitUsageEventMock).not.toHaveBeenCalled();
 
-test('mutates the role, records it, and redirects to the users page with the sanitised search', async () => {
-  resetMocks();
-  getSessionMock.mockResolvedValue(ADMIN_VIEWER);
   getUserByIdMock.mockResolvedValue(TARGET_USER);
   setUserRoleMock.mockResolvedValue({ ...TARGET_USER, role: 'ADMIN' });
-  const { POST } = await import('./route');
-
   const res = await POST(postForm(ROUTE, { userId: TARGET_USER.userId, nextRole: 'ADMIN' }));
   expect(res.status).toBe(303);
   expect(new URL(res.headers.get('location')!).pathname).toBe('/admin/users');

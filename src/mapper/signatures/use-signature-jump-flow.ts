@@ -55,23 +55,23 @@ export function useSignatureJumpFlow(
       unresolvedHoles,
     ],
   );
-  const dismissResolution = useCallback((connectionId: string) => {
+  const dismissResolution = useCallback((dismissalKey: string) => {
     setDismissedResolutions((previous) =>
-      new Set(previous).add(connectionId),
+      new Set(previous).add(dismissalKey),
     );
   }, []);
   const pickJumpCandidate = useCallback(
     (candidate: JumpResolutionCandidate) => {
-      const connectionId = jumpResolution?.connectionId;
-      if (connectionId === undefined) return;
+      if (jumpResolution === null) return;
+      const { connectionId, dismissalKey } = jumpResolution;
       void answerAndAnnounce({
         mapId,
         connectionId,
         targetConnectionId: jumpAnswerTarget(candidate),
-        dismiss: () => dismissResolution(connectionId),
+        dismiss: () => dismissResolution(dismissalKey),
       });
     },
     [dismissResolution, jumpResolution, mapId],
   );
-  return { jumpResolution, pickJumpCandidate };
+  return { jumpResolution, pickJumpCandidate, dismissResolution };
 }

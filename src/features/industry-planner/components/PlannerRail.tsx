@@ -15,7 +15,7 @@ import { blueprintImage } from '@/data/eve-data/type-images';
 import { formatIsk } from '@/lib/format/isk';
 import { useAuth } from '@/platform/auth/components/AuthProvider';
 import { startEveSignIn } from '@/platform/auth/link-character';
-import { batchedCostOfRows } from '../cost-basis-view';
+import { batchedCostOfRows } from '../build-plan-view';
 import { useFavoriteBlueprints } from '../favorite-blueprints';
 import { PLANNER_TOOL_TRIGGER_CLASS } from '../industry-styles';
 import { MANUFACTURING_ACTIVITY } from '../structure-bonus';

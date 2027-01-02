@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { count, eq, inArray } from 'drizzle-orm';
 import { cacheLife, cacheTag } from 'next/cache';
 import { db } from '@/db';
 import { insertInBatches, replaceOwnerSnapshot } from '@/db/snapshot-replace';
@@ -40,6 +40,16 @@ export async function getCorpStructures(
   return mapByIdDroppingNulls(corporationIds, getCorpStructureRows);
 }
 
+/** Count only the corporations whose structures the caller may see. */
+export async function countCorpStructures(corporationIds: number[]): Promise<Map<number, number>> {
+  if (corporationIds.length === 0) return new Map();
+  const rows = await db.select({ id: corpStructures.corporationId, total: count() })
+    .from(corpStructures)
+    .where(inArray(corpStructures.corporationId, corporationIds))
+    .groupBy(corpStructures.corporationId);
+  return new Map(rows.map(({ id, total }) => [id, total]));
+}
+
 export async function listCorpStructureSyncStates(
   corporationIds: number[],
 ): Promise<{ corporationId: number; lastRefreshedAt: Date }[]> {
@@ -62,7 +72,7 @@ export async function saveCorpStructures(
   database?: AnyPgDb,
 ): Promise<'saved' | 'superseded'> {
   const now = new Date();
-  const systems = await getSystemFacts([...new Set(rows.map((r) => r.system_id))]);
+  const systems = await getSystemFacts(rows.map((r) => r.system_id));
   const records = rows.map((r) => ({
     corporationId,
     structureId: r.structure_id,

@@ -3,10 +3,9 @@ import { sectionMatches } from '@/lib/section-path';
 export type Tool = {
   label: string;
   abbr: string;
-  href: string | null;
+  href: string;
   matchPrefix?: string;
   description?: string;
-  navDisabled?: boolean;
   navHidden?: boolean;
 };
 
@@ -56,25 +55,4 @@ export function visibleNavTools(): Tool[] {
 export function isToolActive(tool: Tool, pathname: string | null): boolean {
   if (pathname == null || !tool.matchPrefix) return false;
   return sectionMatches(pathname, tool.matchPrefix);
-}
-
-export type NavToolItem =
-  | { kind: 'soon'; label: string; title: string }
-  | { kind: 'link'; label: string; href: string; active: boolean; title: string };
-
-export function deriveNavToolItem(tool: Tool, pathname: string | null): NavToolItem {
-  if (tool.href === null || tool.navDisabled) {
-    return {
-      kind: 'soon',
-      label: tool.label,
-      title: tool.href === null ? `${tool.label} — coming soon` : tool.label,
-    };
-  }
-  return {
-    kind: 'link',
-    label: tool.label,
-    href: tool.href,
-    active: isToolActive(tool, pathname),
-    title: tool.label,
-  };
 }

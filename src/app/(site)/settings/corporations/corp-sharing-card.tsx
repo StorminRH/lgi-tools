@@ -15,18 +15,22 @@ const SHARING_FAILURE_COPY = {
   fallback: 'Sharing not changed',
 } satisfies FailureCopy<FailedOutcome<typeof setCorpDataSharingEndpoint>>;
 
+export type SharingChanged = (id: number, enabled: boolean) => void;
+
 export function CorpSharingCard({
   directorCorps,
   memberCorps,
+  onChanged,
 }: {
   directorCorps: SharingCorpView[];
   memberCorps: SharingCorpView[];
+  onChanged: SharingChanged;
 }) {
   return (
     <SectionPanel title="Share corporation data">
       <div className="flex flex-col gap-4 px-3.5 py-3.5">
         {directorCorps.map((corp) => (
-          <SharingSwitchRow key={corp.corporationId} corp={corp} />
+          <SharingSwitchRow key={corp.corporationId} corp={corp} onChanged={onChanged} />
         ))}
         {memberCorps.map((corp) => (
           <p key={corp.corporationId} className="text-body text-muted">
@@ -39,8 +43,8 @@ export function CorpSharingCard({
   );
 }
 
-function SharingSwitchRow({ corp }: { corp: SharingCorpView }) {
-  const [enabled, setEnabled] = useState(corp.sharingEnabled);
+function SharingSwitchRow({ corp, onChanged }: { corp: SharingCorpView; onChanged: SharingChanged }) {
+  const enabled = corp.sharingEnabled;
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -55,7 +59,7 @@ function SharingSwitchRow({ corp }: { corp: SharingCorpView }) {
       toast.error(failureMessage(res, SHARING_FAILURE_COPY));
       return;
     }
-    setEnabled(next);
+    onChanged(corp.corporationId, next);
     toast.success(next ? 'Sharing on' : 'Sharing off');
   }
 

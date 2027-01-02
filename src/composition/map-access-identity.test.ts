@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 
 vi.mock('@/composition/account-lifecycle/tracking-merge-retry', () => ({
   reconcileTrackingMerges: vi.fn().mockResolvedValue({ succeeded: 0, failed: 0, deferred: 0 }),
@@ -65,11 +66,12 @@ import {
 } from './map-access-identity';
 
 const pending = (ids: string[]) => ids.map((mapId) => ({ mapId, version: mapId }));
-const GRANTED = [...Array.from({ length: 101 }, (_, index) => `map-${index}`), 'map-a', 'map-b'];
+const MAP_IDS = Array.from({ length: 101 }, (_, index) => `map-${index}`);
 
-beforeEach(() => {
+function setup() {
+  vi.restoreAllMocks();
   vi.resetAllMocks();
-  mocks.getGrantedMapIdsForCharacter.mockResolvedValue(GRANTED);
+  mocks.getGrantedMapIdsForCharacter.mockResolvedValue(['map-a']);
   mocks.projectMapAccess.mockResolvedValue({
     inserted: 0,
     updated: 0,
@@ -82,140 +84,124 @@ beforeEach(() => {
   mocks.teardownLocationTracking.mockResolvedValue(undefined);
   mocks.enqueueAffectedMapAccessChanges.mockResolvedValue([]);
   mocks.readPendingMapAccessChanges.mockResolvedValue([]);
+}
+
+test('re-projects through failures, and tears down owned chains before claims', async () => {
+  setup();
+  mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(['map-a', 'map-b']));
+
+  mocks.projectMapAccess
+    .mockRejectedValueOnce(new Error('convex down'))
+    .mockResolvedValueOnce({
+      inserted: 0,
+      updated: 0,
+      deleted: 1,
+      unchanged: 0,
+      outcome: 'applied',
+    });
+  const errors = silenceConsolePrefixes('error', ['[map-affiliation-access] projection retained for retry']);
+  await reprojectMapsForCharacter(100);
+  expect(mocks.enqueueAffectedMapAccessChanges).toHaveBeenCalledWith(100);
+  expect(mocks.projectMapAccess).toHaveBeenCalledWith('map-a', { timeoutMs: 4_000 });
+  expect(mocks.projectMapAccess).toHaveBeenCalledWith('map-b', { timeoutMs: 4_000 });
+  expect(mocks.acknowledgeMapAccessChanges).toHaveBeenCalledWith(
+    [{ mapId: 'map-b', version: 'map-b' }], [{ mapId: 'map-a', version: 'map-a' }],
+  );
+  expect(errors).toHaveBeenCalledWith('[map-affiliation-access] projection retained for retry', 'map-a', expect.any(Error));
+  errors.mockRestore();
+
+  mocks.purgeOwnedMapChains.mockResolvedValue(['owned-1', 'owned-2']);
+  await teardownProjectionsForDeletedUser('user-gone');
+  expect(mocks.purgeOwnedMapChains).toHaveBeenCalledExactlyOnceWith('user-gone');
+  expect(mocks.purgeUserMapAccessProjection).toHaveBeenCalledWith('user-gone');
+  expect(mocks.teardownLocationTracking).toHaveBeenCalledWith('user-gone', null);
+  expect(mocks.purgeOwnedMapChains.mock.invocationCallOrder[0]).toBeLessThan(
+    mocks.purgeUserMapAccessProjection.mock.invocationCallOrder[0]!,
+  );
 });
 
-describe('map-access-identity', () => {
-  it('re-projects through failures, and tears down owned chains before claims', async () => {
-    mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(['map-a', 'map-b']));
+test('a link change reopens tombstoned maps, enqueues affected maps with bounded delivery, and always cleans location tracking', async () => {
+  setup();
+  const errors = silenceConsolePrefixes('error', ['[identity-projection]']);
+  const linkChanged = () => identityProjectionRunners.runAfterCharacterLinkChanged({ userId: 'from-user', characterId: 42 });
 
-    mocks.projectMapAccess
-      .mockRejectedValueOnce(new Error('convex down'))
-      .mockResolvedValueOnce({
-        inserted: 0,
-        updated: 0,
-        deleted: 1,
-        unchanged: 0,
-        outcome: 'applied',
-      });
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await reprojectMapsForCharacter(100);
-    expect(mocks.enqueueAffectedMapAccessChanges).toHaveBeenCalledWith(100);
-    expect(mocks.projectMapAccess).toHaveBeenCalledWith('map-a', { timeoutMs: 4_000 });
-    expect(mocks.projectMapAccess).toHaveBeenCalledWith('map-b', { timeoutMs: 4_000 });
-    expect(mocks.acknowledgeMapAccessChanges).toHaveBeenCalledWith(
-      [{ mapId: 'map-b', version: 'map-b' }], [{ mapId: 'map-a', version: 'map-a' }],
-    );
-    expect(errorSpy).toHaveBeenCalled();
-    errorSpy.mockRestore();
+  await linkChanged();
+  expect(mocks.reopenOwnedMaps).toHaveBeenCalledExactlyOnceWith('from-user');
+  expect(mocks.teardownLocationTracking).toHaveBeenCalledWith('from-user', 42);
+  expect(mocks.enqueueAffectedMapAccessChanges).toHaveBeenCalledWith(42);
+  expect(mocks.projectMapAccess).not.toHaveBeenCalled();
+  expect(mocks.revalueAfterRosterChange).toHaveBeenCalledWith('from-user');
 
-    mocks.purgeOwnedMapChains.mockResolvedValue(['owned-1', 'owned-2']);
-    await teardownProjectionsForDeletedUser('user-gone');
-    expect(mocks.purgeOwnedMapChains).toHaveBeenCalledExactlyOnceWith('user-gone');
-    expect(mocks.purgeUserMapAccessProjection).toHaveBeenCalledWith('user-gone');
-    expect(mocks.teardownLocationTracking).toHaveBeenCalledWith('user-gone', null);
-    expect(mocks.purgeOwnedMapChains.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.purgeUserMapAccessProjection.mock.invocationCallOrder[0]!,
-    );
-  });
+  // Immediate delivery stops at one batch; the queue drain picks up the rest.
+  mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(MAP_IDS));
+  mocks.teardownLocationTracking.mockClear();
+  await linkChanged();
+  expect(mocks.projectMapAccess).toHaveBeenCalledTimes(100);
+  expect(mocks.acknowledgeMapAccessChanges).toHaveBeenCalledWith(
+    pending(MAP_IDS.slice(0, 100)), [],
+  );
+  expect(mocks.readPendingMapAccessChanges).toHaveBeenCalled();
+  expect(mocks.teardownLocationTracking).toHaveBeenCalledWith('from-user', 42);
 
-  it('enqueues affected maps on unlink, bounds immediate delivery, and always cleans location tracking', async () => {
-    await identityProjectionRunners.runAfterCharacterLinkChanged({
-      userId: 'from-user',
-      characterId: 42,
-    });
-    expect(mocks.teardownLocationTracking).toHaveBeenCalledWith('from-user', 42);
-    expect(mocks.enqueueAffectedMapAccessChanges).toHaveBeenCalledWith(42);
-    expect(mocks.projectMapAccess).not.toHaveBeenCalled();
-    expect(mocks.revalueAfterRosterChange).toHaveBeenCalledWith('from-user');
-
-    const ids = Array.from({ length: 101 }, (_, i) => `map-${i}`);
-    mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(ids));
-    mocks.teardownLocationTracking.mockClear();
-    await identityProjectionRunners.runAfterCharacterLinkChanged({ userId: 'from-user', characterId: 42 });
-    expect(mocks.projectMapAccess).toHaveBeenCalledTimes(100);
-    expect(mocks.acknowledgeMapAccessChanges).toHaveBeenCalledWith(
-      ids.slice(0, 100).map((mapId) => ({ mapId, version: mapId })), [],
-    );
-    expect(mocks.readPendingMapAccessChanges).toHaveBeenCalled();
-    expect(mocks.teardownLocationTracking).toHaveBeenCalledWith('from-user', 42);
-  });
-
-  it('queues a map that only blocks the character but leaves the claim there for the reprojection', async () => {
-    mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(['map-a', 'own-blocking-map']));
-    mocks.getGrantedMapIdsForCharacter.mockResolvedValue(['map-a']);
-    await expect(revokeCharacterMapClaims('creator', 42)).resolves.toEqual(['map-a']);
-    expect(mocks.revokeUserMapClaims).toHaveBeenCalledExactlyOnceWith('creator', ['map-a']);
-    expect(mocks.getGrantedMapIdsForCharacter).toHaveBeenCalledWith(42);
-  });
-
-  it('queues every affected map durably before revoking them for only the departing user', async () => {
-    const ids = Array.from({ length: 101 }, (_, index) => `map-${index}`);
-    mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(ids));
-    await expect(revokeCharacterMapClaims('departing-user', 42)).resolves.toEqual(ids);
-    expect(mocks.enqueueAffectedMapAccessChanges).toHaveBeenCalledExactlyOnceWith(42);
-    expect(mocks.revokeUserMapClaims).toHaveBeenCalledExactlyOnceWith('departing-user', ids);
-    expect(mocks.enqueueAffectedMapAccessChanges.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.revokeUserMapClaims.mock.invocationCallOrder[0]!,
-    );
-  });
-
-  it('delivers restoration and retains the error if revocation stops after a partial batch', async () => {
-    const failure = new Error('Convex unavailable');
-    mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(['map-a']));
-    mocks.revokeUserMapClaims.mockRejectedValueOnce(failure);
-    await expect(identityProjectionRunners.runBeforeCharacterUnlink({
-      userId: 'departing-user', characterId: 42,
-    })).rejects.toBe(failure);
-    expect(mocks.enqueueAffectedMapAccessChanges.mock.calls).toEqual([[42], [42]]);
-    expect(mocks.projectMapAccess).toHaveBeenCalledExactlyOnceWith('map-a', { timeoutMs: 4_000 });
-    expect(mocks.acknowledgeMapAccessChanges).toHaveBeenCalledWith(
-      [{ mapId: 'map-a', version: 'map-a' }], [],
-    );
-  });
-
-  it('reasserts revocation after the durable unlink so prior snapshots cannot win', async () => {
-    await identityProjectionRunners.runAfterCharacterUnlink({
-      userId: 'departing-user', characterId: 42, mapIds: ['map-a'],
-    });
-    expect(mocks.revokeUserMapClaims).toHaveBeenCalledWith('departing-user', ['map-a']);
-    expect(mocks.eraseNetWorthHistoryForCharacter).toHaveBeenCalledWith('departing-user', 42);
-  });
-
-  it.each(['enqueue', 'acknowledge'])('still tears down location when map %s fails', async (stage) => {
-    mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(['map-a']));
-    const failing = stage === 'enqueue' ? mocks.enqueueAffectedMapAccessChanges : mocks.acknowledgeMapAccessChanges;
+  // A failed reopen, enqueue or acknowledge is logged; tracking teardown and revaluation still run.
+  mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(['map-a']));
+  for (const failing of [
+    mocks.reopenOwnedMaps,
+    mocks.enqueueAffectedMapAccessChanges,
+    mocks.acknowledgeMapAccessChanges,
+  ]) {
     failing.mockRejectedValueOnce(new Error('database unavailable'));
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await identityProjectionRunners.runAfterCharacterLinkChanged({ userId: 'from-user', characterId: 42 });
-    expect(mocks.teardownLocationTracking).toHaveBeenCalledWith('from-user', 42);
-    expect(errorSpy).toHaveBeenCalled();
-    errorSpy.mockRestore();
-  });
-
-  it('propagates a full-chain failure before clearing claims', async () => {
-    const failure = new Error('convex down');
-    mocks.purgeOwnedMapChains.mockRejectedValueOnce(failure);
-
-    await expect(teardownProjectionsForDeletedUser('user-gone')).rejects.toBe(failure);
-    expect(mocks.purgeUserMapAccessProjection).not.toHaveBeenCalled();
-    expect(mocks.teardownLocationTracking).not.toHaveBeenCalled();
-  });
+    mocks.teardownLocationTracking.mockClear();
+    mocks.revalueAfterRosterChange.mockClear();
+    errors.mockClear();
+    await expect(linkChanged()).resolves.toBeUndefined();
+    expect(mocks.teardownLocationTracking).toHaveBeenCalledExactlyOnceWith('from-user', 42);
+    expect(mocks.revalueAfterRosterChange).toHaveBeenCalledExactlyOnceWith('from-user');
+    expect(errors).toHaveBeenCalledOnce();
+  }
 });
 
-describe('runAfterCharacterLinkChanged reopening', () => {
-  it('reopens the maps a deletion tombstoned whenever a link changes, best-effort', async () => {
-    mocks.reopenOwnedMaps.mockResolvedValueOnce(undefined);
-    await identityProjectionRunners.runAfterCharacterLinkChanged({ userId: 'user-kept', characterId: 7 });
-    expect(mocks.reopenOwnedMaps).toHaveBeenCalledExactlyOnceWith('user-kept');
-    expect(mocks.revalueAfterRosterChange).toHaveBeenCalledWith('user-kept');
+test('queues affected maps before revoking all 101 grants and leaves block-only claims for reprojection', async () => {
+  setup();
+  mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(['own-blocking-map', ...MAP_IDS]));
+  mocks.getGrantedMapIdsForCharacter.mockResolvedValue([...MAP_IDS, 'unaffected-map']);
+  await expect(revokeCharacterMapClaims('departing-user', 42)).resolves.toEqual(MAP_IDS);
+  expect(mocks.enqueueAffectedMapAccessChanges).toHaveBeenCalledExactlyOnceWith(42);
+  expect(mocks.enqueueAffectedMapAccessChanges).toHaveBeenCalledBefore(mocks.revokeUserMapClaims);
+  expect(mocks.revokeUserMapClaims).toHaveBeenCalledExactlyOnceWith('departing-user', MAP_IDS);
+  expect(mocks.getGrantedMapIdsForCharacter).toHaveBeenCalledWith(42);
+});
 
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    mocks.reopenOwnedMaps.mockRejectedValueOnce(new Error('db down'));
-    await expect(
-      identityProjectionRunners.runAfterCharacterLinkChanged({ userId: 'user-kept', characterId: 7 }),
-    ).resolves.toBeUndefined();
-    expect(errorSpy).toHaveBeenCalled();
-    expect(mocks.revalueAfterRosterChange).toHaveBeenCalledTimes(2);
-    errorSpy.mockRestore();
+test('delivers restoration and retains the error if revocation stops after a partial batch', async () => {
+  setup();
+  const failure = new Error('Convex unavailable');
+  mocks.enqueueAffectedMapAccessChanges.mockResolvedValue(pending(['map-a']));
+  mocks.revokeUserMapClaims.mockRejectedValueOnce(failure);
+  await expect(identityProjectionRunners.runBeforeCharacterUnlink({
+    userId: 'departing-user', characterId: 42,
+  })).rejects.toBe(failure);
+  expect(mocks.enqueueAffectedMapAccessChanges.mock.calls).toEqual([[42], [42]]);
+  expect(mocks.projectMapAccess).toHaveBeenCalledExactlyOnceWith('map-a', { timeoutMs: 4_000 });
+  expect(mocks.acknowledgeMapAccessChanges).toHaveBeenCalledWith(
+    [{ mapId: 'map-a', version: 'map-a' }], [],
+  );
+});
+
+test('reasserts revocation after the durable unlink so prior snapshots cannot win', async () => {
+  setup();
+  await identityProjectionRunners.runAfterCharacterUnlink({
+    userId: 'departing-user', characterId: 42, mapIds: ['map-a'],
   });
+  expect(mocks.revokeUserMapClaims).toHaveBeenCalledWith('departing-user', ['map-a']);
+  expect(mocks.eraseNetWorthHistoryForCharacter).toHaveBeenCalledWith('departing-user', 42);
+});
+
+test('propagates a full-chain failure before clearing claims', async () => {
+  setup();
+  const failure = new Error('convex down');
+  mocks.purgeOwnedMapChains.mockRejectedValueOnce(failure);
+
+  await expect(teardownProjectionsForDeletedUser('user-gone')).rejects.toBe(failure);
+  expect(mocks.purgeUserMapAccessProjection).not.toHaveBeenCalled();
+  expect(mocks.teardownLocationTracking).not.toHaveBeenCalled();
 });

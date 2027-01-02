@@ -1,5 +1,6 @@
 import { reconcileTrackingMerges } from './account-lifecycle/tracking-merge-retry';
 import type { PendingMapAccessChange } from '@/data/maps/authorization-sql';
+import { enqueueAffectedMapAccessChanges } from '@/data/maps/queries';
 import { mapConcurrent } from '@/lib/fan-out';
 import { refreshAffiliationsWithOutcome } from '@/platform/auth/affiliation';
 import {
@@ -83,9 +84,18 @@ async function deliverPendingMapAccessChanges(
 /**
  * The sign-in refresh: the character who just signed in is waiting on the
  * corporation access it decides, so its read takes the gate's interactive
- * floor.
+ * floor. Reconnecting a character restores its map access even when its
+ * corporation is unchanged, so its maps are always queued here instead of
+ * waiting out the authorization check's cooldown.
  */
 export async function refreshAffiliationsAndReconcile(characterIds: number[]): Promise<void> {
   const result = await refreshAffiliationsWithOutcome(characterIds, { interactive: true });
-  if (result.accessChanged) await reconcileAffiliationAccess();
+  let pending = result.accessChanged;
+  try {
+    const queued = await Promise.all(characterIds.map((id) => enqueueAffectedMapAccessChanges(id)));
+    pending ||= queued.some((changes) => changes.length > 0);
+  } finally {
+    // A corporation change is already queued, so deliver it even if queueing the reconnect fails.
+    if (pending) await reconcileAffiliationAccess();
+  }
 }

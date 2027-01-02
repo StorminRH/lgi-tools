@@ -51,6 +51,7 @@ export function ScannerPromptRail({
   onRemoveMissing,
   jumpResolution,
   onPickJumpCandidate,
+  onDismissJump,
   pendingPaste,
   onChooseScanner,
   onCancelPendingPaste,
@@ -61,6 +62,7 @@ export function ScannerPromptRail({
   readonly onRemoveMissing: () => void;
   readonly jumpResolution: JumpResolutionModel | null;
   readonly onPickJumpCandidate: (candidate: JumpResolutionCandidate) => void;
+  readonly onDismissJump: (dismissalKey: string) => void;
   readonly pendingPaste: PendingScannerPaste | null;
   readonly onChooseScanner: (characterId: number) => void;
   readonly onCancelPendingPaste: () => void;
@@ -94,6 +96,7 @@ export function ScannerPromptRail({
         <SignatureJumpPrompt
           resolution={jumpResolution}
           onPick={onPickJumpCandidate}
+          onDismiss={onDismissJump}
         />
       ) : null}
     </div>
