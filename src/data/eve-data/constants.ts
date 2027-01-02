@@ -50,6 +50,15 @@ const ACTIVITY_ID_LABEL: Record<number, string> = {
   [ACTIVITY_NAME_TO_ID.reaction]: 'Reaction',
 };
 
+export function isScienceActivity(activityId: number): boolean {
+  return (
+    activityId === ACTIVITY_NAME_TO_ID.research_time ||
+    activityId === ACTIVITY_NAME_TO_ID.research_material ||
+    activityId === ACTIVITY_NAME_TO_ID.copying ||
+    activityId === ACTIVITY_NAME_TO_ID.invention
+  );
+}
+
 /** The display name of an industry activity id, or 'Industry' for one we do not name. */
 export function activityLabel(activityId: number): string {
   return ACTIVITY_ID_LABEL[activityId] ?? 'Industry';

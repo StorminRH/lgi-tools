@@ -12,23 +12,6 @@ import { JOB_STATUS_META } from './industry-jobs-styles';
 import { type JobsSummary, jobProgress, jobTimes, summarizeJobs } from './job-state';
 import type { CharacterJobsData } from './types';
 
-export interface JobRowModel {
-  headlineId: number;
-  icon: EveImageDescriptor;
-  remainingMs: number | null;
-  showBar: boolean;
-}
-
-export function jobRowModel(job: IndustryJob, now: number): JobRowModel {
-  const { end } = jobTimes(job);
-  return {
-    headlineId: job.product_type_id ?? job.blueprint_type_id,
-    icon: jobImage(job.activity_id, job.product_type_id, job.blueprint_type_id),
-    remainingMs: job.status === 'active' && Number.isFinite(end) ? end - now : null,
-    showBar: job.status === 'active' || job.status === 'paused',
-  };
-}
-
 export interface JobRowFrameData {
   headlineName: string;
   icon: EveImageDescriptor;
@@ -45,15 +28,17 @@ export function jobRowFrameData(
   names: Record<string, string>,
   now: number,
 ): JobRowFrameData {
-  const { headlineId, icon, remainingMs, showBar } = jobRowModel(job, now);
+  const { end } = jobTimes(job);
+  const headlineId = job.product_type_id ?? job.blueprint_type_id;
+  const active = job.status === 'active';
   return {
     headlineName: nameOrUnresolved(names, headlineId, 'type'),
-    icon,
+    icon: jobImage(job.activity_id, job.product_type_id, job.blueprint_type_id),
     runs: job.runs,
     activityLabel: activityLabel(job.activity_id),
-    remainingLabel: remainingMs !== null ? `done in ${formatRemaining(remainingMs)}` : '',
+    remainingLabel: active && Number.isFinite(end) ? `done in ${formatRemaining(end - now)}` : '',
     meta: JOB_STATUS_META[job.status],
-    showBar,
+    showBar: active || job.status === 'paused',
     pct: jobProgress(job, now),
   };
 }
@@ -63,7 +48,7 @@ export function runnerName(installerId: number | undefined, entityNames: Record<
   return nameOrUnresolved(entityNames, installerId, 'character');
 }
 
-export function jobsSubtitle(summary: JobsSummary): string {
+function jobsSubtitle(summary: JobsSummary): string {
   const count = formatCount(summary.total, 'job');
   const ready = summary.readyCount > 0 ? ` · ${summary.readyCount} ready` : '';
   const paused = summary.pausedCount > 0 ? ` · ${summary.pausedCount} paused` : '';
