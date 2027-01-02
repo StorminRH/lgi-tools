@@ -42,11 +42,11 @@ function linkProgram(gl: WebGLRenderingContext): WebGLProgram | null {
   return null;
 }
 
-function createPainter(target: HTMLCanvasElement): Painter | null {
+function createPainter(): Painter | null {
   const source = document.createElement('canvas');
   // One bounded GPU surface for the entire map, copied to each node's 2D canvas.
-  source.width = Math.min(256, target.width);
-  source.height = Math.min(256, target.height);
+  source.width = 1;
+  source.height = 1;
   const gl = source.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false });
   if (gl === null) return null;
   const program = linkProgram(gl);
@@ -63,7 +63,15 @@ function createPainter(target: HTMLCanvasElement): Painter | null {
   const position = gl.getAttribLocation(program, 'p');
   gl.enableVertexAttribArray(position);
   gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
-  gl.viewport(0, 0, source.width, source.height);
+  // Discs mounted after a move to a sharper display are larger, so the surface grows to fit them.
+  const fit = (canvas: HTMLCanvasElement) => {
+    const width = Math.max(source.width, Math.min(256, canvas.width));
+    const height = Math.max(source.height, Math.min(256, canvas.height));
+    if (width === source.width && height === source.height) return;
+    source.width = width;
+    source.height = height;
+    gl.viewport(0, 0, width, height);
+  };
   const scalar = {
     time: gl.getUniformLocation(program, 'clock'),
     age: gl.getUniformLocation(program, 'rippleAge'),
@@ -77,6 +85,7 @@ function createPainter(target: HTMLCanvasElement): Painter | null {
   return {
     paint(target, input) {
       if (gl.isContextLost()) return false;
+      fit(target.canvas);
       gl.uniform1f(scalar.time, input.time);
       gl.uniform1f(scalar.age, input.age);
       gl.uniform1f(scalar.seed, input.seed);
@@ -108,7 +117,7 @@ export function acquireWormholePainter() {
     paint(target: CanvasRenderingContext2D, input: WormholePaint): boolean {
       if (released) return false;
       if (shared === undefined) {
-        const created = createPainter(target.canvas);
+        const created = createPainter();
         if (created === null) return false;
         shared = created;
       }

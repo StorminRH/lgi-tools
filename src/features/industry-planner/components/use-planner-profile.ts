@@ -48,11 +48,12 @@ function usePlannerProfile(
   availableStructures: AvailableStructure[] | null,
 ): PlannerProfileState {
   const { session } = useAuth();
-  const { profiles, listFailed, refresh } = useIndustryProfiles(session !== null);
+  const { profiles: loaded, listFailed, refresh } = useIndustryProfiles(session !== null);
   // The planner and the Profiles tab share the profile last used.
   const [profileId, setProfileId] = usePreference(industryProfile);
-  const ready = usePreferencesReady();
-  const profile = ready ? profiles?.find((p) => p.id === profileId) ?? profiles?.[0] ?? null : null;
+  // The list counts as loading until that choice is known.
+  const profiles = usePreferencesReady() ? loaded : null;
+  const profile = profiles?.find((p) => p.id === profileId) ?? profiles?.[0] ?? null;
   const levels = useTeamSkillLevels();
   const doc = profile?.document ?? null;
   const plan = useMemo(

@@ -8,7 +8,9 @@ const mocks = vi.hoisted(() => ({
   acknowledgeMapAccessChanges: vi.fn(),
   projectMapAccess: vi.fn(),
   refreshAffiliationsWithOutcome: vi.fn(),
+  enqueueAffectedMapAccessChanges: vi.fn(),
 }));
+vi.mock('@/data/maps/queries', () => ({ enqueueAffectedMapAccessChanges: mocks.enqueueAffectedMapAccessChanges }));
 vi.mock('@/platform/auth/affiliation-store', () => ({
   MAX_PENDING_BATCH: 100,
   readPendingMapAccessChanges: mocks.readPendingMapAccessChanges,
@@ -32,6 +34,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.readPendingMapAccessChanges.mockResolvedValue(pending);
   mocks.projectMapAccess.mockResolvedValue({ outcome: 'applied' });
+  mocks.enqueueAffectedMapAccessChanges.mockResolvedValue([]);
   silenceConsolePrefixes('error', ['[map-affiliation-access] projection retained for retry']);
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -102,7 +105,7 @@ it('bounds concurrent attempts, stops within the run budget, and saves completed
   expect(mocks.projectMapAccess.mock.calls.at(-1)?.[1]).toEqual({ timeoutMs: 3_000 });
 });
 
-it('skips queue I/O for unchanged refreshes and delivers newly queued changes', async () => {
+it('skips the drain when a sign-in affects no map and delivers a corporation change', async () => {
   mocks.refreshAffiliationsWithOutcome.mockResolvedValueOnce({ accessChanged: false });
   await refreshAffiliationsAndReconcile([1]);
   // The character who just signed in waits on this read: the gate's interactive floor.
@@ -111,6 +114,17 @@ it('skips queue I/O for unchanged refreshes and delivers newly queued changes', 
   mocks.refreshAffiliationsWithOutcome.mockResolvedValueOnce({ accessChanged: true });
   await refreshAffiliationsAndReconcile([1]);
   expect(mocks.readPendingMapAccessChanges).toHaveBeenCalledOnce();
+});
+
+it('restores a reconnected character\'s maps at sign-in when its corporation is unchanged', async () => {
+  mocks.refreshAffiliationsWithOutcome.mockResolvedValue({ accessChanged: false });
+  mocks.enqueueAffectedMapAccessChanges.mockResolvedValue([pending[0]]);
+  mocks.readPendingMapAccessChanges.mockResolvedValue([pending[0]]);
+  await refreshAffiliationsAndReconcile([1]);
+  expect(mocks.enqueueAffectedMapAccessChanges).toHaveBeenCalledExactlyOnceWith(1);
+  expect(mocks.enqueueAffectedMapAccessChanges).toHaveBeenCalledBefore(mocks.readPendingMapAccessChanges);
+  expect(mocks.projectMapAccess).toHaveBeenCalledExactlyOnceWith('first-map', { timeoutMs: 4_000 });
+  expect(mocks.acknowledgeMapAccessChanges).toHaveBeenCalledWith([pending[0]], []);
 });
 
 /** A module instance with no recent visit drain, since the coalescing window is per instance. */

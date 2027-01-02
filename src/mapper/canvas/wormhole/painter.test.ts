@@ -86,6 +86,26 @@ test('nodes acquire lazily and reuse one bounded WebGL surface until the last re
   expect(env.source.getContext).toHaveBeenCalledTimes(2);
 });
 
+test('the shared surface grows for a sharper display, stays within its bound and never shrinks', () => {
+  const env = graphics();
+  const lease = acquire();
+  lease.paint(env.context, paint);
+  Object.assign(env.target.canvas, { width: 220, height: 220 });
+  expect(lease.paint(env.context, paint)).toBe(true);
+  expect(env.source).toMatchObject({ width: 220, height: 220 });
+  expect(env.gl.viewport).toHaveBeenLastCalledWith(0, 0, 220, 220);
+  expect(env.gl.viewport.mock.invocationCallOrder[1]).toBeLessThan(env.gl.drawArrays.mock.invocationCallOrder[1]!);
+  Object.assign(env.target.canvas, { width: 110, height: 110 });
+  lease.paint(env.context, paint);
+  expect(env.gl.viewport).toHaveBeenCalledTimes(2);
+  Object.assign(env.target.canvas, { width: 400, height: 400 });
+  lease.paint(env.context, paint);
+  lease.paint(env.context, paint);
+  expect(env.source).toMatchObject({ width: 256, height: 256 });
+  expect(env.gl.viewport).toHaveBeenCalledTimes(3);
+  expect(env.createElement).toHaveBeenCalledOnce();
+});
+
 test('each paint sends the palette, body mode, tint, focus and timing, then copies to its target size', () => {
   const env = graphics();
   const lease = acquire();

@@ -99,7 +99,10 @@ export function GlobalSearch() {
           placeholder="Search tools, sites, resources…"
           // Base UI handles dismissal while the popup is open, including option
           // presses. Between results there is no popup to catch an outside click.
-          onBlur={open ? undefined : resetSearch}
+          // Switching windows leaves the field active, so its text stays.
+          onBlur={(event) => {
+            if (!open && document.activeElement !== event.currentTarget) resetSearch();
+          }}
           onFocus={() => {
             setActive(true);
             void loadSiteSearchIndex();

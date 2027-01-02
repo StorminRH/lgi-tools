@@ -10,6 +10,7 @@ import type { SelectedLocation } from './planner-contexts';
 const h = vi.hoisted(() => ({
   profileId: null as string | null,
   profiles: null as IndustryProfileRow[] | null,
+  ready: true,
   profilesFailed: false,
   refreshProfiles: vi.fn(),
   plan: null as ProfilePlan | null,
@@ -24,7 +25,7 @@ const h = vi.hoisted(() => ({
 const rt = await vi.hoisted(async () => (await import('@/lib/__tests__/hook-runtime')).createHookRuntime({ memoizeCallbacks: true }));
 
 vi.mock('react', () => rt.react);
-vi.mock('@/components/PreferencesProvider', () => ({ usePreference: () => [h.profileId, vi.fn()], usePreferencesReady: () => true }));
+vi.mock('@/components/PreferencesProvider', () => ({ usePreference: () => [h.profileId, vi.fn()], usePreferencesReady: () => h.ready }));
 vi.mock('@/platform/auth/components/AuthProvider', () => ({ useAuth: () => ({ session: {} }) }));
 vi.mock('@/transport/api-client', () => ({ apiFetch: h.apiFetch }));
 vi.mock('@/lib/retry', async (load) => {
@@ -128,6 +129,7 @@ function renderFees(structure: BlueprintStructure) {
 beforeEach(() => {
   h.profileId = null;
   h.profiles = null;
+  h.ready = true;
   h.profilesFailed = false;
   h.plan = null;
   h.teamLevels = null;
@@ -135,6 +137,19 @@ beforeEach(() => {
   rt.unmount();
   h.apiFetch.mockReset();
   pricedLocation = null;
+});
+
+test('profiles count as loading until the last used one is known', () => {
+  h.ready = false;
+  h.profileId = 'other';
+  h.profiles = [CAPS, { ...CAPS, id: 'other' }];
+  h.plan = planAt(facility({}));
+  const location = writers();
+  const render = () => rt.render(useProfileFactors, built(MANUFACTURING_ACTIVITY), location);
+  expect(render()).toMatchObject({ profiles: null, profile: null, plan: null });
+  expect(location.applyBuildSystem).not.toHaveBeenCalled();
+  h.ready = true;
+  expect(render().profile?.id).toBe('other');
 });
 
 test('failed profile fees clear the previous system after three attempts and wait for explicit Retry', async () => {

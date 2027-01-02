@@ -206,6 +206,9 @@ test('late Sites results stay closed after leaving an empty global search', {
   await header.fill('Instrumental Core Reservoir');
   await expect(recent).toBeHidden();
   await expect(header).toBeFocused();
+  // Switching windows blurs the field without moving focus inside the page.
+  await header.dispatchEvent('focusout');
+  await expect(header).toHaveValue('Instrumental Core Reservoir');
   if (hasTouch) await other.tap();
   else await other.click();
   release.resolve();
