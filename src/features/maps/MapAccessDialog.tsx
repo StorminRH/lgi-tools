@@ -219,7 +219,8 @@ function DeferredMapAccess({
     const controller = new AbortController();
     const { signal } = controller;
     void apiFetch(mapEditorEndpoint, { params: { mapId: map.id }, signal }).then(result => {
-      if (!signal.aborted) setData(result.ok ? result.data : null);
+      // A failed reload keeps the open editor and its unsaved picks.
+      if (!signal.aborted) setData(current => result.ok ? result.data : current ?? null);
     });
     return () => controller.abort();
   }, [map]);

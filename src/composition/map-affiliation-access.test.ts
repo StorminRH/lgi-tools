@@ -127,6 +127,14 @@ it('restores a reconnected character\'s maps at sign-in when its corporation is 
   expect(mocks.acknowledgeMapAccessChanges).toHaveBeenCalledWith([pending[0]], []);
 });
 
+it("still delivers a corporation change when queueing the signed-in character's maps fails", async () => {
+  mocks.refreshAffiliationsWithOutcome.mockResolvedValue({ accessChanged: true });
+  mocks.enqueueAffectedMapAccessChanges.mockRejectedValue(new Error('database unavailable'));
+  await expect(refreshAffiliationsAndReconcile([1])).rejects.toThrow('database unavailable');
+  expect(mocks.projectMapAccess).toHaveBeenCalledTimes(2);
+  expect(mocks.acknowledgeMapAccessChanges).toHaveBeenCalledWith(pending, []);
+});
+
 /** A module instance with no recent visit drain, since the coalescing window is per instance. */
 async function freshInstance() {
   vi.resetModules();

@@ -164,11 +164,11 @@ async function renderSettled(props: Parameters<typeof PricingProvider>[0]): Prom
   return renderProvider(props);
 }
 
-test('a live price arriving before a failed snapshot stays visible, and updates on the same render', async () => {
+test('a live price waits for the snapshot, survives a failed one, and updates on the same render', async () => {
   const props = { ...await seededProps(Promise.resolve(SEEDED_PRICES)), pricingPromise: Promise.resolve(null) };
   renderProvider(props);
   h.onPrices!(new Map([[999, { typeId: 999, bestSell: 30 }]]));
-  expect(renderProvider(props).props.marketData.pricing?.product.bestSell).toBe(30);
+  expect(renderProvider(props).props.marketData.pricing).toBeNull();
   h.resolved.set(props.pricingPromise, null);
   const settled = (await renderSettled(props)).props.marketData;
   expect(settled.seeded).toBe(true);

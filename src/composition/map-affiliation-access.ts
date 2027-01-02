@@ -90,6 +90,12 @@ async function deliverPendingMapAccessChanges(
  */
 export async function refreshAffiliationsAndReconcile(characterIds: number[]): Promise<void> {
   const result = await refreshAffiliationsWithOutcome(characterIds, { interactive: true });
-  const queued = await Promise.all(characterIds.map((id) => enqueueAffectedMapAccessChanges(id)));
-  if (result.accessChanged || queued.some((changes) => changes.length > 0)) await reconcileAffiliationAccess();
+  let pending = result.accessChanged;
+  try {
+    const queued = await Promise.all(characterIds.map((id) => enqueueAffectedMapAccessChanges(id)));
+    pending ||= queued.some((changes) => changes.length > 0);
+  } finally {
+    // A corporation change is already queued, so deliver it even if queueing the reconnect fails.
+    if (pending) await reconcileAffiliationAccess();
+  }
 }

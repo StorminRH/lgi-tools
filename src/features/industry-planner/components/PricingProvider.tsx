@@ -286,7 +286,8 @@ function usePriceClock(
     runs, ledgerMeOpts, ledger, costBasis } = inputs;
   const components = componentFees.sources;
   const pricing = useMemo(() => {
-    if (!initial && prices.size === 0) return null;
+    // Live prices alone may cover only some inputs, and a missing one would count as free.
+    if (initial === undefined || (initial === null && prices.size === 0)) return null;
     // Until adjusted prices land, a fee would treat every input as free.
     const fee = adjustedPricesPending ? undefined : composeFeeInputs({
       adjustedPriceOf,
