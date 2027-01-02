@@ -54,7 +54,6 @@ import {
 
 const MASS_ITEMS = optionalFieldItems(
   CONNECTION_MASS_STATES,
-  isTypedCodexEntry,
   (value) => MASS_STATE_LABELS[value],
   'Unset',
 );
