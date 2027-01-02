@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { silenceConsolePrefixes } from '@/lib/__tests__/console-tags';
 
 const h = vi.hoisted(() => {
@@ -138,18 +138,19 @@ test('cleans merge receipts after tracking retries and records failures through 
   expect(summary.status).toBe('cleaned');
 
   const errorSpy = silenceConsolePrefixes('error', ['[cron:housekeeping]']);
+  onTestFinished(() => errorSpy.mockRestore());
   h.pruneTrackingMergeReceipts.mockRejectedValueOnce(new Error('pending lookup unavailable'));
   await expect(runHousekeeping(NOW)).resolves.toMatchObject({ status: 'partial' });
   expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
     '[cron:housekeeping] account_merge_tracking_receipts failed',
     expect.any(Error),
   );
-  errorSpy.mockRestore();
 });
 
 test('keeps going past a failed delete and marks the run partial', async () => {
   setup();
   const errorSpy = silenceConsolePrefixes('error', ['[cron:housekeeping]']);
+  onTestFinished(() => errorSpy.mockRestore());
   prunes.pruneUsageLogs.mockRejectedValueOnce(new Error('usage_logs locked'));
 
   const summary = await runHousekeeping(NOW);
@@ -164,12 +165,12 @@ test('keeps going past a failed delete and marks the run partial', async () => {
   expect(h.order).toContain('market_history');
   expect(h.reconcileTrackingMerges).toHaveBeenCalledOnce();
   expect(errorSpy).toHaveBeenCalledExactlyOnceWith('[cron:housekeeping] usage_logs failed', expect.any(Error));
-  errorSpy.mockRestore();
 });
 
 test('marks the run partial when a retry fails or throws', async () => {
   setup();
   const errorSpy = silenceConsolePrefixes('error', ['[cron:housekeeping]']);
+  onTestFinished(() => errorSpy.mockRestore());
   h.retryRequestedDeletions.mockResolvedValueOnce({ succeeded: 0, failed: 1, deferred: 0 });
   await expect(runHousekeeping(NOW)).resolves.toMatchObject({ status: 'partial' });
 
@@ -194,5 +195,4 @@ test('marks the run partial when a retry fails or throws', async () => {
     error: { reason: 'Unexpected Error', retryable: true },
   });
   expect(errorSpy).toHaveBeenCalledExactlyOnceWith('[cron:housekeeping] tracking_merges failed', expect.any(Error));
-  errorSpy.mockRestore();
 });

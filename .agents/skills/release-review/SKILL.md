@@ -22,14 +22,22 @@ skimmed.
 - **Strictly read-only.** Do not edit application code, commit, push, merge,
   post PR comments, request reviewers, invoke bots, or open issues. Never
   `git stash` and never run local production builds.
-- **Diff the exact PR head.** Fetch `origin` first. Always review
-  `origin/<base>...<head-sha>` (the PR merge-base diff), and check whether
-  `origin/<base>` has commits ahead of the merge base that create conflict or
-  semantic drift risks.
+- **Pin the review.** Fetch `origin` and record the PR's base and head SHAs.
+  Review `<base-sha>...<head-sha>` and inspect changes on the base since the
+  merge base for conflicts or semantic drift.
+- **Read the same revision throughout.** The coordinator and every subagent
+  must use `git show <head-sha>:<path>` and `git grep -n -e <pattern> <head-sha> -- <paths>`
+  for source, unchanged callers, tests, configuration and dependency versions.
+  Use ordinary paths or a synced Codegraph index only in a clean checkout
+  verified at that SHA. In any other checkout, give mappers the Git commands
+  above in place of index sync and lookup. Report missing evidence as a gap.
 - **Ground every finding in code.** Never report speculative risks, style
-  preferences, or unverified guesses. Before flagging a compatibility or
-  migration risk, check `git log origin/main` to confirm the affected surface
-  has actually shipped to `main`.
+  preferences, or unverified guesses. Check compatibility and migrations
+  against the target's source and history (`git show <base-sha>:<path>` and
+  `git log <base-sha> -- <path>`). For promotions include staging-only data,
+  schemas and APIs. Check `main` separately before claiming production impact.
+  For releases the target is `main`. Distinguish repository history from
+  confirmed deployment state.
 - **Use project subagents for their fixed jobs.** Use `repo-mapper` for blast
   radius, callers, and execution paths; use `docs-researcher` for framework,
   library, or ESI contract verification (Next.js, React, Convex, Drizzle, Base
@@ -50,12 +58,15 @@ skimmed.
      (`gh pr list --base main --head staging --state open`). If none exists,
      stop and ask the user which PR or branch range to review.
 3. Capture metadata and telemetry in one pass:
-   - PR number, URL, title, body, `baseRefName`, `headRefName`, `headRefOid`,
+   - PR number, URL, title, body, `baseRefName`, `baseRefOid`, `headRefName`, `headRefOid`,
      mergeability, and current CI / Verify / Coverage health status.
-   - Commit list (`git log --oneline origin/<base>..origin/<head>`), noting
+   - Confirm both commit objects are available. Fetch missing refs and
+     recheck the SHAs before proceeding. Record `git rev-parse origin/main`
+     for production comparisons.
+   - Commit list (`git log --oneline <base-sha>..<head-sha>`), noting
      merge commits / grouped feature PRs included in the release.
    - Diff stats (`git diff --stat` and `--numstat` on
-     `origin/<base>...<head-sha>`), separating **non-generated files** from
+     `<base-sha>...<head-sha>`), separating **non-generated files** from
      generated/mechanical files (`convex/_generated/**`, lockfiles, snapshots,
      pure formatting).
    - Every `.fallowrc.json` zone touched by the diff (`app`, `api`,
@@ -168,14 +179,16 @@ Scale the specialist roster to what the PR actually changes:
 
 ### Subagent brief contract
 
-Give every review subagent:
-- PR metadata (`base`, `head`, `head-sha`), its exact owned file list, and the
+Give every subagent, including mappers and documentation researchers:
+- The pinned base, head and production SHAs, the source lookup rules above,
+  and the target environment for compatibility checks.
+- PR metadata (`base`, `head`), its exact owned file list, and the
   relevant `repo-mapper` / `docs-researcher` excerpts.
 - Instruction to read the diff **and** surrounding unmodified code needed to
   verify invariants (never review hunks in isolation).
 - Explicit exclusions: no edits, no style nits, no speculative "what if"
-  warnings without a concrete failure path, no flagging unreleased changes as
-  breaking `main` without checking `git log origin/main`.
+  warnings without a concrete failure path. Label staging-only risks separately
+  from production risks.
 - Required return format:
   - **Findings** (each with: `Severity`, `Category`, `Location (path:line)`,
     `Symbol`, `Evidence & Failure Path`, `Suggested Fix Direction`,
@@ -193,8 +206,8 @@ Once all subagents report back:
 2. **Cross-check seams** where one reviewer's assumption depends on another
    slice's change (especially on Large/XL releases).
 3. **Directly verify every surviving finding** (Blocker, Should Fix, and Needs
-   Decision) by reading the exact `path:line` and diff hunks yourself. Drop
-   false positives, fix inaccurate line numbers or symbols, and calibrate
+   Decision) by reading the exact `path:line` at `<head-sha>` and the pinned diff
+   yourself. Drop false positives, fix inaccurate line numbers or symbols, and calibrate
    severity honestly.
 4. **Classify every verified finding** (aligned with `promote` triage):
    - **Blocker (Must Fix):** concrete bug, crash, data loss/corruption,
@@ -208,6 +221,9 @@ Once all subagents report back:
      Never hide these inside mandatory fixes.
    - **Minor / Advisory:** optional, low-risk polish. Keep concise and clearly
      labeled optional.
+
+Before reporting, recheck both PR SHAs. If either moved, refresh the diff
+and recheck affected findings and coverage before giving a current verdict.
 
 ## Step 6: Output format
 

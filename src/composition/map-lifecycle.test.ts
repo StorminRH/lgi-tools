@@ -82,18 +82,21 @@ test.each([
   expect(refusedAcknowledge).not.toHaveBeenCalled();
 
   // An unavailable projection keeps the captured change pending and logs it.
-  const errors = silenceConsolePrefixes('error', [label]);
   const cause = new ProjectionUnavailableError('offline');
   const pendingAcknowledge = vi.fn();
-  await expect(
-    run('user', INPUT, dependencies(vi.fn().mockResolvedValue(PENDING), {
-      projectAccess: vi.fn().mockRejectedValue(cause),
-      acknowledgeAccess: pendingAcknowledge,
-    })),
-  ).resolves.toEqual({ ok: true, projectionPending: true });
-  expect(pendingAcknowledge).not.toHaveBeenCalled();
-  expect(errors).toHaveBeenCalledExactlyOnceWith(label, { mapId: 'map-1', cause });
-  errors.mockRestore();
+  const errors = silenceConsolePrefixes('error', [label]);
+  try {
+    await expect(
+      run('user', INPUT, dependencies(vi.fn().mockResolvedValue(PENDING), {
+        projectAccess: vi.fn().mockRejectedValue(cause),
+        acknowledgeAccess: pendingAcknowledge,
+      })),
+    ).resolves.toEqual({ ok: true, projectionPending: true });
+    expect(pendingAcknowledge).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledExactlyOnceWith(label, { mapId: 'map-1', cause });
+  } finally {
+    errors.mockRestore();
+  }
 
   // Any other projection failure is rethrown.
   const failure = new Error('bug');
