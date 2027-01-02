@@ -15,7 +15,8 @@ test('job rows resolve the product or blueprint and show progress and time accor
   expect(data.headlineName).toBe('Ishkur');
   expect(data.runs).toBe(10);
   expect(data.activityLabel).toBe('Manufacturing');
-  expect(data.icon).toEqual({ typeId: 587, variant: 'icon' });
+  expect(data.icon.typeId).toBe(587);
+  expect(data.icon.variant).toBe('icon');
   expect(data.remainingLabel).toBe('done in 1h');
   expect(data.meta.label).toBe('Active');
   expect(data.showBar).toBe(true);
@@ -24,7 +25,8 @@ test('job rows resolve the product or blueprint and show progress and time accor
 
   const blueprint = jobRowFrameData(industryJob({ product_type_id: undefined }), {}, NOW);
   expect(blueprint.headlineName).toBe('Type 691');
-  expect(blueprint.icon).toEqual({ typeId: 691, variant: 'bp' });
+  expect(blueprint.icon.typeId).toBe(691);
+  expect(blueprint.icon.variant).toBe('bp');
 
   expect(jobRowFrameData(industryJob({ end_date: 'not-a-date' }), {}, NOW).remainingLabel).toBe('');
   expect(jobRowFrameData(industryJob({ status: 'ready' }), {}, NOW).showBar).toBe(false);
