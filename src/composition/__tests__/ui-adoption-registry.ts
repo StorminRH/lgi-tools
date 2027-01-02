@@ -11,12 +11,7 @@ export const uiAdoptionRegistry = {
       reason: "SortableTable's expandable-row API requires the native details owner.",
     },
   ],
-  nativeTitles: [
-    {
-      file: 'src/components/composition/NavTools.tsx',
-      reason: 'Owned by the deferred Category-dropdown top nav + module expansion backlog item.',
-    },
-  ],
+  nativeTitles: [],
   uppercaseExceptions: [
     {
       file: 'src/app/(site)/sites/[id]/opengraph-image.tsx',
