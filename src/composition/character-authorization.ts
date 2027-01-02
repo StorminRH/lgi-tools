@@ -3,6 +3,7 @@ import { enqueueAffectedMapAccessChanges } from '@/data/maps/queries';
 import { bestEffort } from '@/lib/best-effort';
 import { oncePerCooldown } from '@/lib/cooldown';
 import { mapConcurrent } from '@/lib/fan-out';
+import { authorizationCheckKey } from '@/platform/auth/authorization-policy';
 import {
   acknowledgeAuthorizationAccessChange,
   claimAuthorization,
@@ -62,12 +63,12 @@ const CHECK_COOLDOWN_SECONDS = 5 * 60;
 
 /**
  * The check every signed-in request schedules. It reaches the database once
- * per user in five minutes, and also settles the active character, which
- * sessions read as stored.
+ * per user in five minutes, sooner once a token refresh confirms a lost grant,
+ * and also settles the active character, which sessions read as stored.
  */
 export const checkUserCharacterAuthorizations = cache((userId: string): Promise<void> =>
   bestEffort('character-authorization', 'background check', userId, () =>
-    oncePerCooldown(`lgi:authz-checked:${userId}`, CHECK_COOLDOWN_SECONDS, async () => {
+    oncePerCooldown(authorizationCheckKey(userId), CHECK_COOLDOWN_SECONDS, async () => {
       try {
         await settleActiveCharacter(userId);
       } finally {

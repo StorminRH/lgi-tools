@@ -12,11 +12,13 @@ const h = vi.hoisted(() => ({
   refresh: vi.fn(),
   apiFetch: vi.fn(),
   error: vi.fn(),
+  renew: vi.fn(),
 }));
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...rt.react }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: h.refresh }) }));
 vi.mock('@/platform/auth/auth-client', () => ({ authClient: { useSession: () => ({ refetch: h.refetch }) } }));
+vi.mock('@/platform/auth/read-identity', () => ({ renewReadIdentity: h.renew }));
 vi.mock('@/transport/api-client', () => ({ apiFetch: h.apiFetch }));
 vi.mock('@/components/ui/toast', () => ({ toast: { error: h.error } }));
 
@@ -53,9 +55,12 @@ test.each([
   expect(h.apiFetch).toHaveBeenCalledExactlyOnceWith(endpoint, { body: { characterId } });
   expect(h.refetch).toHaveBeenCalledOnce();
   expect(h.refresh).not.toHaveBeenCalled();
+  expect(h.renew).not.toHaveBeenCalled();
   session.resolve();
   await pending;
   expect(h.refresh).toHaveBeenCalledOnce();
+  // A switch changes the identity itself; an unlink can leave it equal.
+  expect(h.renew).toHaveBeenCalledTimes(action === 'unlink' ? 1 : 0);
   expect(form(action).disabled).toBe(false);
   expect(h.error).not.toHaveBeenCalled();
 });
@@ -78,7 +83,8 @@ test.each([
   h.apiFetch.mockResolvedValueOnce(failure);
   await form(action).onSubmit(event);
   expect(h.error).toHaveBeenCalledExactlyOnceWith(message);
-  expect(h.refetch).toHaveBeenCalledOnce();
+  expect(h.refetch).toHaveBeenCalledExactlyOnceWith({ query: { disableCookieCache: true } });
+  expect(h.renew).toHaveBeenCalledTimes(action === 'unlink' ? 1 : 0);
   expect(h.refresh).toHaveBeenCalledOnce();
   expect(form(action).disabled).toBe(false);
 });

@@ -61,8 +61,8 @@ export async function refreshDue(
 export async function getLiveDatasetOnView<TData, TRow>(
   userId: string,
   view: LiveDatasetView<TData, TRow>,
+  characters: Promise<readonly EnumeratedOwner[]> = listCharactersWithHealth(userId),
 ): Promise<{ rows: TRow[]; names: Record<string, string>; refreshing: RefreshState }> {
-  const characters = listCharactersWithHealth(userId);
   const [{ owners, data }, refreshing] = await Promise.all([
     view.read(userId, characters),
     characters.then((linked) => refreshDue(userId, view.dueKeys(userId, linked))),

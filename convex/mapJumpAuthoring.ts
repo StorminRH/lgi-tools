@@ -11,7 +11,7 @@ import { setRemovedPurgeAfter } from './lib/mapConnectionTombstone';
 import { findSystem, requireSystemId } from './lib/mapSystemLookup';
 import { upsertLiveDestination } from './mapAuthoringHome';
 import { advanceJumpStamp, findJumpStamp } from './mapJumpBookkeeping';
-import { massCheckpointsAfterCrossing, type SignatureMass } from '@/data/maps/connection-mass';
+import { massCheckpointsAfterCrossing, ownSignatureMass, type SignatureMass } from '@/data/maps/connection-mass';
 import { chainTombstoneState, isTombstoned } from '@/data/maps/chain-contract';
 import { copyMassObservation, type MassObservation } from '@/data/eve-data/wormhole-contract';
 import {
@@ -323,8 +323,9 @@ async function resolveCandidateTopology(
   selection: Extract<CandidateSelection, { kind: 'resolve' }>,
 ): Promise<TopologyResult> {
   const { candidate } = selection;
+  const own = ownSignatureMass(candidate, candidate.from.signatureId);
   const patch = {
-    ...crossingMassPatch(candidate, args),
+    ...crossingMassPatch({ ...candidate, ...own }, args),
     toSystemId: args.toSolarSystemId,
     resolution: destinationResolution(selection.provenance),
     observationKey: candidate.observationKey ?? args.observationKey,

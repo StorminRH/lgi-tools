@@ -161,6 +161,20 @@ describe('resolveCorpViewer', () => {
     expect(canSeeHolding(viewer.corporations[0]!.grant.holdings, hangar(HQ, 1))).toBe(true);
   });
 
+  it('lists a pilot under the corporation just resolved for it, so its refresh is planned there', async () => {
+    mocks.listCharactersWithHealth.mockResolvedValue([
+      ownerFixture(ALICE, { corporationId: null }),
+      ownerFixture(BOB, { corporationId: OTHER_CORP }),
+    ]);
+
+    const viewer = await readCorpViewer('u1');
+
+    expect(viewer.characters.map(({ characterId, corporationId }) => [characterId, corporationId])).toEqual([
+      [ALICE, CORP],
+      [BOB, OTHER_CORP],
+    ]);
+  });
+
   it('rejects freshly fetched Director roles associated with a different corporation', async () => {
     fetchedAs(answer({ ...record(['Director']), corporationId: OTHER_CORP }));
     mocks.readCorpSharing.mockResolvedValue(new Map([[CORP, 'off']]));

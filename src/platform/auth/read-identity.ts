@@ -21,6 +21,15 @@ export function publishReadIdentity(identity: ReadIdentity | null): void {
 }
 
 /**
+ * Starts a new scope for the same account and character, once its linked
+ * characters change: remembered reads clear, and requests under way go stale.
+ */
+export function renewReadIdentity(): void {
+  const identity = identityStore.get();
+  if (identity !== null) identityStore.set({ ...identity });
+}
+
+/**
  * Whether a result started under `identity` still belongs to the session
  * signed in now. Compares references: a return to an earlier account is a new
  * scope, so a request from the old one stays stale. Signed out is never current.

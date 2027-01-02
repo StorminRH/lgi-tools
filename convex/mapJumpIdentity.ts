@@ -5,7 +5,7 @@ import {
   destinationProvenanceOf,
   destinationResolution,
 } from '@/data/maps/connection-hallway';
-import { detachSignatureMass, linkSignatureMass } from '@/data/maps/connection-mass';
+import { detachSignatureMass, linkSignatureMass, ownSignatureMass } from '@/data/maps/connection-mass';
 import { isTombstoned } from '@/data/maps/chain-contract';
 import type { Doc } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
@@ -47,7 +47,7 @@ export const confirmJumpIdentity = internalMutation({
   },
 });
 
-function currentReport(target: MassObservation, total: number | undefined, report?: MassObservation) {
+function currentReport(target: MassObservation, total: number | undefined, report?: MassObservation): Partial<MassObservation> {
   if ((report?.observedMassAtStateKg ?? report?.massBaselineUpperKg ?? 0) > (total ?? 0)) return {};
   if (!report || report.massState !== target.massState || report.massObservedAt !== target.massObservedAt) {
     return {};
@@ -90,8 +90,10 @@ async function answerAwaitingSignature(
     throw new ConvexError({ code: 'DESTINATION_ALREADY_CONNECTED' });
   }
   await upsertLiveDestination(ctx, source.mapId, destinationSystemId);
+  const report = currentReport(target, source.observedMassKg, offered.massObservation);
   const moved = {
-    ...currentReport(target, source.observedMassKg, offered.massObservation),
+    ...report,
+    ...ownSignatureMass(target, target.from.signatureId, report),
     toSystemId: destinationSystemId,
     resolution: destinationResolution('human'),
     ...connectionTravel(source),
@@ -171,7 +173,12 @@ export const reassociateJumpDestination = internalMutation({
       ...blankDoor(),
       typeCode: source.to.typeCode,
     };
-    const restored = { ...restoredReport(source, target), ...connectionTravel(source) };
+    const restoredMass = restoredReport(source, target);
+    const restored = {
+      ...restoredMass,
+      ...ownSignatureMass(target, target.from.signatureId, restoredMass),
+      ...connectionTravel(source),
+    };
     const { report, moved: returnMass } = moveReturnMass(source, { ...target, ...restored });
     const moved = {
       ...restored,

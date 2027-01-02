@@ -12,6 +12,11 @@ function cooldownClient(): UpstashRedis | null {
   return client;
 }
 
+/** Closes an open window early, so the next caller runs its task. Without Redis the window just runs out. */
+export async function endCooldown(key: string): Promise<void> {
+  await cooldownClient()?.del(key).catch(() => {});
+}
+
 /**
  * Runs `task` at most once per `seconds` for `key`, across instances. The
  * window opens before the task, so overlapping callers run it once, and a
@@ -29,7 +34,7 @@ export async function oncePerCooldown(key: string, seconds: number, task: () => 
   try {
     await task();
   } catch (error) {
-    await redis.del(key).catch(() => {});
+    await endCooldown(key);
     throw error;
   }
 }

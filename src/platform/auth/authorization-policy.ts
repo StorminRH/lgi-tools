@@ -30,3 +30,6 @@ export function successfulAuthorization(now = new Date()) {
     authorizationFailureCount: 0,
   };
 }
+
+/** The cooldown one user's background authorization check runs under. */
+export const authorizationCheckKey = (userId: string): string => `lgi:authz-checked:${userId}`;

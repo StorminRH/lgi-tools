@@ -16,6 +16,7 @@ import {
 } from '@/features/industry-jobs/queries';
 import type { CharacterJobsData, CorpJobsPort } from '@/features/industry-jobs/types';
 import { singleFlight } from '@/lib/memoize';
+import { inResolvedCorps } from '@/platform/auth/corp-access';
 import { getLiveDatasetOnView, type OwnerRow } from './live-dataset-view';
 import { listCharactersWithHealth, readRolesForSync, vendTokenFor } from './owner-sync-port';
 
@@ -59,10 +60,13 @@ export interface ViewerCorpJobsResult {
 }
 
 export async function getCorpJobsForUserOnView(userId: string): Promise<ViewerCorpJobsResult> {
+  const resolving = resolveUserCorpAccess(userId);
+  const characters = Promise.all([listCharactersWithHealth(userId), resolving])
+    .then(([listed, access]) => inResolvedCorps(listed, access));
   const { rows, names, refreshing } = await getLiveDatasetOnView<CharacterJobsData, ViewerCorpJobs>(userId, {
     read: async (uid) => {
       const [access, syncStates] = await Promise.all([
-        resolveUserCorpAccess(uid),
+        resolving,
         listCorpJobSyncStates(uid),
       ]);
       const owners: OwnerRow[] = syncStates
@@ -87,7 +91,7 @@ export async function getCorpJobsForUserOnView(userId: string): Promise<ViewerCo
       syncError: owner.syncError ?? null,
     }),
     nameIds: (viewerCorpJobs) => jobTypeIds(viewerCorpJobs),
-  });
+  }, characters);
   const { names: entityNames, pending } = await readCachedEntityNames(corpEntityIds(rows));
   return { corporations: rows, names, entityNames, pendingEntityIds: pending, refreshing };
 }

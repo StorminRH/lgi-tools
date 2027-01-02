@@ -7,6 +7,7 @@ import { CHARACTER_ACTION_MESSAGES } from '@/composition/auth-error';
 import { toast } from '@/components/ui/toast';
 import { switchCharacterEndpoint, unlinkCharacterEndpoint } from '@/platform/auth/api-contract';
 import { authClient } from '@/platform/auth/auth-client';
+import { renewReadIdentity } from '@/platform/auth/read-identity';
 import { apiFetch } from '@/transport/api-client';
 import { failureMessage } from '@/transport/failure-copy';
 
@@ -40,9 +41,11 @@ export function CharacterActionForm({
           },
         }));
       }
-      // A response may be lost after the mutation commits. Reconcile both
-      // the session used by the header and the page's linked characters.
-      await refetch();
+      // A response may be lost after the mutation commits, leaving the old
+      // session cookie. Read the stored session, then the linked characters.
+      await refetch({ query: { disableCookieCache: true } });
+      // Removing an inactive character leaves the identity equal, and its rows remembered.
+      if (unlink) renewReadIdentity();
       router.refresh();
     } finally {
       setBusy(false);

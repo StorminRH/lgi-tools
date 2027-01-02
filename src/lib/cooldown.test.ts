@@ -50,6 +50,14 @@ it('closes the window after a failed task, so the next caller retries', async ()
   expect(redis.del).toHaveBeenCalledExactlyOnceWith('check:alice');
 });
 
+it('ends a window early, and ignores a Redis failure', async () => {
+  const { endCooldown } = await import('./cooldown');
+  await endCooldown('check:alice');
+  expect(redis.del).toHaveBeenCalledExactlyOnceWith('check:alice');
+  redis.del.mockRejectedValueOnce(new Error('timeout'));
+  await expect(endCooldown('check:alice')).resolves.toBeUndefined();
+});
+
 it('runs the task when Redis fails or is not configured', async () => {
   const warned = silenceConsolePrefixes('warn', ['[cooldown] Redis unavailable']);
   const oncePerCooldown = await importHelper();

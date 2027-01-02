@@ -469,6 +469,65 @@ it('keeps pending reports with the signature when Leads to reuses its row', asyn
   expect(await estimate(t, recreated._id)).toEqual({ minKg: 180_000_000, maxKg: 1_100_000_000 });
 });
 
+it.each(['prompt', 'certain', 'reassigned'] as const)(
+  'returns a mark made before the jump to its signature when Leads to corrects a %s link',
+  async (how) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: AT - 1 });
+    const { t, args, candidates } = await setup();
+    const marked = candidates[0]!;
+    const unmarked = candidates[1]!;
+    const move = internal.mapJumpIdentity.reassociateJumpDestination;
+    await reportReduced(t, marked, AT - 1);
+    vi.setSystemTime(AT);
+    if (how === 'prompt') await t.mutation(move, answer(await pending(t, args), marked));
+    if (how === 'certain') {
+      await t.mutation(internal.mapJumpAuthoring.resolveJumpAuthoring, {
+        ...args, decision: { ...args.decision, candidateId: marked, survivors: [marked] },
+      });
+    }
+    if (how === 'reassigned') {
+      await t.mutation(move, answer(await pending(t, args), candidates[2]!));
+      await t.mutation(move, answer(candidates[2]!, marked));
+    }
+    expect(await t.run((ctx) => ctx.db.get(marked))).toMatchObject({
+      toSystemId: TO, massState: 'reduced', observedMassAtStateKg: 0, observedMassKg: MASS,
+    });
+
+    await t.withIdentity({ subject: USER }).mutation(api.mapScan.linkStubToResolvedConnection, {
+      mapId: MAP, stubConnectionId: unmarked, resolvedConnectionId: marked,
+    });
+    const rows = (await state(t)).connections;
+    expect(rows.find((row) => row.from.signatureId === 'AAA-001')).toMatchObject({
+      toSystemId: null, massState: 'reduced', massObservedAt: AT - 1, observedMassAtStateKg: 0,
+    });
+    const connection = rows.find((row) => row.from.signatureId === 'BBB-002');
+    expect(connection).toMatchObject({ toSystemId: TO, massState: null, observedMassKg: MASS });
+    expect(connection?.observedMassAtStateKg).toBeUndefined();
+  },
+);
+
+it('keeps a report made after the jump on the connection when Leads to corrects a marked signature', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: AT - 1 });
+  const { t, args, candidates } = await setup();
+  const marked = candidates[0]!;
+  await reportReduced(t, marked, AT - 1);
+  vi.setSystemTime(AT);
+  await t.mutation(internal.mapJumpIdentity.reassociateJumpDestination, answer(await pending(t, args), marked));
+  vi.setSystemTime(AT + 1);
+  const asUser = t.withIdentity({ subject: USER });
+  await asUser.mutation(api.mapAuthoringFields.setConnectionMassState, {
+    mapId: MAP, connectionId: marked, value: 'critical',
+  });
+  await asUser.mutation(api.mapScan.linkStubToResolvedConnection, {
+    mapId: MAP, stubConnectionId: candidates[1]!, resolvedConnectionId: marked,
+  });
+  const rows = (await state(t)).connections;
+  expect(rows.find((row) => row.from.signatureId === 'AAA-001')).toMatchObject({ massState: 'reduced' });
+  expect(rows.find((row) => row.from.signatureId === 'BBB-002')).toMatchObject({
+    massState: 'critical', massObservedAt: AT + 1, observedMassAtStateKg: MASS,
+  });
+});
+
 it.each([MASS, SHIP * 2, undefined])('does not restore a different jump to the same system (%s kg)', async (kg) => {
   vi.useFakeTimers({ toFake: ['Date'], now: AT });
   const { t, args, candidates } = await setup();

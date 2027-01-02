@@ -4,7 +4,8 @@ const h = vi.hoisted(() => ({
   selectRows: [] as Record<string, unknown>[],
   rereadRows: null as Record<string, unknown>[] | null,
   selectCount: 0,
-  updateReturning: [{ id: 'acc1' }] as { id: string }[],
+  updateReturning: [{ userId: 'alice' }] as { userId: string }[],
+  endCooldown: vi.fn(),
   updateSpy: vi.fn(),
   refreshEveTokenMock: vi.fn(),
   emitUsageEventMock: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock('@/db', () => ({
   },
 }));
 
+vi.mock('@/lib/cooldown', () => ({ endCooldown: h.endCooldown }));
 vi.mock('@/data/telemetry/usage-events', () => ({ emitUsageEvent: h.emitUsageEventMock }));
 vi.mock('@/data/domain-events/queries', () => ({ emitDomainEvent: h.emitDomainEventMock }));
 
@@ -61,7 +63,7 @@ beforeEach(() => {
   h.selectRows = [];
   h.rereadRows = null;
   h.selectCount = 0;
-  h.updateReturning = [{ id: 'acc1' }];
+  h.updateReturning = [{ userId: 'alice' }];
   h.updateSpy.mockClear();
   h.refreshEveTokenMock.mockReset();
   h.emitUsageEventMock.mockClear();
@@ -159,7 +161,7 @@ describe('getFreshAccessTokenForCharacter', () => {
       kind: 'dead',
       failureClass: 'invalid_grant',
     });
-    h.updateReturning = [{ id: 'acc1' }];
+    h.updateReturning = [{ userId: 'alice' }];
 
     expect(await getFreshAccessTokenForCharacter(CHAR_ID)).toEqual({ kind: 'upstream_error' });
     const strike = h.updateSpy.mock.calls[0]![0] as Record<string, unknown>;
@@ -239,6 +241,8 @@ describe('getFreshAccessTokenForCharacter', () => {
     expect(cleared.accessTokenExpiresAt).toBeNull();
     expect(cleared.refreshTokenInvalidGrantCount).toBe(2);
     expect(cleared).not.toHaveProperty('refreshTokenInvalidGrantFirstAt');
+    // The owner's next request withdraws shared map access at once.
+    expect(h.endCooldown).toHaveBeenCalledExactlyOnceWith('lgi:authz-checked:alice');
     expect(h.emitDomainEventMock).toHaveBeenCalledWith({
       eventType: 'eve_token_state_changed',
       metadata: {

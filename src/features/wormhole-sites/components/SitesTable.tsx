@@ -115,9 +115,12 @@ export const SitesTable = memo(function SitesTable({ sites, visibleIds, matches 
               className="[&[open]>summary]:bg-row-sites-on [&>summary>*]:min-w-0"
               data-site-type={row.siteType}
               data-site-cls={siteClassSet(row).join(',')}
-              onToggle={event => {
+              onToggle={({ target, currentTarget }) => {
                 // A nested wave's toggle reaches here too in builds of React where toggle bubbles.
-                if (event.target === event.currentTarget && event.currentTarget.open) visitSite(row.id);
+                if (target !== currentTarget) return;
+                if (currentTarget.open) visitSite(row.id);
+                // Once closed it is no longer history's row, so Forward leaves it alone if the reader reopens it.
+                else delete currentTarget.dataset.restored;
               }}
             >
               <summary

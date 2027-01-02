@@ -122,6 +122,19 @@ export interface LinkedMass {
 
 export type LinkedConnection = MassObservation & TrackedMass & { linkedMass?: LinkedMass };
 
+// A signature's row becomes the connection when its jump is identified. Keep
+// the reports made on that signature apart from those made on the connection,
+// so a later correction can hand them back.
+export function ownSignatureMass(
+  row: LinkedConnection,
+  signatureId: string | null,
+  aligned: Partial<MassObservation> = {},
+): { linkedMass?: LinkedMass } {
+  const report = copyMassObservation(row);
+  if (row.linkedMass || signatureId === null || !report) return {};
+  return { linkedMass: { base: { massState: null }, from: { signatureId, report, aligned: { ...report, ...aligned } } } };
+}
+
 // Keep direct observations independent of both signatures. Either door can
 // be replaced later, including a door attached by elimination in the same edit.
 export function linkSignatureMass(
