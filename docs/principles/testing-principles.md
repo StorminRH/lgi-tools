@@ -19,6 +19,11 @@ pick the runner (`vitest.config.ts` vs `playwright.config.ts`):
 | Real-Postgres `*.db.test.ts` (`pnpm test`) | Behavior that depends on real SQL, transactions, advisory locks, or Neon-shaped constraints via `createDbTestHarness` in `src/db/__tests__/support/db-test-harness.ts`. | Pure logic that never touches the DB — keep those in ordinary `*.test.ts`. Do not invent alternate DB harnesses. |
 | Playwright (`pnpm test:e2e`) | A very small number of user-critical happy-path journeys through the Next app. See [end-to-end testing](./end-to-end-testing.md). | Edge cases, copy pinning, or anything a faster unit/integration test can cover. |
 
+For a full local run, export the local PostgreSQL `DATABASE_URL` in the shell.
+The advisory-lock concurrency suite checks it before opening a client. Verify
+that database tests ran with the SDE seed and zero skips. Run one suite at a
+time per database because test schemas have fixed names.
+
 **Map access example:** in `*.test.ts`, assert the projection or view-model
 against fixtures. In `*.db.test.ts`, call `createDbTestHarness` and assert claim
 rows. In `convex/**/*.test.ts`, construct `convexTest(schema, modules)` from

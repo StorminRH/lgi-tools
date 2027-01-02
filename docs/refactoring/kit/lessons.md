@@ -448,10 +448,6 @@ The owner sets the local session's rules in the prompt that starts it; where the
 
 Before the first local run, change `(pgrep -f vitest)` to `(pgrep -f '[v]itest')` in the waitRule of runCheck in kit/implement-wave.js. The unbracketed pattern matches the agent's own shell, so it reports a running vitest even when none is running. A test-runner could then wait or skip a rerun for no reason. Make the edit before any wave uses the script: never edit a script a run or a resumable run is using.
 
-### Unanswered owner choice about the kit's Python and its removal
-
-The owner was offered two kit options: port the Python helpers to Node, or remove docs/refactoring/kit/ in wave 16's PR. No choice was recorded, so the kit stays Python (python3 is required) and the session that runs wave 16 asks the owner whether to remove it. If it is removed, do it in a separate commit after wave 16's workflow has finished, since the running workflow uses it.
-
 ### Open owner questions and unverified items from waves 1-7
 
 Carry these into HANDOFF's follow-ups and the relevant PR bodies. Do not settle them yourself. P335: the owner must confirm before release that nobody purges the removed 'eve-status' cache tag by hand. P296: an operator audit of 'eve-user-%' users that the old deploy backfill already re-created. P134 skipped optional step 9 (lint NEXT_PUBLIC_* reads outside src/config); the owner decides. P209: should the maps purge contributor skip Convex calls when Convex is unconfigured? Owner decision; account-purge.db.test.ts pins today's retry. P015: the /atlas failure state now shows the warn LoadFailed banner with no visible h2, and the design screenshot check was never done. Optional leads: inline isBoundaryStaleMs (P304), demo-board demoHistory (P096), wormhole-sites hydration duplication (P101). Also open: per-run DB schema names, and the esi-datasets zone WARN.
