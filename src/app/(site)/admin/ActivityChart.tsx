@@ -26,8 +26,6 @@ export function ActivityChart({ activity }: { activity: ActivityChartData }) {
           referenceLine={activity.referenceLine}
           eventMarkers={activity.eventMarkers}
           endValue={activity.endValue}
-          endDelta={null}
-          unit="count"
           ariaLabel="Page views per day with a 7-day average and prior-period reference"
         />
       </div>

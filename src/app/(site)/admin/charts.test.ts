@@ -13,7 +13,6 @@ test('the daily chart labels the last count without repeating the period change'
       weekend: [false],
       eventMarkers: [],
       referenceLine: null,
-      unit: 'count',
       endValue,
     });
     const { children }: ComponentProps<typeof Measured> = chart.props;
